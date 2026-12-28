@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.3 (2026-12-28)
 
 - The scrollbar of a long card, such as Messages, no longer runs over the text.
 - Clicks in empty space around the bar and pill now reach the app underneath, including after the bar hides.
