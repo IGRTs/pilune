@@ -376,7 +376,7 @@ impl Info {
     }
 }
 
-/// Sáu cụm đầu có phần vẽ riêng, còn lại vẽ bằng [`Face`].
+/// Bảy cụm đầu có phần vẽ riêng, còn lại vẽ bằng [`Face`].
 pub static ALL: crate::lang::Table<Info> = crate::lang::table!(label, [
     info("wallpaper", label("Hình nền", "Wallpaper"), Group::Work, "k-image", label("Đổi hình nền từng màn hình", "Change wallpaper on each display")).net(label("openaccess-api.clevelandart.org, wallhaven.cc và máy chủ ảnh của hai trang này", "openaccess-api.clevelandart.org, wallhaven.cc and their image servers")),
     info("project", label("Dự án", "Projects"), Group::Code, "k-branch", label("Nhánh và file chưa commit của repo đang làm", "Current branch and uncommitted files")),
@@ -384,6 +384,7 @@ pub static ALL: crate::lang::Table<Info> = crate::lang::table!(label, [
     info("quota", label("Hạn mức AI", "AI usage"), Group::Code, "k-bot-sparkle", label("Claude, Codex và Antigravity còn bao nhiêu", "Remaining Claude, Codex and Antigravity usage")),
     info("apps", label("Ứng dụng", "Apps"), Group::Work, "k-apps", label("App ghim và app đang mở", "Pinned and open apps")),
     info("github", "GitHub", Group::Code, "m-github", label("PR, review và CI của bạn", "Your PRs, reviews and CI")).net(label("api.github.com, qua lệnh gh", "api.github.com via gh")),
+    info("workspaces", label("Không gian làm việc", "Workspaces"), Group::Work, "f-window-multiple", label("Danh sách chỉ đọc từ GlazeWM trên máy này", "Read-only list from GlazeWM on this PC")),
     info("dev_ports", label("Cổng dev", "Dev ports"), Group::Code, "f-plug-connected", label("Server đang chạy trên máy và container", "Local servers and containers")).page(Page::Ports),
     info("server", label("Server", "Servers"), Group::Code, "f-server", label("Các địa chỉ đang theo dõi còn sống không", "Check if your sites are up"))
         .page(Page::Sites)

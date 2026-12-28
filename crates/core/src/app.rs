@@ -318,6 +318,7 @@ pub struct App {
     pub dock: Option<Dock>,
     /// App đã ghim đứng trước theo thứ tự trong cấu hình, rồi tới app đang mở.
     pub apps: Vec<AppEntry>,
+    pub workspaces: Option<Vec<crate::data::Workspace>>,
     pub net: Net,
     pub volume: Volume,
     pub battery: Option<Battery>,
@@ -546,6 +547,7 @@ impl App {
             back: false,
             dock: None,
             apps: Vec::new(),
+            workspaces: None,
             net: Net::default(),
             volume: Volume::default(),
             battery: None,
@@ -2199,6 +2201,7 @@ impl App {
                 }
             }
             Event::AppPopup(id) => self.on_app_popup(now, id),
+            Event::Workspaces(list) => self.workspaces = list,
             Event::Apps(list) => {
                 let before: Vec<_> = self.apps.iter().flat_map(|a| &a.windows).map(|w| w.id).collect();
                 let changed = self.focus.is_some() && front_key(&list) != front_key(&self.state.raw_apps);

@@ -7,7 +7,7 @@ use std::sync::{Arc, OnceLock};
 use pilune_core::app::{BarItem, Pill};
 use pilune_core::color::{BLACK, MUTED, OK, WARN, WHITE};
 use pilune_core::config::{Magnify, group_key};
-use pilune_core::data::{AppEntry, Battery, Bitmap, Pic, Quota, QuotaKind, QuotaState, Rect, TrayClick, TrayIcon, TrayId};
+use pilune_core::data::{AppEntry, Battery, Bitmap, Pic, Quota, QuotaKind, QuotaState, Rect, TrayClick, TrayIcon, TrayId, Workspace};
 use pilune_core::msg::{Action, Card, Menu, Place, Tab};
 use pilune_core::settings::{self, Part, Zone};
 use pilune_core::widget::{WidgetId, chat, intern};
@@ -91,6 +91,7 @@ impl Cluster {
             Cluster::Project => cx.app.coding.project.is_some(),
             Cluster::GitHub => cx.app.coding.github.is_some() || !cx.app.coding.commits.days.is_empty(),
             Cluster::Walls => cx.theme().thumb.is_some(),
+            Cluster::Widget("workspaces") => cx.app.workspaces.as_ref().is_some_and(|list| list.iter().any(|w| w.shown || !w.windows.is_empty())),
             Cluster::Widget(id) => widget::has(cx, id),
             Cluster::Machine | Cluster::Apps | Cluster::Status => true,
         }
@@ -161,6 +162,7 @@ fn body(cx: &Cx, c: Cluster) -> Node<Action> {
             Cluster::Project => icon("k-code-bracket", 19.).button("Git", Action::Toggle(Place::Card(Card::Project))),
             Cluster::GitHub => icon("i-github", 20.).button("GitHub", Action::Toggle(Place::Card(Card::GitHub))),
             Cluster::Walls => library::walls_cluster(cx),
+            Cluster::Widget("workspaces") => workspaces(cx),
             Cluster::Widget(id) => widget::cluster(cx, id).unwrap_or_else(|| row([])),
         };
         let mut node = col([inner]).align(Align::Center).w(Len::Px(cx.thickness())).pad(0., 8., 0., 8.);
@@ -177,6 +179,7 @@ fn body(cx: &Cx, c: Cluster) -> Node<Action> {
         Cluster::Project => island(cx, library::project_cluster(cx), PAD_X, 7.0),
         Cluster::GitHub => island(cx, library::github_cluster(cx), PAD_X, 7.0),
         Cluster::Walls => island(cx, library::walls_cluster(cx), 4.0, 4.0),
+        Cluster::Widget("workspaces") => workspaces(cx),
         Cluster::Widget(id) => island(cx, widget::cluster(cx, id).unwrap_or_else(|| row([])), PAD_X, 7.0),
     }
 }
@@ -900,6 +903,58 @@ fn start_slot(cx: &Cx, size: (f32, Option<f32>)) -> Node<Action> {
 
 fn start_button(n: Node<Action>) -> Node<Action> {
     n.button("Start", Action::StartButton).on(Gesture::Right, Action::Open(Place::Menu(Menu::Windows)))
+}
+
+const CHIP_INSET: f32 = 4.;
+
+fn workspaces(cx: &Cx) -> Node<Action> {
+    let list = cx.app.workspaces.iter().flatten().filter(|w| w.shown || !w.windows.is_empty());
+    if cx.edge.vertical() {
+        return col(list.map(|w| workspace_chip(cx, w, 0)).collect::<Vec<_>>()).gap(CHIP_INSET);
+    }
+    let chips = |icons| row(list.clone().map(|w| workspace_chip(cx, w, icons)).collect::<Vec<_>>()).gap(CHIP_INSET);
+    let mut content = chips(3);
+    if layout(cx.ink, &content, f32::INFINITY, bar_h(cx)).rect.w > cx.screen_w() * 0.25 {
+        content = chips(0);
+    }
+    island(cx, content.align(Align::Center), CHIP_INSET, CHIP_INSET)
+}
+
+fn workspace_chip(cx: &Cx, w: &Workspace, icons: usize) -> Node<Action> {
+    let apps: Vec<_> = cx.app.apps.iter().filter(|app| app.windows.iter().any(|v| w.windows.contains(&v.id))).collect();
+    let h = bar_h(cx) - 2.0 * CHIP_INSET;
+    let side = (cx.app.bar_icon() - 4.0).min(h - 4.0);
+    let color = if w.focused || w.shown { WHITE } else { WHITE.alpha(0.75) };
+    let label_w = if cx.edge.vertical() { cx.thickness() - 2.0 * CHIP_INSET - 4.0 } else { 120.0 };
+    let mut kids = vec![super::ellipsis(&w.label, 13.0, 600).color(color).max_w(label_w)];
+    for app in apps.iter().take(icons) {
+        kids.push(match cx.app.app_icon(&app.id).or(app.icon.as_ref()) {
+            Some(p) => pic(p, side, side),
+            None => Node::new(Kind::Space).size(side, side),
+        });
+    }
+    if icons > 0 && apps.len() > icons {
+        kids.push(text(format!("+{}", apps.len() - icons), 11.0, 600).color(MUTED));
+    }
+    let back = if w.focused {
+        cx.theme().accent.alpha(0.45)
+    } else if w.shown {
+        WHITE.alpha(0.2)
+    } else {
+        WHITE.alpha(0.08)
+    };
+    let names: Vec<&str> = apps.iter().map(|a| a.name.as_str()).collect();
+    let title = tf!("Workspace {}", "Workspace {}", &w.label);
+    let tip = if names.is_empty() { title } else { format!("{title}: {}", names.join(", ")) };
+    let chip = if cx.edge.vertical() {
+        col(kids).gap(4.0).align(Align::Center).w(Len::Px(cx.thickness() - 2.0 * CHIP_INSET)).pad(2.0, 5.0, 2.0, 5.0)
+    } else {
+        row(kids).gap(5.0).align(Align::Center).h(Len::Px(h)).pad(9.0, 0.0, 9.0, 0.0)
+    };
+    chip.radius((cx.app.bar_radius() - CHIP_INSET).max(0.))
+        .bg(back)
+        .key(Key::at("workspace", &w.name), Motion::Slide)
+        .tip(tip)
 }
 
 fn message_label(label: &str, new: bool) -> String {

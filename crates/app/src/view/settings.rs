@@ -742,7 +742,7 @@ fn monitor_options(cx: &Cx, s: &Settings) -> Option<N> {
         rows.push(setting(label, "", segments(cx, label, &choices)));
         let mut chips = vec![];
         for id in b.zones().into_iter().flatten() {
-            if matches!(id.as_str(), "apps" | "status") {
+            if matches!(id.as_str(), "apps" | "workspaces" | "status") {
                 continue;
             }
             let label = cx.app.cluster_name(id);
@@ -1164,6 +1164,7 @@ fn widget_options(cx: &Cx, s: &Settings, id: WidgetId) -> Vec<N> {
     match id {
         settings::STATUS_ID => std::iter::once(clock_options(cx)).chain(status(cx, s)).collect(),
         "apps" => apps(cx, s),
+        "workspaces" => vec![note(t!("Chỉ đọc từ GlazeWM trên máy này. Khi mất kết nối, danh sách tạm ẩn.", "Reads from GlazeWM on this PC. The list is hidden while disconnected."))],
         "machine" => vec![ram_group(cx), link(Tab::Memory)],
         "quota" => ai(cx, s),
         "github" => vec![github_group(cx)],

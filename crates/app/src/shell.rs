@@ -27,6 +27,7 @@ use pilune_platform::downloads::Downloads;
 use pilune_platform::files::Files;
 use pilune_platform::find::Finder;
 use pilune_platform::github::GitHubSource;
+use pilune_platform::glaze::Glaze;
 use pilune_platform::hooks::Hooks;
 use pilune_platform::keys::{Keys, ShortcutRecorder, UiHealth, Want};
 use pilune_platform::landing::Landing;
@@ -257,6 +258,7 @@ struct Monitor {
 
 /// Các nguồn dữ liệu. Thứ tự khai báo là thứ tự dừng: trả phím và khay trước, taskbar sau cùng.
 struct Sources {
+    glaze: Option<Glaze>,
     update: Updater,
     keys: Option<Keys>,
     admin: Option<pilune_platform::elevation::Client>,
@@ -553,6 +555,7 @@ fn start(opt: Options) -> windows::core::Result<()> {
     let t3 = config.t3code.enabled.then(|| T3::start(&worker, emit.clone())).flatten();
     let (cached, name) = ready.recv().unwrap_or_else(|_| (Catalog::cached(files.local()), desktop::display_name()));
     let src = Sources {
+        glaze: config.bar.has("workspaces").then(|| Glaze::start(emit.clone())),
         admin: (opt.take_over && !opt.check && config.permissions.admin)
             .then(|| admin_keys(&queue, &config, hidden.is_some(), &ui_health))
             .flatten(),
@@ -1761,6 +1764,10 @@ impl Shell {
         }
         self.src.apps.watch_bounds(c.bar.auto_hide.smart());
         self.src.apps.configure(c);
+        if c.bar.has("workspaces") != self.src.glaze.is_some() {
+            self.src.glaze = c.bar.has("workspaces").then(|| Glaze::start(self.emit.clone()));
+            self.app.workspaces = None;
+        }
         if c.apps.icons != old.apps.icons {
             let icon_dir = self.files.local().join("icon");
             let entries = c.apps.icons.clone();
