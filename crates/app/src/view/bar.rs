@@ -25,7 +25,7 @@ const TRAY_ICON_MAX: f32 = 17.0;
 /// Cụm app giữ được chừng này ô trước khi nhường chỗ cho các cụm khác cùng bên.
 const MIN_APP_SLOTS: usize = 12;
 /// Nhóm `Sort` riêng của từng icon app (khác nhóm 0 của các cụm trên thanh).
-const APP_SORT_GROUP: u64 = 1;
+pub(crate) use pilune_core::msg::APP_SORT_GROUP;
 
 /// Icon ngay dưới chuột to gấp bấy nhiêu lần.
 const ZOOM: f32 = 1.65;

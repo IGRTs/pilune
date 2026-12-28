@@ -1068,12 +1068,16 @@ fn windows(cx: &Cx, id: &str) -> Node<Action> {
     if id.is_empty() {
         let rows = super::bar::overflow(cx)
             .into_iter()
-            .map(|item| match item {
-                BarItem::App(app) => more_app(app),
-                BarItem::Window(app, w) => row([ellipsis(&app.name, 14., 600), ellipsis(&w.title, 13., 500).grow()])
-                    .gap(8.).h(Len::Px(40.)).button(&w.title, Action::WindowClick(w.id))
-                    .on(Gesture::Middle, Action::WindowClose(w.id)),
-                BarItem::Group { index, name, apps } => more_group(index, name, &apps),
+            .map(|item| {
+                let id = pilune_core::settings::code(&item.slot_key());
+                let line = match item {
+                    BarItem::App(app) => more_app(app),
+                    BarItem::Window(app, w) => row([ellipsis(&app.name, 14., 600), ellipsis(&w.title, 13., 500).grow()])
+                        .gap(8.).h(Len::Px(40.)).button(&w.title, Action::WindowClick(w.id))
+                        .on(Gesture::Middle, Action::WindowClose(w.id)),
+                    BarItem::Group { index, name, apps } => more_group(index, name, &apps),
+                };
+                line.sort_in(super::bar::APP_SORT_GROUP, id, Some(Action::AppSort)).sort_source()
             })
             .collect();
         return list_card(cx, t!("Ứng dụng khác", "More apps"), rows);

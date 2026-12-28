@@ -2621,6 +2621,7 @@ impl App {
                     self.set_open(None, fx);
                 }
             }
+            Action::OverflowDrop(drop) => self.overflow_drop(mon, drop, fx),
             Action::AppSort(carried, step) => self.sort_app(now, mon, carried, step, fx),
             Action::GroupClick(idx) => {
                 self.state.app_cycle = None;
@@ -4014,6 +4015,48 @@ impl App {
             .unwrap_or_default()
     }
 
+    fn overflow_drop(&mut self, mon: MonitorId, drop: crate::msg::OverflowDrop, fx: &mut Vec<Effect>) {
+        let crate::msg::OverflowDrop { id, target, after, into_more, capacity } = drop;
+        use crate::settings::code;
+        let Some(s) = self.app_sorting.as_ref().filter(|s| s.monitor == mon && code(&s.id) == id) else { return };
+        let key = s.id.clone();
+        self.sort_app(self.now, mon, id, Sorted::Cancel, fx);
+        let slots = self.slots_on(mon);
+        let pins = self.config.apps.pinned.as_deref().unwrap_or_default();
+        let pinned = slots.iter().filter(|item| item.is_pinned(pins)).count();
+        let Some(source) = slots.iter().find(|i| i.slot_key() == key) else { return };
+        let Some(dest) = slots.iter().find(|i| code(&i.slot_key()) == target) else { return };
+        if capacity == 0 || id == target { return; }
+        // Split windows share one order token. Keep pins and groups on the bar
+        // unless there are already more pinned slots than fit.
+        if into_more && source.is_pinned(pins) && (pinned <= capacity || !dest.is_pinned(pins)) { return; }
+        let promote = !into_more && !source.is_pinned(pins) && pinned >= capacity;
+        let mut order = self.seeded_bar_order();
+        order.retain(|k| k != &key);
+        let Some(mut at) = order.iter().position(|k| code(k) == target) else { return };
+        at += usize::from(after);
+        if !into_more {
+            // Dropping on the far edge must still displace the last eligible item.
+            let priority = source.is_pinned(pins) || promote;
+            let budget = if priority { capacity } else { capacity.saturating_sub(pinned) };
+            if let Some(last) = slots.iter().filter(|i| i.is_pinned(pins) == priority && i.slot_key() != key)
+                .nth(budget.saturating_sub(1))
+                && let Some(limit) = order.iter().position(|k| *k == last.slot_key())
+            {
+                at = at.min(limit);
+            }
+        }
+        order.insert(at, key.clone());
+        if promote {
+            self.on_action(self.now, mon, Action::AppPin(key, true), fx);
+        }
+        if order != self.config.apps.order {
+            self.config.apps.order = order;
+            self.rebuild_apps();
+            fx.push(Effect::EditConfig(Edit::AppOrder(self.config.apps.order.clone())));
+        }
+    }
+
     fn sort_app(&mut self, now: Ms, mon: MonitorId, carried: u64, step: Sorted, fx: &mut Vec<Effect>) {
         const GROUP_HOLD_MS: Ms = 400;
         use crate::settings::code;
@@ -4034,7 +4077,9 @@ impl App {
             });
             self.dock = None;
             self.dock_forget();
-            self.set_open(None, fx);
+            if !matches!(&self.open, Some(o) if o.monitor == mon && matches!(&o.place, Place::Card(Card::Windows(id)) if id.is_empty())) {
+                self.set_open(None, fx);
+            }
             return;
         }
         let Some(id) = self.app_sorting.as_ref().map(|s| s.id.clone()) else { return };
@@ -4073,12 +4118,7 @@ impl App {
                 if target == id {
                     return;
                 }
-                let mut order = self.config.apps.order.clone();
-                for v in &visible {
-                    if !order.iter().any(|x| x == v) {
-                        order.push(v.clone());
-                    }
-                }
+                let mut order = self.seeded_bar_order();
                 order.retain(|x| x != &id);
                 if let Some(pos) = order.iter().position(|x| x == &target) {
                     order.insert(pos + usize::from(after), id);
@@ -4102,6 +4142,15 @@ impl App {
                 self.rebuild_apps();
             }
             Sorted::Drop => {
+                // A short drop at the center swaps sides. Only a completed hold merges.
+                if let Some(s) = &self.app_sorting
+                    && let Some((target, _)) = &s.pending_merge
+                    && s.merge_target.is_none() && !s.away
+                {
+                    let index = |id: &str| s.before_visible.iter().position(|v| v == id);
+                    let after = index(&s.id) < index(target);
+                    self.sort_app(now, mon, carried, Sorted::Near(code(target), after), fx);
+                }
                 let Some(sorting) = self.app_sorting.take() else { return };
                 if let Some(target) = sorting.merge_target.filter(|_| !sorting.away) {
                     self.config.apps.order = sorting.before;
@@ -6425,6 +6474,58 @@ mod tests {
         assert_eq!(app.on(20, Msg::Do(0, Action::Hot(Hot::Number(1)))), vec![Effect::Minimize(3)]);
         assert_eq!(app.on(30, Msg::Do(0, Action::Hot(Hot::Number(2)))), vec![Effect::Launch("code".into())]);
         assert_eq!(app.on(40, Msg::Do(0, Action::Hot(Hot::Number(3)))), vec![Effect::Activate(4)]);
+    }
+
+    #[test]
+    fn dock_custom_quick_center_drop_reorders_without_merging() {
+        let mut app = App::new(Config::default(), Saved::default());
+        app.on(0, Msg::Event(Event::Apps(vec![
+            mk_entry("term", vec![mk_win(1, false)]),
+            mk_entry("code", vec![mk_win(2, false)]),
+        ])));
+        let id = crate::settings::code("code");
+        for (time, step) in [(1, Sorted::Start), (10, Sorted::Over(crate::settings::code("term"))), (20, Sorted::Drop)] {
+            app.on(time, Msg::Do(0, Action::AppSort(id, step)));
+        }
+        assert_eq!(app.config.apps.order, ["code", "term"]);
+        assert!(app.config.apps.groups.is_empty());
+    }
+
+    #[test]
+    fn dock_custom_overflow_respects_pin_priority_and_monitor() {
+        use crate::settings::code;
+        let mut cfg = Config::default();
+        cfg.apps.pinned = Some(vec!["a".into(), "b".into()]);
+        let mut app = App::new(cfg, Saved::default());
+        app.on(0, Msg::Event(Event::Apps(vec![
+            mk_entry("a", vec![mk_win(1, false)]), mk_entry("b", vec![mk_win(2, false)]),
+            mk_entry("c", vec![mk_win(3, false)]), mk_entry("d", vec![mk_win(4, false)]),
+        ])));
+        let drag = |app: &mut App, from: &str, to: &str, into_more, capacity| {
+            let (id, target) = (code(from), code(to));
+            app.on(1, Msg::Do(1, Action::AppSort(id, Sorted::Start)));
+            app.on(2, Msg::Do(1, Action::OverflowDrop(crate::msg::OverflowDrop { id, target, after: true, into_more, capacity })))
+        };
+        drag(&mut app, "d", "c", false, 3);
+        assert_eq!(app.config.apps.order, ["a", "b", "d", "c"]);
+        assert_eq!(app.config.apps.pinned.as_ref().unwrap().len(), 2);
+        drag(&mut app, "d", "c", true, 3);
+        assert_eq!(app.config.apps.order, ["a", "b", "c", "d"]);
+        drag(&mut app, "a", "d", true, 3);
+        assert_eq!(app.config.apps.order, ["a", "b", "c", "d"]);
+        let fx = drag(&mut app, "d", "b", false, 2);
+        assert_eq!(app.config.apps.order, ["a", "d", "b", "c"]);
+        assert!(fx.iter().any(|f| matches!(f, Effect::EditConfig(Edit::PinnedApps(_)))));
+    }
+
+    #[test]
+    fn dock_custom_preserves_more_during_sort() {
+        let mut app = App::new(Config::default(), Saved::default());
+        app.on(0, Msg::Event(Event::Apps(vec![mk_entry("term", vec![mk_win(1, false)])])));
+        let more = Place::Card(Card::Windows(String::new()));
+        app.on(1, Msg::Do(0, Action::Open(more.clone())));
+        app.on(2, Msg::Do(0, Action::AppSort(crate::settings::code("term"), Sorted::Start)));
+        assert_eq!(app.open.as_ref().map(|o| &o.place), Some(&more));
     }
 
     #[test]

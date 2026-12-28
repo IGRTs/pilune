@@ -273,6 +273,18 @@ pub enum Menu {
     Tray(TrayId),
 }
 
+/// Shared by dock slots, overflow rows and release hit testing.
+pub const APP_SORT_GROUP: u64 = 1;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OverflowDrop {
+    pub id: u64,
+    pub target: u64,
+    pub after: bool,
+    pub into_more: bool,
+    pub capacity: usize,
+}
+
 /// Từng bước khi kéo một món trong hàng để đổi chỗ, xem `Node::sort` của `ui`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sorted {
@@ -472,6 +484,7 @@ pub enum Action {
     AppClose(String),
     /// Kéo từng icon app đổi chỗ trong hàng app.
     AppSort(u64, Sorted),
+    OverflowDrop(OverflowDrop),
     /// Ẩn khỏi thanh (`true`) hoặc hiện lại (`false`).
     AppHide(String, bool),
     /// Mở hộp thoại chọn icon riêng cho app.

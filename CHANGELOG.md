@@ -14,6 +14,7 @@
 - Pilune now hides the Windows taskbar on displays with a Pilune bar even when another app holds the screen edge.
 - Alt+Tab now adapts preview sizes to the screen, keeps unselected windows bright and shows one title line per window.
 - Choose previews, icons or a list for Alt+Tab and adjust size, dimming, titles and keyboard hints in Shortcuts.
+- Drag apps between More apps and the bar, and reorder icons with a quick drop.
 - Set app icon spacing from 6 to 18 px in Settings > Bar.
 - Adjust the bar background opacity for every material, including a fully transparent bar.
 - Clicks in empty space around the bar and pill now reach the app underneath, including after the bar hides.

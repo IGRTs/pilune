@@ -2336,7 +2336,7 @@ fn find_node_by_rect_rec<'a, A>(
         w: laid.rect.w,
         h: laid.rect.h,
     };
-    if node.carry.is_some()
+    if (node.carry.is_some() || node.sort.is_some())
         && (r.x - target_rect.x).abs() < 0.5
         && (r.y - target_rect.y).abs() < 0.5
         && (r.w - target_rect.w).abs() < 0.5
@@ -3028,7 +3028,15 @@ impl FirstFrame {
     }
 }
 
+struct SortPeer<A> {
+    window: std::rc::Weak<WinInner<A>>,
+    group: u64,
+    into_list: bool,
+    dropped: fn(u64, u64, bool, bool, usize) -> A,
+}
+
 struct WinState<A> {
+    sort_peer: Option<SortPeer<A>>,
     pages: Option<paging::Pages<A>>,
     origin: (i32, i32),
     scale: f32,
@@ -3258,6 +3266,7 @@ impl<A: Clone + PartialEq + 'static> Win<A> {
             on: Box::new(on),
             raw: Default::default(),
             state: RefCell::new(WinState {
+                sort_peer: None,
                 pages: None,
                 origin: (0, 0),
                 scale: 1.0,
@@ -3518,6 +3527,22 @@ impl<A: Clone + PartialEq + 'static> Win<A> {
             let area = st.area;
             self.inner.apply_area(&mut st, area);
             self.inner.sync_region(&mut st);
+        }
+    }
+
+    pub fn link_sort(&self, list: &Self, group: u64, dropped: fn(u64, u64, bool, bool, usize) -> A) {
+        for (source, target, into_list) in [(self, list, true), (list, self, false)] {
+            source.inner.state.borrow_mut().sort_peer = Some(SortPeer {
+                window: Rc::downgrade(&target.inner), group, into_list, dropped,
+            });
+        }
+    }
+
+    pub fn unlink_sort(&self) {
+        if let Some(link) = self.inner.state.borrow_mut().sort_peer.take()
+            && let Some(other) = link.window.upgrade()
+        {
+            other.state.borrow_mut().sort_peer = None;
         }
     }
 
@@ -4100,7 +4125,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
             },
         };
 
-        let next = if allow_shrink {
+        let next = if allow_shrink && st.ghost.is_none() {
             target
         } else {
             RECT {
@@ -5218,8 +5243,13 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
             if (lx - down.0).hypot(ly - down.1) < CARRY_THRESHOLD_PX {
                 return None;
             }
+            if st.sort_peer.as_ref().is_some_and(|p| p.group == group && p.into_list) {
+                // SAFETY: Raise only this overlay during capture, without taking focus from the card.
+                unsafe { let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE); }
+            }
             sort.last = Some(Sorted::Start);
             out.push(Input::Do(make(id, Sorted::Start)));
+            let pressed_rect = press.down_rect;
             let (pressed, layer) = (press.target.frame_id, press.layer_key.filter(|_| press.press_scale < 0.999));
             self.cancel_tip(st);
             if let Some(ho) = &mut st.hover_overlay {
@@ -5243,7 +5273,10 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
             }
             if held.is_empty() {
                 let f = st.frames.iter().find(|f| f.id == pressed)?;
-                let (node, laid, color) = find_sort(&f.frame.content, &f.laid, id, group, INK)?;
+                let (node, laid, color) = find_node_by_rect(
+                    &f.frame.content, &f.laid, pressed_rect, (f.frame.rect.x, f.frame.rect.y), &st.scrolls,
+                ).filter(|(n, _, _)| n.sort.as_ref().is_some_and(|s| s.id == id && s.group == group))
+                    .or_else(|| find_sort(&f.frame.content, &f.laid, id, group, INK))?;
                 st.ghost = GhostOverlay::show(&self.ui, &self.host_root, node, laid, color, grab, (lx, ly), scale).ok();
             }
             st.active_press.as_mut()?.sort.as_mut()?.held = held;
@@ -5255,7 +5288,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
 
         // Kéo quá chỗ giữ sẵn thì món dừng ở đó, cửa sổ không dời theo. Nới vùng hết chỗ đó ngay lần đầu,
         // vì đổi vùng từng pixel cũng làm khựng.
-        let room_top = (st.drag_room > 0.0 && st.compact).then(|| (st.hwnd_rect.top - st.origin.1) as f32 / scale);
+        let room_top = (st.drag_room > 0.0 && st.compact && st.sort_peer.is_none()).then(|| (st.hwnd_rect.top - st.origin.1) as f32 / scale);
         let keep = |y: f32| room_top.map_or(y, |top| y.max(top - lifted_rect(RectF::default()).y));
         let full = |r: RectF| room_top.map_or(r, |top| RectF { y: top, h: r.y + r.h - top, ..r });
         if let Some(g) = &st.ghost {
@@ -5274,7 +5307,9 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
         }
         self.sync_region(st);
         let bounded_x = held.is_empty() && group != 0;
-        let near = sort_near(st, id, group, lx, ly, bounded_x);
+        let near = if st.sort_peer.as_ref().is_some_and(|p| p.group == group && !p.into_list) {
+            None
+        } else { sort_near(st, id, group, lx, ly, bounded_x) };
         let sort = st.active_press.as_mut()?.sort.as_mut()?;
         sort.held = held;
         if let Some(step) = near.filter(|n| sort.last != Some(*n)) {
@@ -5399,6 +5434,27 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
         Some(Input::Do((spec.make)(carry_id, spec.slot)))
     }
 
+    fn peer_drop(st: &WinState<A>, x: i32, y: i32) -> Option<Input<A>> {
+        let sort = st.active_press.as_ref()?.sort.as_ref().filter(|s| s.last.is_some())?;
+        let link = st.sort_peer.as_ref().filter(|p| p.group == sort.group)?;
+        let other = link.window.upgrade()?;
+        let peer = other.state.try_borrow().ok()?;
+        if !peer.visible { return None; }
+        let x = (x - peer.origin.0) as f32 / peer.scale;
+        let y = (y - peer.origin.1) as f32 / peer.scale;
+        let bar = if link.into_list { st } else { &*peer };
+        let capacity = bar.frames.iter().flat_map(|f| &f.hit.targets)
+            .filter(|t| t.sort.as_ref().is_some_and(|s| s.group == link.group)).count();
+        for t in peer.frames.iter().flat_map(|f| &f.hit.targets) {
+            let Some(s) = t.sort.as_ref().filter(|s| s.group == link.group) else { continue };
+            if hit::rect_contains(t.rect, x, y) && t.clip.is_none_or(|r| hit::rect_contains(r, x, y)) {
+                let after = if link.into_list { y > t.rect.y + t.rect.h * 0.5 } else { x > t.rect.x + t.rect.w * 0.5 };
+                return Some(Input::Do((link.dropped)(sort.id, s.id, after, link.into_list, capacity)));
+            }
+        }
+        None
+    }
+
     fn handle_lbutton_up(&self, cx: i32, cy: i32) -> Vec<Input<A>> {
         let mut out = Vec::new();
         let mut elsewhere = None;
@@ -5413,7 +5469,22 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
             st.pan = None;
             self.page_release(&mut st, false);
             st.grip_drag = None;
-            out.extend(self.sort_end(&mut st, if escape_down() { Sorted::Cancel } else { Sorted::Drop }));
+            let cancel = escape_down();
+            if !cancel && let Some(drop) = Self::peer_drop(&st, cx + st.hwnd_rect.left, cy + st.hwnd_rect.top) {
+                self.sort_end(&mut st, Sorted::Drop);
+                out.push(drop);
+            } else {
+                // The last WM_MOUSEMOVE may have been coalesced. Resolve the release
+                // against the current layout without restarting a pending group hold.
+                if !cancel && let Some(s) = st.active_press.as_ref().and_then(|p| p.sort.as_ref())
+                    && s.last.is_some() && s.group == pilune_core::msg::APP_SORT_GROUP
+                    && let Some(step) = sort_near(&st, s.id, s.group, lx, ly, true)
+                    && Some(step) != s.last
+                {
+                    out.push(Input::Do((s.make)(s.id, step)));
+                }
+                out.extend(self.sort_end(&mut st, if cancel { Sorted::Cancel } else { Sorted::Drop }));
+            }
             let pressed = st.active_press.take();
             let reduced = self.ui.is_reduced_motion();
             if let Some(p) = pressed {
@@ -5596,7 +5667,23 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
             }
         }
         if vk == VK_ESCAPE.0 {
-            if let Some(cancel) = self.sort_end(&mut st, Sorted::Cancel) {
+            let peer = st.sort_peer.as_ref().and_then(|p| p.window.upgrade());
+            let cancelled = self.sort_end(&mut st, Sorted::Cancel).map(|event| (self.hwnd, event))
+                .or_else(|| {
+                    let other = peer.as_ref()?;
+                    let mut state = other.state.try_borrow_mut().ok()?;
+                    let event = other.sort_end(&mut state, Sorted::Cancel)?;
+                    Some((other.hwnd, event))
+                });
+            if let Some((hwnd, cancel)) = cancelled {
+                drop(st);
+                // SAFETY: Release only our own capture after dropping both borrows.
+                // WM_CAPTURECHANGED is synchronous and must not cancel the next press.
+                unsafe {
+                    if windows::Win32::UI::Input::KeyboardAndMouse::GetCapture() == hwnd {
+                        let _ = ReleaseCapture();
+                    }
+                }
                 out.push(cancel);
                 return out;
             }
@@ -7654,6 +7741,55 @@ mod tests {
         }
         win.inner.handle_lbutton_up(0, 0);
         assert_eq!(win.inner.state.borrow().hwnd_rect.top, start.top);
+    }
+
+    #[test]
+    fn dock_custom_sort_crosses_windows_and_uses_release_position() {
+        use windows::Win32::System::StationsAndDesktops::{CreateDesktopW, SetThreadDesktop};
+        // SAFETY: This thread creates both overlays on a private desktop.
+        unsafe {
+            let desk = CreateDesktopW(w!("PiluneDockSort"), None, None, Default::default(), 0x1ff, None).unwrap();
+            SetThreadDesktop(desk).unwrap();
+        }
+        let ui = Ui::new().unwrap();
+        for below in [false, true] {
+            let bar = Win::new(&ui, false, |_| {}).unwrap();
+            let pop = Win::new(&ui, true, |_| {}).unwrap();
+            let chip = |id| row([]).size(40., 40.).bg(OK).sort_in(1, id, Some(Row::Sort));
+            let (by, py) = if below { (200., 100.) } else { (0., 100.) };
+            for (win, y, content) in [
+                (&bar, by, row([chip(1), chip(2)])),
+                (&pop, py, row([chip(3).sort_source()])),
+            ] {
+                win.origin(-1920, -400, 1.5);
+                win.set(vec![Frame { rect: RectF { x: 0., y, w: 80., h: 40. }, ..at_origin(content, 80., 40.) }]);
+                win.visible(true);
+            }
+            bar.link_sort(&pop, 1, |id, target, after, _, count| {
+                assert_eq!(count, 2);
+                Row::Sort(id, Sorted::Near(target, after))
+            });
+            let y = |v: f32| ((v + 20.) * 1.5) as i32;
+            pop.inner.handle_lbutton_down(20, y(py));
+            pop.inner.handle_mouse_move(30, y(by));
+            assert!(pop.inner.state.borrow().ghost.is_some());
+            assert_eq!(pop.inner.handle_lbutton_up(108, y(by)), [Input::Do(Row::Sort(3, Sorted::Near(2, true)))]);
+            assert!(pop.inner.state.borrow().ghost.is_none());
+            bar.inner.handle_lbutton_down(20, y(by));
+            bar.inner.handle_mouse_move(30, y(py));
+            assert_eq!(bar.inner.handle_lbutton_up(30, y(py)), [Input::Do(Row::Sort(1, Sorted::Near(3, false)))]);
+            bar.inner.handle_lbutton_down(20, y(by));
+            bar.inner.handle_mouse_move(30, y(py));
+            assert_eq!(pop.inner.handle_key_down_inner(VK_ESCAPE.0, false, false), [Input::Do(Row::Sort(1, Sorted::Cancel))]);
+            assert!(bar.inner.state.borrow().ghost.is_none());
+            assert!(bar.inner.handle_lbutton_up(30, y(py)).is_empty());
+            bar.unlink_sort();
+            bar.inner.handle_lbutton_down(20, y(by));
+            bar.inner.handle_mouse_move(35, y(by));
+            assert_eq!(bar.inner.handle_lbutton_up(108, y(by)), [
+                Input::Do(Row::Sort(1, Sorted::Near(2, true))), Input::Do(Row::Sort(1, Sorted::Drop)),
+            ]);
+        }
     }
 
     #[test]

@@ -2156,6 +2156,7 @@ impl Shell {
     }
 
     fn render_pop(&mut self) {
+        self.pop.unlink_sort();
         let open = self.app.open.clone().and_then(|mut o| {
             match (&o.place, &self.app.start.menu) {
                 (Place::Start, Some(id)) => o.place = Place::Menu(Menu::StartApp(id.clone())),
@@ -2181,6 +2182,10 @@ impl Shell {
             self.pop_frames.clear();
             self.pop_on = Some(i);
             self.pop_anchor = None;
+        }
+        if matches!(&open.place, Place::Card(Card::Windows(id)) if id.is_empty()) {
+            self.monitors[i].bar.link_sort(&self.pop, crate::view::bar::APP_SORT_GROUP,
+                |id, target, after, into_more, capacity| Action::OverflowDrop(pilune_core::msg::OverflowDrop { id, target, after, into_more, capacity }));
         }
         let info = &self.monitors[i].screen.info;
         self.pop.drag_hover(matches!(open.place, Place::Card(Card::Windows(_))), drag_target);
