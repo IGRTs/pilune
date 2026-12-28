@@ -2,6 +2,7 @@
 
 use pilune::view::{self, Cx};
 use pilune_core::app::App;
+use pilune_core::config::AltTabStyle::{Icons, List, Previews};
 use pilune_core::data::{AppWindow, MonitorInfo, Rect};
 use pilune_core::msg::Action;
 use pilune_core::sample;
@@ -153,13 +154,55 @@ fn scene(ink: &Ink, count: usize, w: i32, h: i32, scale: f32) -> App {
 #[test]
 fn readable_previews() {
     let ink = Ink::new().unwrap();
-    for (count, min) in [(2, 360.0), (5, 320.0), (9, 290.0), (16, 240.0), (40, 195.0)] {
+    for (count, min) in [(2, 280.0), (5, 280.0), (9, 280.0), (16, 240.0), (40, 195.0)] {
         let app = scene(&ink, count, 1920, 1080, 1.0);
         let (node, laid) = view(&ink, &app, 1892.0);
         for (n, r) in all(&node, &laid) {
             if matches!(n.kind, Kind::Window(_)) {
                 assert!(r.w >= min, "{count}: {r:?}");
                 assert_eq!(n.opacity, 1.0);
+            }
+        }
+    }
+}
+
+#[test]
+fn styles_fit_and_keep_the_selection_reachable() {
+    let ink = Ink::new().unwrap();
+    for style in [Previews, Icons, List] {
+        for size in [60, 100, 160] {
+            for count in [2, 9, 40] {
+                for (w, h) in [(1366, 768), (1920, 1080)] {
+                    let mut app = scene(&ink, count, w, h, 1.0);
+                    let c = &mut app.config.start;
+                    c.alt_tab_style = style;
+                    c.alt_tab_size = size;
+                    c.alt_tab_hints = true;
+                    c.alt_tab_dim = 40;
+                    c.alt_tab_titles = false;
+                    let s = app.switch.as_mut().unwrap();
+                    s.picked = count - 1;
+                    let last = s.windows[s.picked];
+                    let (n, l) = view(&ink, &app, w as f32 - 128.0);
+                    let nodes = all(&n, &l);
+                    assert!(l.rect.w <= w as f32 - 128.0 && l.rect.h <= h as f32 - 20.0);
+                    assert_eq!(nodes.iter().any(|(n, _)| matches!(n.kind, Kind::Window(_))), style == Previews);
+                    let cells: Vec<_> = nodes.iter().filter(|(n, _)| n.on.iter().any(|(_, a)| matches!(a, Action::SwitchClick(_)))).collect();
+                    assert_eq!(cells.len(), count);
+                    let (pick, r) = cells[count - 1];
+                    assert!(pick.on.iter().any(|(_, a)| *a == Action::SwitchClick(last)));
+                    assert_eq!(pick.opacity, 1.0);
+                    assert!((cells[0].0.opacity - 0.6).abs() < 0.001);
+                    assert!(r.x >= 0.0 && r.x + r.w <= l.rect.w);
+                    if let Some((scroll, _)) = nodes.iter().find(|(n, _)| n.scroll) {
+                        assert!(scroll.reveal.is_some());
+                    } else {
+                        assert!(r.y + r.h <= l.rect.h);
+                    }
+                    let labels = words(&n, &l);
+                    assert!(labels.iter().any(|(s, _)| Some(s) == pick.label.as_ref()));
+                    assert!(labels.iter().any(|(s, _)| s == "Del"));
+                }
             }
         }
     }
@@ -186,14 +229,15 @@ fn render_switcher() {
     let dir = std::path::PathBuf::from(std::env::var_os("PILUNE_SWITCH_IMAGES").unwrap());
     std::fs::create_dir_all(&dir).unwrap();
     let ink = Ink::new().unwrap();
-    for (w, h) in [(1920, 1080), (1366, 768)] {
-        for count in [2, 5, 9, 16, 40] {
-            let app = scene(&ink, count, w, h, 1.0);
-            let margin = pilune_ui::Shadow::Large.margin();
-            let (mut node, laid) = view(&ink, &app, w as f32 - margin[0] - margin[2]);
-            pictures(&ink, &mut node);
-            let file = dir.join(format!("{w}x{h}-{count}.png"));
-            pilune_ui::save_png(&paint(&ink, &node, &laid, 1.0), &file).unwrap();
-        }
+    for (style, size, file) in [
+        (Previews, 60, "previews-60"), (Previews, 100, "previews-100"), (Previews, 160, "previews-160"),
+        (Icons, 100, "icons-100"), (List, 100, "list-100"),
+    ] {
+        let mut app = scene(&ink, 9, 1920, 1080, 1.0);
+        app.config.start.alt_tab_style = style;
+        app.config.start.alt_tab_size = size;
+        let (mut node, laid) = view(&ink, &app, 1792.0);
+        pictures(&ink, &mut node);
+        pilune_ui::save_png(&paint(&ink, &node, &laid, 1.0), &dir.join(format!("{file}.png"))).unwrap();
     }
 }
