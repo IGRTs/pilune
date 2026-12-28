@@ -872,42 +872,12 @@ fn apply_language(config: &Config) {
     lang::select(config.appearance.language, || !pilune_platform::system::speaks_vietnamese());
 }
 
-/// Phím trợ thủ quyền quản trị vừa báo.
-static ADMIN_KEY: Mutex<Option<(Hot, Instant)>> = Mutex::new(None);
-
-/// Giữ Win+V trong game: lần đầu tới từ trợ thủ, bảng Pilune lên trước, rồi những lần lặp tới hook thường. Đó không phải
-/// lần bấm mới, nhận thì bảng vừa mở lại đóng.
-fn repeats(last: &mut Option<(Hot, Instant)>, key: Hot, now: Instant) -> bool {
-    if matches!(key, Hot::Switch { .. } | Hot::VolumeUp | Hot::VolumeDown | Hot::VolumeMute | Hot::Commit | Hot::Cancel) {
-        return false;
-    }
-    let same = last.is_some_and(|(k, at)| k == key && now.saturating_duration_since(at) < Duration::from_millis(600));
-    *last = same.then_some((key, now));
-    same
-}
-
-#[test]
-fn held_admin_key_does_not_toggle_twice() {
-    let at = Instant::now();
-    let ms = |n| at + Duration::from_millis(n);
-    let mut last = Some((Hot::Clips, at));
-    assert!(repeats(&mut last, Hot::Clips, ms(500)) && repeats(&mut last, Hot::Clips, ms(900)));
-    assert!(!repeats(&mut last, Hot::Clips, ms(1600)), "nhả rồi bấm lại là lần mới");
-    let mut last = Some((Hot::Clips, at));
-    assert!(!repeats(&mut last, Hot::Win, ms(100)));
-    let mut last = Some((Hot::Switch { back: false }, at));
-    assert!(!repeats(&mut last, Hot::Switch { back: false }, ms(30)));
-}
-
 fn admin_keys(queue: &Arc<Queue>, c: &Config, hidden: bool, health: &UiHealth) -> Option<pilune_platform::elevation::Client> {
     let (keys, status) = (queue.clone(), queue.clone());
     pilune_platform::elevation::Client::start(
         keys_want(c, hidden),
         health.clone(),
-        move |key| {
-            *ADMIN_KEY.lock().unwrap() = Some((key, Instant::now()));
-            keys.push(Item::Msg(Msg::Do(0, Action::Hot(key))));
-        },
+        move |key| keys.push(Item::Msg(Msg::Do(0, Action::Hot(key)))),
         move |running| status.push(Item::AdminStatus(running)),
     )
     .ok()
@@ -917,11 +887,7 @@ fn hot_keys(queue: &Arc<Queue>, config: &Config, hidden: bool, health: &UiHealth
     let queue = queue.clone();
     let want = keys_want(config, hidden);
     // Màn hình thật được điền lúc lấy khỏi hàng đợi.
-    Keys::start_with_health(want, Some(health.clone()), move |key| {
-        if !repeats(&mut ADMIN_KEY.lock().unwrap(), key, Instant::now()) {
-            queue.push(Item::Msg(Msg::Do(0, Action::Hot(key))));
-        }
-    })
+    Keys::start_with_health(want, Some(health.clone()), move |key| queue.push(Item::Msg(Msg::Do(0, Action::Hot(key)))))
 }
 
 fn drag_target(click: Option<&Action>) -> Action {
