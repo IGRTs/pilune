@@ -195,7 +195,7 @@ fn styles_fit_and_keep_the_selection_reachable() {
                     assert!((cells[0].0.opacity - 0.6).abs() < 0.001);
                     assert!(r.x >= 0.0 && r.x + r.w <= l.rect.w);
                     if let Some((scroll, _)) = nodes.iter().find(|(n, _)| n.scroll) {
-                        assert!(scroll.reveal.is_some());
+                        assert_eq!(Some(scroll.reveal.as_ref().unwrap().key), pick.key);
                     } else {
                         assert!(r.y + r.h <= l.rect.h);
                     }

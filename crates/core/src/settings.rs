@@ -1987,6 +1987,22 @@ mod tests {
     }
 
     #[test]
+    fn switch_sliders_commit_only_on_release() {
+        let mut app = app();
+        let mut fx = vec![];
+        app.settings_do(0, Do::Open(Tab::Start), &mut fx);
+        for (dim, key, value) in [(false, "alt_tab_size", 125), (true, "alt_tab_dim", 30)] {
+            fx.clear();
+            app.settings_do(0, Do::SwitchSlider(dim, value), &mut fx);
+            assert_eq!(app.settings.as_ref().unwrap().switch_slider, Some((dim, value)));
+            assert!(!fx.iter().any(|f| matches!(f, Effect::EditConfig(_))));
+            app.settings_do(0, Do::FinishSize, &mut fx);
+            assert!(fx.contains(&Effect::EditConfig(Edit::Put("start".into(), key.into(), Value::Int(value.into())))));
+            assert!(app.settings.as_ref().unwrap().switch_slider.is_none());
+        }
+    }
+
+    #[test]
     fn bar_size_commits_only_on_release() {
         let mut app = app();
         let mut fx = vec![];
