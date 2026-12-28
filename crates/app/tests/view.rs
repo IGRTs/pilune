@@ -2173,9 +2173,9 @@ fn glaze_list_is_optional_and_disappears_when_disconnected() {
     let ink = Ink::new().unwrap();
     let mut app = sample_app(&ink);
     let list = vec![
-        Workspace { name: "1".into(), label: "Code".into(), focused: true, shown: true, windows: vec![11] },
-        Workspace { name: "2".into(), label: "Mail".into(), focused: false, shown: false, windows: vec![21] },
-        Workspace { name: "3".into(), label: "Empty".into(), focused: false, shown: false, windows: vec![] },
+        Workspace { monitor: None, axis: None, name: "1".into(), label: "Code".into(), focused: true, shown: true, windows: vec![11] },
+        Workspace { monitor: None, axis: None, name: "2".into(), label: "Mail".into(), focused: false, shown: false, windows: vec![21] },
+        Workspace { monitor: None, axis: None, name: "3".into(), label: "Empty".into(), focused: false, shown: false, windows: vec![] },
     ];
     let present = |a: &App| {
         let cx = Cx::new(a, 0, &ink);

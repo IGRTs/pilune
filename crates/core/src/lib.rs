@@ -19,6 +19,8 @@ pub mod color;
 pub mod config;
 pub mod control;
 pub mod data;
+pub mod desks;
+pub mod tiling;
 pub mod lang;
 pub mod discord;
 pub mod dock;

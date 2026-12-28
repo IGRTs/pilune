@@ -122,6 +122,8 @@ pub struct AppEntry {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Workspace {
+    pub monitor: Option<MonitorId>,
+    pub axis: Option<crate::tiling::Axis>,
     pub name: String,
     pub label: String,
     pub focused: bool,
@@ -1310,3 +1312,13 @@ mod tests {
         assert!(odd.shrunk(128).0.px.iter().all(|&v| v == 9));
     }
 }
+
+/// Why Pilune's own workspaces are off although they are wanted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorkspaceRest {
+    /// GlazeWM runs and would hide the same windows.
+    Glazewm,
+    /// Windows no longer hides windows for Pilune, or the file that brings them back cannot be written.
+    Broken,
+}
+
