@@ -4,6 +4,8 @@
 
 - The scrollbar of a long card, such as Messages, no longer runs over the text.
 - Pilune now hides the Windows taskbar on secondary displays too when Windows places it at the top.
+- Bar widgets appear only once, even when the right-hand list repeats the default apps widget.
+- Widgets that switch sides no longer slide through the center pill.
 
 ## 0.1.2 (2026-12-28)
 

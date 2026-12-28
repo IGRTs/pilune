@@ -1829,9 +1829,13 @@ impl Shell {
                 };
                 let m = &mut self.monitors[i];
                 if m.bar_frames != bar {
+                    let crossing = !self.app.config.pill_apart() && crosses_pill(&m.bar_frames, &bar, w);
                     m.bar_frames.clone_from(&bar);
                     let tucked = self.app.bar_tucked(i);
-                    if std::mem::replace(&mut m.bar_tucked, tucked) != tucked {
+                    let changed = std::mem::replace(&mut m.bar_tucked, tucked) != tucked;
+                    if crossing {
+                        m.bar.set_slide(bar, 0);
+                    } else if changed {
                         m.bar.set_slide(bar, self.app.config.bar.slide);
                     } else {
                         m.bar.set(bar);
@@ -4342,6 +4346,19 @@ fn perf_sample() {
     app.sample.gpu = Some(0);
     assert!(sample_dirty(&app, old, true));
 }
+
+// Khi đổi bên, đặt ngay cả nền và hàng icon vào vị trí mới để không trượt xuyên qua pill.
+fn crosses_pill(old: &[Frame<Action>], new: &[Frame<Action>], width: f32) -> bool {
+    let middle = width * 0.5;
+    new.iter().any(|next| old.iter().any(|prev| {
+        let (r, p) = (next.rect, prev.rect);
+        next.id == prev.id && ((p.x + p.w <= middle && r.x >= middle) || (r.x + r.w <= middle && p.x >= middle))
+    }))
+}
+
+#[cfg(test)]
+#[path = "bar_overlap.rs"]
+mod bar_overlap;
 
 fn layout_bar(tucked: bool, busy: bool, cached: bool) -> bool {
     !tucked || busy || !cached
