@@ -148,6 +148,7 @@ pub struct Settings {
     pub motion_pulse_until: Option<Ms>,
     pub wheel_preview: Option<u8>,
     pub background_opacity: Option<u8>,
+    pub icon_spacing: Option<u8>,
     pub bar_size: Option<(bool, u8)>,
     pub bar_style: Option<(bool, u8)>,
     pub switch_slider: Option<(bool, u8)>,
@@ -410,6 +411,7 @@ pub enum Do {
     PreviewWheel(i32),
     StatusIcon(&'static str),
     BackgroundOpacity(u8),
+    IconSpacing(u8),
     BarSize(bool, u8),
     BarStyle(bool, u8),
     SwitchSlider(bool, u8),
@@ -548,6 +550,10 @@ impl App {
 
     pub fn background_opacity(&self) -> u8 {
         self.settings.as_ref().and_then(|s| s.background_opacity).unwrap_or(self.config.bar.background_opacity)
+    }
+
+    pub fn icon_spacing(&self) -> u8 {
+        self.settings.as_ref().and_then(|s| s.icon_spacing).unwrap_or(self.config.bar.icon_spacing)
     }
 
     pub fn bar_size(&self, height: bool) -> u8 {
@@ -943,9 +949,17 @@ impl App {
                     s.background_opacity = Some(value.min(100));
                 }
             }
+            Do::IconSpacing(value) => {
+                if let Some(s) = &mut self.settings {
+                    s.icon_spacing = Some(value.clamp(6, 18));
+                }
+            }
             Do::FinishSize => {
                 if let Some((dim, value)) = self.settings.as_mut().and_then(|s| s.switch_slider.take()) {
                     put(fx, "start", if dim { "alt_tab_dim" } else { "alt_tab_size" }, Value::Int(value.into()));
+                }
+                if let Some(value) = self.settings.as_mut().and_then(|s| s.icon_spacing.take()) {
+                    put(fx, "bar", "icon_spacing", Value::Int(value.into()));
                 }
                 if let Some(value) = self.settings.as_mut().and_then(|s| s.background_opacity.take()) {
                     put(fx, "bar", "background_opacity", Value::Int(value.into()));
@@ -2029,6 +2043,11 @@ mod tests {
         assert!(fx.contains(&Effect::EditConfig(Edit::Put("bar".into(), "height".into(), Value::Int(50)))));
         app.settings_do(0, Do::BarSize(false, 16), &mut fx);
         assert_eq!(app.bar_icon(), 16.);
+        app.settings_do(0, Do::IconSpacing(18), &mut fx);
+        assert_eq!(app.icon_spacing(), 18);
+        assert_eq!(app.config.bar.icon_spacing, 9);
+        app.settings_do(0, Do::FinishSize, &mut fx);
+        assert!(fx.contains(&Effect::EditConfig(Edit::Put("bar".into(), "icon_spacing".into(), Value::Int(18)))));
         app.settings_do(0, Do::BackgroundOpacity(0), &mut fx);
         assert_eq!(app.background_opacity(), 0);
         assert_eq!(app.config.bar.background_opacity, 100);

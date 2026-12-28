@@ -79,6 +79,7 @@ pub struct BarConfig {
     pub middle_click: BlankAction,
     pub height: u8,
     pub icon_size: u8,
+    pub icon_spacing: u8,
     pub background_opacity: u8,
     pub hidden_status: Vec<String>,
     /// Bên trái pill, từ trái sang phải. `wallpaper` luôn nằm ở góc.
@@ -187,6 +188,7 @@ impl Default for BarConfig {
             middle_click: BlankAction::None,
             height: 34,
             icon_size: 22,
+            icon_spacing: 9,
             background_opacity: 100,
             hidden_status: vec![],
             left: list(&["apps"]),
@@ -1412,6 +1414,8 @@ middle_click = \"none\"
 height = 34
 # App icon size. It shrinks when the bar is too low.
 icon_size = 22
+# Gap between app icons (6 to 18 px). Buttons stay at least 28 px wide.
+icon_spacing = 9
 # Bar background, from transparent (0) to the original material (100).
 background_opacity = 100
 # Icons hidden from the status cluster.
@@ -1757,6 +1761,7 @@ pub fn parse(text: &str) -> Result<Config, String> {
     cfg.start.alt_tab_dim = cfg.start.alt_tab_dim.clamp(0, 60);
     cfg.bar.height = cfg.bar.height.clamp(30, 50);
     cfg.bar.background_opacity = cfg.bar.background_opacity.min(100);
+    cfg.bar.icon_spacing = cfg.bar.icon_spacing.clamp(6, 18);
     cfg.bar.icon_size = cfg.bar.icon_size.clamp(16, 32);
     cfg.bar.reveal_delay = cfg.bar.reveal_delay.min(5000);
     cfg.bar.slide = cfg.bar.slide.min(300);

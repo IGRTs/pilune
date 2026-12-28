@@ -557,6 +557,7 @@ fn mark_changes(nodes: &mut [N], changes: &[pilune_core::config::page::Field], a
             }
             _ => false,
         }) || (n.key == Some(Key::of("background_opacity")) && changes.contains(&("bar", "background_opacity")))
+            || (n.key == Some(Key::of("icon_spacing")) && changes.contains(&("bar", "icon_spacing")))
             || [("bar-size", "height", "icon_size"), ("bar-style", "gap", "shadow")]
             .iter().any(|(id, a, b)| {
                 n.key == Some(Key::at(id, true)) && changes.contains(&("bar", a))
@@ -1683,6 +1684,16 @@ fn style_slider(cx: &Cx, gap: bool) -> N {
     setting(name, "", row([bar, num]).gap(6.).align(Align::Center))
 }
 
+fn spacing_slider(cx: &Cx) -> N {
+    let value = cx.app.icon_spacing();
+    let bar = track(f32::from(value - 6) / 12., cx.theme().accent)
+        .drag(0, 10., |_, f| act(Do::IconSpacing(6 + (f * 12.).round() as u8)))
+        .on(Gesture::DragEnd, act(Do::FinishSize))
+        .key(Key::of("icon_spacing"), Motion::Slide);
+    let num = row([text(format!("{value} px"), 12.5, 600).color(MUTED)]).w(Len::Px(46.)).justify(Align::End);
+    setting(t!("Khoảng cách biểu tượng", "Icon spacing"), "", row([bar, num]).gap(6.).align(Align::Center))
+}
+
 fn size_slider(cx: &Cx, height: bool, name: &str, min: u8, max: u8) -> N {
     let value = cx.app.bar_size(height);
     let fraction = f32::from(value - min) / f32::from(max - min);
@@ -2240,6 +2251,7 @@ fn bar_style(cx: &Cx, s: &Settings) -> Vec<N> {
                 ),
                 size_slider(cx, true, t!("Chiều cao thanh", "Bar height"), 30, 50),
                 size_slider(cx, false, t!("Cỡ biểu tượng ứng dụng", "App icon size"), 16, 32),
+                spacing_slider(cx),
             ],
         ),
         group(

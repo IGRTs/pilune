@@ -57,6 +57,7 @@ fn english_views_and_bilingual_search() {
             ("Chiều cao thanh", Tab::Bar, "Chiều cao thanh", "Bar height"),
             ("transparent", Tab::Bar, "Độ đục nền thanh", "Bar background opacity"),
             ("trong suốt", Tab::Bar, "Độ đục nền thanh", "Bar background opacity"),
+            ("Icon spacing", Tab::Bar, "Khoảng cách biểu tượng", "Icon spacing"),
             ("Độ đục nền thanh", Tab::Bar, "Độ đục nền thanh", "Bar background opacity"),
             ("Bar height", Tab::Bar, "Chiều cao thanh", "Bar height"),
             ("Lịch sử tác vụ", Tab::Privacy, "Ghi lịch sử tác vụ", "Record task history"),

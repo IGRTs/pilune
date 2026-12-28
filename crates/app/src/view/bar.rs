@@ -21,7 +21,6 @@ const FLOAT_H: f32 = 34.0;
 const CLUSTER_GAP: f32 = 6.0;
 /// Lề hai đầu của một cụm ở dáng Nổi.
 const PAD_X: f32 = 11.0;
-const APP_SLOT_W: f32 = 31.0;
 const TRAY_ICON_MAX: f32 = 17.0;
 /// Cụm app giữ được chừng này ô trước khi nhường chỗ cho các cụm khác cùng bên.
 const MIN_APP_SLOTS: usize = 12;
@@ -31,7 +30,7 @@ const APP_SORT_GROUP: u64 = 1;
 /// Icon ngay dưới chuột to gấp bấy nhiêu lần.
 const ZOOM: f32 = 1.65;
 /// Icon cách chuột từ ba ô trở lên thì giữ cỡ thường.
-const REACH: f32 = 3.0 * APP_SLOT_W;
+fn reach(cx: &Cx) -> f32 { 3.0 * slot_width(cx) }
 /// Khe giữa các icon to nhất hẹp lại bấy nhiêu, để cụm không phình ra tới mức chạm vào pill.
 const SQUEEZE: f32 = 6.0;
 /// Hàng đứng yên khi icon phóng to, nên icon nở xuống dưới chứ không vượt mép trên của cụm.
@@ -527,7 +526,7 @@ pub fn dock_pointer(cx: &Cx, screen_w: f32, pill_w: f32) -> Option<(f32, f32)> {
     let places = bar(&Cx { pointer: None, ..*cx }, screen_w, pill_w);
     let apps = places.iter().find(|p| p.0 == Cluster::Apps)?.1;
     // Ngược lại của `push`: mỗi phía nở nhiều nhất `most * REACH / 2`.
-    let most = dock_room(cx, screen_w, pill_w, &places, apps) / (REACH * 0.5);
+    let most = dock_room(cx, screen_w, pill_w, &places, apps) / (reach(cx) * 0.5);
     Some((x - apps.x - apps_pad(cx), 1.0 + (SQUEEZE + most * slot_width(cx)) / cx.app.bar_icon()))
 }
 
@@ -538,17 +537,18 @@ fn zoom_most(cx: &Cx) -> f32 {
 }
 
 /// Độ phóng của icon có tâm cách chuột `away`, như Dock của macOS.
-fn icon_zoom(away: f32, most: f32) -> f32 {
-    let t = away.clamp(-REACH, REACH) / REACH;
+fn icon_zoom(cx: &Cx, away: f32, most: f32) -> f32 {
+    let t = (away / reach(cx)).clamp(-1., 1.);
     1.0 + (most - 1.0) * (0.5 + 0.5 * (std::f32::consts::PI * t).cos())
 }
 
 /// Điểm cách chuột `away` thì dạt thêm ra xa bấy nhiêu. Đây là tổng phần nở thêm từ chuột tới đó, nên các ô luôn khít nhau.
 fn push(cx: &Cx, away: f32, zoom: f32) -> f32 {
     use std::f32::consts::{PI, TAU};
-    let t = away.clamp(-REACH, REACH);
+    let reach = reach(cx);
+    let t = away.clamp(-reach, reach);
     let most = (cx.app.bar_icon() * (zoom - 1.0) - SQUEEZE) / slot_width(cx);
-    most * (t * 0.5 + REACH / TAU * (PI * t / REACH).sin())
+    most * (t * 0.5 + reach / TAU * (PI * t / reach).sin())
 }
 
 fn island(cx: &Cx, content: Node<Action>, pad_x_float: f32, pad_x_notch: f32) -> Node<Action> {
@@ -576,7 +576,7 @@ fn indicator_pad(cx: &Cx) -> f32 {
 }
 
 fn slot_width(cx: &Cx) -> f32 {
-    (cx.app.bar_icon() + 9.).max(28.)
+    (cx.app.bar_icon() + f32::from(cx.app.icon_spacing())).max(28.)
 }
 
 pub(crate) fn dock_height(cx: &Cx) -> f32 {
@@ -763,7 +763,7 @@ fn cluster_apps(cx: &Cx) -> Node<Action> {
         match cx.pointer {
             Some(p) => (
                 slot_width(cx) + push(cx, x + slot_width(cx) - p, most) - push(cx, x - p, most),
-                Some(icon_zoom(x + slot_width(cx) * 0.5 - p, most)),
+                Some(icon_zoom(cx, x + slot_width(cx) * 0.5 - p, most)),
             ),
             None => (slot_width(cx), zooming.then_some(1.0)),
         }
@@ -802,7 +802,6 @@ fn cluster_apps(cx: &Cx) -> Node<Action> {
         kids.push(more);
     }
 
-    // Mỗi ô rộng 31 px (icon 22 px + 4,5 px mỗi bên), nên lề ngang bớt 4,5 px để trùng khít mép mockup.
     let pad = apps_pad(cx);
     island(cx, row(kids).align(Align::Start), pad, pad)
 }
