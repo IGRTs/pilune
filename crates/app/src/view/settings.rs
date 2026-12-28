@@ -4130,7 +4130,7 @@ fn update_row(app: &pilune_core::app::App) -> N {
         app.update.text()
     };
     let info = col([
-        ellipsis(&format!("Pilune {version} · {auto}"), 14.0, 600),
+        ellipsis(format!("Pilune {version} · {auto}"), 14.0, 600),
         ellipsis(&status, 13.0, 500),
         ellipsis(&checked, 13.0, 500).color(MUTED),
     ]).grow();

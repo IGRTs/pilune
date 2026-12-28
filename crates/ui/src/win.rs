@@ -6113,6 +6113,8 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                 self.emit(dropped.into_iter().collect());
                 Some(LRESULT(isize::from(taken)))
             }
+            // Windows also reports a repeated `SetCapture` by the window that already holds the capture.
+            WM_CAPTURECHANGED if lparam.0 == self.hwnd.0 as isize => Some(LRESULT(0)),
             WM_CAPTURECHANGED => {
                 let cancelled = self.state.try_borrow_mut().ok().and_then(|mut st| {
                     st.pan = None;
