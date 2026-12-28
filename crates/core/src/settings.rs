@@ -156,6 +156,7 @@ pub struct Settings {
     pub side_width: Option<u8>,
     pub bar_style: Option<(bool, u8)>,
     pub switch_slider: Option<(bool, u8)>,
+    pub window: Option<(f32, f32)>,
     /// Chữ đang gõ trong ô "Tìm cài đặt" ở đầu cột trái.
     pub find: String,
     /// Dòng cài đặt vừa nhảy tới từ kết quả tìm, đang sáng lên một nhịp.
@@ -449,6 +450,8 @@ pub enum Do {
     /// `Esc`: thôi gõ, thôi xem chi tiết, rồi mới đóng cửa sổ.
     Escape,
     Minimize,
+    /// Fill the screen, or go back.
+    Maximize,
     Tool(Tool, bool),
     PluginFolder,
     PluginReload,
@@ -559,6 +562,8 @@ pub enum Ask {
     Folder,
     Reload,
     Minimize,
+    /// Fill the screen, or go back.
+    Maximize,
     CopyDiagnostics,
     ExportConfig,
     ImportConfig,
@@ -776,6 +781,7 @@ impl App {
                 self.set_open(None, fx);
                 let old = self.settings.take();
                 let hello = old.as_ref().is_some_and(|s| s.hello);
+                let window = old.as_ref().and_then(|s| s.window);
                 let turn = old.as_ref().map_or(0, |s| s.turn.wrapping_add(1));
                 self.settings = Some(Settings {
                     monitor: old.as_ref().map_or(mon, |s| s.monitor),
@@ -784,6 +790,7 @@ impl App {
                     tab,
                     arrange: matches!(tab, Tab::Tiles | Tab::Widgets),
                     hello,
+                    window,
                     turn,
                     ..Settings::default()
                 });
@@ -1124,6 +1131,7 @@ impl App {
                 }
             }
             Do::Minimize => fx.push(Effect::Settings(Ask::Minimize)),
+            Do::Maximize => fx.push(Effect::Settings(Ask::Maximize)),
             Do::Typed(text) => {
                 if let Some(s) = &mut self.settings
                     && matches!(&s.editing, Some(Slot::Text(section, key)) if section == "chat" && key == "codex_model")

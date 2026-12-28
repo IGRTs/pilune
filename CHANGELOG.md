@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The Settings window can be resized and maximized, and fills the place a tiling window manager gives it.
+
 - Pinned apps in Start can be grouped into folders: drop one icon on another, or use the right-click menu or Ctrl+P.
 - Tracks longer than an hour no longer show a false LRCLIB connection error, and their lyrics can still be found.
 

@@ -190,6 +190,8 @@ enum Item {
     OverlayReady,
     GlassCheck,
     OpenSettings,
+    /// The Settings window got another size.
+    SettingsSized,
     ArtReady,
     VideoSource(u64, Option<windows::Media::Core::MediaSource>),
     VideoReady(u64, bool),
@@ -1274,6 +1276,7 @@ impl Shell {
                         }
                     }
                     Item::GlassCheck => self.app.set_windows_light(pilune_ui::win::windows_light()),
+                    Item::SettingsSized => {}
                     Item::OverlayReady | Item::ArtReady => {}
                     Item::VideoSource(id, source) => {
                         let queue = self.queue.clone();
@@ -2441,9 +2444,17 @@ impl Shell {
             return;
         };
         if self.settings.is_none() {
-            let queue = self.queue.clone();
-            match Win::window(&self.ui, pilune_core::t!("Cài đặt Pilune", "Pilune settings"), move |x| queue.push(item(x, Role::Settings, 0))) {
-                Ok(win) => self.settings = Some(win),
+            let (queue, sized) = (self.queue.clone(), self.queue.clone());
+            match Win::resizable(&self.ui, pilune_core::t!("Cài đặt Pilune", "Pilune settings"), move |x| queue.push(item(x, Role::Settings, 0))) {
+                Ok(win) => {
+                    win.raw_input(move |msg, how, _| {
+                        if msg == WM_SIZE && how != SIZE_MINIMIZED as usize {
+                            sized.push(Item::SettingsSized);
+                        }
+                        false
+                    });
+                    self.settings = Some(win);
+                }
                 Err(e) => {
                     diagnostics::record(&e);
                     return self.files.log("settings", &e.to_string());
@@ -2467,10 +2478,16 @@ impl Shell {
         let Some(i) = window_monitor(s.monitor, self.monitors.len()) else { return };
         let opening = !win.is_visible();
         let mon = if opening { i } else { self.monitor_of_hwnd(win.hwnd()).unwrap_or(i) };
+        let fitted = (!opening).then(|| view::settings::fit_window(win.client_size(), self.monitors[mon].screen.info.scale));
+        if let Some(s) = self.app.settings.as_mut().filter(|_| opening || !win.is_minimized()) {
+            s.window = fitted.map(|f| f.0);
+        }
+        let Some(s) = &self.app.settings else { return };
         let frames = vec![frames::settings(&self.cx(mon), s)];
         let size = (frames[0].rect.w, frames[0].rect.h);
         let screen = &self.monitors[mon].screen;
-        let (ox, oy, scale) = view::settings::window_placement(usable_rect(screen), screen.info.scale, size);
+        let (ox, oy, placed) = view::settings::window_placement(usable_rect(screen), screen.info.scale, size);
+        let scale = fitted.filter(|_| !win.is_minimized()).map_or(placed, |f| f.1);
         if opening {
             // Giữa màn hình đang mở. Sau đó người dùng kéo đi đâu thì nằm đó.
             win.origin(ox, oy, scale);
@@ -3505,6 +3522,11 @@ impl Shell {
                     && let Some(win) = &self.settings
                 {
                     win.minimize();
+                }
+                if what == settings::Ask::Maximize
+                    && let Some(win) = &self.settings
+                {
+                    win.toggle_maximize();
                 }
                 self.src.plugins.ask(&what);
             }
