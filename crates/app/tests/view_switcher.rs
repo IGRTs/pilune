@@ -139,3 +139,71 @@ fn low_screens_scroll_instead_of_overflowing() {
         assert!(bottom <= h as f32 / scale - 10.0, "{w}x{h} ở {scale}: tới {bottom}");
     }
 }
+
+fn scene(ink: &Ink, count: usize, w: i32, h: i32, scale: f32) -> App {
+    let mut app = app(ink);
+    app.monitors = vec![MonitorInfo { rect: Rect { x: 0, y: 0, w, h }, scale, hz: 60 }];
+    let s = app.switch.as_mut().unwrap();
+    let originals = s.windows.clone();
+    s.windows.clear();
+    for i in 0..count {
+        let src = originals[i % originals.len()];
+        let entry = app.apps.iter_mut().find(|a| a.windows.iter().any(|w| w.id == src)).unwrap();
+        let mut window = entry.windows.iter().find(|w| w.id == src).unwrap().clone();
+        window.id = 100 + i as isize;
+        if i >= originals.len() {
+            window.title = format!("{} · {}", window.title, i + 1);
+            window.minimized = false;
+        }
+        s.windows.push(window.id);
+        entry.windows.push(window);
+    }
+    app
+}
+
+#[test]
+fn readable_previews() {
+    let ink = Ink::new().unwrap();
+    for (count, min) in [(2, 360.0), (5, 320.0), (9, 290.0), (16, 240.0), (40, 195.0)] {
+        let app = scene(&ink, count, 1920, 1080, 1.0);
+        let (node, laid) = view(&ink, &app, 1892.0);
+        for (n, r) in all(&node, &laid) {
+            if matches!(n.kind, Kind::Window(_)) {
+                assert!(r.w >= min, "{count}: {r:?}");
+                assert_eq!(n.opacity, 1.0);
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "Export sample panels to PILUNE_SWITCH_IMAGES"]
+fn render_switcher() {
+    fn pictures(ink: &Ink, node: &mut Node<Action>) {
+        match &mut node.kind {
+            Kind::Row(k) | Kind::Col(k) | Kind::Stack(k) => {
+                for child in k {
+                    pictures(ink, child);
+                }
+            }
+            Kind::Window(id) => {
+                let names = ["cole", "gogh", "agapanthus", "bierstadt", "pourville", "pissarro"];
+                let name = names[*id as usize % names.len()];
+                node.kind = Kind::Pic(sample_pic(ink, &format!("{name}-small")));
+            }
+            _ => {}
+        }
+    }
+    let dir = std::path::PathBuf::from(std::env::var_os("PILUNE_SWITCH_IMAGES").unwrap());
+    std::fs::create_dir_all(&dir).unwrap();
+    let ink = Ink::new().unwrap();
+    for (w, h) in [(1920, 1080), (1366, 768)] {
+        for count in [2, 5, 9, 16, 40] {
+            let app = scene(&ink, count, w, h, 1.0);
+            let (mut node, laid) = view(&ink, &app, w as f32 - 28.0);
+            pictures(&ink, &mut node);
+            let file = dir.join(format!("{w}x{h}-{count}.png"));
+            pilune_ui::save_png(&paint(&ink, &node, &laid, 1.0), &file).unwrap();
+        }
+    }
+}
