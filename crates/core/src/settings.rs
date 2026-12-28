@@ -149,6 +149,7 @@ pub struct Settings {
     pub wheel_preview: Option<u8>,
     pub bar_size: Option<(bool, u8)>,
     pub bar_style: Option<(bool, u8)>,
+    pub switch_slider: Option<(bool, u8)>,
     /// Chữ đang gõ trong ô "Tìm cài đặt" ở đầu cột trái.
     pub find: String,
     /// Dòng cài đặt vừa nhảy tới từ kết quả tìm, đang sáng lên một nhịp.
@@ -409,6 +410,7 @@ pub enum Do {
     StatusIcon(&'static str),
     BarSize(bool, u8),
     BarStyle(bool, u8),
+    SwitchSlider(bool, u8),
     FinishSize,
     /// Chữ đang gõ trong ô "Tìm cài đặt" ở cột trái.
     Find(String),
@@ -925,7 +927,15 @@ impl App {
                     s.bar_style = Some((gap, value));
                 }
             }
+            Do::SwitchSlider(dim, value) => {
+                if let Some(s) = &mut self.settings {
+                    s.switch_slider = Some((dim, value));
+                }
+            }
             Do::FinishSize => {
+                if let Some((dim, value)) = self.settings.as_mut().and_then(|s| s.switch_slider.take()) {
+                    put(fx, "start", if dim { "alt_tab_dim" } else { "alt_tab_size" }, Value::Int(value.into()));
+                }
                 if let Some((gap, value)) = self.settings.as_mut().and_then(|s| s.bar_style.take()) {
                     put(fx, "bar", if gap { "gap" } else { "shadow" }, Value::Int(value.into()));
                 }

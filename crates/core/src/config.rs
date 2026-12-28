@@ -1065,6 +1065,16 @@ impl Config {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AltTabStyle {
+    Icons,
+    List,
+    #[default]
+    #[serde(other)]
+    Previews,
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct StartConfig {
@@ -1082,6 +1092,11 @@ pub struct StartConfig {
     pub alt_tab: bool,
     pub alt_tab_this_screen: bool,
     pub alt_tab_delay: u64,
+    pub alt_tab_style: AltTabStyle,
+    pub alt_tab_size: i64,
+    pub alt_tab_dim: i64,
+    pub alt_tab_titles: bool,
+    pub alt_tab_hints: bool,
     /// Địa chỉ tìm trên web, `{}` là từ khoá.
     pub web_search: String,
     pub search_engines: Vec<String>,
@@ -1130,6 +1145,11 @@ impl Default for StartConfig {
             alt_tab: true,
             alt_tab_this_screen: false,
             alt_tab_delay: 0,
+            alt_tab_style: AltTabStyle::Previews,
+            alt_tab_size: 100,
+            alt_tab_dim: 0,
+            alt_tab_titles: true,
+            alt_tab_hints: false,
             search_engines: vec![],
             web_search: "https://www.google.com/search?q={}".into(),
         }
@@ -1566,6 +1586,16 @@ alt_tab = true
 alt_tab_this_screen = false
 # Delay before the Alt+Tab panel shows, in milliseconds.
 alt_tab_delay = 0
+# Window switcher layout: previews, icons or list.
+alt_tab_style = \"previews\"
+# Preferred size in percent (60 to 160). Shrinks to fit the screen.
+alt_tab_size = 100
+# Dim unselected windows by this percentage (0 to 60).
+alt_tab_dim = 0
+# Show titles under previews. Otherwise only the selected title appears.
+alt_tab_titles = true
+# Show keyboard shortcuts at the bottom.
+alt_tab_hints = false
 # Each line is a prefix, a name and an HTTPS address with {}.
 search_engines = []
 # Web search address. {} is what you typed.
@@ -1719,6 +1749,8 @@ pub fn parse(text: &str) -> Result<Config, String> {
     if cfg.pill.tiles == OLD_TILES {
         cfg.pill.tiles = default_tiles();
     }
+    cfg.start.alt_tab_size = cfg.start.alt_tab_size.clamp(60, 160);
+    cfg.start.alt_tab_dim = cfg.start.alt_tab_dim.clamp(0, 60);
     cfg.bar.height = cfg.bar.height.clamp(30, 50);
     cfg.bar.icon_size = cfg.bar.icon_size.clamp(16, 32);
     cfg.bar.reveal_delay = cfg.bar.reveal_delay.min(5000);
@@ -2230,6 +2262,21 @@ mod tests {
         assert!(custom.screenshot.print_screen);
         assert_eq!(custom.screenshot.shortcut, "Ctrl+Shift+S");
         assert_eq!(custom.screenshot.folder, "D:\\Anh");
+    }
+
+    #[test]
+    fn switcher_defaults_and_limits() {
+        let c = parse("[start]\nalt_tab_delay = 100").unwrap().start;
+        assert_eq!(c.alt_tab_style, AltTabStyle::Previews);
+        assert_eq!((c.alt_tab_size, c.alt_tab_dim, c.alt_tab_titles, c.alt_tab_hints), (100, 0, true, false));
+        for (style, expected) in [("icons", AltTabStyle::Icons), ("list", AltTabStyle::List), ("unknown", AltTabStyle::Previews)] {
+            let cfg = parse(&format!("[start]\nalt_tab_style='{style}'\nalt_tab_size=999\nalt_tab_dim=-1\nalt_tab_titles=false\nalt_tab_hints=true")).unwrap();
+            let c = cfg.start;
+            assert_eq!(c.alt_tab_style, expected);
+            assert_eq!((c.alt_tab_size, c.alt_tab_dim, c.alt_tab_titles, c.alt_tab_hints), (160, 0, false, true));
+        }
+        let c = parse("[start]\nalt_tab_size=-5\nalt_tab_dim=1000").unwrap().start;
+        assert_eq!((c.alt_tab_size, c.alt_tab_dim), (60, 60));
     }
 
     #[test]
