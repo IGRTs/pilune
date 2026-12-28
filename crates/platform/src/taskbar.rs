@@ -587,10 +587,10 @@ fn foreign_bar(h: HWND, bars: &[HWND], own: &[HWND], is_taskbar: impl Fn(HWND) -
     (!h.0.is_null() && !bars.contains(&h) && !own.contains(&h) && !is_taskbar(h)).then_some(h)
 }
 
-fn foreign_autohide_top(monitor: RECT, bars: &[HWND], own: &[HWND]) -> Option<HWND> {
+fn foreign_autohide(monitor: RECT, below: bool, bars: &[HWND], own: &[HWND]) -> Option<HWND> {
     let mut d = APPBARDATA {
         rc: monitor,
-        uEdge: ABE_TOP,
+        uEdge: if below { ABE_BOTTOM } else { ABE_TOP },
         ..Default::default()
     };
     let h = shell(ABM_GETAUTOHIDEBAREX, &mut d);
@@ -765,13 +765,18 @@ fn detect_conflict(ms: &[MONITORINFO], bars: &[HWND], targets: &[(RECT, i32)]) -
         // SAFETY: Chỉ đọc khung của taskbar đã xác minh, bỏ qua cửa sổ vừa đóng.
         unsafe { GetWindowRect(h, &mut r) }.ok().map(|_| r)
     }).collect();
-    for m in ms {
-        if !targets.iter().any(|&(r, height)| r == m.rcMonitor && height > 0) {
-            continue;
-        }
-        let auto_hwnd = foreign_autohide_top(m.rcMonitor, bars, &[]);
-        if occupied(m.rcMonitor, m.rcWork, auto_hwnd.is_some(), &trays) {
-            let app = find_occupying_app(m.rcMonitor, m.rcWork, false, auto_hwnd, &[]);
+    for &(monitor, height) in targets {
+        let Some(m) = ms.iter().find(|m| m.rcMonitor == monitor) else { continue };
+        let below = height < 0;
+        let auto_hwnd = foreign_autohide(monitor, below, bars, &[]);
+        let busy = if below {
+            let flipped: Vec<_> = trays.iter().map(|&r| flip(r, monitor)).collect();
+            occupied(monitor, flip(m.rcWork, monitor), auto_hwnd.is_some(), &flipped)
+        } else {
+            occupied(monitor, m.rcWork, auto_hwnd.is_some(), &trays)
+        };
+        if busy {
+            let app = find_occupying_app(monitor, m.rcWork, below, auto_hwnd, &[]);
             return Some(busy_reason(app.as_deref()));
         }
     }
@@ -1445,8 +1450,7 @@ fn reason_for_monitor(monitor: RECT, height: i32, own: &[HWND]) -> String {
         RECT { top: monitor.top + 48, bottom: monitor.bottom - 48, ..monitor },
         |m| m.rcWork,
     );
-    // Ở mép dưới thì thanh tự ẩn luôn là taskbar của Windows.
-    let auto_hwnd = if below { None } else { foreign_autohide_top(monitor, &tb, own) };
+    let auto_hwnd = foreign_autohide(monitor, below, &tb, own);
     let app = find_occupying_app(monitor, work, below, auto_hwnd, own);
     busy_reason(app.as_deref())
 }
@@ -1525,9 +1529,7 @@ fn apply_screen_update(
                 continue;
             }
             Some(mut b) => {
-                let done = b.resize(h_px);
-                bars.push(b);
-                done
+                b.resize(h_px).map(|()| bars.push(b))
             }
             None => {
                 if let (Ok(ms), Ok(tb)) = (monitors(), taskbars())
@@ -1931,8 +1933,7 @@ fn run_hidden_thread(
                     continue;
                 };
                 let below = bar.height < 0;
-                // Ở mép dưới thì thanh tự ẩn luôn là taskbar của Windows.
-                let auto_hwnd = if below { None } else { foreign_autohide_top(m.rcMonitor, &cur_tb, &own) };
+                let auto_hwnd = foreign_autohide(m.rcMonitor, below, &cur_tb, &own);
                 if auto_hwnd.is_some() || bar.pushed(m.rcWork) {
                     any_conflict = true;
                     let app = find_occupying_app(m.rcMonitor, m.rcWork, below, auto_hwnd, &own);
@@ -2545,6 +2546,34 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "shows real Explorer trays; run only on an isolated desktop with Pilune stopped"]
+    fn live_rehide_repeated_shows_and_check_the_two_pixel_edge() {
+        use windows::Win32::{Foundation::POINT, UI::WindowsAndMessaging::WindowFromPoint};
+        let screens = screens::screens().unwrap();
+        let _hidden = Hidden::start(&screens, &[], Arc::new(|_| {})).unwrap();
+        for _ in 0..3 {
+            for h in taskbars().unwrap() {
+                if taskbar(h) {
+                    // SAFETY: Explicit live test using a verified Explorer tray.
+                    unsafe { let _ = ShowWindow(h, SW_SHOWNA); }
+                }
+            }
+            assert!(wait_explorer(|| {
+                let bars = taskbars().unwrap();
+                primary(&bars) && bars.into_iter().all(|h| !visible(h))
+            }, Duration::from_secs(2)));
+            for s in &screens {
+                let r = screens::rect_to_win(s.info.rect);
+                for y in [r.top, r.top + 1, r.bottom - 2, r.bottom - 1] {
+                    let point = POINT { x: (r.left + r.right) / 2, y };
+                    // SAFETY: Hit testing does not move the pointer or activate a window.
+                    assert!(!taskbar(unsafe { WindowFromPoint(point) }));
+                }
+            }
+        }
+    }
+
+    #[test]
     #[ignore = "requires Windows taskbars at the top on all displays and Pilune stopped"]
     fn hide_and_restore_real_top_taskbars() {
         screens::ensure_dpi_aware();
@@ -2564,6 +2593,15 @@ mod tests {
         assert!(!auto() && taskbars().unwrap().into_iter().all(visible));
         let after = monitors().unwrap();
         assert!(before.iter().all(|m| after.iter().any(|a| a.rcMonitor == m.rcMonitor && a.rcWork == m.rcWork)));
+    }
+
+    #[test]
+    fn bottom_conflict_ignores_only_the_explorer_strip() {
+        let tray = flip(strip(LEFT, -48), LEFT);
+        let work = |gap| flip(RECT { bottom: LEFT.bottom - gap, ..LEFT }, LEFT);
+        assert!(!occupied(LEFT, work(48), false, &[tray]));
+        assert!(occupied(LEFT, work(80), false, &[tray]));
+        assert!(occupied(LEFT, work(0), true, &[]));
     }
 
     #[test]
