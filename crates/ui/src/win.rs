@@ -7323,6 +7323,7 @@ mod tests {
             fill: Fill::Color(BLACK),
             shadow: Shadow::None,
             opacity: 1.0,
+            background_opacity: 1.0,
             from: None,
             into: None,
             content: Node::new(Kind::Space)
@@ -7364,6 +7365,7 @@ mod tests {
                 fill: Fill::Color(BLACK),
                 shadow: Shadow::None,
                 opacity: 1.0,
+                background_opacity: 1.0,
                 from: None,
                 into: None,
                 content: Node::new(Kind::Space)

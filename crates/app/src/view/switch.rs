@@ -6,7 +6,7 @@ use pilune_core::data::{AppEntry, AppWindow, WindowId};
 use pilune_core::msg::Action;
 use pilune_core::switch::Switch;
 use pilune_core::config::{AltTabStyle, AltTabStyle::*, StartConfig};
-use pilune_ui::node::{Align, Fill, Gesture, Key, Kind, Len, Motion, Node, Shape, col, icon, pic, row, shape, stack, text};
+use pilune_ui::node::{Align, Fill, Gesture, Key, Kind, Len, Motion, Node, Shape, col, icon, row, shape, stack, text};
 
 use super::{Cx, ellipsis};
 
@@ -154,10 +154,7 @@ pub fn switch(cx: &Cx, max_w: f32) -> N {
         if show_title && i == s.picked {
             title.clone_from(&name);
         }
-        let image = |size| match &app.icon {
-            Some(p) => pic(p, size, size),
-            None => icon("f-desktop", size),
-        };
+        let image = |size| cx.app_pic(app, size).unwrap_or_else(|| icon("f-desktop", size));
         let cell = options.cell(&grid, &name, image, |w, h| shot(cx, app, window, w, h, 1.0), window.minimized);
         let enter = Action::SwitchHover(Some(id));
         let leave = Action::SwitchHover(None);
@@ -221,10 +218,7 @@ fn cell_key(id: WindowId) -> Key {
 
 /// Hình đang chạy của một cửa sổ. Cửa sổ thu nhỏ hoặc không cho lấy ảnh thì hiện icon của app.
 pub(super) fn shot(cx: &Cx, app: &AppEntry, window: &AppWindow, w: f32, h: f32, dim: f32) -> Node<Action> {
-    let image = match &app.icon {
-        Some(p) => pic(p, 58.0, 58.0),
-        None => Node::new(Kind::Space).size(58.0, 58.0),
-    };
+    let image = cx.app_pic(app, 58.0).unwrap_or_else(|| Node::new(Kind::Space).size(58.0, 58.0));
     let back = Node::new(Kind::Space).size(w, h).bg(cx.theme().surface.shot).radius(12.0);
     let icon = row([image]).center().size(w, h);
     // Cửa sổ thu nhỏ thì Windows không còn hình để cho xem.

@@ -11,6 +11,13 @@
 - Drag apps between More apps and the bar, and reorder icons with a quick drop.
 - Shortcuts in elevated apps respond to quick second presses and no longer repeat or type into a panel when held. If you use the administrator helper, turn it off and on once to update it.
 - Turning off or uninstalling the administrator helper keeps its shared file for other users.
+- The digits of the PC cluster no longer overlap when a value crosses 10%.
+- The PC cluster can show how busy the disk is, next to CPU, GPU and RAM.
+- Colors and the wallpaper button follow Wallpaper Engine when it draws your desktop.
+- Downloads and moving files to another drive work again in builds made with Rust 1.96.
+- Press and hold a notification, or choose Select, to pick several and mark them read or delete them. It works on the Notifications page and in the Messages card, which also got Read all.
+- The Messages widget counts unread messages only.
+- App icons are sharp at 125% scaling, on high-DPI displays and in Alt+Tab.
 
 ## 0.1.3 (2026-12-28)
 

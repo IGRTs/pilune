@@ -402,6 +402,7 @@ pub struct App {
     pub bar_up: Option<MonitorId>,
     /// Icon riêng đã nạp theo mã app.
     pub custom_icons: HashMap<String, Pic>,
+    pub large_icons: HashMap<String, Pic>,
     /// Các cửa sổ đang treo của app mở menu chuột phải.
     pub menu_hung: Vec<WindowId>,
     /// App đang mở menu không được phép buộc tắt (như `explorer.exe` hoặc nằm trong thư mục Windows).
@@ -585,6 +586,7 @@ impl App {
             tucked: false,
             bar_up: None,
             custom_icons: HashMap::new(),
+            large_icons: HashMap::new(),
             menu_hung: Vec::new(),
             menu_no_kill: false,
             app_kill_confirm: None,
@@ -2016,6 +2018,7 @@ impl App {
             Event::ReducedMotion(on) => {
                 self.reduced_motion = on;
             }
+            Event::LargeIcons(icons) => self.large_icons = icons,
             Event::FrontIcons(icons) => {
                 if icons != self.state.front_icons {
                     self.state.front_icons = icons;
@@ -4617,6 +4620,15 @@ impl App {
         )
     }
 
+    /// The icon to draw `px` real pixels wide. The normal one has artwork made for small sizes.
+    pub fn icon_at<'a>(&'a self, entry: &'a AppEntry, px: f32) -> Option<&'a Pic> {
+        let normal = entry.icon.as_ref();
+        if normal.is_some_and(|p| p.0.w.max(p.0.h) as f32 >= px) || self.custom_icons.contains_key(&entry.id) {
+            return normal;
+        }
+        self.large_icons.get(&entry.id).or(normal)
+    }
+
     pub fn is_unread(&self, notice: &Notice) -> bool {
         if self.saved.notices_read_ids.contains(&notice.id) {
             return false;
@@ -6628,6 +6640,22 @@ mod tests {
         let fx = app.on(8_100, Msg::Do(0, Action::AppKill(r"c:\windows\explorer.exe".into())));
         assert!(fx.is_empty());
         assert_eq!(app.app_kill_confirm, None);
+    }
+
+    #[test]
+    fn large_places_use_the_large_icon_unless_the_user_picked_one() {
+        let mut app = mk_app();
+        let pic = |side: u32| Pic(std::sync::Arc::new(Bitmap { w: side, h: side, px: vec![255; (side * side * 4) as usize] }));
+        let (normal, large, own) = (pic(48), pic(96), pic(48));
+        let mut entry = mk_entry("vscode", vec![mk_win(10, false)]);
+        entry.icon = Some(normal.clone());
+        app.on(0, Msg::Event(Event::Apps(vec![entry])));
+        assert_eq!(app.icon_at(&app.apps[0], 116.0), Some(&normal));
+        app.on(1, Msg::Event(Event::LargeIcons(HashMap::from([("vscode".into(), large.clone())]))));
+        assert_eq!(app.icon_at(&app.apps[0], 48.0), Some(&normal));
+        assert_eq!(app.icon_at(&app.apps[0], 58.0), Some(&large));
+        app.on(2, Msg::Event(Event::AppIconPicked("vscode".into(), "deadbeef.png".into(), own.clone())));
+        assert_eq!(app.icon_at(&app.apps[0], 58.0), Some(&own));
     }
 
     #[test]

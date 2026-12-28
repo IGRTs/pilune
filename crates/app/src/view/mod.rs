@@ -103,6 +103,12 @@ impl<'a> Cx<'a> {
         self.app.config.pill_apart()
     }
 
+    /// The app's icon at `size`, drawn from the source that stays sharp on this display.
+    pub fn app_pic(&self, entry: &pilune_core::data::AppEntry, size: f32) -> Option<Node<Action>> {
+        let scale = self.app.monitors.get(self.monitor).map_or(1.0, |m| m.scale);
+        self.app.icon_at(entry, size * scale).map(|p| pic(p, size, size))
+    }
+
     pub fn screen_w(&self) -> f32 {
         self.app.monitors.get(self.monitor).map_or(1920.0, |m| m.rect.w as f32 / m.scale)
     }

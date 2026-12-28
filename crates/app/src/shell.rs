@@ -972,6 +972,7 @@ fn kind(item: &Item) -> &'static str {
             Event::Media(_) => "music",
             Event::Tray(_) => "tray",
             Event::Apps(_) => "apps",
+            Event::LargeIcons(_) => "large_icons",
             _ => "event",
         },
         Item::Msg(Msg::Do(..)) => "action",

@@ -1,5 +1,6 @@
 //! Ba loại tin: nguồn báo [`Event`], người dùng tạo [`Action`], logic trả về [`Effect`].
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::artwork::ArtKey;
@@ -42,6 +43,8 @@ pub enum Event {
     /// Danh sách đầy đủ, theo thứ tự mở. Đã gộp cửa sổ theo app.
     Apps(Vec<AppEntry>),
     FrontIcons(Vec<Option<Pic>>),
+    /// Sharper app icons by app id, for places larger than the normal icon.
+    LargeIcons(HashMap<String, Pic>),
     /// Trạng thái treo và quyền buộc tắt cho menu chuột phải của một app.
     AppMenuStatus { app_id: String, hung: Vec<WindowId>, can_kill: bool },
     /// Các icon riêng đã đọc từ `%LOCALAPPDATA%\Pilune\icon\`.

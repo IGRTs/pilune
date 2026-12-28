@@ -858,10 +858,8 @@ fn app_slot(cx: &Cx, entry: &AppEntry, window: Option<&pilune_core::data::AppWin
         .as_ref()
         .is_some_and(|s| s.monitor == cx.monitor && s.merge_target.as_deref() == Some(entry.id.as_str()));
 
-    let pic_node = match &entry.icon {
-        Some(p) => pic(p, cx.app.bar_icon(), cx.app.bar_icon()),
-        None => Node::new(Kind::Space).size(cx.app.bar_icon(), cx.app.bar_icon()),
-    };
+    let icon_size = cx.app.bar_icon();
+    let pic_node = cx.app_pic(entry, icon_size).unwrap_or_else(|| Node::new(Kind::Space).size(icon_size, icon_size));
     let mut image = row([pic_node]).size(slot_width(cx), h).center();
     if carried {
         image = image.opacity(0.3);
