@@ -17,6 +17,7 @@
 - Downloads and moving files to another drive work again in builds made with Rust 1.96.
 - Press and hold a notification, or choose Select, to pick several and mark them read or delete them. It works on the Notifications page and in the Messages card, which also got Read all.
 - The Messages widget counts unread messages only.
+- Startup apps whose shortcut or Store package cannot be read are no longer called missing.
 - App icons are sharp at 125% scaling, on high-DPI displays and in Alt+Tab.
 
 ## 0.1.3 (2026-12-28)
