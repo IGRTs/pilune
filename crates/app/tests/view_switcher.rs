@@ -200,7 +200,8 @@ fn render_switcher() {
     for (w, h) in [(1920, 1080), (1366, 768)] {
         for count in [2, 5, 9, 16, 40] {
             let app = scene(&ink, count, w, h, 1.0);
-            let (mut node, laid) = view(&ink, &app, w as f32 - 28.0);
+            let margin = pilune_ui::Shadow::Large.margin();
+            let (mut node, laid) = view(&ink, &app, w as f32 - margin[0] - margin[2]);
             pictures(&ink, &mut node);
             let file = dir.join(format!("{w}x{h}-{count}.png"));
             pilune_ui::save_png(&paint(&ink, &node, &laid, 1.0), &file).unwrap();
