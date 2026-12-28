@@ -2,21 +2,19 @@
 
 ## Unreleased
 
-- The digits of the PC cluster no longer overlap when a value crosses 10%.
+- Pilune now hides the Windows taskbar on displays with a Pilune bar even when another app holds the screen edge, and retries after a slow login or update.
+- Overview now offers to hide the Windows taskbar when it is visible.
+- Alt+Tab has three styles, previews, icons or a list, with size, dimming, titles and key hints in Settings > Shortcuts.
+- Alt+Tab previews adapt to the screen, unselected windows stay clear, and each window has one title line.
+- Adjust the bar background opacity for every material, down to a fully transparent bar.
+- Set app icon spacing from 6 to 18 px in Settings > Bar.
+- Drag apps between More apps and the bar, and reorder icons with a quick drop.
+- Shortcuts in elevated apps respond to quick second presses and no longer repeat or type into a panel when held. If you use the administrator helper, turn it off and on once to update it.
+- Turning off or uninstalling the administrator helper keeps its shared file for other users.
 
 ## 0.1.3 (2026-12-28)
 
 - The scrollbar of a long card, such as Messages, no longer runs over the text.
-- Shortcuts in elevated apps respond to quick second presses and no longer repeat or type into a panel when held.
-- Turning off or uninstalling the administrator helper keeps its shared file for other users.
-- Overview now offers to hide the Windows taskbar when it is visible.
-- Pilune retries hiding the Windows taskbar after a slow login or update.
-- Pilune now hides the Windows taskbar on displays with a Pilune bar even when another app holds the screen edge.
-- Alt+Tab now adapts preview sizes to the screen, keeps unselected windows bright and shows one title line per window.
-- Choose previews, icons or a list for Alt+Tab and adjust size, dimming, titles and keyboard hints in Shortcuts.
-- Drag apps between More apps and the bar, and reorder icons with a quick drop.
-- Set app icon spacing from 6 to 18 px in Settings > Bar.
-- Adjust the bar background opacity for every material, including a fully transparent bar.
 - Clicks in empty space around the bar and pill now reach the app underneath, including after the bar hides.
 - New notifications expand the pill to two lines and leave an unread dot until you view them.
 - Browser music now retries late artwork and uses a music note instead of a browser logo or the previous song’s cover.
