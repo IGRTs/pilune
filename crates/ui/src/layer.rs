@@ -1872,6 +1872,32 @@ impl LayerSet {
         self.layers.contains_key(&key)
     }
 
+    /// Sample the same springs and pixel-rounded scroll offset used by Composition.
+    pub(crate) fn scrolled_rect(&self, key: Key, frame: RectF, now: Instant) -> Option<RectF> {
+        let card = self.layers.get(&key)?;
+        let view = self.layers.get(&card.parent_key?)?;
+        let (origin, _) = view.pos_track.current(now);
+        let (at, _) = card.pos_track.current(now);
+        Some(RectF {
+            x: frame.x + (origin.x + at.x) / self.scale,
+            y: frame.y + (origin.y + view.scroll_px + at.y) / self.scale,
+            w: card.size_px.0 / self.scale,
+            h: card.size_px.1 / self.scale,
+        })
+    }
+
+    // Existing layers retain their stacking order even when the layout order changes.
+    pub(crate) fn above(&self, key: Key, other: Key) -> bool {
+        let a = &self.layers[&key];
+        let b = &self.layers[&other];
+        let Ok(children) = self.parent_container(a.parent_key).Children() else { return false };
+        for child in children {
+            if a.holder.cast::<Visual>().is_ok_and(|v| v == child) { return false; }
+            if b.holder.cast::<Visual>().is_ok_and(|v| v == child) { return true; }
+        }
+        false
+    }
+
     #[cfg(test)]
     pub(crate) fn layer_velocity(&self, key: Key, now: Instant) -> Option<Vector2> {
         self.layers.get(&key).map(|l| l.pos_track.current(now).1)

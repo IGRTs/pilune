@@ -1093,13 +1093,46 @@ fn build_shadow_mask(
     })
 }
 
+// Hit testing already clamps each viewport. Use the same offset for painting,
+// virtualized layers and subsequent wheel events when a list gets shorter.
+fn clamp_scrolls<A>(hit: &hit::HitTree<A>, scrolls: &mut HashMap<Key, f32>) {
+    if scrolls.is_empty() { return; }
+    for t in &hit.targets {
+        if let Some(y) = t.scroll_key.and_then(|key| scrolls.get_mut(&key)) {
+            *y = y.clamp(0., t.scroll_max);
+        }
+    }
+}
+
 impl<A: Clone + PartialEq> FrameVisual<A> {
+    // A scrollable list can reflow while its cards are still sliding. Sample once per
+    // press, including in gaps where there is no target in the destination layout.
+    fn press_target(&self, x: f32, y: f32, now: Instant) -> Option<hit::Target<A>> {
+        let target = hit::at(&self.hit, x, y);
+        let card = |t: &hit::Target<A>| {
+            t.clip.is_some() && t.key.is_some() && t.sort.as_ref().is_some_and(|s| s.make.is_some())
+        };
+        if target.is_some_and(|t| !card(t)) {
+            return target.cloned();
+        }
+        let mut best = None;
+        for t in self.hit.targets.iter().filter(|t| card(t)) {
+            let key = t.key?;
+            if !hit::rect_contains(t.clip?, x, y) { continue; }
+            let Some(rect) = self.view.scrolled_rect(key, self.frame.rect, now) else { continue };
+            if hit::rect_contains(rect, x, y) && best.is_none_or(|(prev, _, _)| self.view.above(key, prev)) {
+                best = Some((key, t, rect));
+            }
+        }
+        best.map(|(_, t, rect)| hit::Target { rect, ..t.clone() })
+    }
+
     fn new(
         ui: &Ui,
         parent: &ContainerVisual,
         frame: Frame<A>,
         scale: f32,
-        scrolls: &HashMap<Key, f32>,
+        scrolls: &mut HashMap<Key, f32>,
     ) -> windows::core::Result<Self> {
         let comp = ui.compositor();
         let now = Instant::now();
@@ -1114,6 +1147,7 @@ impl<A: Clone + PartialEq> FrameVisual<A> {
             scrolls,
         );
 
+        clamp_scrolls(&hit, scrolls);
         let start_rect = if !reduced {
             frame.from.unwrap_or(frame.rect)
         } else {
@@ -1325,7 +1359,7 @@ impl<A: Clone + PartialEq> FrameVisual<A> {
         scale: f32,
         scale_changed: bool,
         revived: bool,
-        scrolls: &HashMap<Key, f32>,
+        scrolls: &mut HashMap<Key, f32>,
     ) -> windows::core::Result<bool> {
         let comp = ui.compositor();
         let now = Instant::now();
@@ -1341,6 +1375,7 @@ impl<A: Clone + PartialEq> FrameVisual<A> {
         let new_laid = layout(ui.ink(), &next.content, next.rect.w, next.rect.h);
         let new_hit =
             hit::build_with_root(next.id, &next.content, &new_laid, (next.rect.x, next.rect.y), scrolls);
+        clamp_scrolls(&new_hit, scrolls);
 
         // Khung đang bị kéo thì đứng nguyên dưới chuột, chỉ cỡ và nội dung đổi theo.
         let at = self.held.map_or((next.rect.x, next.rect.y), |h| (h.x, h.y));
@@ -2073,8 +2108,8 @@ struct Want {
     y1: f32,
     view_h: f32,
     max: f32,
-    /// Trong nút có ảnh cửa sổ. Ảnh không trượt theo lò xo được nên cả nút phải nhảy tới nơi.
-    live: bool,
+    /// Keep window thumbnails and draggable items in sync with the hit tree.
+    instant: bool,
 }
 
 impl Want {
@@ -2110,7 +2145,7 @@ fn find_scrolls<A>(n: &Node<A>, l: &Laid, out: &mut Vec<(Key, Option<Want>)>) {
                 y1: at.y + at.h - top,
                 view_h,
                 max: (bottom - top - view_h).max(0.0),
-                live: has_window(n),
+                instant: needs_instant_reveal(n),
             })
         });
         out.push((key, want));
@@ -2122,10 +2157,12 @@ fn find_scrolls<A>(n: &Node<A>, l: &Laid, out: &mut Vec<(Key, Option<Want>)>) {
     }
 }
 
-fn has_window<A>(n: &Node<A>) -> bool {
+fn needs_instant_reveal<A>(n: &Node<A>) -> bool {
+    // Scroll animations have no position tracker for a press during reveal.
+    if n.sort.is_some() { return true; }
     match &n.kind {
         Kind::Window(_) => true,
-        Kind::Row(kids) | Kind::Col(kids) | Kind::Stack(kids) => kids.iter().any(has_window),
+        Kind::Row(kids) | Kind::Col(kids) | Kind::Stack(kids) => kids.iter().any(needs_instant_reveal),
         _ => false,
     }
 }
@@ -2935,6 +2972,7 @@ struct SortPress<A> {
     nest: bool,
     away: f32,
     down: (f32, f32),
+    grab: (f32, f32),
     /// Các khung đi theo chuột và chỗ của chúng lúc bắt đầu kéo. Trống là dùng bóng.
     held: Vec<(Key, RectF)>,
     /// Bước báo gần nhất. `None` là chưa kéo đủ xa.
@@ -3798,19 +3836,18 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
         // 3. Tạo mới, khôi phục khung cùng `id` đang đóng dở (giữ đà), hoặc cập nhật khung hiện có.
         let mut next_frames = Vec::with_capacity(frames.len());
         let mut added = Vec::new();
-        let scrolls_snapshot = st.scrolls.clone();
         for f in frames {
             let id = f.id;
             if let Some(mut fv) = existing.remove(&id) {
-                discarded |= updated(fv.update(&self.ui, f, scale, force_scale_refresh, false, &scrolls_snapshot));
+                discarded |= updated(fv.update(&self.ui, f, scale, force_scale_refresh, false, &mut st.scrolls));
                 next_frames.push(fv);
             } else if let Some(pos) = st.exiting_frames.iter().position(|ef| ef.id == id) {
                 let mut fv = st.exiting_frames.remove(pos);
                 fv.exiting_until = None;
-                discarded |= updated(fv.update(&self.ui, f, scale, force_scale_refresh, true, &scrolls_snapshot));
+                discarded |= updated(fv.update(&self.ui, f, scale, force_scale_refresh, true, &mut st.scrolls));
                 next_frames.push(fv);
             } else if let Ok(fv) =
-                FrameVisual::new(&self.ui, &self.host_root, f, scale, &scrolls_snapshot)
+                FrameVisual::new(&self.ui, &self.host_root, f, scale, &mut st.scrolls)
             {
                 added.push(next_frames.len());
                 next_frames.push(fv);
@@ -3911,7 +3948,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                     w.scroll_from(cur)
                 };
                 if (next - cur).abs() > 0.1 {
-                    self.scroll(st, i, key, next, !w.live && !w.follow_end);
+                    self.scroll(st, i, key, next, !w.instant && !w.follow_end);
                 }
             }
         }
@@ -4997,7 +5034,8 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                 return out;
             }
 
-            let found = self.find_target_at(&st, lx, ly).map(|(f, t)| (f, t.clone()));
+            let found = self.find_frame_at(&st, lx, ly)
+                .and_then(|f| f.press_target(lx, ly, Instant::now()).map(|t| (f.id, t)));
             st.pan = self.find_frame_at(&st, lx, ly)
                 .and_then(|f| hit::at_wheel(&f.hit, lx, ly))
                 .and_then(|t| paging::Pan::new(t.wheel.as_ref()?, lx, ly));
@@ -5071,7 +5109,8 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                 let own = target.drag.is_some() || target.carry.is_some();
                 let sort = st.frames.iter().find(|f| f.id == fid).filter(|_| !own).and_then(|f| {
                     let movable = |t: &hit::Target<A>| t.sort.as_ref().is_some_and(|s| s.make.is_some());
-                    let s = hit::holding(&f.hit, lx, ly, movable)?.sort.as_ref()?;
+                    let item = if movable(&target) { &target } else { hit::holding(&f.hit, lx, ly, movable)? };
+                    let s = item.sort.as_ref()?;
                     Some(SortPress {
                         id: s.id,
                         group: s.group,
@@ -5079,6 +5118,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                         nest: s.nest,
                         away: if s.away > 0.0 { s.away } else { SORT_AWAY },
                         down: (lx, ly),
+                        grab: (lx - item.rect.x, ly - item.rect.y),
                         held: vec![],
                         last: None,
                     })
@@ -5126,7 +5166,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
         let comp = self.ui.compositor();
         let press = st.active_press.as_mut()?;
         let sort = press.sort.as_mut()?;
-        let (id, group, make, down) = (sort.id, sort.group, sort.make, sort.down);
+        let (id, group, make, down, grab) = (sort.id, sort.group, sort.make, sort.down, sort.grab);
         let mut out = vec![];
         if sort.last.is_none() {
             if (lx - down.0).hypot(ly - down.1) < CARRY_THRESHOLD_PX {
@@ -5157,12 +5197,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
             }
             if held.is_empty() {
                 let f = st.frames.iter().find(|f| f.id == pressed)?;
-                let at = hit::holding(&f.hit, down.0, down.1, |t| {
-                    t.sort.as_ref().is_some_and(|s| s.id == id && s.group == group)
-                })?
-                .rect;
                 let (node, laid, color) = find_sort(&f.frame.content, &f.laid, id, group, INK)?;
-                let grab = (down.0 - at.x, down.1 - at.y);
                 st.ghost = GhostOverlay::show(&self.ui, &self.host_root, node, laid, color, grab, (lx, ly), scale).ok();
             }
             st.active_press.as_mut()?.sort.as_mut()?.held = held;
@@ -7105,6 +7140,90 @@ mod tests {
         Click(u64),
         Sort(u64, Sorted),
         Menu(u64),
+    }
+
+    fn tile_list_test(run: impl FnOnce(&Win<Row>, Key, &RefCell<Vec<Input<Row>>>)) {
+        use windows::Win32::System::StationsAndDesktops::{CreateDesktopW, SetThreadDesktop};
+        // SAFETY: Only the test thread uses this desktop. Never switch the input desktop.
+        unsafe {
+            let name = HSTRING::from(format!("PiluneTileList{:?}", std::thread::current().id()));
+            let desk = CreateDesktopW(&name, None, None, Default::default(), 0x1ff, None).unwrap();
+            SetThreadDesktop(desk).unwrap();
+        }
+        let ui = Ui::new().unwrap();
+        let events = Rc::new(RefCell::new(vec![]));
+        let received = events.clone();
+        let win = Win::new(&ui, false, move |event| received.borrow_mut().push(event)).unwrap();
+        win.origin(0, 0, 1.0);
+        run(&win, Key::of("tile-list"), &events);
+    }
+
+    fn tile_list(key: Key, ids: &[u64]) -> Frame<Row> {
+        let items = ids.iter().map(|&id| {
+            Node::new(Kind::Space).size(120., 40.).bg(OK)
+                .sort_in(2, id, Some(Row::Sort)).key(Key::at("tile", id), Motion::Slide)
+        }).collect::<Vec<_>>();
+        at_origin(col(items).size(120., 80.).scroll().key(key, Motion::Slide), 120., 80.)
+    }
+
+    #[test]
+    fn tile_list_shrinking_at_bottom_keeps_paint_and_press_aligned() {
+        tile_list_test(|win, key, _| {
+            win.set(vec![tile_list(key, &[1, 2, 3, 4])]);
+            win.inner.handle_wheel(30, 20, -240);
+            assert_eq!(win.inner.state.borrow().scrolls[&key], 80.);
+            win.set(vec![tile_list(key, &[1, 2, 3])]);
+            let st = win.inner.state.borrow();
+            let hit = hit::at(&st.frames[0].hit, 30., 20.).unwrap();
+            assert_eq!(hit.sort.as_ref().unwrap().id, 2);
+            assert_eq!(st.scrolls[&key], 40., "paint must start at tile 2 too");
+        });
+    }
+
+    #[test]
+    fn tile_list_press_follows_visible_reorder() {
+        tile_list_test(|win, key, _| {
+            win.set(vec![tile_list(key, &[1, 2])]);
+            win.set(vec![tile_list(key, &[2, 1])]);
+            win.inner.handle_lbutton_down(30, 20);
+            let st = win.inner.state.borrow();
+            assert_eq!(st.active_press.as_ref().unwrap().sort.as_ref().unwrap().id, 1);
+        });
+    }
+
+    #[test]
+    fn tile_list_reorder_between_press_and_threshold_keeps_start() {
+        tile_list_test(|win, key, _| {
+            win.set(vec![tile_list(key, &[1, 2])]);
+            win.inner.handle_lbutton_down(30, 20);
+            win.set(vec![tile_list(key, &[2, 1])]);
+            let events = win.inner.handle_mouse_move(40, 20);
+            assert_eq!(events.first(), Some(&Input::Do(Row::Sort(1, Sorted::Start))));
+        });
+    }
+
+    #[test]
+    fn tile_list_edges_drop_escape_and_lost_capture() {
+        tile_list_test(|win, key, events| {
+            win.set(vec![tile_list(key, &[1, 2, 3, 4])]);
+            win.inner.handle_wheel(30, 20, -240);
+            let event = |step| Input::Do(Row::Sort(3, step));
+            for end in 0..3 {
+                win.inner.handle_lbutton_down(1, 1);
+                assert_eq!(win.inner.handle_mouse_move(200, 20), [event(Sorted::Start), event(Sorted::Away)]);
+                assert_eq!(win.inner.handle_mouse_move(119, 79), [event(Sorted::Near(4, true))]);
+                match end {
+                    0 => assert_eq!(win.inner.handle_lbutton_up(119, 79), [event(Sorted::Drop)]),
+                    1 => assert_eq!(win.inner.handle_key_down_inner(VK_ESCAPE.0, false, false), [event(Sorted::Cancel)]),
+                    _ => {
+                        // SAFETY: Send only to our test window on the hidden desktop.
+                        unsafe { SendMessageW(win.hwnd(), WM_CAPTURECHANGED, None, None); }
+                        assert!(events.borrow().contains(&event(Sorted::Cancel)));
+                    }
+                }
+                assert!(win.inner.state.borrow().active_press.is_none());
+            }
+        });
     }
 
     /// Ba khung cạnh nhau như các cụm trên thanh: món `order[i]` rộng `40 + 20 * mã`, cách nhau 10.

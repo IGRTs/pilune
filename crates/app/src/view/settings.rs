@@ -2606,7 +2606,9 @@ const PREVIEW_TILE_RAD: f32 = 17.0 * PREVIEW_SCALE;
 /// Nửa đường qua khe giữa pill giả lập và cột kho để kéo trong kho không tự nhảy vào pill.
 const PREVIEW_AWAY: f32 = 22.0;
 const SPARE_GAP: f32 = 8.0;
-const SPARE_CELL: (f32, f32) = ((SPARE_W - SPARE_GAP) * 0.5, 36.0);
+// Leave the thumb and its hit area outside both columns of draggable cards.
+const SPARE_SCROLL_GUTTER: f32 = 10.0;
+const SPARE_CELL: (f32, f32) = ((SPARE_W - SPARE_GAP - SPARE_SCROLL_GUTTER) * 0.5, 36.0);
 const SPARE_HEAD_H: f32 = 26.0;
 const ABOUT_TILE_H: f32 = 52.0;
 
