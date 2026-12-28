@@ -1752,9 +1752,13 @@ impl Shell {
                 && m.bar_frames.iter().any(|f| f.id == Key::of("dock")
                     && x >= f.rect.x && x < f.rect.x + f.rect.w && y >= f.rect.y && y < f.rect.y + f.rect.h))
         });
-        if self.edge_near.replace((up, near)) == Some((up, near)) { return; }
-        if near != Some(up) {
-            self.queue.push(Item::Msg(Msg::Do(up, Action::BarNear(false))));
+        let before = self.edge_near.replace((up, near));
+        if before == Some((up, near)) { return; }
+        // Another screen's bar may have been the last one under the cursor. Only the current holder reacts.
+        for left in [Some(up), before.and_then(|b| b.1)].into_iter().flatten() {
+            if near != Some(left) {
+                self.queue.push(Item::Msg(Msg::Do(left, Action::BarNear(false))));
+            }
         }
         if let Some(i) = near {
             self.queue.push(Item::Msg(Msg::Do(i, Action::BarNear(true))));

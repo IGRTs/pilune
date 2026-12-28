@@ -1,5 +1,5 @@
 use super::*;
-use windows::Win32::Graphics::Gdi::{CombineRgn, CreateRoundRectRgn, RGN_OR};
+use windows::Win32::Graphics::Gdi::{CombineRgn, CreateRoundRectRgn, RGN_ERROR, RGN_OR};
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Shape {
@@ -7,13 +7,19 @@ pub(super) struct Shape {
     radius: i32,
 }
 
+/// The room `sync_hwnd_bounds` keeps for the shadow of a tooltip.
+const TIP_SHADOW: [f32; 4] = [24., 16., 24., 28.];
+
+/// What the bar reserves past itself, see `Config::bar_height_reserved`.
+const BAR_APRON: f32 = 4.;
+
 /// Windows clips drawing and the mouse with the same region. A panel keeps its whole shadow, it is only there while
 /// in use. The bar never leaves, so its shadow stops at the 4 px
 /// that the bar reserves past itself, where a maximized window begins.
 fn shadow_apron(shadow: Shadow) -> [f32; 4] {
     match shadow {
         Shadow::None => [0.; 4],
-        Shadow::Small | Shadow::Bar(_) => [8., 4., 8., 4.],
+        Shadow::Small | Shadow::Bar(_) => [8., BAR_APRON, 8., BAR_APRON],
         Shadow::Large => shadow.margin(),
     }
 }
@@ -34,6 +40,11 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
         let mut add = |r: RectF, [left, top, right, bottom]: [f32; 4], radius: f32| {
             let r = RectF { x: r.x - left, y: r.y - top, w: r.w + left + right, h: r.h + top + bottom };
             let mut rect = self.logical_to_screen_rect(st.origin, st.scale, r);
+            if top == BAR_APRON {
+                // Round like the reserved space does, or the shadow takes one more row than Windows gave the bar.
+                rect.top = st.origin.1 + (r.y * st.scale).round() as i32;
+                rect.bottom = st.origin.1 + ((r.y + r.h) * st.scale).round() as i32;
+            }
             rect.left -= st.hwnd_rect.left;
             rect.top -= st.hwnd_rect.top;
             rect.right -= st.hwnd_rect.left;
@@ -55,32 +66,35 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                 if st.desktop.as_ref().is_some_and(|d| d.ids.contains(&f.id)) || frame.opacity <= 0. { continue; }
                 let apron = shadow_apron(frame.shadow);
                 let moving = !f.pos_track.is_settled(now) || !f.size_track.is_settled(now);
+                let clip = st.desktop.as_ref().and_then(|d| d.clip).filter(|(key, _)| *key == f.id).map(|(_, r)| r);
+                let icons = clip.iter().flat_map(|_| f.view.zoomed_bounds(now))
+                    .map(|icon| RectF { x: frame.rect.x + icon.x, y: frame.rect.y + icon.y, ..icon });
+                let r = clip.unwrap_or(frame.rect);
                 if f.exiting_until.is_some() || moving {
-                    let mut r = frame.rect;
-                    if moving {
-                        let p = f.pos_track.x0;
-                        let size = f.size_track.x0;
-                        r = rect_union(r, RectF {
-                            x: p.x / st.scale, y: p.y / st.scale,
-                            w: size.x / st.scale, h: size.y / st.scale,
-                        });
-                    }
-                    if let Some(into) = frame.into.filter(|_| f.exiting_until.is_some()) {
-                        r = rect_union(r, into);
-                    }
-                    add(r, apron, 0.);
+                    let (at, p, size) = (frame.rect, f.pos_track.x0, f.size_track.x0);
+                    let travel = |r: RectF| {
+                        let mut path = r;
+                        if moving {
+                            path = rect_union(path, RectF {
+                                x: p.x / st.scale + r.x - at.x,
+                                y: p.y / st.scale + r.y - at.y,
+                                w: if r.w == at.w { size.x / st.scale } else { r.w },
+                                h: if r.h == at.h { size.y / st.scale } else { r.h },
+                            });
+                        }
+                        if let Some(into) = frame.into.filter(|_| f.exiting_until.is_some()) {
+                            path = rect_union(path, RectF { x: into.x + r.x - at.x, y: into.y + r.y - at.y, ..r });
+                        }
+                        path
+                    };
+                    for icon in icons { add(travel(icon), [0.; 4], 0.); }
+                    add(travel(r), apron, 0.);
                 } else {
                     let radius = match frame.shadow {
                         Shadow::Large => 0.,
                         _ => frame.radius.into_iter().fold(f32::INFINITY, f32::min) + apron[1],
                     };
-                    let clip = st.desktop.as_ref().and_then(|d| d.clip).filter(|(key, _)| *key == f.id);
-                    let r = clip.map_or(frame.rect, |(_, r)| r);
-                    if clip.is_some() {
-                        for icon in f.view.zoomed_bounds(now) {
-                            add(RectF { x: frame.rect.x + icon.x, y: frame.rect.y + icon.y, ..icon }, [0.; 4], 0.);
-                        }
-                    }
+                    for icon in icons { add(icon, [0.; 4], 0.); }
                     add(r, apron, radius);
                     // Fitts: keep the outermost screen pixel above each island.
                     if let Some(strip) = edge {
@@ -89,7 +103,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                     }
                 }
             }
-            if let Some(tip) = &st.tip_overlay { add(tip.rect, [2.; 4], 0.); }
+            if let Some(tip) = &st.tip_overlay { add(tip.rect, TIP_SHADOW, 0.); }
         }
         if st.region.as_ref() == Some(&shapes) { return; }
         // SAFETY: Windows owns the final region only after a successful call.
@@ -103,9 +117,12 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                 } else {
                     CreateRectRgn(r.left, r.top, r.right, r.bottom)
                 };
-                if !part.is_invalid() {
-                    let _ = CombineRgn(Some(shape), Some(shape), Some(part), RGN_OR);
-                    let _ = DeleteObject(part.into());
+                let joined = !part.is_invalid() && CombineRgn(Some(shape), Some(shape), Some(part), RGN_OR) != RGN_ERROR;
+                let _ = DeleteObject(part.into());
+                if !joined {
+                    // Out of GDI handles: keep the old region and try again on the next change.
+                    let _ = DeleteObject(shape.into());
+                    return;
                 }
             }
             #[cfg(test)]
