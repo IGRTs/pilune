@@ -8,11 +8,12 @@ pub(super) struct Shape {
 }
 
 /// Windows clips drawing and the mouse with the same region. A panel keeps its whole shadow, it is only there while
-/// in use. The bar never leaves, so its shadow ends where it is down to about 2 % and stops taking clicks there.
+/// in use. The bar never leaves, so its shadow stops at the 4 px
+/// that the bar reserves past itself, where a maximized window begins.
 fn shadow_apron(shadow: Shadow) -> [f32; 4] {
     match shadow {
         Shadow::None => [0.; 4],
-        Shadow::Small | Shadow::Bar(_) => [8.; 4],
+        Shadow::Small | Shadow::Bar(_) => [8., 4., 8., 4.],
         Shadow::Large => shadow.margin(),
     }
 }
@@ -71,7 +72,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                 } else {
                     let radius = match frame.shadow {
                         Shadow::Large => 0.,
-                        _ => frame.radius.into_iter().fold(f32::INFINITY, f32::min) + apron[0],
+                        _ => frame.radius.into_iter().fold(f32::INFINITY, f32::min) + apron[1],
                     };
                     let clip = st.desktop.as_ref().and_then(|d| d.clip).filter(|(key, _)| *key == f.id);
                     let r = clip.map_or(frame.rect, |(_, r)| r);

@@ -925,7 +925,7 @@ fn empty_bar_space_yields_to_apps_on_both_edges() {
                         if let Some(r) = dock.filter(|_| !tucked) {
                             let px = x + ((r.x + r.w / 2.) * scale) as i32;
                             assert!(inside(&bar, px, outer));
-                            let beyond = if below { r.y - 10. } else { r.y + r.h + 10. };
+                            let beyond = if below { r.y - 6. } else { r.y + r.h + 6. };
                             assert!(!inside(&bar, px, y + (beyond * scale) as i32));
                             if mode == AutoHide::Never && shape == Shape::Floating && up {
                                 app.dock = Some(pilune_core::dock::Dock { monitor: mon, x: Some((r.x + r.w / 2.) as i32) });
