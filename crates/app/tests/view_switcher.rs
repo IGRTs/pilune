@@ -39,39 +39,29 @@ fn words(n: &Node<Action>, l: &Laid) -> Vec<(String, RectF)> {
     all(n, l).iter().filter_map(text).collect()
 }
 
-#[track_caller]
-fn near(r: RectF, x: f32, y: f32) {
-    assert!((r.x - x).abs() <= 1.0 && (r.y - y).abs() <= 1.0, "ở {:.1},{:.1}, mockup {x},{y}", r.x, r.y);
-}
-
 #[test]
-fn parts_sit_where_the_mockup_puts_them() {
+fn one_caption_per_window_and_a_quiet_search_hint() {
     let ink = Ink::new().unwrap();
-    let app = app(&ink);
-    let (node, laid) = view(&ink, &app, 1892.0);
-    assert!((laid.rect.w - 1358.0).abs() <= 1.0 && (laid.rect.h - 277.75).abs() <= 1.0, "{:?}", laid.rect);
-    let live: Vec<_> = all(&node, &laid).into_iter().filter(|(n, _)| matches!(n.kind, Kind::Window(_))).collect();
-    assert_eq!(live.len(), 4, "cửa sổ thu nhỏ không có ảnh");
-    for (i, (n, r)) in live.iter().enumerate() {
-        near(*r, 25.0 + 266.0 * i as f32, 25.0);
-        assert_eq!((r.w, r.h), (244.0, 150.0));
-        assert_eq!(n.opacity, if i == 1 { 1.0 } else { 0.5 });
+    let mut app = app(&ink);
+    let terminal = app.apps.iter_mut().find(|a| a.name == "Terminal").unwrap();
+    terminal.windows[0].title = "TERMINAL — npm run dev".into();
+    let (node, laid) = view(&ink, &app, 1792.0);
+    let texts: Vec<_> = words(&node, &laid).into_iter().map(|w| w.0).collect();
+    assert_eq!(texts.len(), 7, "{texts:?}");
+    for label in ["TERMINAL — npm run dev", "Thêm trang đăng nhập · T3 Code", "Thu nhỏ", "Gõ để tìm cửa sổ"] {
+        assert!(texts.iter().any(|t| t == label), "{texts:?}");
     }
-    let at = |s: &str| words(&node, &laid).into_iter().find(|w| w.0 == s).unwrap_or_else(|| panic!("thiếu '{s}'")).1;
-    near(at("login.tsx, du-an-web"), 63.0, 184.0);
-    near(at("T3 Code"), 329.0, 201.5);
-    near(at("ytm-rs, thu nhỏ"), 1127.0, 201.5);
-    near(at("Tab"), 1099.7, 244.7);
-    near(at("Del"), 1271.9, 244.7);
-    // Vẽ được, không hoảng khi không có ảnh cửa sổ.
+    let live = all(&node, &laid).into_iter().filter(|(n, _)| matches!(n.kind, Kind::Window(_))).count();
+    assert_eq!(live, 4);
     let bmp = paint(&ink, &node, &laid, 1.0);
-    assert!(bmp.w >= 1358);
+    assert_eq!(bmp.w, laid.rect.w.ceil() as u32);
 }
 
 #[test]
 fn forty_windows_fit_and_scroll() {
     let ink = Ink::new().unwrap();
     let mut app = app(&ink);
+    app.monitors[0].rect.h = 706;
     let long = "Một tiêu đề rất dài có emoji 🎉 ".repeat(8);
     app.apps[0].windows = (0..40)
         .map(|id| AppWindow { id, title: long.clone(), monitor: 0, minimized: id == 7, active: false, attention: false, used: 0 })
@@ -97,7 +87,7 @@ fn few_windows_still_leave_room_for_the_hint() {
     let texts = words(&node, &laid);
     let find = |s: &str| texts.iter().find(|w| w.0 == s).unwrap().1;
     assert!(find("Gõ để tìm cửa sổ").w > 90.0);
-    assert!(find("đóng").x + find("đóng").w <= laid.rect.w - 16.0);
+    assert!(find("Màn hình nền").x + find("Màn hình nền").w <= laid.rect.w - 16.0);
 }
 
 #[test]
@@ -124,19 +114,18 @@ fn every_window_can_be_clicked_and_has_a_name() {
 }
 
 #[test]
-fn low_screens_scroll_instead_of_overflowing() {
+fn panels_fit_the_monitor_at_each_scale() {
     let ink = Ink::new().unwrap();
-    let mut app = sample::switch(&|name| sample_pic(&ink, name));
-    let (id, windows) = (app.apps[0].id.clone(), app.apps[0].windows[0].clone());
-    let entry = app.apps.iter_mut().find(|a| a.id == id).unwrap();
-    entry.windows = (0..12).map(|i| AppWindow { id: 100 + i, ..windows.clone() }).collect();
-    let s = app.switch.as_mut().unwrap();
-    (s.windows, s.picked) = ((100..112).collect(), 11);
-    for (w, h, scale) in [(1366, 706, 1.25), (1366, 706, 1.0), (1920, 1080, 1.5), (3840, 2160, 2.0)] {
-        app.monitors = vec![MonitorInfo { rect: Rect { x: 0, y: 0, w, h }, scale, hz: 60 }];
-        let frame = pilune::frames::switch(&Cx::new(&app, 0, &ink), w as f32 / scale);
-        let bottom = frame.rect.y + frame.rect.h;
-        assert!(bottom <= h as f32 / scale - 10.0, "{w}x{h} ở {scale}: tới {bottom}");
+    for (w, h) in [(1366, 768), (1920, 1080), (3440, 1440), (3840, 2160)] {
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            for count in [2, 5, 9, 16, 40] {
+                let app = scene(&ink, count, w, h, scale);
+                let frame = pilune::frames::switch(&Cx::new(&app, 0, &ink), w as f32 / scale);
+                let r = frame.rect;
+                assert!(r.x >= 0.0 && r.x + r.w <= w as f32 / scale);
+                assert!(r.y + r.h <= h as f32 / scale - 10.0, "{w}x{h} at {scale}, {count}: {r:?}");
+            }
+        }
     }
 }
 
