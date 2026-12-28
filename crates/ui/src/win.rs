@@ -144,6 +144,7 @@ const TIMER_TYPED: usize = 5;
 /// Tự cuộn vùng cuộn chứa các mốc khi đang kéo một món sát mép trên hoặc dưới.
 const TIMER_SORT_SCROLL: usize = 6;
 mod paging;
+mod region;
 const TIMER_PAGE: usize = 7;
 const FIRST_FRAME_WAIT: Duration = Duration::from_millis(2);
 const TIMER_TRIM: usize = 10;
@@ -2984,6 +2985,10 @@ struct WinState<A> {
     first_commit: Option<Arc<FirstFrame>>,
     discarded_while_hidden: bool,
     saved_frames: Vec<Frame<A>>,
+    #[cfg(test)]
+    region_calls: usize,
+    region: Option<Vec<region::Shape>>,
+    desktop: Option<region::DesktopStrip>,
     hwnd_rect: RECT,
     /// Phần cửa sổ được vẽ và nhận chuột, theo toạ độ màn hình. Ngoài phần này thì chuột rơi xuống app bên dưới.
     area: RECT,
@@ -3039,7 +3044,7 @@ struct WinInner<A> {
 
 /// Khối lưu trong `GWLP_USERDATA` để định tuyến WndProc về đúng `WinInner<A>` mà không dính kiểu tĩnh.
 struct WndDispatch {
-    target: DesktopWindowTarget,
+    target: Option<DesktopWindowTarget>,
     handle: Box<dyn Fn(HWND, u32, WPARAM, LPARAM) -> Option<LRESULT>>,
 }
 
@@ -3207,6 +3212,10 @@ impl<A: Clone + PartialEq + 'static> Win<A> {
                 first_commit: None,
                 discarded_while_hidden: false,
                 saved_frames: Vec::new(),
+                #[cfg(test)]
+                region_calls: 0,
+                region: None,
+                desktop: None,
                 hwnd_rect: RECT {
                     left: 0,
                     top: 0,
@@ -3246,7 +3255,7 @@ impl<A: Clone + PartialEq + 'static> Win<A> {
 
         let weak: Weak<WinInner<A>> = Rc::downgrade(&inner);
         let dispatch = Rc::new(WndDispatch {
-            target,
+            target: Some(target),
             handle: Box::new(move |hwnd, msg, wparam, lparam| {
                 let inner = weak.upgrade()?;
                 inner.on_msg(hwnd, msg, wparam, lparam)
@@ -3453,6 +3462,7 @@ impl<A: Clone + PartialEq + 'static> Win<A> {
             st.compact = compact;
             let area = st.area;
             self.inner.apply_area(&mut st, area);
+            self.inner.sync_region(&mut st);
         }
     }
 
@@ -3510,6 +3520,8 @@ impl<A: Clone + PartialEq + 'static> Win<A> {
                 (SW_SHOWNOACTIVATE, saved)
             } else {
                 st.visible = false;
+                if let Some(d) = &mut st.desktop { d.sync(None); }
+                for f in st.exiting_frames.drain(..) { f.close(&self.inner.host_root); }
                 // Dọn trạng thái tương tác tạm và hẹn bỏ mặt vẽ sau 15 giây nếu vẫn ẩn.
                 self.inner.reset_pages(&mut st);
                 st.thumbs.clear();
@@ -3553,6 +3565,7 @@ impl<A: Clone + PartialEq + 'static> Win<A> {
             let mut st = self.inner.state.borrow_mut();
             self.inner.sync_hwnd_bounds(&mut st, true);
             st.visible = true;
+            self.inner.sync_region(&mut st);
             self.inner.sync_thumbs(&mut st);
         }
         // Gọi ShowWindow ngoài `borrow_mut` để tránh tái nhập WndProc.
@@ -3724,7 +3737,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
         // Xoá ngay các khung đang rời đã hết hạn.
         let mut keep_exit = Vec::new();
         for ef in st.exiting_frames.drain(..) {
-            if ef.exiting_until.is_none_or(|t| now >= t) {
+            if reduced || ef.exiting_until.is_none_or(|t| now >= t) {
                 ef.close(&self.host_root);
                 discarded = true;
             } else {
@@ -3848,6 +3861,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                 let _ = KillTimer(Some(self.hwnd), TIMER_SETTLE);
             }
         } else {
+            self.sync_region(&mut st);
             self.arm_settle_timer(&st, now);
         }
 
@@ -4045,6 +4059,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
         if next != st.area {
             self.apply_area(st, next);
         }
+        self.sync_region(st);
     }
 
     fn logical_to_screen_rect(&self, origin: (i32, i32), scale: f32, r: RectF) -> RECT {
@@ -4091,16 +4106,6 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
             // SAFETY: Đổi vị trí/cỡ cửa sổ thuộc tiến trình hiện tại mà không cướp tiêu điểm.
             unsafe {
                 let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), left, top, w, h, flags);
-            }
-        }
-        // Cửa sổ thường luôn vừa khít khung của nó, và đặt vùng thì Windows bỏ mất bóng.
-        if !self.framed {
-            // SAFETY: Cửa sổ của tiến trình hiện tại. Đặt được thì Windows giữ vùng và tự huỷ.
-            unsafe {
-                let shape = CreateRectRgn(area.left - left, area.top - top, area.right - left, area.bottom - top);
-                if SetWindowRgn(self.hwnd, Some(shape), false) == 0 {
-                    let _ = DeleteObject(shape.into());
-                }
             }
         }
         if !st.thumbs.is_empty() {
@@ -4183,7 +4188,8 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
     fn client_to_logical(&self, st: &WinState<A>, cx: i32, cy: i32) -> (f32, f32) {
         let px = cx + (st.hwnd_rect.left - st.origin.0);
         let py = cy + (st.hwnd_rect.top - st.origin.1);
-        (px as f32 / st.scale, py as f32 / st.scale)
+        let (x, y) = (px as f32 / st.scale, py as f32 / st.scale);
+        (x, st.desktop.as_ref().map_or(y, |d| d.edge_y(st, x, y)))
     }
 
     /// Có khung nào ở toạ độ màn hình này không, không kể bóng đổ.
@@ -4631,6 +4637,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
         }
         if let Some(tip) = st.tip_overlay.take() {
             tip.close(&self.host_root);
+            self.sync_region(st);
             self.ui.schedule_trim();
         }
     }
@@ -4653,6 +4660,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
         }
         if let Some(g) = st.ghost.take() {
             g.close(&self.host_root);
+            self.sync_region(st);
             self.ui.schedule_trim();
         }
     }
@@ -4764,6 +4772,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                     let grect = g.rect_at((lx, ly));
                     st.ghost = Some(g);
                     self.expand_hwnd_to_include(&mut st, grect);
+                    self.sync_region(&mut st);
                 }
                 return out;
             }
@@ -4772,6 +4781,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                     g.move_to((lx, ly), scale);
                     let grect = g.rect_at((lx, ly));
                     self.expand_hwnd_to_include(&mut st, grect);
+                    self.sync_region(&mut st);
                 }
                 return out;
             }
@@ -4858,6 +4868,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                             st.tip_overlay = TipOverlay::show(
                                 &self.ui, &self.host_root, &label, t.rect, scale, f.frame.rect,
                             ).ok();
+                            self.sync_region(&mut st);
                         }
                     } else {
                         st.tip_pending = Some((tr, label, t.rect));
@@ -5180,6 +5191,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                 f.hold_at(at.x, at.y, scale);
             }
         }
+        self.sync_region(st);
         let bounded_x = held.is_empty() && group != 0;
         let near = sort_near(st, id, group, lx, ly, bounded_x);
         let sort = st.active_press.as_mut()?.sort.as_mut()?;
@@ -5288,9 +5300,14 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
         }
         if let Some(g) = st.ghost.take() {
             g.close(&self.host_root);
+            self.sync_region(st);
             self.ui.schedule_trim();
         }
-        self.arm_settle_timer(st, Instant::now());
+        if reduced {
+            self.sync_hwnd_bounds(st, true);
+        } else {
+            self.arm_settle_timer(st, Instant::now());
+        }
         Some(Input::Do((sort.make)(sort.id, how)))
     }
 
@@ -5333,6 +5350,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
 
                 if let Some(g) = st.ghost.take() {
                     g.close(&self.host_root);
+                    self.sync_region(&mut st);
                     self.ui.schedule_trim();
                 }
 
@@ -6185,6 +6203,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                             }
                             self.sync_hwnd_bounds(&mut st, true);
                         } else {
+                            self.sync_region(&mut st);
                             self.arm_settle_timer(&st, now);
                         }
                     }
@@ -6230,6 +6249,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                                 };
                                 st.tip_overlay = Some(tip);
                                 self.expand_hwnd_to_include(&mut st, tr_pad);
+                                self.sync_region(&mut st);
                             }
                         }
                     }
@@ -6273,7 +6293,7 @@ unsafe extern "system" fn win_wnd_proc(
             if !ptr.is_null() {
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
                 let disp = Rc::from_raw(ptr);
-                let _ = disp.target.Close();
+                if let Some(target) = &disp.target { let _ = target.Close(); }
             }
             return DefWindowProcW(hwnd, msg, wparam, lparam);
         }
@@ -8758,6 +8778,111 @@ mod tests {
     }
 
     /// Windows dời cửa sổ và dời hình trong cửa sổ ở hai lúc khác nhau, nên dời góc là cả thẻ nhảy lệch một khung hình.
+    #[test]
+    fn gaps_reach_another_thread() {
+        use windows::Win32::System::StationsAndDesktops::{CreateDesktopW, SetThreadDesktop};
+        use windows::Win32::UI::WindowsAndMessaging::{WindowFromPoint, WS_VISIBLE};
+        // SAFETY: Both threads use the same private desktop, never the input desktop.
+        let desk = unsafe {
+            let d = CreateDesktopW(w!("PiluneRegionTest"), None, None, Default::default(), 0x1ff, None).unwrap();
+            SetThreadDesktop(d).unwrap();
+            d.0 as usize
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (stop, until) = std::sync::mpsc::channel::<()>();
+        let other = std::thread::spawn(move || {
+            // SAFETY: Private desktop stays open until both threads finish.
+            unsafe {
+                SetThreadDesktop(windows::Win32::System::StationsAndDesktops::HDESK(desk as _)).unwrap();
+                let app = CreateWindowExW(WS_EX_NOACTIVATE, w!("STATIC"), None, WS_POPUP | WS_VISIBLE,
+                    0, 0, 800, 600, None, None, None, None).unwrap();
+                tx.send(app.0 as usize).unwrap();
+                let _ = until.recv();
+                DestroyWindow(app).unwrap();
+            }
+        });
+        let app = HWND(rx.recv().unwrap() as _);
+        let ui = Ui::new().unwrap();
+        ui.reduced_motion(true);
+        let actions = Rc::new(RefCell::new(Vec::new()));
+        let seen = actions.clone();
+        let win: Win<()> = Win::new(&ui, false, move |input| seen.borrow_mut().push(input)).unwrap();
+        win.origin(0, 0, 1.);
+        let island = |name: &str, x| Frame {
+            id: Key::of(name), rect: RectF { x, y: 24., w: 64., h: 32. },
+            shadow: Shadow::Small, ..at_origin(row([]), 64., 32.)
+        };
+        win.set(vec![island("left", 20.), island("right", 240.)]);
+        win.visible(true);
+        let before = win.inner.state.borrow().region_calls;
+        for _ in 0..120 {
+            win.set(vec![island("left", 20.), island("right", 240.)]);
+        }
+        eprintln!("SetWindowRgn: initial {before}, 120 repeats {}", win.inner.state.borrow().region_calls - before);
+        // SAFETY: Only queries windows on this thread's desktop.
+        let at = |x, y| unsafe { WindowFromPoint(windows::Win32::Foundation::POINT { x, y }) };
+        assert_eq!(at(40, 40), win.hwnd());
+        assert_eq!(at(150, 40), app);
+        assert_eq!(at(40, 65), app);
+        assert_eq!(win.inner.state.borrow().region_calls, before);
+        ui.reduced_motion(false);
+        for i in 0..120 {
+            let mut left = island("left", 20.);
+            left.opacity = 0.5 + i as f32 / 240.;
+            win.set(vec![left, island("right", 240.)]);
+        }
+        assert_eq!(win.inner.state.borrow().region_calls, before);
+        // A moving piece inside the same outer bounds must invalidate the
+        // region. Closing it must not leave a stale hit target.
+        for name in ["panel", "card", "menu", "toast"] {
+            for reduced in [true, false] {
+                ui.reduced_motion(reduced);
+                win.set(vec![island("left", 20.), island(name, 110.), island("right", 240.)]);
+                assert_eq!(at(150, 40), win.hwnd());
+                win.set(vec![island("left", 20.), island("right", 240.)]);
+                if !reduced {
+                    if name == "card" {
+                        std::thread::sleep(Duration::from_millis(900));
+                        win.inner.on_msg(win.hwnd(), WM_TIMER, WPARAM(TIMER_SETTLE), LPARAM(0));
+                    } else {
+                        win.visible(false);
+                        win.visible(true);
+                    }
+                }
+                assert_eq!(at(150, 40), app, "{name} {reduced}");
+            }
+        }
+        ui.reduced_motion(true);
+        let mut anchor = island("left", 20.);
+        anchor.content = row([]).size(64., 32.).tip("Details");
+        win.set(vec![anchor]);
+        win.inner.handle_mouse_move(40, 40);
+        win.inner.on_msg(win.hwnd(), WM_TIMER, WPARAM(TIMER_TIP), LPARAM(0));
+        let tip = win.inner.state.borrow().tip_overlay.as_ref().unwrap().rect;
+        let x = (tip.x + tip.w / 2.) as i32;
+        let y = (tip.y + tip.h / 2.) as i32;
+        assert_eq!(at(x, y), win.hwnd());
+        win.inner.handle_mouse_leave();
+        assert_eq!(at(x, y), app);
+        win.desktop_strip(["space", "edge", "corner"].map(Key::of)).unwrap();
+        let mut blank = island("space", 0.);
+        blank.rect = RectF { x: 0., y: 0., w: 340., h: 56. };
+        blank.content = row([]).size(340., 56.).on(Gesture::Right, ());
+        win.set(vec![blank, island("left", 20.), island("right", 240.)]);
+        assert_eq!(at(150, 40), app);
+        drop(stop);
+        other.join().unwrap();
+        let strip = at(150, 40);
+        assert_ne!(strip, win.hwnd());
+        assert!(!strip.is_invalid());
+        // SAFETY: A private test window, no real pointer messages are injected.
+        unsafe { SendMessageW(strip, WM_RBUTTONUP, None, Some(LPARAM(150 | (40 << 16)))); }
+        assert_eq!(win.pointer_on(Key::of("space")).unwrap().x, 150.);
+        assert!(actions.borrow().contains(&Input::Do(())));
+        win.visible(false);
+        assert_ne!(at(150, 40), strip);
+    }
+
     #[test]
     fn window_corner_stays_put_and_clicks_pass_around_the_card() {
         use windows::Win32::Graphics::Gdi::GetWindowRgnBox;

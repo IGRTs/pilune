@@ -6,6 +6,7 @@
 - Pilune now hides the Windows taskbar on secondary displays too when Windows places it at the top.
 - Bar widgets appear only once, even when the right-hand list repeats the default apps widget.
 - Widgets that switch sides no longer slide through the center pill.
+- Clicks in empty space around the bar and pill now reach the app underneath, including after the bar hides.
 
 ## 0.1.2 (2026-12-28)
 

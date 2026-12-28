@@ -1320,6 +1320,29 @@ pub(crate) struct LayerSet {
 }
 
 impl LayerSet {
+    /// Include the start of a shrinking icon until its scale settles. No
+    /// per-tick sampling: only model changes and the settle timer need this.
+    pub(crate) fn zoomed_bounds(&self, now: Instant) -> impl Iterator<Item = RectF> + '_ {
+        self.tree.layers.iter().filter_map(move |spec| {
+            let live = self.layers.get(&spec.key)?;
+            let pivot = live.zoom_y? / self.scale;
+            let by = if live.press_track.is_settled(now, 0.002, 0.02) {
+                live.zoom
+            } else {
+                live.zoom.max(live.press_track.x0)
+            };
+            if by <= 1.0 { return None; }
+            let r = spec.rect;
+            let x = if live.pos_track.is_settled(now) { r.x } else { live.pos_track.x0.x / self.scale };
+            Some(RectF {
+                x: r.x.min(x) - r.w * (by - 1.) * 0.5,
+                y: r.y - pivot * (by - 1.),
+                w: r.w * by + (r.x - x).abs(),
+                h: r.h * by,
+            })
+        })
+    }
+
     /// Các cột trang trí không nhận chuột, đổi chiều cao quanh tâm mà không
     /// thay đổi kích thước hàng. Cập nhật luôn mốc cho lần diff cây kế tiếp.
     pub(crate) fn centered_heights(
