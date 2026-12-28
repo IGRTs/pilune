@@ -147,6 +147,7 @@ pub struct Settings {
     /// Thời điểm viên thuốc xem thử chuyển động co lại về cỡ nghỉ.
     pub motion_pulse_until: Option<Ms>,
     pub wheel_preview: Option<u8>,
+    pub background_opacity: Option<u8>,
     pub bar_size: Option<(bool, u8)>,
     pub bar_style: Option<(bool, u8)>,
     pub switch_slider: Option<(bool, u8)>,
@@ -408,6 +409,7 @@ pub enum Do {
     PreviewMotion,
     PreviewWheel(i32),
     StatusIcon(&'static str),
+    BackgroundOpacity(u8),
     BarSize(bool, u8),
     BarStyle(bool, u8),
     SwitchSlider(bool, u8),
@@ -542,6 +544,10 @@ impl App {
         let saved = if gap { self.config.bar.gap } else { self.config.bar.shadow };
         self.settings.as_ref().and_then(|s| s.bar_style).filter(|v| v.0 == gap)
             .map_or(saved, |v| v.1).min(if gap { 24 } else { 100 })
+    }
+
+    pub fn background_opacity(&self) -> u8 {
+        self.settings.as_ref().and_then(|s| s.background_opacity).unwrap_or(self.config.bar.background_opacity)
     }
 
     pub fn bar_size(&self, height: bool) -> u8 {
@@ -932,9 +938,17 @@ impl App {
                     s.switch_slider = Some((dim, value));
                 }
             }
+            Do::BackgroundOpacity(value) => {
+                if let Some(s) = &mut self.settings {
+                    s.background_opacity = Some(value.min(100));
+                }
+            }
             Do::FinishSize => {
                 if let Some((dim, value)) = self.settings.as_mut().and_then(|s| s.switch_slider.take()) {
                     put(fx, "start", if dim { "alt_tab_dim" } else { "alt_tab_size" }, Value::Int(value.into()));
+                }
+                if let Some(value) = self.settings.as_mut().and_then(|s| s.background_opacity.take()) {
+                    put(fx, "bar", "background_opacity", Value::Int(value.into()));
                 }
                 if let Some((gap, value)) = self.settings.as_mut().and_then(|s| s.bar_style.take()) {
                     put(fx, "bar", if gap { "gap" } else { "shadow" }, Value::Int(value.into()));
@@ -2015,6 +2029,11 @@ mod tests {
         assert!(fx.contains(&Effect::EditConfig(Edit::Put("bar".into(), "height".into(), Value::Int(50)))));
         app.settings_do(0, Do::BarSize(false, 16), &mut fx);
         assert_eq!(app.bar_icon(), 16.);
+        app.settings_do(0, Do::BackgroundOpacity(0), &mut fx);
+        assert_eq!(app.background_opacity(), 0);
+        assert_eq!(app.config.bar.background_opacity, 100);
+        app.settings_do(0, Do::FinishSize, &mut fx);
+        assert!(fx.contains(&Effect::EditConfig(Edit::Put("bar".into(), "background_opacity".into(), Value::Int(0)))));
     }
 
     #[test]

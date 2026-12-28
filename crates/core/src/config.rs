@@ -79,6 +79,7 @@ pub struct BarConfig {
     pub middle_click: BlankAction,
     pub height: u8,
     pub icon_size: u8,
+    pub background_opacity: u8,
     pub hidden_status: Vec<String>,
     /// Bên trái pill, từ trái sang phải. `wallpaper` luôn nằm ở góc.
     pub left: Vec<String>,
@@ -186,6 +187,7 @@ impl Default for BarConfig {
             middle_click: BlankAction::None,
             height: 34,
             icon_size: 22,
+            background_opacity: 100,
             hidden_status: vec![],
             left: list(&["apps"]),
             right: vec![],
@@ -1410,6 +1412,8 @@ middle_click = \"none\"
 height = 34
 # App icon size. It shrinks when the bar is too low.
 icon_size = 22
+# Bar background, from transparent (0) to the original material (100).
+background_opacity = 100
 # Icons hidden from the status cluster.
 hidden_status = []
 # Clusters on each side of the pill, left to right. The status cluster sits in the right corner by default.
@@ -1752,6 +1756,7 @@ pub fn parse(text: &str) -> Result<Config, String> {
     cfg.start.alt_tab_size = cfg.start.alt_tab_size.clamp(60, 160);
     cfg.start.alt_tab_dim = cfg.start.alt_tab_dim.clamp(0, 60);
     cfg.bar.height = cfg.bar.height.clamp(30, 50);
+    cfg.bar.background_opacity = cfg.bar.background_opacity.min(100);
     cfg.bar.icon_size = cfg.bar.icon_size.clamp(16, 32);
     cfg.bar.reveal_delay = cfg.bar.reveal_delay.min(5000);
     cfg.bar.slide = cfg.bar.slide.min(300);

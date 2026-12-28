@@ -732,6 +732,7 @@ pub struct Frame<A> {
     pub radius: [f32; 4],
     pub fill: Fill,
     pub shadow: Shadow,
+    pub background_opacity: f32,
     pub opacity: f32,
     /// Lần đầu hiện thì chảy ra từ đây.
     pub from: Option<RectF>,
@@ -1190,7 +1191,7 @@ impl<A: Clone + PartialEq> FrameVisual<A> {
                 z: 0.0,
             })?;
             shadow_visual.SetShadow(&shadow)?;
-            shadow_visual.SetOpacity(1.0)?;
+            shadow_visual.SetOpacity(frame.background_opacity)?;
             Some(mask)
         } else {
             shadow_visual.SetOpacity(0.0)?;
@@ -1239,6 +1240,10 @@ impl<A: Clone + PartialEq> FrameVisual<A> {
         let bg_visual = comp.CreateSpriteVisual()?;
         bg_visual.SetSize(Vector2 { x: sw, y: sh })?;
         bg_visual.SetBrush(&bg_brush)?;
+        if frame.background_opacity < 1. {
+            bg_visual.SetOpacity(frame.background_opacity)?;
+            if let Some(glass) = &glass_visual { glass.SetOpacity(frame.background_opacity)?; }
+        }
         let bg_size_expr = comp.CreateExpressionAnimationWithExpression(h!("outer.Size"))?;
         bg_size_expr.SetReferenceParameter(h!("outer"), &shell_outer)?;
         bg_visual.StartAnimation(h!("Size"), &bg_size_expr)?;
@@ -1428,7 +1433,7 @@ impl<A: Clone + PartialEq> FrameVisual<A> {
                     next.fill.clone()
                 };
                 let (brush, surf) = build_fill_brush(ui, &effective_fill, scale)?;
-                if !reduced && !scale_changed && is_opaque(&next.fill) && is_opaque(&old_fill) {
+                if !reduced && !scale_changed && next.background_opacity == 1. && is_opaque(&next.fill) && is_opaque(&old_fill) {
                     // Phủ lớp nền mới mờ dần 0 -> 1 trong 220 ms trên nền cũ để đổi chủ đề mượt không nháy.
                     let new_vis = comp.CreateSpriteVisual()?;
                     new_vis.SetSize(Vector2 { x: tw, y: th })?;
@@ -1456,7 +1461,7 @@ impl<A: Clone + PartialEq> FrameVisual<A> {
                         discarded = true;
                     }
                     self.bg_visual.SetBrush(&brush)?;
-                    self.bg_visual.SetOpacity(1.0)?;
+                    self.bg_visual.SetOpacity(next.background_opacity)?;
                     let old_brush = std::mem::replace(&mut self.bg_brush, brush);
                     let _ = old_brush.Close();
                     if let Some(old_bg) = std::mem::replace(&mut self.bg_surface, surf) {
@@ -1468,6 +1473,11 @@ impl<A: Clone + PartialEq> FrameVisual<A> {
         }
 
         // 2. Bóng đổ khung.
+        if next.background_opacity != self.frame.background_opacity || glass_blur_changed || next.fill != old_fill {
+            self.bg_visual.SetOpacity(next.background_opacity)?;
+            if next.shadow != Shadow::None { self.shadow_visual.SetOpacity(next.background_opacity)?; }
+            if let Some(glass) = &self.glass_visual { glass.SetOpacity(next.background_opacity)?; }
+        }
         if next.shadow != old_shadow || next.radius != old_rad || scale_changed {
             if let Some((off_y, blur, alpha)) = next.shadow.params() {
                 let want_key = (
@@ -1505,7 +1515,7 @@ impl<A: Clone + PartialEq> FrameVisual<A> {
                     self.shadow.StartAnimation(h!("BlurRadius"), &ba)?;
                 }
                 self.shadow_visual.SetShadow(&self.shadow)?;
-                self.shadow_visual.SetOpacity(1.0)?;
+                self.shadow_visual.SetOpacity(next.background_opacity)?;
             } else {
                 self.shadow_visual.SetOpacity(0.0)?;
                 if let Some(old_m) = self.shadow_mask.take() {
@@ -6987,6 +6997,7 @@ mod tests {
             radius: [17.0; 4],
             fill: Fill::Color(BLACK),
             shadow: Shadow::Small,
+            background_opacity: 1.,
             opacity: 1.0,
             from: None,
             into: None,
@@ -7026,6 +7037,7 @@ mod tests {
             radius: [22.0; 4],
             fill: Fill::Color(BLACK),
             shadow: Shadow::Large,
+            background_opacity: 1.,
             opacity: 1.0,
             from: Some(RectF { x: 10.0, y: 10.0, w: 80.0, h: 34.0 }),
             into: Some(RectF { x: 10.0, y: 10.0, w: 80.0, h: 34.0 }),
@@ -7049,6 +7061,7 @@ mod tests {
             radius: [17.0; 4],
             fill: Fill::Color(BLACK),
             shadow: Shadow::Small,
+            background_opacity: 1.,
             opacity: 1.0,
             from: None,
             into: None,
@@ -7099,6 +7112,7 @@ mod tests {
             radius: [17.0; 4],
             fill: Fill::Color(BLACK),
             shadow: Shadow::Large,
+            background_opacity: 1.,
             opacity: 1.0,
             from: None,
             into: None,
@@ -7112,6 +7126,7 @@ mod tests {
             radius: [22.0; 4],
             fill: Fill::Color(BLACK),
             shadow: Shadow::Large,
+            background_opacity: 1.,
             opacity: 1.0,
             from: None,
             into: None,
@@ -7170,6 +7185,7 @@ mod tests {
             radius: [10.0; 4],
             fill: Fill::Color(BLACK),
             shadow: Shadow::None,
+            background_opacity: 1.,
             opacity: 1.0,
             from: None,
             into: None,
@@ -7771,6 +7787,7 @@ mod tests {
             radius: [10.0; 4],
             fill: Fill::Color(BLACK),
             shadow: Shadow::None,
+            background_opacity: 1.,
             opacity: 1.0,
             from: None,
             into: None,
@@ -7807,6 +7824,7 @@ mod tests {
             radius: [10.0; 4],
             fill: Fill::Color(BLACK),
             shadow: Shadow::None,
+            background_opacity: 1.,
             opacity: 1.0,
             from: None,
             into: None,
@@ -7875,6 +7893,7 @@ mod tests {
             radius: [10.0; 4],
             fill: Fill::Color(BLACK),
             shadow: Shadow::None,
+            background_opacity: 1.,
             opacity: 1.0,
             from: None,
             into: None,
@@ -8916,6 +8935,7 @@ mod tests {
                 radius: [0.0; 4],
                 fill: Fill::Color(BLACK),
                 shadow: Shadow::None,
+                background_opacity: 1.,
                 opacity: 1.0,
                 from: None,
                 into: None,
@@ -8945,6 +8965,7 @@ mod tests {
             radius: [0.0; 4],
             fill: Fill::Color(BLACK.alpha(0.0)),
             shadow: Shadow::None,
+            background_opacity: 1.,
             opacity: 1.0,
             from: None,
             into: None,
@@ -8987,6 +9008,7 @@ mod tests {
             radius: [0.0; 4],
             fill: Fill::Color(BLACK),
             shadow: Shadow::None,
+            background_opacity: 1.,
             opacity: 1.0,
             from: None,
             into: None,
@@ -9016,6 +9038,7 @@ mod tests {
             radius: [0.0; 4],
             fill: Fill::Color(BLACK),
             shadow: Shadow::Large,
+            background_opacity: 1.,
             opacity: 1.0,
             from: None,
             into: None,
@@ -9159,6 +9182,7 @@ mod tests {
             radius: [20.0; 4],
             fill: Fill::Color(BLACK),
             shadow: Shadow::Large,
+            background_opacity: 1.,
             opacity: 1.0,
             from: Some(RectF { x: x + 50.0, y: 10.0, w: 100.0, h: 34.0 }),
             into: Some(RectF { x: x + 50.0, y: 10.0, w: 100.0, h: 34.0 }),
@@ -9201,6 +9225,7 @@ mod tests {
                 radius: [0.0; 4],
                 fill: Fill::Color(BLACK),
                 shadow: Shadow::None,
+                background_opacity: 1.,
                 opacity: 1.0,
                 from: None,
                 into: None,
@@ -9231,6 +9256,7 @@ mod tests {
             radius: [12.0; 4],
             fill: Fill::Color(BLACK),
             shadow: Shadow::None,
+            background_opacity: 1.,
             opacity: 1.0,
             from: None,
             into: None,
@@ -9380,6 +9406,7 @@ mod tests {
             radius: [24.0; 4],
             fill: Fill::Glass(Box::new(Fill::Color(Color::rgb(0x101010).alpha(0.62)))),
             shadow: Shadow::Small,
+            background_opacity: 1.,
             opacity: 1.0,
             from: None,
             into: None,
@@ -9463,6 +9490,7 @@ mod tests {
             radius: [0.0; 4],
             fill: Fill::Color(Color::rgb(0x202020)),
             shadow: Shadow::None,
+            background_opacity: 1.,
             opacity: 1.0,
             from: None,
             into: None,

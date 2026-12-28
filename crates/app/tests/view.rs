@@ -1674,3 +1674,45 @@ fn disabled_menu_items_show_dimmed_icon_and_text() {
         }
     }
 }
+
+#[test]
+fn dock_custom_background_all_materials_keep_hits() {
+    use pilune_core::look::{Look, Material};
+    use pilune::frames;
+    let ink = Ink::new().unwrap();
+    let mut app = sample_app(&ink);
+    app.pill = Pill::Date;
+    for shape in [Shape::Floating, Shape::Notch] {
+        app.config.pill.shape = shape;
+        for material in Material::VISIBLE.into_iter().chain([Material::LiquidGlass]) {
+            app.config.appearance.material = material;
+            app.themes[0] = app.themes[0].with(&Look::resolve(&app.config, &[]));
+            for opacity in [100, 50, 0] {
+                app.config.bar.background_opacity = opacity;
+                let cx = Cx::new(&app, 0, &ink);
+                let (bar, places) = frames::bar(&cx, 1920.);
+                let key = if shape == Shape::Notch { Key::of("notch-band") } else { Key::at("cluster", "apps") };
+                let bg = bar.iter().find(|f| f.id == key).unwrap();
+                if shape == Shape::Floating && opacity == 100 && material == Material::Wallpaper {
+                    // README scenes paint the empty background node at its intrinsic size.
+                    let film = bg.content.clone().fill(bg.fill.clone()).radius(bg.radius[0]);
+                    let size = layout(&ink, &film, bg.rect.w, bg.rect.h).rect;
+                    assert_eq!(size.w, 0.);
+                    assert!(bg.rect.w > 0.);
+                }
+                if opacity == 0 {
+                    assert!(frames::is_clear(&bg.fill));
+                    assert_eq!(bg.shadow, pilune_ui::Shadow::None);
+                } else {
+                    assert_eq!(bg.background_opacity, f32::from(opacity) / 100.);
+                }
+                let (key, clip) = frames::dock_clip(&places).unwrap();
+                let dock = bar.iter().find(|f| f.id == key).unwrap();
+                let laid = layout(&ink, &dock.content, dock.rect.w, dock.rect.h);
+                let tree = pilune_ui::hit::build(&dock.content, &laid, (dock.rect.x, dock.rect.y), &Default::default());
+                assert!(tree.targets.iter().any(|t| t.sort.as_ref().is_some_and(|s| s.group == 1)
+                    && pilune_ui::hit::rect_contains(clip, t.rect.x + t.rect.w * 0.5, clip.y + clip.h * 0.5)));
+            }
+        }
+    }
+}

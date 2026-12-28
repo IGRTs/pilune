@@ -364,6 +364,15 @@ fn draw_kind<A>(
     skip_keyed: bool,
 ) {
     let ir = inset_rect(l.rect, n.pad);
+    // A glyph-local outline keeps the wallpaper visible between icons.
+    let outline = |draw: &dyn Fn(RectF, Color)| {
+        if n.outline {
+            let dark = pilune_core::color::BLACK.alpha(0.78);
+            for (dx, dy) in [(-1., 0.), (1., 0.), (0., -1.), (0., 1.)] {
+                draw(RectF { x: ir.x + dx, y: ir.y + dy, ..ir }, dark);
+            }
+        }
+    };
     match &n.kind {
         Kind::Row(kids) | Kind::Col(kids) | Kind::Stack(kids) => {
             for (c, cl) in kids.iter().zip(l.kids.iter()) {
@@ -371,6 +380,7 @@ fn draw_kind<A>(
             }
         }
         Kind::Text(s, style) => {
+            outline(&|r, c| draw_text_in(rt, s, *style, r, n.justify, n.align, c));
             let draw = |c| draw_text_in(rt, s, *style, ir, n.justify, n.align, c);
             // Ảnh tĩnh mô phỏng mặt nạ tại vị trí hiện hành. Khi chạy thật chỉ vẽ chữ một lần.
             if !skip_keyed && let Some(sweep) = &n.sweep {
@@ -406,9 +416,26 @@ fn draw_kind<A>(
                 Align::End => ir.y + (ir.h - *size),
                 _ => ir.y,
             };
+            if name.starts_with("f-") || name.starts_with("m-") {
+                outline(&|r, c| draw_icon(ink, rt, name, ix + r.x - ir.x, iy + r.y - ir.y, *size, scale, c));
+            }
             draw_icon(ink, rt, name, ix, iy, *size, scale, color);
         }
         Kind::Pic(pic) => {
+            if n.outline {
+                // Keep the icon's transparent corners. Only build a mask on repaint.
+                let b = &pic.0;
+                let mut pixels = vec![0; b.px.len()];
+                for (dst, src) in pixels.as_chunks_mut::<4>().0.iter_mut().zip(b.px.as_chunks::<4>().0) {
+                    dst[3] = src[3];
+                }
+                if let Some(mask) = upload_pbgra(rt, b.w, b.h, &pixels) {
+                    // SAFETY: The mask was uploaded to this render target.
+                    outline(&|r, _| unsafe {
+                        rt.DrawBitmap(&mask, Some(&d2d_rect(r)), 0.48, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
+                    });
+                }
+            }
             let centered = matches!((n.w, n.h), (crate::node::Len::Fill(_), crate::node::Len::Fill(_)));
             draw_cover_at(rt, pic, ir, scale, centered);
         }

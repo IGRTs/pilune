@@ -468,6 +468,7 @@ fn ranked_hits(cx: &Cx, query: &str) -> Vec<SettingHit> {
                 "xem truoc" | "preview" if h.tab == Tab::Start => t!("Kiểu Alt+Tab", "Alt+Tab style"),
                 "to chu" | "chu to" | "bigger text" | "font size" => t!("Cỡ giao diện", "UI size"),
                 "tat nhac" | "tat loi" | "turn off music" => t!("Lời bài hát", "Lyrics"),
+                "transparent" | "trong suot" => t!("Độ đục nền thanh", "Bar background opacity"),
                 "an thanh" | "hide bar" => t!("Tự ẩn thanh", "Auto-hide bar"),
                 "google lich" | "lich google" | "google calendar" => t!("Nối thêm lịch", "Add calendar"),
                 "chan thong bao" | "chan app" | "mute app" => t!("Chặn ứng dụng", "Mute app"),
@@ -555,7 +556,8 @@ fn mark_changes(nodes: &mut [N], changes: &[pilune_core::config::page::Field], a
                 changes.contains(&(section.as_str(), key.as_str()))
             }
             _ => false,
-        }) || [("bar-size", "height", "icon_size"), ("bar-style", "gap", "shadow")]
+        }) || (n.key == Some(Key::of("background_opacity")) && changes.contains(&("bar", "background_opacity")))
+            || [("bar-size", "height", "icon_size"), ("bar-style", "gap", "shadow")]
             .iter().any(|(id, a, b)| {
                 n.key == Some(Key::at(id, true)) && changes.contains(&("bar", a))
                     || n.key == Some(Key::at(id, false)) && changes.contains(&("bar", b))
@@ -1658,6 +1660,16 @@ fn push_blank_choice(
     }
 }
 
+fn opacity_slider(cx: &Cx) -> N {
+    let value = cx.app.background_opacity();
+    let bar = track(f32::from(value) / 100., cx.theme().accent)
+        .drag(0, 10., |_, f| act(Do::BackgroundOpacity((f * 100.).round() as u8)))
+        .on(Gesture::DragEnd, act(Do::FinishSize))
+        .key(Key::of("background_opacity"), Motion::Slide);
+    let num = row([text(format!("{value}%"), 12.5, 600).color(MUTED)]).w(Len::Px(46.)).justify(Align::End);
+    setting(t!("Độ đục nền thanh", "Bar background opacity"), t!("0% để nền trong suốt", "Set to 0% for a transparent bar"), row([bar, num]).gap(6.).align(Align::Center))
+}
+
 fn style_slider(cx: &Cx, gap: bool) -> N {
     let value = cx.app.bar_style(gap);
     let (name, max, unit) = if gap { (t!("Khoảng hở tới mép", "Edge gap"), 24., " px") } else { (t!("Độ đậm bóng", "Shadow"), 100., "%") };
@@ -1851,7 +1863,7 @@ fn material_group(cx: &Cx, s: &Settings) -> N {
         );
         rows.push(setting(t!("Độ mờ", "Blur"), t!("Mức làm mờ hình phía sau lớp kính", "Blur the image behind the glass"), glass_slider(t!("Độ mờ", "Blur"), g.glass_blur, 0, accent)));
         rows.push(setting(
-            t!("Độ phủ màu", "Opacity"),
+            t!("Độ phủ màu kính", "Glass tint"),
             t!("Độ đậm lớp nền tối giúp chữ trắng luôn đọc rõ", "Darken the background for readable white text"),
             glass_slider(t!("Độ phủ màu", "Opacity"), g.glass_tint, 1, accent),
         ));
@@ -2220,6 +2232,7 @@ fn bar_style(cx: &Cx, s: &Settings) -> Vec<N> {
         group(
             t!("Vị trí và kích cỡ", "Position and size"),
             vec![
+                opacity_slider(cx),
                 setting(
                     t!("Vị trí thanh", "Bar position"),
                     "",
