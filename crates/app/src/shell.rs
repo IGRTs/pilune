@@ -103,6 +103,16 @@ const TIMER_ART_IDLE: usize = 10;
 const TIMER_SWITCH: usize = 11;
 const TIMER_DISPLAY: usize = 12;
 const TIMER_BAR_NEAR: usize = 13;
+const TIMER_TASKBAR: usize = 14;
+
+fn retry_delay(attempt: u8) -> u32 {
+    (500_u32 << attempt.min(6)).min(30_000)
+}
+
+#[test]
+fn retry_start_with_an_old_explorer_backs_off() {
+    assert_eq!([0, 1, 4, 6, 255].map(retry_delay), [500, 1000, 8000, 30000, 30000]);
+}
 /// Đóng bảng quá 10 giây thì bỏ hẳn bộ phát bìa động để trả RAM.
 const ART_IDLE_MS: u32 = 10_000;
 /// Chu kỳ kiểm tra cửa sổ Trình quản lý tác vụ có bị thu nhỏ hay che kín không (chỉ chạy khi cửa sổ đang mở).
@@ -175,6 +185,7 @@ enum Item {
     TaskMgrFocusSearch,
     ScreensChanged,
     DisplaySettled,
+    TaskbarStarted(Result<Hidden, String>),
     OverlayReady,
     GlassCheck,
     ArtReady,
@@ -292,6 +303,8 @@ const LAND_MS: Ms = 130;
 const JUMP_MS: Ms = 620;
 
 struct Shell {
+    taskbar_attempt: u8,
+    taskbar_starting: bool,
     next_ram: Ms,
     bar_asleep: bool,
     term: term::Terminal,
@@ -462,7 +475,14 @@ fn start(opt: Options) -> windows::core::Result<()> {
     #[cfg(feature = "measure")]
     pilune_ui::measure::startup("Ui");
     let host = host_window()?;
-    let raw_screens = screens::screens()?;
+    let raw_screens = match screens::screens() {
+        Ok(screens) => screens,
+        Err(e) if opt.take_over => {
+            diagnostics::record(&e);
+            Vec::new()
+        }
+        Err(e) => return Err(e),
+    };
     #[cfg(feature = "measure")]
     pilune_ui::measure::startup("màn hình");
     let (files, mut config, saved) = Files::open(emit.clone());
@@ -636,6 +656,8 @@ fn start(opt: Options) -> windows::core::Result<()> {
     #[cfg(feature = "measure")]
     pilune_ui::measure::startup("App");
     let mut shell = Shell {
+        taskbar_attempt: 0,
+        taskbar_starting: false,
         focus_read: None,
         next_ram: now() + 60_000,
         bar_asleep: false,
@@ -706,6 +728,7 @@ fn start(opt: Options) -> windows::core::Result<()> {
     for effect in effects {
         shell.perform(effect);
     }
+    if opt.take_over && shell.src.hidden.is_none() { shell.retry_taskbar(); }
     if opt.check {
         shell.timer(TIMER_CHECK, Some(500));
     }
@@ -1120,6 +1143,24 @@ impl Shell {
                     Item::TaskMgrFocusSearch => {
                         if let Some(win) = &self.taskmgr {
                             win.focus();
+                        }
+                    }
+                    Item::TaskbarStarted(result) => {
+                        self.taskbar_starting = false;
+                        match result {
+                            Ok(mut hidden) => {
+                                let (screens, heights) = self.taskbar_targets();
+                                hidden.update(&screens, &heights);
+                                self.src.hidden = Some(hidden);
+                                self.taskbar_attempt = 0;
+                                self.taskbar_changed();
+                            }
+                            Err(reason) => {
+                                if self.taskbar_attempt == 0 {
+                                    (self.emit)(Event::TaskbarBusy(reason));
+                                }
+                                self.retry_taskbar();
+                            }
                         }
                     }
                     Item::ScreensChanged => {
@@ -3472,15 +3513,36 @@ impl Shell {
         }
     }
 
+    fn taskbar_targets(&self) -> (Vec<Screen>, Vec<f32>) {
+        let screens: Vec<_> = self.monitors.iter().map(|m| m.screen.clone()).collect();
+        let c = &self.app.config;
+        (with_bar(&screens, c), frames::reserved(c))
+    }
+
+    fn retry_taskbar(&mut self) {
+        self.timer(TIMER_TASKBAR, Some(retry_delay(self.taskbar_attempt)));
+        self.taskbar_attempt = self.taskbar_attempt.saturating_add(1);
+    }
+
     fn toggle_taskbar(&mut self) {
-        if self.src.hidden.take().is_none() && self.opt.take_over {
-            let screens: Vec<Screen> = self.monitors.iter().map(|m| m.screen.clone()).collect();
-            let c = &self.app.config;
-            match Hidden::start(&with_bar(&screens, c), &frames::reserved(c), self.emit.clone()) {
-                Ok(h) => self.src.hidden = Some(h),
-                Err(reason) => (self.emit)(Event::TaskbarBusy(reason)),
-            }
+        if !self.opt.take_over || self.taskbar_starting { return; }
+        self.timer(TIMER_TASKBAR, None);
+        if self.src.hidden.take().is_some() {
+            self.taskbar_attempt = 0;
+            self.taskbar_changed();
+            return;
         }
+        // Recovery can wait for Explorer or the preceding guard. Keep the UI responsive.
+        self.taskbar_starting = true;
+        let (screens, heights) = self.taskbar_targets();
+        let queue = self.queue.clone();
+        let emit = self.emit.clone();
+        self.worker.slow(move || {
+            queue.push(Item::TaskbarStarted(Hidden::start(&screens, &heights, emit)));
+        });
+    }
+
+    fn taskbar_changed(&mut self) {
         self.app.taskbar_shown = self.src.hidden.is_none();
         self.sync_quiet_windows();
         if self.opt.take_over {
@@ -3579,6 +3641,14 @@ impl Shell {
                 }
             }
             TIMER_SWITCH => self.render_switch(),
+            TIMER_TASKBAR if self.taskbar_attempt > 0 && self.src.hidden.is_none() => {
+                if self.monitors.is_empty() {
+                    self.queue.push(Item::ScreensChanged);
+                    self.retry_taskbar();
+                } else {
+                    self.toggle_taskbar();
+                }
+            }
             TIMER_DISPLAY => {
                 self.timer(TIMER_DISPLAY, None);
                 self.queue.push(Item::DisplaySettled);

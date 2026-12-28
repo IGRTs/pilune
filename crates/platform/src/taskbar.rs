@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use pilune_core::msg::{Emit, Event};
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_CLASS_ALREADY_EXISTS, FILETIME, GetLastError, HANDLE, HWND, LPARAM, LRESULT, RECT,
+    CloseHandle, ERROR_CLASS_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, LRESULT, RECT,
     WAIT_ABANDONED, WAIT_EVENT, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT, WPARAM,
 };
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
@@ -32,9 +32,8 @@ use windows::Win32::System::Console::{
     SetConsoleCtrlHandler,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
 use windows::Win32::System::Threading::{
-    CreateEventW, CreateMutexW, EVENT_MODIFY_STATE, GetCurrentThreadId, GetProcessTimes, INFINITE, OpenEventW, OpenProcess,
+    CreateEventW, CreateMutexW, EVENT_MODIFY_STATE, GetCurrentThreadId, INFINITE, OpenEventW, OpenProcess,
     PROCESS_NAME_FORMAT, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
     QueryFullProcessImageNameW, ReleaseMutex, ResetEvent, SYNCHRONIZATION_SYNCHRONIZE, SetEvent,
     WaitForMultipleObjects, WaitForSingleObject,
@@ -1992,17 +1991,6 @@ pub struct Hidden {
 impl Hidden {
     /// `heights` là chiều cao các dải giữ chỗ trên mỗi màn hình, mỗi mép nhiều nhất một dải. Số âm là giữ ở mép dưới.
     pub fn start(screens: &[Screen], heights: &[f32], emit: Emit) -> Result<Self, String> {
-        // Lúc vừa đăng nhập, Explorer có taskbar rồi nhưng có thể chưa nhận thanh giữ chỗ.
-        for _ in 0..10 {
-            match Self::try_start(screens, heights, emit.clone()) {
-                Err(_) if explorer_is_new() => thread::sleep(Duration::from_millis(500)),
-                done => return done,
-            }
-        }
-        Self::try_start(screens, heights, emit)
-    }
-
-    fn try_start(screens: &[Screen], heights: &[f32], emit: Emit) -> Result<Self, String> {
         screens::ensure_dpi_aware();
         let stop = SyncEvent::new(true)?;
         let update_event = SyncEvent::new(false)?;
@@ -2081,25 +2069,9 @@ fn explorer_ready() -> bool {
     !unsafe { GetShellWindow() }.is_invalid() && taskbars().is_ok_and(|bars| primary(&bars))
 }
 
-/// Explorer vừa mở chưa đầy một phút, có thể chưa kịp nhận thanh.
-fn explorer_is_new() -> bool {
-    let Some(pid) = taskbars().ok().and_then(|bars| primary_explorer_pid(&bars)) else { return false };
-    let mut t = [FILETIME::default(); 4];
-    // SAFETY: Chỉ xin quyền đọc, bốn mốc giờ nằm trên stack và handle tự đóng.
-    let (now, read) = unsafe {
-        let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
-        let process = OwnedHandle(process);
-        let [made, exit, kernel, user] = &mut t;
-        let read = GetProcessTimes(process.raw(), made, exit, kernel, user);
-        (GetSystemTimeAsFileTime(), read)
-    };
-    let ticks = |f: FILETIME| u64::from(f.dwHighDateTime) << 32 | u64::from(f.dwLowDateTime);
-    read.is_ok() && ticks(now).saturating_sub(ticks(t[0])) < 60 * 10_000_000
-}
-
 fn guard_inner(bar_args: &[&str]) -> Result<u8, String> {
     screens::ensure_dpi_aware();
-    let Some(_session_lock) = acquire_mutex(LOCK_NAME, 0)? else {
+    let Some(_session_lock) = acquire_mutex(LOCK_NAME, 3000)? else {
         // Đã có bản canh chừng khác đang chạy thì thoát êm.
         return Ok(0);
     };
@@ -2107,11 +2079,9 @@ fn guard_inner(bar_args: &[&str]) -> Result<u8, String> {
     if crate::update::install_waiting() {
         return Ok(0);
     }
-    // Chờ tiến trình con mồ côi (nếu có) hoàn tất trả taskbar trước khi kiểm tra trạng thái.
-    let _ = acquire_mutex(WORKER_NAME, 3000)?;
-
+    // Only the worker holding WORKER_NAME may recover a previous snapshot at startup.
+    // Its retry path keeps Pilune running while Explorer or a previous worker settles.
     let path = state_path()?;
-    restore_with_stats(&path, false)?;
 
     // SAFETY: Tạo sự kiện dừng thủ công dùng chung trong phiên và bảo đảm trạng thái ban đầu chưa bật.
     let stop = OwnedHandle(unsafe {
