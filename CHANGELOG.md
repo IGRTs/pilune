@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The scrollbar of a long card, such as Messages, no longer runs over the text.
+- Pilune now hides the Windows taskbar on secondary displays too when Windows places it at the top.
 
 ## 0.1.2 (2026-12-28)
 
