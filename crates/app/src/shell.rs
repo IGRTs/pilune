@@ -1812,6 +1812,11 @@ impl Shell {
 
     fn render(&mut self) {
         let _cost = crate::ram::cost("build");
+        if self.src.hidden.as_ref().is_some_and(Hidden::stopped) {
+            self.src.hidden = None;
+            self.taskbar_changed();
+            self.retry_taskbar();
+        }
         self.render_once();
         // DWM hoặc compositor có thể từ chối ngay trong lần dựng đầu tiên.
         if self.app.glass() && self.ui.glass_failed() {

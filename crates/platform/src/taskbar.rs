@@ -45,13 +45,13 @@ use windows::Win32::UI::Shell::{
     SHAppBarMessage, SHGetKnownFolderPath,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EVENT_OBJECT_SHOW,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EVENT_OBJECT_SHOW, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND,
     EnumWindows, GetClassNameW, GetShellWindow, GetWindowRect, GetWindowThreadProcessId, HWND_BROADCAST,
     IsWindowVisible, MSG, MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, PostMessageW, PostThreadMessageW, QS_ALLINPUT,
     RegisterClassW, RegisterWindowMessageW, SPI_SETWORKAREA, SW_HIDE, SW_SHOWNA, SWP_NOACTIVATE,
     SWP_HIDEWINDOW, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SendNotifyMessageW, SetWindowPos,
     ShowWindow, SystemParametersInfoW, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_CLOSE,
-    WM_DISPLAYCHANGE, WM_POWERBROADCAST, PBT_APMRESUMEAUTOMATIC, WM_QUIT, WM_SETTINGCHANGE, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_POWERBROADCAST, PBT_APMRESUMEAUTOMATIC, WM_QUIT, WM_SETTINGCHANGE, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{BOOL, PCWSTR, PWSTR, w};
 
@@ -893,10 +893,12 @@ unsafe extern "system" fn bar_wndproc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -
     let created = CREATED_MSG.get();
     if created != 0 && msg == created {
         REBUILD_PENDING.set(true);
-    } else if msg == WM_DISPLAYCHANGE || (msg == WM_POWERBROADCAST && w.0 == PBT_APMRESUMEAUTOMATIC as usize) {
-        RECHECK.set(Some(Instant::now() + Duration::from_millis(1500)));
     } else if msg == WM_SETTINGCHANGE && w.0 == SPI_SETWORKAREA.0 as usize {
         POS_PENDING.set(true);
+    } else if matches!(msg, WM_DISPLAYCHANGE | WM_DPICHANGED | WM_SETTINGCHANGE)
+        || (msg == WM_POWERBROADCAST && w.0 == PBT_APMRESUMEAUTOMATIC as usize)
+    {
+        RECHECK.set(Some(Instant::now() + LEFTOVER_WAIT));
     }
     // SAFETY: Chuyển tiếp nguyên tham số cho DefWindowProcW.
     unsafe { DefWindowProcW(h, msg, w, l) }
@@ -995,7 +997,7 @@ fn pump_messages() -> bool {
 }
 
 struct ExplorerHook {
-    hook: HWINEVENTHOOK,
+    hooks: [HWINEVENTHOOK; 3],
     pid: u32,
     process: Option<OwnedHandle>,
 }
@@ -1003,8 +1005,11 @@ struct ExplorerHook {
 impl Drop for ExplorerHook {
     fn drop(&mut self) {
         // SAFETY: Luồng đã đăng ký hook tự gỡ nó trước khi trả lại taskbar.
-        unsafe {
-            let _ = UnhookWinEvent(self.hook);
+        for &hook in &self.hooks {
+            if !hook.0.is_null() {
+                // SAFETY: This thread owns every installed hook.
+                unsafe { let _ = UnhookWinEvent(hook); }
+            }
         }
     }
 }
@@ -1018,10 +1023,10 @@ fn watch_explorer() -> Result<ExplorerHook, String> {
 
 fn install_hook(pid: u32) -> Result<ExplorerHook, String> {
     // SAFETY: Callback tĩnh chạy trên luồng đăng ký, chỉ ẩn cửa sổ taskbar đã xác minh.
-    let hook = unsafe {
+    let listen = |event| unsafe {
         SetWinEventHook(
-            EVENT_OBJECT_SHOW,
-            EVENT_OBJECT_SHOW,
+            event,
+            event,
             None,
             Some(on_window_shown),
             pid,
@@ -1029,18 +1034,21 @@ fn install_hook(pid: u32) -> Result<ExplorerHook, String> {
             WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
         )
     };
+    let hook = listen(EVENT_OBJECT_SHOW);
     if hook.0.is_null() {
         return Err(t!("SetWinEventHook thất bại", "SetWinEventHook failed").into());
     }
-    let process = if pid != 0 {
+    let mut watcher = ExplorerHook { hooks: [hook, Default::default(), Default::default()], pid, process: None };
+    if pid != 0 {
+        // Win+T/B and fullscreen exit can focus or uncloak an already-created tray.
+        watcher.hooks[1] = listen(EVENT_SYSTEM_FOREGROUND);
+        watcher.hooks[2] = listen(EVENT_OBJECT_UNCLOAKED);
         // SAFETY: Chỉ xin quyền chờ tiến trình Explorer kết thúc; OwnedHandle tự đóng khi gỡ hook.
         let raw = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) }
             .map_err(|e| format!("OpenProcess: {e}"))?;
-        Some(OwnedHandle(raw))
-    } else {
-        None
-    };
-    Ok(ExplorerHook { hook, pid, process })
+        watcher.process = Some(OwnedHandle(raw));
+    }
+    Ok(watcher)
 }
 
 enum BarErr {
@@ -1558,6 +1566,10 @@ fn retry_warning(tries: u8, result: Result<(), Option<String>>) -> Option<String
 }
 
 impl Wanted {
+    fn missing(&self, held: usize) -> bool {
+        held < self.screens.len() * self.heights.len()
+    }
+
     fn apply(&mut self, keeper: &Rc<RefCell<Keeper>>, bars: &mut Vec<Bar>, emit: &Emit, busy_reported: &mut Option<String>) {
         let result = apply_screen_update(keeper, bars, &self.screens, &self.heights);
         // Explorer có thể nhận lời rồi vẫn chưa đổi vùng làm việc, nên xem lại vùng đó chứ không chỉ tin kết quả trả về.
@@ -1738,7 +1750,6 @@ fn run_hidden_thread(
     let _ = set_auto(true);
     sync_taskbars(&wanted.screens);
     let _ = pump_messages();
-    wanted.apply(&keeper, &mut bars, &emit, &mut busy_reported);
 
     let expected_taskbars = tb.len().max(1);
     let mut last_rebuilt_pid = Some(hook.pid);
@@ -1749,14 +1760,20 @@ fn run_hidden_thread(
     let mut leftover = Leftover::default();
     RECHECK.set(Some(Instant::now() + LEFTOVER_WAIT));
 
-    if ready_tx.send(Ok(())).is_err() {
+    let visible_tray = taskbars().is_ok_and(|bars| bars.into_iter().any(|h| should_hide(h, &wanted.screens) && visible(h)));
+    if visible_tray || ready_tx.send(Ok(())).is_err() {
         drop(hook);
         drop(bars);
         let _ = restore_with_stats(&path, false);
+        if visible_tray {
+            let _ = ready_tx.send(Err(t!("Chưa ẩn được taskbar Windows", "Windows taskbar is still visible").into()));
+        }
         drop(worker_guard);
         return;
     }
 
+    // Let the UI show its bar before talking to a potentially slow AppBar keeper.
+    wanted.apply(&keeper, &mut bars, &emit, &mut busy_reported);
     let local_stop = HANDLE(local_stop_addr as *mut c_void);
     let update_event = HANDLE(update_addr as *mut c_void);
     let has_guard = guard_handles.is_some();
@@ -1808,6 +1825,7 @@ fn run_hidden_thread(
             }
             Wake::ExplorerExit => {
                 // Explorer vừa tắt: tạm nghe mọi PID để ẩn taskbar mới ngay trước khi TaskbarCreated tới.
+                hook.process = None; // Never wait again on a signalled process handle.
                 if let Ok(global_hook) = install_hook(0) {
                     hook = global_hook;
                 }
@@ -1886,6 +1904,7 @@ fn run_hidden_thread(
 
         // Xét cả khi hàng đợi luôn có tin. Dùng lại đường kiểm vùng làm việc của SPI_SETWORKAREA.
         if RECHECK.with(|due| take_recheck(due, Instant::now())) {
+            let _ = set_auto(true);
             sync_taskbars(&wanted.screens);
             POS_PENDING.set(true);
         }
@@ -1901,8 +1920,7 @@ fn run_hidden_thread(
             && let (Ok(cur_ms), Ok(cur_tb)) = (monitors(), taskbars())
         {
             sync_taskbars(&wanted.screens);
-            let missing = bars.len() < wanted.screens.len() * wanted.heights.len();
-            if missing {
+            if wanted.missing(bars.len()) {
                 wanted.apply(&keeper, &mut bars, &emit, &mut busy_reported);
                 continue;
             }
@@ -2035,6 +2053,10 @@ impl Hidden {
         }
     }
 
+    pub fn stopped(&self) -> bool {
+        self.thread.as_ref().is_none_or(JoinHandle::is_finished)
+    }
+
     pub fn update(&mut self, screens: &[Screen], heights: &[f32]) {
         if let Ok(mut slot) = self.pending.lock() {
             *slot = Some((screens.to_vec(), heights.to_vec()));
@@ -2079,9 +2101,11 @@ fn guard_inner(bar_args: &[&str]) -> Result<u8, String> {
     if crate::update::install_waiting() {
         return Ok(0);
     }
-    // Only the worker holding WORKER_NAME may recover a previous snapshot at startup.
-    // Its retry path keeps Pilune running while Explorer or a previous worker settles.
     let path = state_path()?;
+    // Never race an outgoing worker. A failed recovery leaves the file for the child's retry.
+    if let Some(_worker) = acquire_mutex(WORKER_NAME, 3000)? {
+        let _ = restore_with_stats(&path, false);
+    }
 
     // SAFETY: Tạo sự kiện dừng thủ công dùng chung trong phiên và bảo đảm trạng thái ban đầu chưa bật.
     let stop = OwnedHandle(unsafe {
@@ -2121,19 +2145,21 @@ fn guard_inner(bar_args: &[&str]) -> Result<u8, String> {
             return Err(t!("WaitForMultipleObjects thất bại", "WaitForMultipleObjects failed").into());
         }
 
-        restore_with_stats(&path, false)?;
+        let restored = restore_with_stats(&path, false);
         if stopped {
+            restored?;
             crate::banners::restore();
             return Ok(0);
         }
         match status.code().unwrap_or(-1) {
-            0 => return Ok(0),
-            code if code == i32::from(BUSY_CODE) => return Ok(BUSY_CODE),
+            0 => return restored.map(|()| 0),
+            code if code == i32::from(BUSY_CODE) => return restored.map(|()| BUSY_CODE),
             _ => {
-                let _ = writeln!(io::stdout(), "restored=1");
+                let _ = writeln!(io::stdout(), "restored={}", u8::from(restored.is_ok()));
                 let _ = io::stdout().flush();
                 if !restarts.allow(Instant::now()) {
                     crate::banners::restore();
+                    restored?;
                     return Ok(LIMIT_CODE);
                 }
             }
@@ -2204,6 +2230,16 @@ mod tests {
         assert!(!covered(0, &screens));
         assert!(!covered(1, &[]));
         assert!(covered(2, &[display(1), display(2)]));
+    }
+
+    #[test]
+    fn missing_reservations_survive_exhaustion_until_the_next_shell_event() {
+        let mut wanted = Wanted { screens: vec![display(1), display(2)], heights: vec![32., -40.], tries: 0 };
+        assert!(wanted.missing(0));
+        assert!(wanted.missing(3));
+        assert!(!wanted.missing(4));
+        wanted.heights.clear();
+        assert!(!wanted.missing(0));
     }
 
     #[test]
