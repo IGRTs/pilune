@@ -16,7 +16,7 @@ pub static ROWS: &[Row] = &[
     Row { tab: Tab::Bar, title: || crate::t!("Bấm đôi vào chỗ trống", "Double-click empty space"), terms: &["Bấm đôi vào chỗ trống", "Double-click empty space"], advanced: false }, // 7
     Row { tab: Tab::Bar, title: || crate::t!("Bấm chuột giữa vào chỗ trống", "Middle-click empty space"), terms: &["Bấm chuột giữa vào chỗ trống", "Middle-click empty space", "Bấm giữa vào chỗ trống"], advanced: false }, // 8
     Row { tab: Tab::Bar, title: || crate::t!("Bấm góc phải để hiện màn hình nền", "Right corner shows desktop"), terms: &["Bấm góc phải để hiện màn hình nền", "Right corner shows desktop", "Góc phải hiện desktop"], advanced: false }, // 9
-    Row { tab: Tab::Bar, title: || crate::t!("Khoảng hở tới mép", "Edge gap"), terms: &["Khoảng hở tới mép", "Edge gap"], advanced: true }, // 10
+    Row { tab: Tab::Bar, title: super::spacing_name, terms: &["Độ rộng giãn cách", "Spacing", "Khoảng hở tới mép", "Edge gap", "hai bên", "side gap"], advanced: false }, // 10
     Row { tab: Tab::Bar, title: || crate::t!("Độ đậm bóng", "Shadow"), terms: &["Độ đậm bóng", "Shadow"], advanced: true }, // 11
     Row { tab: Tab::Bar, title: || crate::t!("Tốc độ trượt", "Slide speed"), terms: &["Tốc độ trượt", "Slide speed"], advanced: true }, // 12
     Row { tab: Tab::Bar, title: || crate::t!("Chờ trước khi hiện", "Show delay"), terms: &["Chờ trước khi hiện", "Show delay"], advanced: true }, // 13
@@ -217,6 +217,9 @@ pub static ROWS: &[Row] = &[
     Row { tab: Tab::Calendar, title: || crate::t!("Hệ lịch", "Calendar system"), terms: &["Hệ lịch", "Calendar system", "Gregorian", "Jalali", "Both", "Persian", "Solar Hijri", "Jalali date", "Ba Tư", "Celali", "Şemsi Hicri", "Dương lịch", "Cả hai"], advanced: false }, // 208
     Row { tab: Tab::Capture, title: || crate::t!("Chụp cả cửa sổ Cài đặt Pilune", "Include Pilune settings in screenshots"), terms: &["Chụp cả cửa sổ Cài đặt Pilune", "Include Pilune settings in screenshots"], advanced: false }, // 209
     Row { tab: Tab::Music, title: || crate::t!("Chữ hiển thị lời bài hát", "Lyrics script"), terms: &["Chữ hiển thị lời bài hát", "Lyrics script", "Phiên âm", "Romanized", "Romanization", "Original", "Both"], advanced: false }, // 210
+    Row { tab: Tab::Bar, title: || crate::t!("Độ bo góc", "Corner radius"), terms: &["Độ bo góc", "Corner radius", "bo góc thanh", "round bar"], advanced: false }, // 211
+    Row { tab: Tab::Alerts, title: || crate::t!("Gom vào một icon trên thanh", "Collect behind a bar icon"), terms: &["Gom vào một icon trên thanh", "Collect behind a bar icon", "chuông", "bell"], advanced: false }, // 212
+    Row { tab: Tab::Alerts, title: || crate::t!("Tự hiện thông báo mới", "Show new ones briefly"), terms: &["Tự hiện thông báo mới", "Show new ones briefly"], advanced: false }, // 213
 ];
 pub fn row(id: usize) -> &'static Row { &ROWS[id-1] }
 

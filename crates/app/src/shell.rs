@@ -1498,7 +1498,9 @@ impl Shell {
                 let mon = self.under_cursor();
                 let mut cx = self.cx(mon);
                 let width = cx.screen_w();
-                cx.apps_cap = Some(view::apps_limit(&cx, width, frames::bar_pill_width(&cx, width)));
+                let pill = frames::bar_pill_width(&cx, width);
+                cx = view::bar::make_room(&cx, width, pill);
+                cx.apps_cap = Some(view::apps_limit(&cx, width, pill));
                 let slot = view::bar::number_slot(&cx, n);
                 let key = match key {
                     Hot::Number(_) => Hot::Number(slot),
@@ -2428,6 +2430,7 @@ impl Shell {
         let cluster = |c: Cluster| m.clusters.iter().find(|p| p.0 == c).map(|p| p.1);
         let found = match place {
             Place::Card(Card::Tray) => key(ARROW).or_else(|| cluster(Cluster::Status)),
+            Place::Card(Card::Notices) => key(view::BELL).or_else(|| cluster(Cluster::Status)),
             Place::Card(Card::Windows(id)) if id.is_empty() => key(Key::of("app-more")),
             Place::Card(Card::Group(idx)) | Place::Menu(Menu::Group(idx)) => {
                 key(Key::at("group", *idx)).or_else(|| cluster(Cluster::Apps))

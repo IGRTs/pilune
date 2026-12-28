@@ -68,6 +68,10 @@ pub struct BarConfig {
     pub locked: bool,
     pub gap: u8,
     pub shadow: u8,
+    /// From the outer clusters to the left and right screen edges, for the floating bar.
+    pub side_gap: u8,
+    /// Corners of the floating clusters and pill. Half the bar height or more is fully round.
+    pub radius: u8,
     pub hidden_screens: Vec<String>,
     pub hidden_clusters: Vec<String>,
     pub apps_per_screen: bool,
@@ -88,9 +92,14 @@ pub struct BarConfig {
     pub background_opacity: u8,
     pub hidden_status: Vec<String>,
     /// Bên trái pill, từ trái sang phải. `wallpaper` luôn nằm ở góc.
+    /// At the left screen edge, from the edge inwards.
+    pub left_edge: Vec<String>,
+    /// Next to the pill, on its left.
     pub left: Vec<String>,
     /// Bên phải pill, từ trái sang phải. Cụm trạng thái mặc định ở góc phải, kéo vào đây để đổi chỗ.
     pub right: Vec<String>,
+    /// At the right screen edge, before the status cluster unless that has a place of its own.
+    pub right_edge: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -182,9 +191,53 @@ impl BarConfig {
         !self.hidden_clusters.iter().any(|s| s.split_once(':').is_some_and(|(n, key)| key == id && n.parse::<usize>() == Ok(i + 1)))
     }
 
+    /// The four places on the bar, from left to right.
+    pub fn zones(&self) -> [&Vec<String>; 4] {
+        [&self.left_edge, &self.left, &self.right, &self.right_edge]
+    }
+
+    pub fn zone_mut(&mut self, zone: BarZone) -> &mut Vec<String> {
+        match zone {
+            BarZone::LeftEdge => &mut self.left_edge,
+            BarZone::Left => &mut self.left,
+            BarZone::Right => &mut self.right,
+            BarZone::RightEdge => &mut self.right_edge,
+        }
+    }
+
+    pub fn zone_of(&self, id: &str) -> Option<BarZone> {
+        BarZone::ALL.into_iter().zip(self.zones()).find(|(_, list)| list.iter().any(|x| x == id)).map(|(zone, _)| zone)
+    }
+
+    /// Whether this cluster is on the bar.
+    pub fn has(&self, id: &str) -> bool {
+        self.zone_of(id).is_some()
+    }
+
+    /// Takes a cluster off the bar.
+    pub fn take(&mut self, id: &str) {
+        for zone in BarZone::ALL {
+            self.zone_mut(zone).retain(|x| x != id);
+        }
+    }
+
     pub fn shows(&self, id: &str) -> bool {
         !self.hidden_status.iter().any(|item| item == id)
     }
+}
+
+/// A place on the bar that keeps its own order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BarZone {
+    LeftEdge,
+    /// Left of the pill, next to it.
+    Left,
+    Right,
+    RightEdge,
+}
+
+impl BarZone {
+    pub const ALL: [Self; 4] = [Self::LeftEdge, Self::Left, Self::Right, Self::RightEdge];
 }
 
 /// Bộ ô mà bản 0.1.0 và 0.1.1 tự ghi vào file lần đầu chạy.
@@ -206,6 +259,8 @@ impl Default for BarConfig {
             desktop_corner: true,
             locked: false,
             gap: 10,
+            side_gap: 14,
+            radius: 25,
             shadow: 18,
             hidden_screens: vec![],
             hidden_clusters: vec![],
@@ -223,8 +278,10 @@ impl Default for BarConfig {
             icon_spacing: 9,
             background_opacity: 100,
             hidden_status: vec![],
+            left_edge: vec![],
             left: list(&["apps"]),
             right: vec![],
+            right_edge: vec![],
         }
     }
 }
@@ -886,6 +943,12 @@ pub struct PillConfig {
     /// Tắt banner của Windows để một tin chỉ hiện trên pill.
     #[serde(default = "default_true")]
     pub hide_banners: bool,
+    /// Notifications wait behind an icon on the bar instead of expanding the pill. Calls still do.
+    #[serde(default)]
+    pub notice_icon: bool,
+    /// With the icon, a new notification still shows on the pill for `notice_seconds` before it waits there.
+    #[serde(default = "default_true")]
+    pub notice_pop: bool,
     /// AppUserModelID hoặc tên app không được hiện thông báo trên pill.
     pub ignored_apps: Vec<String>,
 }
@@ -936,6 +999,8 @@ impl Default for PillConfig {
             notice_seconds: default_notice_seconds(),
             download_notices: true,
             hide_banners: true,
+            notice_icon: false,
+            notice_pop: true,
             ignored_apps: Vec::new(),
         }
     }
@@ -1380,7 +1445,7 @@ pub struct TrayConfig {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct CleanConfig {
-    /// Số thứ tự vùng, 1 tới 8, xem [`Zone::ALL`].
+    /// Số thứ tự vùng, 1 tới 8, xem [`BarZone::ALL`].
     pub zones: Vec<u8>,
     /// Tên file exe không bị dọn.
     pub excluded: Vec<String>,
@@ -1569,6 +1634,10 @@ locked = false
 # Gap around the floating bar in px, and shadow strength in percent.
 gap = 10
 shadow = 18
+# Space from the outer clusters of the floating bar to the left and right screen edges, 0 to 64 px.
+side_gap = 14
+# Corner radius of everything that floats on the bar, in px. Half the bar height or more is fully round.
+radius = 25
 # Hashed screen ids. Numbers counted from 1 work too.
 hidden_screens = []
 # Hide single clusters, for example [\"2:machine\"].
@@ -1600,9 +1669,12 @@ icon_spacing = 9
 background_opacity = 100
 # Icons hidden from the status cluster.
 hidden_status = []
-# Clusters on each side of the pill, left to right. The status cluster sits in the right corner by default.
+# Clusters in the four places of the bar, each from left to right: at the left screen edge, left and right of the pill,
+# and at the right edge before the status cluster. The status cluster sits in the right corner by default.
+left_edge = []
 left = [\"apps\"]
 right = []
+right_edge = []
 
 [appearance]
 # \"auto\" (same as Windows), \"vi\" or \"en\".
@@ -1724,6 +1796,10 @@ notice_seconds = 6
 download_notices = true
 # Turn off Windows' own banners, so a notification shows only on the pill. Sounds and the list still work.
 hide_banners = true
+# Collect notifications behind an icon on the bar. Incoming calls stay on the pill until you act.
+notice_icon = false
+# With that icon, show a new notification on the pill for notice_seconds first. Never while an app is full screen.
+notice_pop = true
 # AppUserModelIDs or names of apps that never notify on the pill.
 ignored_apps = []
 
@@ -1955,8 +2031,9 @@ pub fn parse(text: &str) -> Result<Config, String> {
     // Mỗi cụm chỉ có một khoá khung. Bên phải được ưu tiên vì bên trái
     // mặc định đã có "apps" khi người dùng chỉ khai báo danh sách bên phải.
     let mut clusters = std::collections::HashSet::new();
-    cfg.bar.right.retain(|id| clusters.insert(id.clone()));
-    cfg.bar.left.retain(|id| clusters.insert(id.clone()));
+    for zone in [BarZone::LeftEdge, BarZone::RightEdge, BarZone::Right, BarZone::Left] {
+        cfg.bar.zone_mut(zone).retain(|id| clusters.insert(id.clone()));
+    }
     if cfg.pill.tiles == OLD_TILES {
         cfg.pill.tiles = default_tiles();
     }

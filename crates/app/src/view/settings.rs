@@ -7,7 +7,7 @@ use pilune_core::config::{
 use pilune_core::data::{GlassBlock, Rect, WallTab, WallsState};
 use pilune_core::look::{self, CATALOG_FILTERS, CATALOG_PREFIX, CUSTOM_PREFIX, Corners, Material, PRESETS, WALLPAPER_ID};
 use pilune_core::msg::{Action, Sys};
-use pilune_core::settings::{self, Do, LEFT_END, RIGHT_END, Settings, Side, Slot, Tab, ThemeColorSlot};
+use pilune_core::settings::{self, Do, Settings, Side, Slot, Tab, ThemeColorSlot, Zone, zone_mark};
 use pilune_core::tf;
 use pilune_core::update::Update;
 use pilune_core::widget::time::city_now;
@@ -48,6 +48,10 @@ pub(super) fn page_w() -> f32 {
 }
 
 /// Width of the content on the right.
+fn picked(cx: &Cx, s: &Settings) -> Option<WidgetId> {
+    s.picked.filter(|&id| cx.app.zone_of(id).is_some())
+}
+
 fn full_w() -> f32 {
     (page_w() - PAD * 2.0).min(MAX_W)
 }
@@ -132,6 +136,9 @@ pub fn settings(cx: &Cx, s: &Settings) -> N {
     } else {
         pilune_core::config::page::changed(s.tab, &cx.app.config)
     };
+    // A widget's own settings come from several pages, and none of those can be reset from here.
+    let widget = !searching && s.tab == Tab::Widgets && picked(cx, s).is_some();
+    let changes = if widget { Tab::ALL.iter().flat_map(|&t| pilune_core::config::page::changed(t, &cx.app.config)).collect() } else { changes };
     let motion = if s.back { Motion::PageBack } else { Motion::PageForward };
     let page = if searching {
         "search".to_string()
@@ -140,6 +147,7 @@ pub fn settings(cx: &Cx, s: &Settings) -> N {
             Some(id) => format!("{:?}/{id}", s.tab),
             // Đổi nhóm trong kho thì danh sách mới bắt đầu lại từ đầu.
             None if s.tab == Tab::Bar && !s.arrange => "Bar/style".into(),
+            None if widget => format!("Bar/widget/{}", s.picked.unwrap_or_default()),
             None if s.tab == Tab::Widgets && !s.query.trim().is_empty() => "Bar/tìm".into(),
             None if s.tab == Tab::Widgets => format!("Bar/{}", s.group.map_or("", Group::name)),
             None if s.tab == Tab::Mail && s.mail.step != MailStep::List => format!("Clock/{:?}", s.mail.step),
@@ -175,7 +183,10 @@ pub fn settings(cx: &Cx, s: &Settings) -> N {
         // Mô hình của thanh đứng yên ở trên, nên thêm bớt gì trong kho bên dưới cũng thấy ngay.
         let (model, model_h) = match s.tab {
             Tab::Widgets if !searching => {
-                let (store, h) = store_head(s);
+                let (store, h) = match picked(cx, s) {
+                    Some(id) => widget_head(cx, id),
+                    None => store_head(s),
+                };
                 (Some(col([model(cx, s), store])), MODEL_H + h)
             }
             Tab::Apps if !searching => {
@@ -229,7 +240,7 @@ pub fn settings(cx: &Cx, s: &Settings) -> N {
         };
         model.into_iter().chain([body]).collect()
     };
-    let page: Vec<N> = std::iter::once(head(cx, s, !changes.is_empty())).chain(main).collect();
+    let page: Vec<N> = std::iter::once(head(cx, s, !changes.is_empty() && !widget)).chain(main).collect();
     let mut window = row([side(s, win_h), col(page).w(Len::Px(win_w - SIDE_W)).h(Len::Px(win_h))])
         .align(Align::Start)
         .size(win_w, win_h)
@@ -400,7 +411,7 @@ fn row_title(n: &N) -> Option<(&str, &str)> {
     let Kind::Row(kids) = &n.kind else { return None };
     if let Some(label) = n.label.as_deref()
         && n.on.iter().any(|(_, action)| matches!(action,
-            Action::Settings(Do::Reset(Some(false)) | Do::Edit(Some(Slot::Calendar | Slot::Append(..)))) ))
+            Action::Settings(Do::Reset(Some(false)) | Do::ToggleSpacing | Do::Edit(Some(Slot::Calendar | Slot::Append(..)))) ))
     {
         return Some((label, ""));
     }
@@ -508,6 +519,7 @@ fn changed(n: &N, changes: &[pilune_core::config::page::Field]) -> bool {
         || (n.key == Some(Key::of("icon_spacing")) && changes.contains(&("bar", "icon_spacing")))
         || (n.key == Some(Key::at("switch-slider", true)) && changes.contains(&("start", "alt_tab_dim")))
         || (n.key == Some(Key::at("switch-slider", false)) && changes.contains(&("start", "alt_tab_size")))
+        || [("bar-radius", "bar", "radius"), ("bar-side", "bar", "side_gap"), ("bar-spacing", "bar", "gap"), ("bar-spacing", "bar", "side_gap")].iter().any(|(id, section, key)| n.key == Some(Key::of(id)) && changes.contains(&(section, key)))
         || [("bar-size", "height", "icon_size"), ("bar-style", "gap", "shadow")].iter().any(|(id, a, b)| {
             n.key == Some(Key::at(id, true)) && changes.contains(&("bar", a)) || n.key == Some(Key::at(id, false)) && changes.contains(&("bar", b))
         })
@@ -544,7 +556,10 @@ fn advanced(s: &Settings, rows: &mut Vec<N>, extra: impl FnOnce() -> Vec<N>) {
 fn body(cx: &Cx, s: &Settings) -> Vec<N> {
     match s.tab {
         Tab::Hello => overview::hello(cx, s),
-        Tab::Widgets => bar(cx, s),
+        Tab::Widgets => match picked(cx, s) {
+            Some(id) => std::iter::once(on_the_bar(cx, id)).chain(widget_options(cx, s, id)).collect(),
+            None => bar(cx, s),
+        },
         Tab::Tiles => vec![],
         Tab::Bar => bar_style(cx, s),
         Tab::Look => look(cx, s),
@@ -726,7 +741,7 @@ fn monitor_options(cx: &Cx, s: &Settings) -> Option<N> {
         let label = t!("Vị trí thanh", "Bar position");
         rows.push(setting(label, "", segments(cx, label, &choices)));
         let mut chips = vec![];
-        for id in b.left.iter().chain(&b.right) {
+        for id in b.zones().into_iter().flatten() {
             if matches!(id.as_str(), "apps" | "status") {
                 continue;
             }
@@ -957,16 +972,28 @@ const GAP: f32 = 10.0;
 fn model(cx: &Cx, s: &Settings) -> N {
     const PILL: f32 = 58.0;
     const STATUS: f32 = 74.0;
-    const DROP: f32 = 92.0;
-    let (left, right) = cx.app.bar_order();
-    let walls = left.contains(&"wallpaper");
-    let left: Vec<WidgetId> = left.into_iter().filter(|id| *id != "wallpaper").collect();
+    let mut zones = cx.app.bar_order();
+    let walls = zones.iter().flatten().any(|id| *id == "wallpaper");
+    zones.iter_mut().for_each(|z| z.retain(|id| *id != "wallpaper"));
+    // While something is dragged, every empty place shows where it can go.
+    const SLOT: f32 = 34.0;
+    let status_in_corner = cx.app.side_of(settings::STATUS_ID).is_none();
+    let slot = |zone: Zone| cx.app.sorting.is_some() && zones[zone as usize].is_empty() && (zone != Zone::RightEdge || status_in_corner);
     // Đang kéo ra ngoài thì vẫn tính chỗ của nó, để các ô khác không phình ra.
     let out = usize::from(cx.app.sorting.as_ref().is_some_and(|x| x.away));
-    let count = (left.len() + right.len() + out + usize::from(walls)).max(1) as f32;
-    let empty = if left.is_empty() || right.is_empty() { DROP } else { 0.0 };
-    let cell = ((full_w() - 20.0 - PILL - STATUS - empty) / count).clamp(30.0, 84.0);
-    let missing = missing(cx, &left, &right);
+    // The pill stands in the middle as on the bar, so each half has its own room.
+    let inner = full_w() - 16.0;
+    let half = (inner - PILL) * 0.5;
+    let load = |a: Zone, b: Zone| {
+        let slots = [a, b].into_iter().filter(|z| slot(*z)).count() as f32 * SLOT;
+        ((zones[a as usize].len() + zones[b as usize].len() + out) as f32, slots)
+    };
+    let ((n_left, slots_left), (n_right, slots_right)) = (load(Zone::LeftEdge, Zone::Left), load(Zone::Right, Zone::RightEdge));
+    let n_left = n_left + f32::from(u8::from(walls));
+    let fit = ((half - slots_left) / n_left.max(1.0)).min((half - STATUS - slots_right) / n_right.max(1.0));
+    let centered = fit >= 32.0;
+    let cell = if centered { fit } else { (inner - PILL - STATUS - slots_left - slots_right) / (n_left + n_right).max(1.0) }.clamp(32.0, 84.0);
+    let missing = missing(cx, &zones);
 
     let chip = |id: WidgetId| {
         let name = cx.app.cluster_name(id).to_string();
@@ -984,30 +1011,20 @@ fn model(cx: &Cx, s: &Settings) -> N {
             .size(cell - 4.0, if cell >= 52.0 { 54.0 + (cx.app.bar_height() - 34.) * 0.5 } else { 36.0 })
             .radius(12.0)
             .hover(HOVER)
-            .opacity(if carried {
-                0.3
-            } else if hidden {
-                0.45
-            } else {
-                1.0
-            })
+            .opacity(if carried { 0.3 } else if hidden { 0.45 } else { 1.0 })
             .button(&name, act(Do::Pick(if on { None } else { Some(id) })))
             .key(Key::at("order", id), Motion::Slide);
         let n = if on { n.bg(cx.theme().accent.alpha(0.24)) } else { n.bg(WHITE.alpha(0.07)) };
         if cell >= 52.0 { n } else { n.tip(name) }
     };
-    let drag = |id: WidgetId| chip(id).sort(settings::code(id), Some(|id, step| act(Do::Sort { id, step, bar: false })));
+    let drag = |id: WidgetId| {
+        chip(id).sort(settings::code(id), Some(|id, step| act(Do::Sort { id, step, bar: false })))
+    };
 
-    let label = s.wheel_preview.filter(|_| cx.app.config.bar.wheel).map_or_else(|| "Pill".to_string(), |v| format!("{v}%"));
-    let pill = row([text(label, 12.0, 600).color(MUTED)])
-        .size(PILL - 8.0, 30.0)
-        .center()
-        .radius(15.0)
-        .bg(BLACK.alpha(0.55))
-        .hover(CHIP_HOVER)
-        .button(Tab::Pill.name(), act(Do::Open(Tab::Pill)))
-        .tip(Tab::Pill.name());
-    let status_in_corner = cx.app.side_of(settings::STATUS_ID).is_none();
+    let label = s.wheel_preview.filter(|_| cx.app.config.bar.wheel)
+        .map_or_else(|| "Pill".to_string(), |v| format!("{v}%"));
+    let pill = row([text(label, 12.0, 600).color(MUTED)]).size(PILL - 8.0, 30.0).center().radius(15.0).bg(BLACK.alpha(0.55)).hover(CHIP_HOVER)
+        .button(Tab::Pill.name(), act(Do::Open(Tab::Pill))).tip(Tab::Pill.name()).key(Key::of("order-pill"), Motion::Slide);
     let time = format!("{:02}:{:02}", cx.app.clock.hour, cx.app.clock.minute);
     let corner_slot = if status_in_corner {
         let on = s.picked == Some(settings::STATUS_ID);
@@ -1029,135 +1046,158 @@ fn model(cx: &Cx, s: &Settings) -> N {
             .center()
             .radius(12.0)
             .bg(WHITE.alpha(0.04))
-            .sort(RIGHT_END, None)
+            .sort(zone_mark(Zone::RightEdge), None)
+    };
+    // The same four places as on the bar itself.
+    let place = |zone: Zone| {
+        let mut n: Vec<N> = zones[zone as usize].iter().map(|&id| drag(id)).collect();
+        if slot(zone) {
+            let ring = shape(Shape::Edge { width: 1.5, value: 1.0, color: cx.theme().accent.alpha(0.8) }, Len::Fill(1.0), Len::Fill(1.0)).radius(12.0);
+            let box_ = stack([ring]).size(SLOT - 6.0, 54.0).radius(12.0).bg(BLACK.alpha(0.25)).sort(zone_mark(zone), None).tip(place_name(cx, zone));
+            n.push(row([box_]).size(SLOT, 54.0).center());
+        }
+        n
     };
     let mut kids: Vec<N> = vec![];
     kids.extend(walls.then(|| chip("wallpaper")));
+    kids.extend(place(Zone::LeftEdge));
     kids.push(blank(Len::Fill(1.0), 1.0));
-    let drop = |slot| row([text(t!("Kéo vào đây", "Drop here"), 12.0, 500).color(MUTED)]).size(DROP, 54.0).center().sort(slot, None);
-    kids.extend(left.is_empty().then(|| drop(LEFT_END)));
-    kids.extend(left.iter().map(|&id| drag(id)));
+    kids.extend(place(Zone::Left));
+    if centered {
+        kids = vec![row(kids).w(Len::Px(half)).align(Align::Center)];
+    }
     kids.push(row([pill]).size(PILL, 54.0).center());
-    kids.extend(right.is_empty().then(|| drop(RIGHT_END)));
-    kids.extend(right.iter().map(|&id| drag(id)));
+    let left_half = kids.len();
+    kids.extend(place(Zone::Right));
     kids.push(blank(Len::Fill(1.0), 1.0));
+    kids.extend(place(Zone::RightEdge));
     kids.push(corner_slot);
-    let strip = row(kids).gap(0.0).align(Align::Center).size(full_w(), 74.0).pad(10.0, 0.0, 6.0, 0.0).radius(18.0).bg(TILE);
-    let strip = if cx.app.config.bar.wheel { strip.wheel(|n| act(Do::PreviewWheel(n))) } else { strip };
+    if centered {
+        let right = kids.split_off(left_half);
+        kids.push(row(right).w(Len::Px(half)).align(Align::Center));
+    }
+    let strip = row(kids).gap(0.0).align(Align::Center).size(full_w(), 74.0).pad(8.0, 0.0, 8.0, 0.0).radius(18.0).bg(TILE);
+    let strip = if cx.app.config.bar.wheel {
+        strip.wheel(|n| act(Do::PreviewWheel(n)))
+    } else { strip };
     col([strip, about_picked(cx, s, &missing)]).pad(side_pad(), 2.0, side_pad(), 0.0).w(Len::Px(page_w())).h(Len::Px(MODEL_H))
 }
 
 /// Các cụm có trong hàng mà thanh không hiện, kèm lý do.
-fn missing(cx: &Cx, left: &[WidgetId], right: &[WidgetId]) -> Vec<(WidgetId, &'static str)> {
+fn missing(cx: &Cx, zones: &[Vec<WidgetId>; 4]) -> Vec<(WidgetId, &'static str)> {
     let shown = super::bar(cx, cx.screen_w(), pilune_ui::layout(cx.ink, &super::pill(cx), cx.screen_w(), 100.0).rect.w);
-    left.iter()
-        .chain(right)
+    zones.iter()
+        .flatten()
         .map(|&id| (id, Cluster::of(id)))
         .filter(|(_, c)| !shown.iter().any(|x| x.0 == *c))
-        .map(|(id, c)| {
-            (
-                id,
-                if c.shows(cx) {
-                    t!("đang ẩn vì thanh hết chỗ", "hidden because the bar is full")
-                } else {
-                    t!("chưa có gì để hiện", "nothing to show yet")
-                },
-            )
-        })
+        .map(|(id, c)| (id, if c.shows(cx) { t!("đang ẩn vì thanh hết chỗ", "hidden because the bar is full") } else { t!("chưa có gì để hiện", "nothing to show yet") }))
         .collect()
 }
 
 /// Dòng dưới mô hình: việc làm được với cụm đang chọn, cụm nào đang ẩn, hoặc cách dùng.
 fn about_picked(cx: &Cx, s: &Settings, missing: &[(WidgetId, &'static str)]) -> N {
     let base = |kids: Vec<N>| row(kids).gap(8.0).align(Align::Center).h(Len::Px(52.0)).pad(4.0, 0.0, 0.0, 0.0).w(Len::Px(full_w()));
-    let picked_side = s
-        .picked
-        .and_then(|id| if id == settings::STATUS_ID { Some((id, cx.app.side_of(id))) } else { cx.app.side_of(id).map(|side| (id, Some(side))) });
-    let Some((id, side)) = picked_side else {
-        let full: Vec<&str> = missing.iter().filter(|m| Cluster::of(m.0).shows(cx)).map(|m| cx.app.cluster_name(m.0)).collect();
-        let who =
-            if full.len() > 2 { tf!("{} cụm mờ ở trên", "{} dimmed clusters above", full.len()) } else { full.join(t!(" và ", " and ")) };
+    let picked_side = s.picked.and_then(|id| cx.app.zone_of(id).map(|zone| (id, zone)));
+    let Some((id, zone)) = picked_side else {
+        let full: Vec<&str> =
+            missing.iter().filter(|m| Cluster::of(m.0).shows(cx)).map(|m| cx.app.cluster_name(m.0)).collect();
+        let who = if full.len() > 2 { tf!("{} cụm mờ ở trên", "{} dimmed clusters above", full.len()) } else { full.join(t!(" và ", " and ")) };
         return base(vec![if full.is_empty() {
-            ellipsis(
-                t!(
-                    "Kéo để đổi chỗ, kéo ra ngoài để bỏ.",
-                    "Drag to move, drag out to remove."
-                ),
-                13.0,
-                500,
-            )
-            .color(MUTED)
+            ellipsis(t!("Kéo tới mép, cạnh pill hoặc cạnh cụm trạng thái. Kéo ra ngoài để bỏ. Kéo trên thanh thật cũng được.", "Drag to an edge, the pill or the status icons. Drag out to remove. Works on the bar too."), 13.0, 500).color(MUTED)
         } else {
-            ellipsis(
-                tf!(
-                    "Thanh hết chỗ nên đang ẩn {who}. Bỏ bớt, hoặc kéo lại gần pill.",
-                    "Bar full. Remove some items or move {who} closer to the pill."
-                ),
-                13.0,
-                500,
-            )
-            .color(WARN)
+            ellipsis(tf!("Thanh hết chỗ nên đang ẩn {who}. Bỏ bớt, hoặc kéo lại gần pill.", "Bar full. Remove some items or move {who} closer to the pill."), 13.0, 500).color(WARN)
         }]);
     };
     let why = missing.iter().find(|m| m.0 == id).map(|m| m.1);
-    let place = match side {
-        Some(Side::Left) => if cx.edge.vertical() { t!("phía trên", "upper part") } else { t!("bên trái pill", "left of pill") },
-        Some(Side::Right) => if cx.edge.vertical() { t!("phía dưới", "lower part") } else { t!("bên phải pill", "right of pill") },
-        None => if cx.edge.vertical() { t!("Góc dưới", "Bottom corner") } else { t!("góc phải mặc định", "default right corner") },
-    };
-    let mut kids = vec![
-        col([
-            ellipsis(cx.app.cluster_name(id), 14.0, 600),
-            ellipsis(why.unwrap_or(place), 13.0, 500).color(if why.is_some() { WARN } else { MUTED }),
-        ])
-        .grow(),
-    ];
-    let parts = cx.app.bar_parts(id);
-    kids.extend((parts.len() > 1).then(|| {
-        let chips = parts.into_iter().map(|(part, on)| {
-            let name = super::cards::part_name(part);
-            let n = row([text(name, 13.0, 600).color(if on { WHITE } else { MUTED })])
-                .h(Len::Px(28.0))
-                .pad(11.0, 0.0, 11.0, 0.0)
-                .center()
-                .radius(9.0)
-                .hover(HOVER);
-            let n = if on { n.bg(cx.theme().accent.alpha(0.3)) } else { n };
-            let label =
-                if on { tf!("Ẩn {name} trên thanh", "Hide {name} on bar") } else { tf!("Hiện {name} trên thanh", "Show {name} on bar") };
-            n.button(label, act(Do::Part(id, part)))
-        });
-        row(chips.collect::<Vec<_>>()).gap(2.0).pad(2.0, 0.0, 2.0, 0.0).h(Len::Px(32.0)).align(Align::Center).radius(11.0).bg(WHITE.alpha(0.07))
-    }));
-    if id == settings::STATUS_ID {
-        match side {
-            Some(Side::Left) => {
-                kids.push(button(if cx.edge.vertical() { t!("Xuống dưới", "Move down") } else { t!("Sang bên phải", "Move right") }, act(Do::Place(id, Some(Side::Right)))));
-                kids.push(button(if cx.edge.vertical() { t!("Về góc dưới", "Back to bottom corner") } else { t!("Về góc phải", "Back to right corner") }, act(Do::Place(id, None))));
-            }
-            Some(Side::Right) => {
-                kids.push(button(if cx.edge.vertical() { t!("Lên trên", "Move up") } else { t!("Sang bên trái", "Move left") }, act(Do::Place(id, Some(Side::Left)))));
-                kids.push(button(if cx.edge.vertical() { t!("Về góc dưới", "Back to bottom corner") } else { t!("Về góc phải", "Back to right corner") }, act(Do::Place(id, None))));
-            }
-            None => {
-                kids.push(button(if cx.edge.vertical() { t!("Lên trên", "Move up") } else { t!("Sang bên trái", "Move left") }, act(Do::Place(id, Some(Side::Left)))));
-                kids.push(button(if cx.edge.vertical() { t!("Xuống dưới", "Move down") } else { t!("Sang bên phải", "Move right") }, act(Do::Place(id, Some(Side::Right)))));
-            }
-        }
-    } else {
-        if id != "wallpaper"
-            && let Some(side) = side
-        {
-            let (name, to) = if side == Side::Left {
-                (if cx.edge.vertical() { t!("Xuống dưới", "Move down") } else { t!("Sang bên phải", "Move right") }, Side::Right)
-            } else {
-                (if cx.edge.vertical() { t!("Lên trên", "Move up") } else { t!("Sang bên trái", "Move left") }, Side::Left)
-            };
-            kids.push(button(name, act(Do::Place(id, Some(to)))));
-        }
+    let mut kids = vec![col([
+        ellipsis(cx.app.cluster_name(id), 14.0, 600),
+        ellipsis(why.unwrap_or(place_name(cx, zone)), 13.0, 500).color(if why.is_some() { WARN } else { MUTED }),
+    ])
+    .grow()];
+    if id != settings::STATUS_ID {
         kids.push(button(t!("Bỏ khỏi thanh", "Remove from bar"), act(Do::Place(id, None))));
     }
     base(kids)
+}
+
+// ---- Each widget's own settings ----
+
+/// The four places, as they lie on this bar.
+fn place_name(cx: &Cx, zone: Zone) -> &'static str {
+    if !cx.edge.vertical() {
+        return settings::zone_name(zone);
+    }
+    match zone {
+        Zone::LeftEdge => t!("Trên cùng", "Top"),
+        Zone::Left => t!("Phần trên", "Upper part"),
+        Zone::Right => t!("Phần dưới", "Lower part"),
+        Zone::RightEdge => t!("Dưới cùng", "Bottom"),
+    }
+}
+
+/// Opens another page.
+fn link(tab: Tab) -> N {
+    let row = line(vec![icon(tab.page().icon, 17.), words(tab.name(), tab.about()), icon("f-chevron-right", 14.)]);
+    group("", vec![row.h(Len::Px(54.)).radius(10.).hover(HOVER).button(tab.name(), act(Do::Open(tab)))])
+}
+
+/// Where a widget is and which of its parts show.
+fn on_the_bar(cx: &Cx, id: WidgetId) -> N {
+    let mut rows = vec![];
+    if let Some(zone) = cx.app.zone_of(id).filter(|_| id != "wallpaper") {
+        let to = Zone::ALL.map(|z| (place_name(cx, z), z == zone, act(Do::Zone(id, z))));
+        rows.push(setting(t!("Chỗ trên thanh", "Place on the bar"), "", segments(cx, t!("Chỗ trên thanh", "Place on the bar"), &to)));
+    }
+    let parts = cx.app.bar_parts(id);
+    if parts.len() > 1 {
+        rows.extend(parts.into_iter().map(|(part, on)| {
+            let name = super::cards::part_name(part);
+            setting(name, "", onoff(cx, name, on, act(Do::Part(id, part))))
+        }));
+    }
+    if rows.is_empty() { row([]) } else { group(t!("Trên thanh", "On the bar"), rows) }
+}
+
+/// The settings of one widget on the bar. The page of their subject shows the same groups.
+fn widget_options(cx: &Cx, s: &Settings, id: WidgetId) -> Vec<N> {
+    let c = &cx.app.config;
+    match id {
+        settings::STATUS_ID => std::iter::once(clock_options(cx)).chain(status(cx, s)).collect(),
+        "apps" => apps(cx, s),
+        "machine" => vec![ram_group(cx), link(Tab::Memory)],
+        "quota" => ai(cx, s),
+        "github" => vec![github_group(cx)],
+        "server" => vec![sites_group(cx, s)],
+        "quick_commands" => vec![commands_group(cx, s)],
+        "dev_ports" => vec![ports_group(cx, s)],
+        "coding_time" => vec![group(t!("Thời gian", "Time"), coding_rows(cx, s))],
+        "screen_time" => vec![screen_time_group(cx)],
+        "cleanup" => vec![sweep_group(cx), kept_folders(cx, s)],
+        "calendar" => calendar(cx, s),
+        "world_clock" => vec![group(t!("Giờ thế giới", "World clock"), world_rows(cx, s))],
+        "weather" | "air_quality" | "sun" => vec![group(t!("Thời tiết", "Weather"), weather_rows(cx, s))],
+        "news" => vec![news_group(cx, s)],
+        "mail" => vec![link(Tab::Mail)],
+        "focus" => vec![focus_rules(cx, s)],
+        "downloads" => downloads(cx, s),
+        "screenshot" => capture(cx, s),
+        "file_sort" => vec![link(Tab::Sort)],
+        "wallpaper" => vec![link(Tab::Walls)],
+        "clipboard" => vec![group("", vec![toggle(cx, (spec(42).title)(), "", c.clipboard.enabled, "clipboard", "enabled")])],
+        _ if cx.app.widgets.plugins.iter().any(|p| p.id == id) => {
+            vec![group("", vec![setting("Plugin", "", button(t!("Mở cài đặt plugin", "Open plugin settings"), act(Do::Plugin(Some(id)))))])]
+        }
+        _ => vec![note(t!("Tiện ích này chưa có tuỳ chọn riêng.", "This widget has no options of its own."))],
+    }
+}
+
+/// The name of the widget being set up, in place of the gallery's head. Also gives its height.
+fn widget_head(cx: &Cx, id: WidgetId) -> (N, f32) {
+    const H: f32 = 50.0;
+    let name = tf!("Cài đặt {}", "{} settings", cx.app.cluster_name(id));
+    let head = row([cluster_icon(cx, id, 20.0), ellipsis(name, 16.0, 600).grow(), button(t!("Kho tiện ích", "Widget gallery"), act(Do::Pick(None)))]);
+    let head = head.gap(10.0).align(Align::Center).size(full_w(), 40.0).pad(4.0, 0.0, 0.0, 0.0);
+    (col([head]).pad(side_pad(), 0.0, side_pad(), 0.0).w(Len::Px(page_w())).h(Len::Px(H)), H)
 }
 
 /// Tên kho, ô tìm và các nhóm. Đứng yên dưới mô hình của thanh, chỉ danh sách bên dưới cuộn. Trả về cả chiều cao.
@@ -1218,6 +1258,14 @@ fn bar(cx: &Cx, s: &Settings) -> Vec<N> {
                     .bg(WHITE.alpha(0.04)),
             );
             out.push(blank(Len::Px(1.0), 14.0));
+        }
+        // Plugins the user installed belong here too. The bundled ones that need a key stay behind "More plugins".
+        let mine: Vec<N> = cx.app.widgets.plugins.iter()
+            .filter(|p| !p.bundled && s.group.is_none_or(|g| p.group == g.localized(false) || p.group == g.localized(true)))
+            .map(|p| tile(cx, side, p.id, &p.name, &p.about)).collect();
+        if !mine.is_empty() {
+            out.push(title(t!("Plugin đã cài", "Installed plugins")).pad(4.0, 0.0, 0.0, 8.0));
+            out.push(tiles(mine));
         }
         let mut remaining = if s.group.is_none() && !s.advanced { 4 } else { usize::MAX };
         for g in Group::ALL.into_iter().filter(|g| s.group.is_none_or(|x| x == *g)) {
@@ -1318,20 +1366,13 @@ fn tile(cx: &Cx, side: Side, id: WidgetId, name: &str, about: &str) -> N {
 /// Bên còn nhiều chỗ trống hơn, để tiện ích mới thêm không bị ẩn ngay. Phải đo cả thanh nên mỗi trang chỉ hỏi một lần.
 fn roomier(cx: &Cx) -> Side {
     let w = cx.screen_w();
-    let status_in_corner = cx.app.side_of(settings::STATUS_ID).is_none();
-    let shown = super::bar(cx, w, pilune_ui::layout(cx.ink, &super::pill(cx), w, 100.0).rect.w);
+    let pill = pilune_ui::layout(cx.ink, &super::pill(cx), w, 100.0).rect.w;
+    let shown = super::bar(cx, w, pill);
     if cx.edge.vertical() {
         let height = |side| shown.iter().filter(|(c, _)| cx.app.side_of(c.id()) == side).map(|p| p.1.h).sum::<f32>();
         return if height(Some(Side::Left)) <= height(Some(Side::Right)) { Side::Left } else { Side::Right };
     }
-    let inner = || shown.iter().filter(|x| x.0 != Cluster::Walls && (!status_in_corner || x.0 != Cluster::Status));
-    let left = inner().map(|x| x.1.x).fold(w * 0.5, f32::min);
-    let end = if status_in_corner {
-        shown.iter().find(|x| x.0 == Cluster::Status).map_or(w, |x| x.1.x)
-    } else {
-        w
-    };
-    let right = end - inner().map(|x| x.1.x + x.1.w).fold(w * 0.5, f32::max);
+    let (left, right) = super::free_sides(cx, &shown, w, pill * 0.5 + 14.0);
     if left > right { Side::Left } else { Side::Right }
 }
 
@@ -1611,6 +1652,48 @@ fn size_slider(cx: &Cx, size: BarSize) -> N {
         })
         .on(Gesture::DragEnd, act(Do::FinishSize))
         .key(Key::at("bar-size", slot), Motion::Slide);
+    let num = row([text(format!("{value} px"), 12.5, 600).color(MUTED)]).w(Len::Px(46.)).justify(Align::End);
+    setting(name, "", row([bar, num]).gap(6.).align(Align::Center))
+}
+
+fn radius_slider(cx: &Cx) -> N {
+    // The far end is saved as the largest value, so it stays fully round when the bar gets higher.
+    const ROUND: u8 = 25;
+    let (value, most) = (cx.app.bar_radius(), cx.app.bar_height() * 0.5);
+    let name = t!("Độ bo góc", "Corner radius");
+    let bar = track(name, (value.round() as u8).min(most as u8), 0, most as u8, cx.theme().accent)
+        .drag(most as u64, 10., |most, f| {
+            let px = (f * most as f32).round() as u8;
+            act(Do::BarRadius(if u64::from(px) >= most { ROUND } else { px }))
+        })
+        .on(Gesture::DragEnd, act(Do::FinishSize))
+        .key(Key::of("bar-radius"), Motion::Slide);
+    let num = row([text(format!("{} px", value.round()), 12.5, 600).color(MUTED)]).w(Len::Px(46.)).justify(Align::End);
+    setting(name, "", row([bar, num]).gap(6.).align(Align::Center))
+}
+
+/// One row that opens to the two gaps around the bar.
+fn push_spacing(cx: &Cx, s: &Settings, rows: &mut Vec<N>) {
+    let name = settings::spacing_name();
+    let arrow = icon(if s.spacing { "f-chevron-up" } else { "f-chevron-down" }, 14.0).color(MUTED);
+    rows.push(line(vec![words(name, ""), arrow]).h(Len::Px(46.0)).radius(11.0).hover(HOVER)
+        .key(Key::of("bar-spacing"), Motion::Slide).button(name, act(Do::ToggleSpacing)));
+    if s.spacing {
+        // The side gap is for the ends of a horizontal bar.
+        const INDENT: f32 = 14.0;
+        let side = (!cx.edge.vertical()).then(|| side_slider(cx));
+        let inner = std::iter::once(style_slider(cx, true)).chain(side).map(|n| n.w(Len::Px(full_w() - INDENT)));
+        rows.push(col(inner.collect::<Vec<_>>()).pad(INDENT, 0.0, 0.0, 6.0));
+    }
+}
+
+fn side_slider(cx: &Cx) -> N {
+    let value = cx.app.bar_side_gap();
+    let name = t!("Hai bên", "Left and right");
+    let bar = track(name, value.round() as u8, 0, settings::MAX_SIDE_GAP, cx.theme().accent)
+        .drag(0, 10., |_, f| act(Do::BarSide((f * f32::from(settings::MAX_SIDE_GAP)).round() as u8)))
+        .on(Gesture::DragEnd, act(Do::FinishSize))
+        .key(Key::of("bar-side"), Motion::Slide);
     let num = row([text(format!("{value} px"), 12.5, 600).color(MUTED)]).w(Len::Px(46.)).justify(Align::End);
     setting(name, "", row([bar, num]).gap(6.).align(Align::Center))
 }
@@ -2374,6 +2457,8 @@ fn bar_style(cx: &Cx, s: &Settings) -> Vec<N> {
                     || (0..cx.app.monitors.len()).any(|i| cx.app.has_bar(i) && cx.app.bar_edge(i).vertical() == vertical);
                 if has_axis(false) { rows.push(size_slider(cx, BarSize::Height)); }
                 if has_axis(true) { rows.push(size_slider(cx, BarSize::Width)); }
+                rows.push(radius_slider(cx));
+                push_spacing(cx, s, &mut rows);
                 rows.extend([app_alignment(cx), opacity_slider(cx)]);
                 rows
             },
@@ -2448,9 +2533,8 @@ fn bar_style(cx: &Cx, s: &Settings) -> Vec<N> {
 
     advanced(s, &mut out, || {
         vec![group(
-            t!("Khoảng cách và tốc độ", "Spacing and speed"),
+            t!("Bóng và tốc độ", "Shadow and speed"),
             vec![
-                style_slider(cx, true),
                 style_slider(cx, false),
                 setting(
                     t!("Tốc độ trượt", "Slide speed"),
@@ -2598,45 +2682,48 @@ fn apps(cx: &Cx, s: &Settings) -> Vec<N> {
     }
     out
 }
-fn focus(cx: &Cx, s: &Settings) -> Vec<N> {
+/// What counts as time at the PC.
+fn screen_time_group(cx: &Cx) -> N {
     let c = &cx.app.config;
-    let mut out = vec![
-        focus_rules(cx, s),
-        group(
-            "",
-            vec![toggle(
-                cx,
-                t!("Đếm thời gian dùng máy", "Track PC use"),
-                t!("Chỉ lưu tên app và số phút trên máy này", "Save only app names and minutes locally"),
-                c.screen_time.enabled,
-                "screen_time",
-                "enabled",
-            )],
-        ),
-    ];
+    group(
+        "",
+        vec![toggle(
+            cx,
+            t!("Đếm thời gian dùng máy", "Track PC use"),
+            t!("Chỉ lưu tên app và số phút trên máy này", "Save only app names and minutes locally"),
+            c.screen_time.enabled,
+            "screen_time",
+            "enabled",
+        )],
+    )
+}
 
-    advanced(s, &mut out, || {
-        vec![group(t!("Thời gian", "Time"), {
-            let mut rows = vec![toggle(
-                cx,
-                t!("Đếm thời gian code", "Track coding time"),
-                t!("Chỉ tính app viết code và app bạn thêm", "Count editors and apps you add"),
-                c.coding_time.enabled,
-                "coding_time",
-                "enabled",
-            )];
-            rows.extend(plain_list(
-                cx,
-                s,
-                &c.coding_time.apps,
-                "coding_time",
-                "apps",
-                (spec(82).title)(),
-                t!("Tên app, ví dụ Figma", "App name, e.g. Figma"),
-            ));
-            rows
-        })]
-    });
+/// What counts as time spent coding.
+fn coding_rows(cx: &Cx, s: &Settings) -> Vec<N> {
+    let c = &cx.app.config;
+    let mut rows = vec![toggle(
+        cx,
+        t!("Đếm thời gian code", "Track coding time"),
+        t!("Chỉ tính app viết code và app bạn thêm", "Count editors and apps you add"),
+        c.coding_time.enabled,
+        "coding_time",
+        "enabled",
+    )];
+    rows.extend(plain_list(
+        cx,
+        s,
+        &c.coding_time.apps,
+        "coding_time",
+        "apps",
+        (spec(82).title)(),
+        t!("Tên app, ví dụ Figma", "App name, e.g. Figma"),
+    ));
+    rows
+}
+
+fn focus(cx: &Cx, s: &Settings) -> Vec<N> {
+    let mut out = vec![focus_rules(cx, s), screen_time_group(cx)];
+    advanced(s, &mut out, || vec![group(t!("Thời gian", "Time"), coding_rows(cx, s))]);
     out
 }
 
@@ -3397,6 +3484,26 @@ fn alerts(cx: &Cx, s: &Settings) -> Vec<N> {
                     "pill",
                     "hide_banners",
                 ),
+                toggle(
+                    cx,
+                    t!("Gom vào một icon trên thanh", "Collect behind a bar icon"),
+                    t!("Bấm icon để xem danh sách. Cuộc gọi đến luôn hiện", "Click the icon for the list. Calls always show"),
+                    c.pill.notice_icon,
+                    "pill",
+                    "notice_icon",
+                ),
+                if c.pill.notice_icon {
+                    toggle(
+                        cx,
+                        t!("Tự hiện thông báo mới", "Show new ones briefly"),
+                        t!("Tự thu về icon sau vài giây, không hiện khi app toàn màn hình", "Back to the icon after a few seconds, never over fullscreen apps"),
+                        c.pill.notice_pop,
+                        "pill",
+                        "notice_pop",
+                    )
+                } else {
+                    row([])
+                },
                 setting(t!("Thời gian hiện tin trên pill", "Pill alert duration"), t!("Từ 3 tới 15 giây", "3 to 15 seconds"), duration),
                 toggle(
                     cx,
@@ -4505,15 +4612,17 @@ fn chat(cx: &Cx, s: &Settings) -> Vec<N> {
     }
     out
 }
-fn developer(cx: &Cx, s: &Settings) -> Vec<N> {
-    let c = &cx.app.config;
-    let mut out = vec![group(
-        "",
-        vec![toggle(cx, (spec(167).title)(), t!("Cần lệnh gh đã đăng nhập", "Sign in with gh first"), c.github.enabled, "github", "enabled")],
-    )];
+/// The switch of the GitHub widget.
+fn github_group(cx: &Cx) -> N {
+    let on = cx.app.config.github.enabled;
+    group("", vec![toggle(cx, (spec(167).title)(), t!("Cần lệnh gh đã đăng nhập", "Sign in with gh first"), on, "github", "enabled")])
+}
 
-    let sites: Vec<_> = c.sites.server.iter().map(|x| (x.name.clone(), x.url.clone(), act(Do::RemoveSite(x.url.clone())))).collect();
-    out.push(group(
+/// The addresses whose state Pilune watches.
+fn sites_group(cx: &Cx, s: &Settings) -> N {
+    let sites = &cx.app.config.sites.server;
+    let sites: Vec<_> = sites.iter().map(|x| (x.name.clone(), x.url.clone(), act(Do::RemoveSite(x.url.clone())))).collect();
+    group(
         t!("Server cần theo dõi", "Servers to monitor"),
         list(
             cx,
@@ -4523,11 +4632,15 @@ fn developer(cx: &Cx, s: &Settings) -> Vec<N> {
             t!("Tên rồi tới địa chỉ, ví dụ api https://…", "Name and URL, e.g. api https://…"),
             Slot::Site,
         ),
-    ));
+    )
+}
+
+/// Commands of the user's own.
+fn commands_group(cx: &Cx, s: &Settings) -> N {
     let mut rows = plain_list(
         cx,
         s,
-        &c.quick_commands.commands,
+        &cx.app.config.quick_commands.commands,
         "quick_commands",
         "commands",
         t!("Thêm lệnh", "Add command"),
@@ -4537,21 +4650,28 @@ fn developer(cx: &Cx, s: &Settings) -> Vec<N> {
         "Lệnh hiện trong tiện ích Nút nhanh. {project} là thư mục của dự án đang mở.",
         "Commands appear in Quick actions. {project} is the open project folder."
     )));
-    out.push(group((spec(169).title)(), rows));
-    advanced(s, &mut out, || {
-        vec![group(
-            t!("Cổng dev hiện thêm", "More dev ports"),
-            plain_list(
-                cx,
-                s,
-                &c.dev_ports.extra,
-                "dev_ports",
-                "extra",
-                t!("Thêm chương trình", "Add program"),
-                t!("Tên file exe, ví dụ caddy.exe", "File name, e.g. caddy.exe"),
-            ),
-        )]
-    });
+    group((spec(169).title)(), rows)
+}
+
+/// Programs to count as dev servers.
+fn ports_group(cx: &Cx, s: &Settings) -> N {
+    group(
+        t!("Cổng dev hiện thêm", "More dev ports"),
+        plain_list(
+            cx,
+            s,
+            &cx.app.config.dev_ports.extra,
+            "dev_ports",
+            "extra",
+            t!("Thêm chương trình", "Add program"),
+            t!("Tên file exe, ví dụ caddy.exe", "File name, e.g. caddy.exe"),
+        ),
+    )
+}
+
+fn developer(cx: &Cx, s: &Settings) -> Vec<N> {
+    let mut out = vec![github_group(cx), sites_group(cx, s), commands_group(cx, s)];
+    advanced(s, &mut out, || vec![ports_group(cx, s)]);
     out
 }
 
@@ -4679,22 +4799,27 @@ fn mail_page(cx: &Cx, s: &Settings) -> Vec<N> {
     }
     vec![mail::accounts(cx, s), note(mail::privacy_note()).pad(4.0, 0.0, 4.0, 20.0)]
 }
-fn weather(cx: &Cx, s: &Settings) -> Vec<N> {
+/// The feeds of the news widget.
+fn news_group(cx: &Cx, s: &Settings) -> N {
     let c = &cx.app.config;
+    group(
+        (spec(136).title)(),
+        plain_list(
+            cx,
+            s,
+            &c.news.sources,
+            "news",
+            "sources",
+            t!("Thêm trang", "Add feed"),
+            t!("Dán liên kết RSS hoặc Atom, ví dụ https://hnrss.org/frontpage", "Paste an RSS or Atom link, e.g. https://hnrss.org/frontpage"),
+        ),
+    )
+}
+
+fn weather(cx: &Cx, s: &Settings) -> Vec<N> {
     vec![
         group(t!("Thời tiết", "Weather"), weather_rows(cx, s)),
-        group(
-            (spec(136).title)(),
-            plain_list(
-                cx,
-                s,
-                &c.news.sources,
-                "news",
-                "sources",
-                t!("Thêm trang", "Add feed"),
-                t!("Dán liên kết RSS hoặc Atom, ví dụ https://hnrss.org/frontpage", "Paste an RSS or Atom link, e.g. https://hnrss.org/frontpage"),
-            ),
-        ),
+        news_group(cx, s),
     ]
 }
 
@@ -4735,41 +4860,58 @@ fn world_rows(cx: &Cx, s: &Settings) -> Vec<N> {
 
 // ---- Dọn RAM ----
 
+/// What the clean up looks for.
+fn sweep_group(cx: &Cx) -> N {
+    let sweep = &cx.app.config.cleanup;
+    let days =
+        [("30", 30), ("60", 60), ("90", 90)].map(|(label, n)| (label, sweep.project_days == n, put("cleanup", "project_days", Value::Int(n.into()))));
+    group(
+        t!("Dọn máy", "Clean up PC"),
+        vec![
+            setting(
+                t!("Quét file rác", "Scan junk"),
+                t!("Cache, file tạm, thư mục build cũ", "Cache, temp files, old builds"),
+                button(t!("Mở Dọn máy", "Clean up PC"), pilune_core::sweep::open()),
+            ),
+            setting(
+                t!("Dự án coi là lâu không đụng", "Inactive projects"),
+                t!("Số ngày không có thay đổi nào trong git", "Days without Git changes"),
+                segments(cx, t!("Ngày", "Date"), &days),
+            ),
+        ],
+    )
+}
+
+/// Folders the clean up leaves alone.
+fn kept_folders(cx: &Cx, s: &Settings) -> N {
+    let sweep = &cx.app.config.cleanup;
+    group(
+        t!("Không dọn các thư mục này", "Exclude these folders"),
+        plain_list(cx, s, &sweep.ignored, "cleanup", "ignored", t!("Thêm thư mục", "Add folder"), t!("Đường dẫn đầy đủ", "Full path")),
+    )
+}
+
+/// How RAM is freed.
+fn ram_group(cx: &Cx) -> N {
+    let c = &cx.app.config.ram;
+    group(
+        t!("Dọn RAM", "Free up RAM"),
+        vec![setting(
+            t!("Tự dọn khi RAM vượt 90%", "Auto-clean above 90% RAM"),
+            t!("Luôn bỏ qua hai vùng dễ làm khựng máy", "Always skip areas that may cause lag"),
+            onoff(cx, t!("Tự dọn", "Auto-clean"), c.auto, Action::AutoClean(!c.auto)),
+        )],
+    )
+}
+
 fn memory(cx: &Cx, s: &Settings) -> Vec<N> {
     let c = &cx.app.config.ram;
     let zones =
         super::cards::zones().map(|(z, name, about)| setting(name, about, onoff(cx, name, c.zones.contains(&(z as u8)), Action::ZoneToggle(z))));
-    let sweep = &cx.app.config.cleanup;
-    let days =
-        [("30", 30), ("60", 60), ("90", 90)].map(|(label, n)| (label, sweep.project_days == n, put("cleanup", "project_days", Value::Int(n.into()))));
     let mut out = vec![
-        group(
-            t!("Dọn máy", "Clean up PC"),
-            vec![
-                setting(
-                    t!("Quét file rác", "Scan junk"),
-                    t!("Cache, file tạm, thư mục build cũ", "Cache, temp files, old builds"),
-                    button(t!("Mở Dọn máy", "Clean up PC"), pilune_core::sweep::open()),
-                ),
-                setting(
-                    t!("Dự án coi là lâu không đụng", "Inactive projects"),
-                    t!("Số ngày không có thay đổi nào trong git", "Days without Git changes"),
-                    segments(cx, t!("Ngày", "Date"), &days),
-                ),
-            ],
-        ),
-        group(
-            t!("Không dọn các thư mục này", "Exclude these folders"),
-            plain_list(cx, s, &sweep.ignored, "cleanup", "ignored", t!("Thêm thư mục", "Add folder"), t!("Đường dẫn đầy đủ", "Full path")),
-        ),
-        group(
-            t!("Dọn RAM", "Free up RAM"),
-            vec![setting(
-                t!("Tự dọn khi RAM vượt 90%", "Auto-clean above 90% RAM"),
-                t!("Luôn bỏ qua hai vùng dễ làm khựng máy", "Always skip areas that may cause lag"),
-                onoff(cx, t!("Tự dọn", "Auto-clean"), c.auto, Action::AutoClean(!c.auto)),
-            )],
-        ),
+        sweep_group(cx),
+        kept_folders(cx, s),
+        ram_group(cx),
     ];
     advanced(s, &mut out, || {
         vec![
@@ -5375,7 +5517,7 @@ fn navigation_and_search_targets_exist() {
     let ink = pilune_ui::Ink::new().unwrap();
     let app = pilune_core::sample::app(&|s| pilune_ui::sample_pic(&ink, s));
     let cx = Cx::new(&app, 0, &ink);
-    assert_eq!(ROWS.len(), 210);
+    assert_eq!(ROWS.len(), 213);
     const QUERIES: &[(&str, usize)] = &[
         ("doi ngon ngu", 175),
         ("tu an thanh", 4),
@@ -5417,6 +5559,7 @@ fn navigation_and_search_targets_exist() {
         ("light theme", 207),
         ("Jalali", 208),
         ("Saturday", 128),
+        ("corner radius", 211),
     ];
     for &(query, id) in QUERIES {
         let target = spec(id);

@@ -470,6 +470,10 @@ pub struct Toast {
 }
 
 impl Toast {
+    pub fn call(&self) -> bool {
+        self.scenario == "incomingCall"
+    }
+
     pub fn persistent(&self) -> bool {
         matches!(self.scenario.as_str(), "incomingCall" | "reminder" | "alarm")
     }

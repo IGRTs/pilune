@@ -10,7 +10,7 @@ use pilune_core::app::{BarItem, CleanState};
 use pilune_core::fmt;
 use pilune_core::msg::{Action, Card, Menu, Nav, Place, Sys, Tab, Verb};
 use pilune_core::widget::Glyph;
-use pilune_core::settings::{self, Part, Side};
+use pilune_core::settings::{self, Part};
 use pilune_ui::layout;
 use pilune_ui::node::{
     Align, Fill, Gesture, Key, Kind, Len, Live, Motion, Node, Shape, col, icon, pic, row, shape, space, stack, text, TextStyle,
@@ -36,6 +36,7 @@ pub fn card(cx: &Cx, c: &Card) -> Node<Action> {
             sheet(cx, 380.0, [15.0, 13.0, 15.0, 15.0], kids)
         }
         Card::Tray => tray(cx),
+        Card::Notices => notices(cx),
         Card::Windows(id) => windows(cx, id),
         Card::Group(idx) => group_card(cx, *idx),
         Card::Control(page) => super::control(cx, *page),
@@ -1011,6 +1012,26 @@ fn several(cx: &Cx, tool: Tool, accounts: &[&Quota]) -> Node<Action> {
 
 // ---- Khay hệ thống ----
 
+fn notices(cx: &Cx) -> Node<Action> {
+    let mut head = vec![text(t!("Thông báo", "Notifications"), 15.0, 600).color(WHITE).grow()];
+    if cx.app.unread() > 0 {
+        head.push(super::small_button(t!("Đã đọc tất cả", "Mark all read"), Action::NoticesRead));
+    }
+    if !cx.app.notices.is_empty() {
+        head.push(super::small_button(t!("Xoá tất cả", "Clear all"), Action::NoticesClear));
+    }
+    let list = if cx.app.notices.is_empty() {
+        super::panel::empty_state(t!("Không có thông báo", "No notifications"))
+    } else {
+        let now = cx.app.unix();
+        col(cx.app.notices.iter().map(|n| super::panel::notice_row(cx, n, now)).collect::<Vec<_>>())
+            .max_h(440.0)
+            .scroll()
+            .key(Key::of("notices-scroll"), Motion::Slide)
+    };
+    sheet(cx, 380.0, [15.0, 12.0, 15.0, 10.0], vec![row(head).h(Len::Px(28.0)).gap(6.0).align(Align::Center), list.pad(0.0, 6.0, 0.0, 0.0)])
+}
+
 fn tray(cx: &Cx) -> Node<Action> {
     let hidden = &cx.app.tray_hidden;
     if hidden.is_empty() {
@@ -1581,31 +1602,17 @@ pub fn menu(cx: &Cx, m: &Menu) -> Node<Action> {
                 }));
                 kids.push(rule());
             }
-            // Cụm trạng thái không bỏ khỏi thanh được: đang ở chỗ khác thì có dòng Về góc phải.
-            if *id == settings::STATUS_ID {
-                match cx.app.side_of(id) {
-                    Some(side) => {
-                        let (name, to) = match side {
-                            Side::Left => (t!("Chuyển sang bên phải", "Move right"), Side::Right),
-                            Side::Right => (t!("Chuyển sang bên trái", "Move left"), Side::Left),
-                        };
-                        kids.push(item(name, Some("f-arrow-swap"), set(settings::Do::Place(id, Some(to)))));
-                        kids.push(item(t!("Về góc phải", "Back to right corner"), Some("f-arrow-right"), set(settings::Do::Place(id, None))));
-                    }
-                    None => {
-                        kids.push(item(t!("Chuyển sang bên trái", "Move left"), Some("f-arrow-swap"), set(settings::Do::Place(id, Some(Side::Left)))));
-                        kids.push(item(t!("Chuyển sang bên phải", "Move right"), Some("f-arrow-swap"), set(settings::Do::Place(id, Some(Side::Right)))));
-                    }
-                }
-            } else {
-                // Hình nền luôn nằm ở góc trái nên không đổi bên được.
-                if let Some(side) = cx.app.side_of(id).filter(|_| *id != "wallpaper") {
-                    let (name, to) = match side {
-                        Side::Left => (t!("Chuyển sang bên phải", "Move right"), Side::Right),
-                        Side::Right => (t!("Chuyển sang bên trái", "Move left"), Side::Left),
-                    };
-                    kids.push(item(name, Some("f-arrow-swap"), set(settings::Do::Place(id, Some(to)))));
-                }
+            // The wallpaper always stands in the left corner.
+            if let Some(now) = cx.app.zone_of(id).filter(|_| *id != "wallpaper") {
+                kids.push(row([text(t!("Chuyển tới", "Move to"), 12.5, 600).color(MUTED)]).h(Len::Px(26.0)).pad(10.0, 0.0, 10.0, 0.0));
+                kids.extend(settings::Zone::ALL.into_iter().filter(|z| *z != now).map(|zone| {
+                    let glyph = if (zone as u8) < now as u8 { "f-chevron-left" } else { "f-chevron-right" };
+                    item(settings::zone_name(zone), Some(glyph), set(settings::Do::Zone(id, zone)))
+                }));
+            }
+            // The status cluster cannot leave the bar.
+            if *id != settings::STATUS_ID {
+                if !kids.is_empty() { kids.push(rule()); }
                 kids.push(item(t!("Bỏ khỏi thanh", "Remove from bar"), Some("f-dismiss"), set(settings::Do::Place(id, None))));
                 if cx.app.spare_tiles().contains(id) {
                     kids.push(item(t!("Hiện trong pill", "Show in pill"), Some("f-grid"), set(settings::Do::Tile(id, true))));

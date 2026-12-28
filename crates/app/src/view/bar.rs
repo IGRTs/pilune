@@ -9,7 +9,7 @@ use pilune_core::color::{BLACK, MUTED, OK, WARN, WHITE};
 use pilune_core::config::{Magnify, group_key};
 use pilune_core::data::{AppEntry, Battery, Bitmap, Pic, Quota, QuotaKind, QuotaState, Rect, TrayClick, TrayIcon, TrayId};
 use pilune_core::msg::{Action, Card, Menu, Place, Tab};
-use pilune_core::settings::{self, Part};
+use pilune_core::settings::{self, Part, Zone};
 use pilune_core::widget::{WidgetId, chat, intern};
 use pilune_ui::node::{Align, Fill, Gesture, Key, Kind, Len, Motion, Node, Shape, col, icon, pic, row, shape, stack, text};
 use pilune_ui::{RectF, layout};
@@ -99,6 +99,9 @@ impl Cluster {
 
 /// Khoá của nút mũi tên mở khay ẩn, để tầng cửa sổ biết vị trí thả thẻ khay.
 pub const ARROW: Key = key_const("tray-arrow");
+
+/// The notification icon, so its card opens below it.
+pub const BELL: Key = key_const("bar-notices");
 
 /// Khoá của một icon đã ghim trên thanh, để tầng cửa sổ biết vị trí báo cho app.
 pub fn tray_key(id: TrayId) -> Key {
@@ -193,6 +196,16 @@ fn fit_apps(cx: &Cx, pad: f32, total: usize, room: f32) -> usize {
     slots.saturating_sub(2).min(total)
 }
 
+/// `cx` with less in it when that saves a cluster its place: next to an open panel the corner goes without
+/// the date.
+pub(crate) fn make_room<'a>(cx: &Cx<'a>, screen_w: f32, pill_w: f32) -> Cx<'a> {
+    let panel = cx.app.open.as_ref().is_some_and(|o| o.monitor == cx.monitor && matches!(o.place, Place::Panel(_)));
+    let can = !cx.edge.vertical() && panel && !cx.apart();
+    let tight = Cx { tight: true, ..*cx };
+    let count = |cx: &Cx| bar(&Cx { pointer: None, apps_cap: None, ..*cx }, screen_w, pill_w).len();
+    if can && count(&tight) > count(cx) { tight } else { Cx { ..*cx } }
+}
+
 /// Tính số ô app được hiện trên thanh từ chỗ còn lại. Cụm app giữ được 12 ô (và mọi app ghim)
 /// thì mới xét tới cụm khác; thiếu chỗ thì app chưa ghim ngoài 12 ô vào nút "…" trước rồi mới ẩn cụm khác.
 pub fn apps_limit(cx: &Cx, screen_w: f32, pill_w: f32) -> usize {
@@ -211,80 +224,121 @@ fn app_space(cx: &Cx, screen_w: f32, pill_w: f32) -> (usize, f32) {
         let leftover = room - apps_width(cx, apps_pad(cx), total, total);
         (cap, leftover.max(0.))
     };
-    let notch = cx.notch();
     let bar_h = bar_h(cx);
-    let edge = if notch { 8.0 } else { 14.0 };
-    let pill_gap = if notch { 13.0 } else { 14.0 };
     let pad = apps_pad(cx);
-    if cx.apart() {
-        let still = Cx { pointer: None, apps_cap: None, ..*cx };
-        let (left, right) = sides(&still);
-        let (from, to) = span(&still, screen_w, &left, &right);
-        let others = left.iter().chain(&right).filter(|&&c| c != Cluster::Apps);
-        let least = apps_width(cx, pad, total, apps_kept(cx, &apps_list));
-        let mut used = 0.0;
-        for &c in others {
-            let need = CLUSTER_GAP + measure_still(&still, c, screen_w, bar_h);
-            if least + used + need <= to - from + 0.01 {
-                used += need;
-            }
-        }
-        return fit((to - from - used).max(0.0));
-    }
-    let pill_span = pill_w.ceil();
-    let pill_left = (screen_w - pill_span) * 0.5;
-    let pill_right = pill_left + pill_span;
-
+    let main = Cluster::Apps;
+    let Some(zone) = zone_of(cx, main) else { return (MIN_APP_SLOTS.min(total), 0.) };
     let still = Cx { pointer: None, apps_cap: None, ..*cx };
-    let side = |list: &[String]| -> Vec<Cluster> {
-        list.iter().map(|id| Cluster::of(intern(id))).filter(|c| c.shows(&still)).collect()
-    };
-    let (left_side, right_side) = (side(&cx.app.config.bar.left), side(&cx.app.config.bar.right));
-    let status_in_corner = !left_side.contains(&Cluster::Status) && !right_side.contains(&Cluster::Status);
-
-    let (rem, after): (f32, Vec<Cluster>) = if let Some(pos) = right_side.iter().position(|&c| c == Cluster::Apps) {
-        let side_room = if status_in_corner {
-            let sw = measure_still(&still, Cluster::Status, screen_w, bar_h);
-            let sx = (screen_w - edge - sw).max(pill_right + pill_gap);
-            (sx - (pill_right + pill_gap) - CLUSTER_GAP).max(0.0)
-        } else {
-            ((screen_w - edge) - (pill_right + pill_gap)).max(0.0)
-        };
-        let before: f32 = right_side[..pos]
-            .iter()
-            .map(|&c| measure_still(&still, c, screen_w, bar_h) + CLUSTER_GAP)
-            .sum();
-        ((side_room - before).max(0.0), right_side[pos + 1..].to_vec())
-    } else if left_side.contains(&Cluster::Apps) {
-        let side_room = ((pill_left - pill_gap) - edge).max(0.0);
-        let has_walls = left_side.contains(&Cluster::Walls);
-        let inner: Vec<Cluster> = left_side.into_iter().rev().filter(|&c| c != Cluster::Walls).collect();
-        let pos = inner.iter().position(|&c| c == Cluster::Apps).unwrap_or(0);
-        let before: f32 = inner[..pos]
-            .iter()
-            .map(|&c| measure_still(&still, c, screen_w, bar_h) + CLUSTER_GAP)
-            .sum();
-        let mut after = inner[pos + 1..].to_vec();
-        if has_walls {
-            after.push(Cluster::Walls);
-        }
-        ((side_room - before).max(0.0), after)
+    let least = apps_width(cx, pad, total, apps_kept(cx, &apps_list));
+    let width = |c: Cluster| CLUSTER_GAP + measure_still(&still, c, screen_w, bar_h);
+    let ends = ends(&still, screen_w, pill_w, least);
+    // Clusters that keep their room, then the ones that give way to the apps.
+    let (room, kept, after): (f32, Vec<Cluster>, Vec<Cluster>) = if cx.apart() {
+        let row = near(&still, Zone::Left).into_iter().chain(near(&still, Zone::Right)).collect();
+        (ends.from.max(0.0), ends.left.iter().chain(&ends.right).copied().collect(), row)
     } else {
-        return (MIN_APP_SLOTS.min(total), 0.);
+        let left = matches!(zone, Zone::LeftEdge | Zone::Left);
+        let (edge, inside, room) = if left { (&ends.left, Zone::Left, ends.from) } else { (&ends.right, Zone::Right, ends.to) };
+        let taken: f32 = edge.iter().map(|&c| if c == main { CLUSTER_GAP + least } else { width(c) }).sum();
+        let mut kept = edge.clone();
+        kept.extend(beside_pill(&still, inside, screen_w, room - taken, least));
+        (room, kept, if left && !ends.walls && walls_wanted(&still) { vec![Cluster::Walls] } else { vec![] })
     };
-
-    let guaranteed_w = apps_width(cx, pad, total, apps_kept(cx, &apps_list));
-
+    let used: f32 = kept.into_iter().filter(|&c| c != main).map(width).sum();
+    let rem = (room - used).max(0.0);
     let mut after_used = 0.0;
-    for c in after {
-        let need = CLUSTER_GAP + measure_still(&still, c, screen_w, bar_h);
-        if guaranteed_w + after_used + need <= rem + 0.01 {
-            after_used += need;
-        } else {
+    for c in after.into_iter().filter(|&c| c != main) {
+        let need = width(c);
+        if least + after_used + need > rem + 0.01 {
+            // In one centered row a smaller cluster further on may still fit.
+            if cx.apart() { continue; }
             break;
         }
+        after_used += need;
     }
     fit((rem - after_used).max(0.0))
+}
+
+/// The place of a cluster, `None` when it is not on the bar or stands in the corner by default.
+fn zone_of(cx: &Cx, c: Cluster) -> Option<Zone> {
+    cx.app.config.bar.zone_of(c.id())
+}
+
+/// Clusters of one place that have something to show, from left to right, without the wallpaper.
+fn near(cx: &Cx, zone: Zone) -> Vec<Cluster> {
+    let list = Zone::ALL.into_iter().zip(cx.app.config.bar.zones()).find(|(z, _)| *z == zone).map(|(_, l)| l);
+    let all = list.into_iter().flatten().map(|id| Cluster::of(intern(id)));
+    all.filter(|c| *c != Cluster::Walls && c.shows(cx)).collect()
+}
+
+/// The clusters next to the pill that fit in `room`. The outermost give way first, but never the main cluster,
+/// which needs at least `least`, or the status cluster.
+fn beside_pill(cx: &Cx, zone: Zone, screen_w: f32, room: f32, least: f32) -> Vec<Cluster> {
+    let main = Cluster::Apps;
+    let mut list = near(cx, zone);
+    let width = |c: Cluster| CLUSTER_GAP + if c == main { least } else { measure_still(cx, c, screen_w, bar_h(cx)) };
+    while list.iter().map(|&c| width(c)).sum::<f32>() > room + CLUSTER_GAP + 0.01 {
+        let stays = |c: &Cluster| *c == main || *c == Cluster::Status;
+        let at = if zone == Zone::Left { list.iter().position(|c| !stays(c)) } else { list.iter().rposition(|c| !stays(c)) };
+        let Some(at) = at else { break };
+        list.remove(at);
+    }
+    list
+}
+
+fn walls_wanted(cx: &Cx) -> bool {
+    cx.app.config.bar.has(Cluster::Walls.id()) && Cluster::Walls.shows(cx)
+}
+
+/// What stands at the two screen edges, and the room on each side of the pill for everything there.
+struct Ends {
+    /// The wallpaper keeps the corner before the clusters at the left edge. Without those it comes last and goes first.
+    walls: bool,
+    left: Vec<Cluster>,
+    right: Vec<Cluster>,
+    /// Room left of the pill from the edge or wallpaper, or of the whole bar when the pill is elsewhere.
+    from: f32,
+    /// Room right of the pill up to the status cluster or the edge.
+    to: f32,
+}
+
+/// `least` is what the main cluster needs. When a side is full, the clusters at its edge give way from the inside,
+/// but never the main cluster or the status cluster.
+fn ends(cx: &Cx, screen_w: f32, pill_w: f32, least: f32) -> Ends {
+    let (edge, main) = (cx.side_gap(), Cluster::Apps);
+    let width = |c: Cluster| CLUSTER_GAP + if c == main { least } else { measure_still(cx, c, screen_w, bar_h(cx)) };
+    let corner = zone_of(cx, Cluster::Status).is_none();
+    let status = if corner { width(Cluster::Status) } else { 0.0 };
+    let pill = pill_w.ceil() * 0.5 + if cx.notch() { 13.0 } else { 14.0 };
+    let half = (screen_w * 0.5 - pill - edge).max(0.0);
+    let (mut from, to) = if cx.apart() { (screen_w - 2.0 * edge - status, 0.0) } else { (half, (half - status).max(0.0)) };
+    let fits = |zone: Zone, inside: Zone, room: f32| {
+        let mut list = near(cx, zone);
+        // The main cluster keeps its room when it stands next to the pill on this side.
+        let other = |z: Zone| zone_of(cx, main) == Some(z);
+        let taken = if other(inside) || cx.apart() && !other(zone) { least + CLUSTER_GAP } else { 0.0 };
+        // The gap after the last cluster is not needed.
+        while list.iter().map(|&c| width(c)).sum::<f32>() + taken > room + CLUSTER_GAP + 0.01 {
+            let stays = |c: &Cluster| *c == main || *c == Cluster::Status;
+            let at = if zone == Zone::LeftEdge { list.iter().rposition(|c| !stays(c)) } else { list.iter().position(|c| !stays(c)) };
+            let Some(at) = at else { break };
+            list.remove(at);
+        }
+        list
+    };
+    let mut left = fits(Zone::LeftEdge, Zone::Left, from);
+    let mut walls = false;
+    if (cx.apart() || !left.is_empty()) && walls_wanted(cx) {
+        let w = width(Cluster::Walls);
+        let rest = fits(Zone::LeftEdge, Zone::Left, from - w);
+        let all_fit = rest.len() == left.len() && rest.iter().map(|&c| width(c)).sum::<f32>() + w <= from + CLUSTER_GAP;
+        if cx.apart() || all_fit {
+            (walls, left, from) = (true, rest, from - w);
+        }
+    }
+    let used = if cx.apart() { left.iter().map(|&c| width(c)).sum() } else { 0.0 };
+    let right = fits(Zone::RightEdge, Zone::Right, if cx.apart() { from - used } else { to });
+    Ends { walls, left, right, from, to }
 }
 
 /// Số ô không bao giờ phải nhường chỗ cho cụm khác: mọi app ghim và nhóm, ít nhất [`MIN_APP_SLOTS`].
@@ -294,43 +348,21 @@ fn apps_kept(cx: &Cx, items: &[BarItem<'_>]) -> usize {
     pinned.max(MIN_APP_SLOTS).min(items.len())
 }
 
-/// Các cụm có gì để hiện ở bên trái và bên phải pill, không kể hình nền.
-fn sides(cx: &Cx) -> (Vec<Cluster>, Vec<Cluster>) {
-    let side = |list: &[String]| -> Vec<Cluster> {
-        let all = list.iter().map(|id| Cluster::of(intern(id)));
-        all.filter(|c| *c != Cluster::Walls && c.shows(cx)).collect()
-    };
-    (side(&cx.app.config.bar.left), side(&cx.app.config.bar.right))
-}
-
-/// Khoảng trống giữa hình nền ở góc trái và cụm trạng thái ở góc phải, khi thanh không có pill.
-fn span(cx: &Cx, screen_w: f32, left: &[Cluster], right: &[Cluster]) -> (f32, f32) {
-    let edge = if cx.notch() { 8.0 } else { 14.0 };
-    let walls = cx.app.config.bar.left.iter().any(|id| id == Cluster::Walls.id()) && Cluster::Walls.shows(cx);
-    let corner = !left.contains(&Cluster::Status) && !right.contains(&Cluster::Status);
-    let taken = |c, yes: bool| if yes { measure_still(cx, c, screen_w, bar_h(cx)) + CLUSTER_GAP } else { 0.0 };
-    (edge + taken(Cluster::Walls, walls), screen_w - edge - taken(Cluster::Status, corner))
-}
-
 /// Thanh không có pill ở giữa: các cụm đứng liền nhau thành một hàng giữa màn hình, như Dock.
 fn joined(cx: &Cx, screen_w: f32) -> Vec<(Cluster, RectF)> {
     let (y, h) = (cx.bar_gap(), bar_h(cx));
-    let edge = if cx.notch() { 8.0 } else { 14.0 };
+    let edge = cx.side_gap();
     let place = |c, x, w| (c, RectF { x, y, w, h });
     let width = |c: Cluster| layout(cx.ink, &cluster(cx, c), screen_w, h).rect.w;
-    let (left, right) = sides(cx);
-    let (from, to) = span(cx, screen_w, &left, &right);
-    let mut out = Vec::with_capacity(left.len() + right.len() + 2);
-    if from > edge {
-        out.push(place(Cluster::Walls, edge, width(Cluster::Walls)));
-    }
+    let (left, right) = (near(cx, Zone::Left), near(cx, Zone::Right));
+    let (mut out, from, to) = edges(cx, screen_w, screen_w, y);
     let mut middle = left.len();
     let mut row: Vec<(Cluster, f32)> =
         left.into_iter().chain(right).map(|c| (c, measure_still(cx, c, screen_w, h))).collect();
     let total = |row: &[(Cluster, f32)]| row.iter().map(|c| c.1 + CLUSTER_GAP).sum::<f32>() - CLUSTER_GAP;
     // Không đủ chỗ thì bỏ dần từ ngoài cùng, bên đang rộng hơn bỏ trước. Hàng app và cụm trạng thái ở lại sau cùng.
     while row.len() > 1 && total(&row) > to - from + 0.01 {
-        let stays = |c: &(Cluster, f32)| matches!(c.0, Cluster::Apps | Cluster::Status);
+        let stays = |c: &(Cluster, f32)| c.0 == Cluster::Apps || c.0 == Cluster::Status;
         let wider_left = total(&row[..middle]) >= total(&row[middle..]);
         let (first, last) = (row.iter().position(|c| !stays(c)), row.iter().rposition(|c| !stays(c)));
         let at = match (first, last) {
@@ -350,7 +382,46 @@ fn joined(cx: &Cx, screen_w: f32) -> Vec<(Cluster, RectF)> {
         let w = width(Cluster::Status);
         out.push(place(Cluster::Status, screen_w - edge - w, w));
     }
+    out.sort_by(|a, b| a.1.x.total_cmp(&b.1.x));
     out
+}
+
+/// What the main cluster needs before the clusters around it have to give way.
+fn main_least(cx: &Cx) -> f32 {
+    let apps = cx.app.slots_on(cx.monitor);
+    let total = apps.len();
+    apps_width(cx, apps_pad(cx), total, apps_kept(cx, &apps))
+}
+
+/// The clusters at both screen edges, and where the room between them starts and ends.
+/// The status cluster in its default corner is counted but not placed.
+fn edges(cx: &Cx, screen_w: f32, pill_w: f32, y: f32) -> (Vec<(Cluster, RectF)>, f32, f32) {
+    let (edge, h) = (cx.side_gap(), bar_h(cx));
+    let least = main_least(cx);
+    let ends = ends(&Cx { apps_cap: None, ..*cx }, screen_w, pill_w, least);
+    let width = |c: Cluster| layout(cx.ink, &cluster(cx, c), screen_w, h).rect.w;
+    let mut out = vec![];
+    let mut from = edge;
+    // Nothing goes over the pill, however narrow the screen is.
+    let (inner, outer) = if cx.apart() { (screen_w, 0.0) } else { ((screen_w - pill_w.ceil()) * 0.5, (screen_w + pill_w.ceil()) * 0.5) };
+    for c in ends.walls.then_some(Cluster::Walls).into_iter().chain(ends.left) {
+        let w = width(c);
+        if from + w > inner { break; }
+        out.push((c, RectF { x: from, y, w, h }));
+        from += w + CLUSTER_GAP;
+    }
+    let mut to = screen_w - edge;
+    if zone_of(cx, Cluster::Status).is_none() {
+        to -= width(Cluster::Status) + CLUSTER_GAP;
+    }
+    for c in ends.right.into_iter().rev() {
+        let w = width(c);
+        if to - w < outer { break; }
+        to -= w;
+        out.push((c, RectF { x: to, y, w, h }));
+        to -= CLUSTER_GAP;
+    }
+    (out, from, to)
 }
 
 fn bar_pill_w(cx: &Cx) -> f32 {
@@ -367,17 +438,18 @@ pub fn bar(cx: &Cx, screen_w: f32, pill_w: f32) -> Vec<(Cluster, RectF)> {
     // Cụm nào có mặt là do lúc icon đứng yên quyết định. Xét theo lúc phóng to thì hàng app vừa chạm chuột đã mất chỗ.
     let mut out = still(&Cx { pointer: None, ..*cx }, screen_w, pill_w);
     align_apps(cx, &mut out, screen_w, pill_w);
-    spread(cx, screen_w, &mut out, cx.pointer);
+    spread(cx, &mut out, cx.pointer);
+
     out
 }
 
-fn spread(cx: &Cx, screen_w: f32, out: &mut [(Cluster, RectF)], pointer: Option<f32>) {
+fn spread(cx: &Cx, out: &mut [(Cluster, RectF)], pointer: Option<f32>) {
     let apps = out.iter().find(|p| p.0 == Cluster::Apps).map(|p| p.1);
     if let (Some(p), Some(apps)) = (pointer, apps) {
         // Hàng app nở ra hai phía quanh chuột, các cụm cùng bên dạt theo.
         let most = zoom_most(cx);
         let (before, after) = (push(cx, p, most), push(cx, apps.w - 2.0 * apps_pad(cx) - p, most));
-        let moving = beside_apps(cx, screen_w, apps);
+        let moving = beside_apps(cx);
         for (c, r) in out.iter_mut().filter(|p| moving(p)) {
             r.x += if r.x > apps.x { after } else { -before };
             if *c == Cluster::Apps {
@@ -387,21 +459,21 @@ fn spread(cx: &Cx, screen_w: f32, out: &mut [(Cluster, RectF)], pointer: Option<
     }
 }
 
-/// Cụm nào dạt theo khi hàng app nở ra: cùng bên pill với nó và không nằm cố định ở góc.
-pub(crate) fn beside_apps<'a>(cx: &'a Cx, screen_w: f32, apps: RectF) -> impl Fn(&(Cluster, RectF)) -> bool + 'a {
-    let corner = cx.app.side_of(settings::STATUS_ID).is_none();
-    let side = move |r: &RectF| cx.apart() || r.x > screen_w * 0.5;
-    let same = side(&apps);
-    move |(c, r)| *c != Cluster::Walls && (*c != Cluster::Status || !corner) && side(r) == same
+/// Cụm nào dạt theo khi hàng app nở ra: đứng cùng chỗ với nó trên thanh, và không nằm cố định ở góc.
+pub(crate) fn beside_apps<'a>(cx: &'a Cx) -> impl Fn(&(Cluster, RectF)) -> bool + 'a {
+    // Without the pill between them, both places next to it are one row.
+    let place = |c| zone_of(cx, c).map(|z| if cx.apart() && z == Zone::Right { Zone::Left } else { z });
+    let same = place(Cluster::Apps);
+    move |(c, _)| *c != Cluster::Walls && same.is_some() && place(*c) == same
 }
 
 /// Hàng app nở thêm được bao nhiêu về mỗi phía mà không chạm pill, cụm ở góc hay mép màn hình.
 fn dock_room(cx: &Cx, screen_w: f32, pill_w: f32, places: &[(Cluster, RectF)], apps: RectF) -> f32 {
-    let moving = beside_apps(cx, screen_w, apps);
+    let moving = beside_apps(cx);
     let group = || places.iter().filter(|p| moving(p)).map(|p| p.1);
     let first = group().map(|r| r.x).fold(apps.x, f32::min);
     let last = group().map(|r| r.x + r.w).fold(apps.x + apps.w, f32::max);
-    let edge = if cx.notch() { 8.0 } else { 14.0 };
+    let edge = cx.side_gap();
     let (mut from, mut to) = (edge, screen_w - edge);
     for (_, r) in places.iter().filter(|p| !moving(p)) {
         if r.x > last {
@@ -426,7 +498,7 @@ fn still(cx: &Cx, screen_w: f32, pill_w: f32) -> Vec<(Cluster, RectF)> {
     let notch = cx.notch();
     let bar_y = cx.bar_gap();
     let bar_h = bar_h(cx);
-    let edge = if notch { 8.0 } else { 14.0 };
+    let edge = cx.side_gap();
     // Ở dáng Notch, khoảng cách từ thân pill tới cụm là 22 px; trừ 9 px vai cong còn 13 px.
     let pill_gap = if notch { 13.0 } else { 14.0 };
 
@@ -436,19 +508,22 @@ fn still(cx: &Cx, screen_w: f32, pill_w: f32) -> Vec<(Cluster, RectF)> {
     let pill_right = pill_left + pill_span;
 
     let measure = |c| measure_still(cx, c, screen_w, bar_h);
-    let side = |list: &[String]| -> Vec<Cluster> {
-        list.iter().map(|id| Cluster::of(intern(id))).filter(|c| c.shows(cx)).collect()
-    };
-    let (left_side, right_side) = (side(&cx.app.config.bar.left), side(&cx.app.config.bar.right));
-    let status_in_corner = !left_side.contains(&Cluster::Status) && !right_side.contains(&Cluster::Status);
+    let (at_edges, from, to) = edges(cx, screen_w, pill_w, bar_y);
 
     // Từ sát pill ra ngoài. Cụm nào không đủ chỗ thì nó và các cụm phía ngoài đều ẩn.
     let mut left = pill_left - pill_gap;
-    let mut out = Vec::with_capacity(left_side.len() + right_side.len() + 1);
-    for &c in left_side.iter().rev().filter(|&&c| c != Cluster::Walls) {
+    let mut left_full = false;
+    let mut out = vec![];
+    // Whoever fits is decided by the least the main cluster needs, as when its size was chosen.
+    let row = |zone, room| beside_pill(&Cx { apps_cap: None, ..*cx }, zone, screen_w, room, main_least(cx));
+    let beside = row(Zone::Left, pill_left - pill_gap - from);
+    if beside.len() < near(cx, Zone::Left).len() {
+        left_full = true;
+    }
+    for c in beside.into_iter().rev() {
         let w = measure(c);
         let x = left - w;
-        if x < edge - 0.01 {
+        if x < from - 0.01 {
             left = 0.0;
             break;
         }
@@ -456,7 +531,7 @@ fn still(cx: &Cx, screen_w: f32, pill_w: f32) -> Vec<(Cluster, RectF)> {
         left = x - CLUSTER_GAP;
     }
     // Hình nền luôn nằm ở góc, hết chỗ thì ẩn trước.
-    if left_side.contains(&Cluster::Walls) {
+    if walls_wanted(cx) && !left_full && !at_edges.iter().any(|p| p.1.x < pill_left) {
         let w = measure(Cluster::Walls);
         if edge + w <= left + 0.01 {
             out.push((Cluster::Walls, RectF { x: edge, y: bar_y, w, h: bar_h }));
@@ -468,24 +543,42 @@ fn still(cx: &Cx, screen_w: f32, pill_w: f32) -> Vec<(Cluster, RectF)> {
     let sw = measure(Cluster::Status);
     let sx = (screen_w - edge - sw).max(pill_right + pill_gap);
     let status_w = sw.min((screen_w - sx).max(0.0));
-    let right_limit = if status_in_corner { sx } else { screen_w - edge };
     let mut right = pill_right + pill_gap;
-    for c in right_side {
+    for c in row(Zone::Right, to - pill_right - pill_gap) {
         let w = measure(c);
-        let pad_gap = if status_in_corner { CLUSTER_GAP } else { 0.0 };
-        if right + w + pad_gap > right_limit + 0.01 {
+        if right + w > to + 0.01 {
             break;
         }
         out.push((c, RectF { x: right, y: bar_y, w, h: bar_h }));
         right += w + CLUSTER_GAP;
     }
+    out.extend(at_edges);
     // Cụm trạng thái không bao giờ biến mất: mặc định hoặc khi hết chỗ ở vị trí đã kéo thì đặt ở góc phải.
     if !out.iter().any(|p| p.0 == Cluster::Status) {
         // Bỏ bớt cụm bên phải bị đè lên góc phải nếu màn hình quá hẹp.
         out.retain(|(c, r)| *c == Cluster::Status || r.x + r.w + CLUSTER_GAP <= sx + 0.01 || r.x < pill_left);
         out.push((Cluster::Status, RectF { x: sx, y: bar_y, w: status_w, h: bar_h }));
     }
+    out.sort_by(|a, b| a.1.x.total_cmp(&b.1.x));
     out
+}
+
+/// Free room on both sides of the row next to the pill, which takes at least `half` on each side of the middle.
+pub(crate) fn free_sides(cx: &Cx, places: &[(Cluster, RectF)], screen_w: f32, half: f32) -> (f32, f32) {
+    let margin = if cx.notch() { 14.0 } else { cx.side_gap() };
+    let middle = screen_w * 0.5;
+    let (mut first, mut last) = (middle - half, middle + half);
+    let (mut from, mut to) = (margin, screen_w - margin);
+    for (c, r) in places {
+        if matches!(zone_of(cx, *c), Some(Zone::Left | Zone::Right)) && *c != Cluster::Walls {
+            (first, last) = (first.min(r.x), last.max(r.x + r.w));
+        } else if r.x < middle {
+            from = from.max(r.x + r.w + CLUSTER_GAP);
+        } else {
+            to = to.min(r.x - CLUSTER_GAP);
+        }
+    }
+    (first - from, to - last)
 }
 
 /// Pill rộng được tới đâu mà mọi cụm đang hiện vẫn đủ chỗ, kể cả lúc hàng app phóng to.
@@ -494,25 +587,9 @@ pub fn lyric_room(cx: &Cx, screen_w: f32) -> f32 {
     if cx.apart() {
         return LYRIC_ALONE_W.min((screen_w * 0.6).floor());
     }
-    let status_in_corner = cx.app.side_of(settings::STATUS_ID).is_none();
     let spare = |places: &[(Cluster, RectF)]| {
-        let find = |c| places.iter().find(|p| p.0 == c).map(|p| p.1);
-        let rest = || {
-            places
-                .iter()
-                .filter(|p| p.0 != Cluster::Walls && (!status_in_corner || p.0 != Cluster::Status))
-                .map(|p| p.1)
-        };
-        let (middle, half) = (screen_w * 0.5, LYRIC_W * 0.5 + 14.0);
-        let first = rest().map(|r| r.x).fold(middle - half, f32::min);
-        let last = rest().map(|r| r.x + r.w).fold(middle + half, f32::max);
-        let left = find(Cluster::Walls).map_or(14.0, |r| r.x + r.w + CLUSTER_GAP);
-        let right = if status_in_corner {
-            find(Cluster::Status).map_or(screen_w, |r| r.x) - CLUSTER_GAP
-        } else {
-            screen_w - 14.0
-        };
-        (first - left).min(right - last)
+        let (left, right) = free_sides(cx, places, screen_w, LYRIC_W * 0.5 + 14.0);
+        left.min(right)
     };
     let calm = bar(&Cx { pointer: None, ..*cx }, screen_w, LYRIC_W);
     let mut free = spare(&calm);
@@ -521,7 +598,7 @@ pub fn lyric_room(cx: &Cx, screen_w: f32) -> f32 {
         let mut moved = calm.clone();
         for x in [0.0, apps.w * 0.5, apps.w] {
             moved.copy_from_slice(&calm);
-            spread(cx, screen_w, &mut moved, Some(x));
+            spread(cx, &mut moved, Some(x));
             free = free.min(spare(&moved));
         }
     }
@@ -594,7 +671,7 @@ fn island(cx: &Cx, content: Node<Action>, pad_x_float: f32, pad_x_notch: f32) ->
             .h(Len::Px(h))
             .pad(pad_x_float, 0.0, pad_x_float, 0.0)
             .fill(Fill::Fade(vec![(0.0, theme.top), (1.0, theme.deep)]))
-            .radius(h * 0.5)
+            .radius(cx.app.bar_radius())
     }
 }
 
@@ -817,6 +894,14 @@ fn merge_ring(cx: &Cx, key: Key, h: f32) -> Node<Action> {
     row([ring]).size(slot_width(cx), h).justify(Align::Center).align(Align::Start).pad(0.0, 2.5, 0.0, 0.0)
 }
 
+fn start_slot(cx: &Cx, size: (f32, Option<f32>)) -> Node<Action> {
+    start_button(dock_slot(None, row([icon("i-windows11", cx.app.bar_icon())]), Key::of("app-start"), vec![], bar_h(cx), size, cx))
+}
+
+fn start_button(n: Node<Action>) -> Node<Action> {
+    n.button("Start", Action::StartButton).on(Gesture::Right, Action::Open(Place::Menu(Menu::Windows)))
+}
+
 fn message_label(label: &str, new: bool) -> String {
     if new { tf!("{}, có tin mới", "{}, new messages", label) } else { label.to_owned() }
 }
@@ -862,12 +947,8 @@ fn cluster_apps(cx: &Cx) -> Node<Action> {
         }
     };
 
-    let start = dock_slot(None, row([icon("i-windows11", cx.app.bar_icon())]), Key::of("app-start"), vec![], h, size(0), cx)
-        .button("Start", Action::StartButton)
-        .on(Gesture::Right, Action::Open(Place::Menu(Menu::Windows)));
-
     let mut kids = Vec::with_capacity(visible.len() + 2);
-    kids.push(start);
+    kids.push(start_slot(cx, size(0)));
     for item in &visible {
         let slot_sz = size(kids.len());
         match item {
@@ -1177,6 +1258,7 @@ fn cluster_status(cx: &Cx) -> Node<Action> {
         info_kids.push(row([icon("k-camera", 16.0)]).size(if compact { 28. } else { 24. }, 24.).center().tip(tip));
     }
 
+    if cx.app.config.pill.notice_icon { info_kids.push(row([bell(cx)]).pad(-5.5, 0., -5.5, 0.)); }
     if bar.shows("input") && let Some(kb) = &cx.app.keyboard {
         let badge = row([typing_badge(cx, kb)]).size(28., 28.).center()
             .button(t!("Đổi bàn phím", "Switch keyboard"), Action::NextKeyboard).tip(t!("Đổi bàn phím Windows (Win + Space)", "Switch Windows keyboard (Win + Space)"));
@@ -1193,7 +1275,8 @@ fn cluster_status(cx: &Cx) -> Node<Action> {
 
     // The date stays put whatever the pill shows, so the corner does not change its width with every notification.
     let cfg = &cx.app.config.clock;
-    let show_date = bar.shows("date");
+    let needed = cfg.two_lines || !cfg.pattern.is_empty() || !bar.shows("time");
+    let show_date = bar.shows("date") && (needed || cx.edge.vertical() || !cx.tight);
     let color = if notch { WHITE.alpha(0.82) } else { MUTED };
     let date = |size| super::ellipsis(cx.app.bar_date(), size, 500).color(color).max_w(if cx.app.config.calendar.mode == pilune_core::config::CalendarMode::Both { 240. } else { 160. });
     let time = |size| {
@@ -1283,7 +1366,7 @@ fn cluster_status(cx: &Cx) -> Node<Action> {
         let theme = cx.theme();
         root = root
             .fill(Fill::Fade(vec![(0.0, theme.top), (1.0, theme.deep)]))
-            .radius(h * 0.5);
+            .radius(cx.app.bar_radius());
     }
     root
 }
@@ -1302,6 +1385,20 @@ fn tray_arrow(cx: &Cx, h: f32) -> Node<Action> {
 }
 
 /// Ngôn ngữ đang gõ, như ô bộ gõ trên thanh menu của macOS. Nền trắng là đang gõ tiếng Việt.
+fn bell(cx: &Cx) -> Node<Action> {
+    let unread = cx.app.unread();
+    let label = if unread > 0 { tf!("{unread} thông báo mới", "{unread} new notifications") } else { t!("Thông báo", "Notifications").into() };
+    let mut layers = vec![row([icon("f-alert", 17.0).color(if unread > 0 { WHITE } else { MUTED })]).size(28.0, 28.0).center()];
+    if unread > 0 {
+        let count = if unread > 9 { "9+".into() } else { unread.to_string() };
+        let badge = row([text(count, 9.0, 700).color(BLACK)]).center().size(if unread > 9 { 18.0 } else { 13.0 }, 13.0)
+            .radius(6.5).bg(cx.theme().accent_light);
+        layers.push(row([badge]).size(28.0, 28.0).justify(Align::End).align(Align::Start));
+    }
+    stack(layers).size(28.0, 28.0).key(BELL, Motion::Slide)
+        .button(&label, Action::Toggle(Place::Card(Card::Notices))).tip(&label)
+}
+
 fn typing_badge(cx: &Cx, code: &str) -> Node<Action> {
     let vietnamese = code.trim_end_matches(|c: char| c.is_ascii_digit()) == "VI";
     let (back, ink) = if vietnamese { (WHITE.alpha(0.94), BLACK) } else { (WHITE.alpha(0.20), WHITE) };
@@ -1410,15 +1507,12 @@ fn side_step(cx: &Cx) -> f32 {
 
 /// Measure the fixed clusters first. Always budget Start and, if needed, More.
 pub(crate) fn side_layout(cx: &Cx) -> (usize, Vec<(Cluster, RectF)>) {
-    let (mut top, mut bottom) = sides(cx);
-    if Cluster::Walls.shows(cx) {
-        for (list, shown) in [(&cx.app.config.bar.left, &mut top), (&cx.app.config.bar.right, &mut bottom)] {
-            if let Some(i) = list.iter().position(|s| s == "wallpaper") {
-                let at = shown.iter().take_while(|c| list[..i].iter().any(|s| s == c.id())).count();
-                shown.insert(at, Cluster::Walls);
-            }
-        }
-    }
+    // The four places in their order. A side bar has no pill, so the two upper and the two lower ones each join up.
+    let zones = cx.app.config.bar.zones();
+    let all = Zone::ALL.into_iter().zip(zones).flat_map(|(zone, list)| list.iter().map(move |id| (zone, Cluster::of(intern(id)))));
+    let (top, bottom): (Vec<_>, Vec<_>) = all.filter(|p| p.1.shows(cx)).partition(|p| matches!(p.0, Zone::LeftEdge | Zone::Left));
+    let [top, mut bottom] = [top, bottom].map(|list| list.into_iter().map(|p| p.1).collect::<Vec<_>>());
+    let main = Cluster::Apps;
     if !top.contains(&Cluster::Status) && !bottom.contains(&Cluster::Status) && Cluster::Status.shows(cx) {
         bottom.push(Cluster::Status);
     }
@@ -1428,23 +1522,23 @@ pub(crate) fn side_layout(cx: &Cx) -> (usize, Vec<(Cluster, RectF)>) {
     let total = cx.app.slots_on(cx.monitor).len();
     let mut entries: Vec<_> = top.into_iter().map(|c| (c, false)).chain(bottom.into_iter().map(|c| (c, true)))
         .map(|(c, lower)| {
-            let h = if c == Cluster::Apps { 16. + step * if total > 0 { 2. } else { 1. } }
+            let h = if c == main { 16. + step * if total > 0 { 2. } else { 1. } }
                 else { layout(cx.ink, &cluster(cx, c), w, f32::INFINITY).rect.h };
             (c, lower, h)
         }).collect();
     let room = cx.screen_h() - 28. + CLUSTER_GAP;
     let used = |items: &[(Cluster, bool, f32)]| items.iter().map(|e| e.2 + CLUSTER_GAP).sum::<f32>();
     while used(&entries) > room {
-        let Some(i) = entries.iter().rposition(|e| !matches!(e.0, Cluster::Apps | Cluster::Status))
+        let Some(i) = entries.iter().rposition(|e| !(e.0 == main || e.0 == Cluster::Status))
             .or_else(|| entries.iter().position(|e| e.0 == Cluster::Status)) else { break };
         entries.remove(i);
     }
     let extra = room - used(&entries);
     let mut cap = 0;
-    if let Some(apps) = entries.iter_mut().find(|e| e.0 == Cluster::Apps) {
-        let slots = ((extra + apps.2 - 16.) / step).floor() as usize;
-        cap = if total < slots { total } else { slots.saturating_sub(2) };
-        apps.2 = 16. + step * (1 + cap + usize::from(cap < total)) as f32;
+    if let Some(apps) = entries.iter_mut().find(|e| e.0 == main) {
+            let slots = ((extra + apps.2 - 16.) / step).floor() as usize;
+            cap = if total < slots { total } else { slots.saturating_sub(2) };
+            apps.2 = 16. + step * (1 + cap + usize::from(cap < total)) as f32;
     }
     let mut y = 14.;
     let mut end = cx.screen_h() - 14. + CLUSTER_GAP;
