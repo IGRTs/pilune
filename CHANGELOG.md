@@ -13,6 +13,7 @@
 - Pilune retries hiding the Windows taskbar after a slow login or update.
 - Pilune now hides the Windows taskbar on displays with a Pilune bar even when another app holds the screen edge.
 - Alt+Tab now adapts preview sizes to the screen, keeps unselected windows bright and shows one title line per window.
+- Choose previews, icons or a list for Alt+Tab and adjust size, dimming, titles and keyboard hints in Shortcuts.
 - Clicks in empty space around the bar and pill now reach the app underneath, including after the bar hides.
 - New notifications expand the pill to two lines and leave an unread dot until you view them.
 - Browser music now retries late artwork and uses a music note instead of a browser logo or the previous song’s cover.

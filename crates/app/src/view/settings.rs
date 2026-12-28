@@ -464,6 +464,8 @@ fn ranked_hits(cx: &Cx, query: &str) -> Vec<SettingHit> {
             let sub = h.sub.split_once(" · ").map_or(h.sub.as_str(), |(_, sub)| sub);
             let other = format!("{} {}", alias(sub), alias(&h.group));
             let synonym = match bare.as_str() {
+                "alt tab" | "alt+tab" => t!("Chuyển cửa sổ", "Switch windows"),
+                "xem truoc" | "preview" if h.tab == Tab::Start => t!("Kiểu Alt+Tab", "Alt+Tab style"),
                 "to chu" | "chu to" | "bigger text" | "font size" => t!("Cỡ giao diện", "UI size"),
                 "tat nhac" | "tat loi" | "turn off music" => t!("Lời bài hát", "Lyrics"),
                 "an thanh" | "hide bar" => t!("Tự ẩn thanh", "Auto-hide bar"),
@@ -3575,6 +3577,82 @@ fn search_engines(cx: &Cx, s: &Settings) -> N {
     group(t!("Công cụ tìm kiếm", "Search engines"), engines)
 }
 
+fn switch_slider(cx: &Cx, dim: bool, value: u8) -> N {
+    let (name, min, range) = if dim {
+        (t!("Làm mờ cửa sổ chưa chọn", "Dim unselected windows"), 0, 60.)
+    } else {
+        (t!("Cỡ Alt+Tab", "Alt+Tab size"), 60, 100.)
+    };
+    let mut bar = track(f32::from(value - min) / range, cx.theme().accent)
+        .drag(u64::from(dim), 10., |slot, f| {
+            let value = if slot == 1 { f * 60. } else { 60. + f * 100. };
+            act(Do::SwitchSlider(slot == 1, value.round() as u8))
+        })
+        .on(Gesture::DragEnd, act(Do::FinishSize))
+        .key(Key::at("switch-slider", dim), Motion::Slide);
+    bar.label = Some(name.into());
+    let num = row([text(format!("{value}%"), 12.5, 600).color(MUTED)]).w(Len::Px(46.)).justify(Align::End);
+    setting(name, "", row([bar, num]).gap(6.).align(Align::Center))
+}
+
+fn switch_group(cx: &Cx, s: &Settings) -> N {
+    use pilune_core::config::AltTabStyle::{Icons, List, Previews};
+    let c = &cx.app.config.start;
+    let mut size = c.alt_tab_size as u8;
+    let mut dim = c.alt_tab_dim as u8;
+    match s.switch_slider {
+        Some((true, v)) => dim = v,
+        Some((false, v)) => size = v,
+        None => {}
+    }
+    let mut rows = vec![
+        key_row(cx, &["Alt", "Tab"], t!("Chuyển cửa sổ", "Switch windows"), t!("Gõ tên để lọc cửa sổ", "Type to filter windows"), c.alt_tab, "start", "alt_tab"),
+        setting(t!("Kiểu Alt+Tab", "Alt+Tab style"), "", segments(cx, "Alt+Tab", &[
+            (t!("Xem trước", "Previews"), c.alt_tab_style == Previews, choose("start", "alt_tab_style", "previews")),
+            (t!("Biểu tượng", "Icons"), c.alt_tab_style == Icons, choose("start", "alt_tab_style", "icons")),
+            (t!("Danh sách", "List"), c.alt_tab_style == List, choose("start", "alt_tab_style", "list")),
+        ])),
+    ];
+    if INDEX.with_borrow(Option::is_none) {
+        let mut options = super::switch::Options::new(c);
+        options.size = f32::from(size) / 100.;
+        options.dim = f32::from(dim) / 100.;
+        rows.push(row([super::switch::sample(options)]).center().w(Len::Px(W)));
+    }
+    rows.push(switch_slider(cx, false, size));
+    rows.push(switch_slider(cx, true, dim));
+    if c.alt_tab_style == Previews {
+        rows.push(toggle(cx, t!("Tiêu đề dưới ảnh xem trước", "Titles under previews"), "", c.alt_tab_titles, "start", "alt_tab_titles"));
+    }
+    rows.extend([
+        toggle(cx, t!("Gợi ý phím tắt", "Keyboard hints"), "", c.alt_tab_hints, "start", "alt_tab_hints"),
+        setting(t!("Cửa sổ trong Alt+Tab", "Alt+Tab windows"), "", segments(cx, t!("Màn hình", "Display"), &[
+            (t!("Mọi màn hình", "All displays"), !c.alt_tab_this_screen, put("start", "alt_tab_this_screen", Value::Bool(false))),
+            (t!("Màn hình có chuột", "Pointer display"), c.alt_tab_this_screen, put("start", "alt_tab_this_screen", Value::Bool(true))),
+        ])),
+        setting(t!("Chờ trước khi hiện Alt+Tab", "Alt+Tab delay"), t!("Bấm nhanh vẫn đổi cửa sổ", "Quick taps still switch"), segments(cx, t!("Trễ Alt+Tab", "Delay"), &[
+            ("0 ms", c.alt_tab_delay == 0, put("start", "alt_tab_delay", Value::Int(0))),
+            ("100 ms", c.alt_tab_delay == 100, put("start", "alt_tab_delay", Value::Int(100))),
+            ("200 ms", c.alt_tab_delay == 200, put("start", "alt_tab_delay", Value::Int(200))),
+        ])),
+    ]);
+    group("Alt+Tab", rows)
+}
+
+#[test]
+fn switch_settings_sample() {
+    use pilune_ui::{Ink, layout, paint, save_png, sample_pic};
+    let ink = Ink::new().unwrap();
+    let app = pilune_core::sample::app(&|name| sample_pic(&ink, name));
+    let cx = Cx::new(&app, 0, &ink);
+    let node = col([switch_group(&cx, &Settings::default())]).pad(16., 16., 16., 0.).bg(cx.theme().deep);
+    let laid = layout(&ink, &node, W + 32., 900.);
+    assert!(laid.rect.h < 700.);
+    if let Some(dir) = std::env::var_os("PILUNE_SWITCH_IMAGES") {
+        save_png(&paint(&ink, &node, &laid, 1.), &std::path::Path::new(&dir).join("settings.png")).unwrap();
+    }
+}
+
 fn start(cx: &Cx, s: &Settings) -> Vec<N> {
     let c = &cx.app.config.start;
     let k = &cx.app.config.keys;
@@ -3641,7 +3719,6 @@ fn start(cx: &Cx, s: &Settings) -> Vec<N> {
                     "keys",
                     "ctrl_shift_esc",
                 ),
-                key_row(cx, &["Alt", "Tab"], t!("Chuyển cửa sổ", "Switch windows"), t!("Có hình cửa sổ, gõ tên để lọc", "See previews and type to filter"), c.alt_tab, "start", "alt_tab"),
                 line(vec![
                     words(t!("App trên thanh", "Bar apps"), t!("Thêm Shift thì mở cửa sổ mới", "Shift opens a new window")),
                     caps(&["Win", "1…9"]),
@@ -3651,6 +3728,7 @@ fn start(cx: &Cx, s: &Settings) -> Vec<N> {
                 toggle(cx, t!("Phím âm lượng hiện trên pill", "Volume keys on pill"), t!("Tắt thì Windows hiện ô âm lượng như cũ", "Off uses Windows volume controls"), k.volume, "keys", "volume"),
             ],
         ),
+        switch_group(cx, s),
         group(
             "Start",
             vec![
@@ -3670,15 +3748,6 @@ fn start(cx: &Cx, s: &Settings) -> Vec<N> {
     advanced(s, &mut rows, || vec![
         group(t!("Phím và cửa sổ", "Keys and windows"), vec![
                 admin_switch(cx),
-                setting(t!("Cửa sổ trong Alt+Tab", "Alt+Tab windows"), "", segments(cx, t!("Màn hình", "Display"), &[
-                    (t!("Mọi màn hình", "All displays"), !c.alt_tab_this_screen, put("start", "alt_tab_this_screen", Value::Bool(false))),
-                    (t!("Màn hình có chuột", "Pointer display"), c.alt_tab_this_screen, put("start", "alt_tab_this_screen", Value::Bool(true))),
-                ])),
-                setting(t!("Chờ trước khi hiện Alt+Tab", "Alt+Tab delay"), t!("Bấm nhanh vẫn đổi cửa sổ", "Quick taps still switch"), segments(cx, t!("Trễ Alt+Tab", "Delay"), &[
-                    ("0 ms", c.alt_tab_delay == 0, put("start", "alt_tab_delay", Value::Int(0))),
-                    ("100 ms", c.alt_tab_delay == 100, put("start", "alt_tab_delay", Value::Int(100))),
-                    ("200 ms", c.alt_tab_delay == 200, put("start", "alt_tab_delay", Value::Int(200))),
-                ])),
             ],
         ),
         terminal(cx, s),
