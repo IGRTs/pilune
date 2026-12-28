@@ -176,9 +176,9 @@ fn at_edge(r: RECT, monitor: RECT, height: i32) -> bool {
 }
 
 fn occupied(m: RECT, work: RECT, foreign_auto: bool, trays: &[RECT]) -> bool {
-    // Chỉ trừ đúng dải Explorer đang giữ trên màn hình này. Thanh xếp thêm vẫn là xung đột.
+    // Trừ dải Explorer đang giữ trên màn hình này, kể cả khi taskbar cao hơn phần chừa vài px. Thanh xếp thêm vẫn là xung đột.
     foreign_auto || (work.top > m.top && !trays.iter().any(|r| {
-        r.left <= work.left && r.right >= work.right && r.top == m.top && r.bottom == work.top
+        r.left <= work.left && r.right >= work.right && r.top == m.top && r.bottom >= work.top
     }))
 }
 
@@ -2464,6 +2464,7 @@ mod tests {
         for (i, m) in [main, left, right].into_iter().enumerate() {
             let work = if i == 2 { RECT { bottom: trays[i].top, ..m } } else { RECT { top: trays[i].bottom, ..m } };
             assert!(!occupied(m, work, false, &trays[..=i]));
+            assert!(!occupied(m, RECT { top: (work.top - 2).max(m.top), ..work }, false, &trays));
             assert!(occupied(m, work, true, &trays));
             assert!(occupied(m, RECT { top: work.top + 32, ..work }, false, &trays));
         }
