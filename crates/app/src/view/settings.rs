@@ -1005,9 +1005,17 @@ fn hello(cx: &Cx, s: &Settings) -> Vec<N> {
         .radius(10.0)
         .button(t!("Xong", "Done"), act(Do::Close));
 
+    let mut status = vec![update_row(app)];
+    if app.taskbar_shown {
+        status.push(setting(
+            t!("Taskbar Windows đang hiện", "Windows taskbar is visible"),
+            t!("Khi thoát Pilune, taskbar sẽ hiện lại", "It will return when you exit Pilune"),
+            button(t!("Ẩn đi", "Hide it"), Action::ShowTaskbar),
+        ));
+    }
     let mut out = vec![
         screen_map(cx),
-        group("", vec![update_row(app)]),
+        group("", status),
         title(t!("Bạn muốn chỉnh gì?", "What do you want to change?")).pad(4.0, 0.0, 0.0, 8.0),
         tiles(vec![
             goal("k-clock-alarm", t!("Dáng pill hoặc notch", "Pill or notch shape"), t!("Nổi, dính mép, vị trí", "Floating, attached, position"), Do::Open(Tab::Pill)),
@@ -4402,5 +4410,30 @@ fn update_panels() {
             let path = std::path::Path::new(&dir).join(format!("{tab:?}-{name}.png"));
             save_png(&paint(&ink, &page, &laid, 1.), &path).unwrap();
         }
+    }
+}
+
+#[test]
+fn taskbar_overview() {
+    use pilune_ui::{Ink, layout, paint, save_png, sample_pic, node::Kind};
+    fn offers_hide(n: &N) -> bool {
+        n.on.iter().any(|(_, a)| matches!(a, Action::ShowTaskbar)) || match &n.kind {
+            Kind::Row(c) | Kind::Col(c) | Kind::Stack(c) => c.iter().any(offers_hide),
+            _ => false,
+        }
+    }
+    let ink = Ink::new().unwrap();
+    let mut app = pilune_core::sample::app(&|name| sample_pic(&ink, name));
+    for shown in [false, true] {
+        app.taskbar_shown = shown;
+        let cx = Cx::new(&app, 0, &ink);
+        let state = Settings { tab: Tab::Hello, ..Default::default() };
+        let page = settings(&cx, &state);
+        if let Some(path) = std::env::var_os("PILUNE_TASKBAR_PNG") {
+            let path = std::path::PathBuf::from(path).with_file_name(if shown { "after.png" } else { "before.png" });
+            let (w, h) = window_size(&cx);
+            save_png(&paint(&ink, &page, &layout(&ink, &page, w, h), 1.), &path).unwrap();
+        }
+        assert_eq!(offers_hide(&page), shown);
     }
 }

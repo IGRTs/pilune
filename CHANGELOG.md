@@ -9,6 +9,7 @@
 - The scrollbar of a long card, such as Messages, no longer runs over the text.
 - Shortcuts in elevated apps respond to quick second presses and no longer repeat or type into a panel when held.
 - Turning off or uninstalling the administrator helper keeps its shared file for other users.
+- Overview now offers to hide the Windows taskbar when it is visible.
 - Pilune retries hiding the Windows taskbar after a slow login or update.
 - Pilune now hides the Windows taskbar on displays with a Pilune bar even when another app holds the screen edge.
 - Clicks in empty space around the bar and pill now reach the app underneath, including after the bar hides.
