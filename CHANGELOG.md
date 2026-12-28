@@ -9,6 +9,7 @@
 - The scrollbar of a long card, such as Messages, no longer runs over the text.
 - Shortcuts in elevated apps respond to quick second presses and no longer repeat or type into a panel when held.
 - Turning off or uninstalling the administrator helper keeps its shared file for other users.
+- Pilune now hides the Windows taskbar on displays with a Pilune bar even when another app holds the screen edge.
 - Clicks in empty space around the bar and pill now reach the app underneath, including after the bar hides.
 - New notifications expand the pill to two lines and leave an unread dot until you view them.
 - Browser music now retries late artwork and uses a music note instead of a browser logo or the previous song’s cover.
