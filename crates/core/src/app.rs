@@ -292,6 +292,8 @@ pub struct App {
     /// Có thời gian dùng app chưa ghi ra file, xem `App::code_save`.
     pub(crate) unsaved: bool,
     pub autostart: bool,
+    pub update_checked: Option<i64>,
+    pub update_retry: Option<i64>,
     pub update: crate::update::Update,
     /// Taskbar của Windows đang hiện. `app` đặt, vì chỉ nơi ẩn taskbar mới biết.
     pub taskbar_shown: bool,
@@ -507,6 +509,8 @@ impl App {
             idle: false,
             unsaved: false,
             autostart: false,
+            update_checked: None,
+            update_retry: None,
             update: Default::default(),
             taskbar_shown: false,
             name: String::new(),
@@ -2233,6 +2237,10 @@ impl App {
             }
             Event::Autostart(on) => {
                 self.autostart = on;
+            }
+            Event::UpdateTiming { checked, retry } => {
+                self.update_checked = checked;
+                self.update_retry = retry;
             }
             Event::Update(state) => {
                 if let crate::update::Update::Ready(version) = &state && self.update != state {

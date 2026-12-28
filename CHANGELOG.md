@@ -9,6 +9,9 @@
 - Arrange tiles keeps the last rows visible when a scrolled list gets shorter.
 - Dragging a tile during rearrangement now picks up the tile under the pointer at mouse-down.
 - The Outside pill scrollbar no longer covers the right edge of draggable tiles.
+- Overview and About now show the current version, automatic update status, last check and update action.
+- Update checks remember GitHub responses and rate-limit waits across restarts.
+- A failed download no longer discards an earlier verified installer.
 
 - Pilune now hides the Windows taskbar on secondary displays too when Windows places it at the top.
 - Bar widgets appear only once, even when the right-hand list repeats the default apps widget.
