@@ -461,6 +461,12 @@ pub enum Set {
     Night(bool),
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub enum BarTarget {
+    App(String),
+    Window(WindowId),
+}
+
 /// Việc người dùng làm trên giao diện. Màn hình nằm trong [`Msg::Do`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
@@ -485,6 +491,7 @@ pub enum Action {
     /// Bấm ra ngoài hoặc cửa sổ mất quyền gõ.
     Dismiss,
 
+    BarNew(BarTarget),
     AppClick(String),
     /// Bấm giữa, hoặc "Cửa sổ mới".
     AppTask(String, String),

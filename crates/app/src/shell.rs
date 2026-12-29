@@ -60,7 +60,7 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::SystemInformation::GetTickCount64;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, ReleaseCapture, SetCapture, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END,
+    GetAsyncKeyState, GetKeyState, ReleaseCapture, SetCapture, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END,
     VK_ESCAPE, VK_F, VK_HOME, VK_LEFT, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -942,6 +942,22 @@ fn hot_keys(queue: &Arc<Queue>, config: &Config, hidden: bool, health: &UiHealth
     Keys::start_with_health(want, Some(health.clone()), move |key| queue.push(Item::Msg(Msg::Do(0, Action::Hot(key)))))
 }
 
+fn bar_input(input: Input<Action>) -> Input<Action> {
+    use pilune_core::msg::BarTarget;
+    let Input::Do(action @ (Action::AppClick(_) | Action::WindowClick(_))) = input else { return input };
+    // SAFETY: Read the modifiers for this click before queuing the action.
+    let shift = unsafe { GetKeyState(i32::from(VK_SHIFT.0)) < 0 };
+    if !shift {
+        return Input::Do(action);
+    }
+    let target = match action {
+        Action::AppClick(id) => BarTarget::App(id),
+        Action::WindowClick(id) => BarTarget::Window(id),
+        _ => unreachable!(),
+    };
+    Input::Do(Action::BarNew(target))
+}
+
 fn drag_target(click: Option<&Action>) -> Action {
     match click {
         Some(Action::AppClick(id)) => Action::DragApp(id.clone()),
@@ -1655,7 +1671,7 @@ impl Shell {
         for (i, screen) in screens.iter().enumerate() {
             if i == self.monitors.len() {
                 let queue = self.queue.clone();
-                let bar = Win::new(&self.ui, false, move |x| queue.push(item(x, Role::Pill(i), i)))?;
+                let bar = Win::new(&self.ui, false, move |x| queue.push(item(bar_input(x), Role::Pill(i), i)))?;
                 // Thanh dưới cùng không cần một HWND cao từ đỉnh đến đáy màn hình.
                 bar.desktop_strip(frames::desktop_spaces())?;
                 bar.compact_overlay(true);

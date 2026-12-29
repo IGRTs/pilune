@@ -2618,6 +2618,10 @@ impl App {
                 self.state.hover_close = None;
                 self.set_open(None, fx);
             }
+            Action::BarNew(target) => {
+                let Some(entry) = self.bar_target(&target) else { return };
+                self.on_action(now, mon, Action::AppNew(entry.id.clone()), fx);
+            }
             Action::AppClick(id) => {
                 self.state.app_cycle = None;
                 let Some(entry) = self.apps.iter().find(|a| a.id == id).cloned() else {
@@ -4353,6 +4357,14 @@ impl App {
             }
         }
         self.apps = out;
+    }
+
+    fn bar_target(&self, target: &crate::msg::BarTarget) -> Option<&AppEntry> {
+        use crate::msg::BarTarget;
+        self.apps.iter().find(|entry| match target {
+            BarTarget::App(id) => entry.id == *id,
+            BarTarget::Window(id) => entry.windows.iter().any(|w| w.id == *id),
+        })
     }
 
     fn cycle_app_window(&mut self, app_id: &str, windows: &[AppWindow]) -> WindowId {
@@ -6510,6 +6522,19 @@ mod tests {
         assert_eq!(slots.len(), 3);
         assert!(matches!(slots[1], BarItem::Window(_, w) if w.id == 2));
         assert!(!slots[2].running());
+    }
+
+    #[test]
+    fn bar_shift_click_launches_even_when_middle_closes() {
+        use crate::msg::BarTarget;
+        let mut app = mk_app();
+        app.config.dock.middle_click_closes = true;
+        app.on(0, Msg::Event(Event::Apps(vec![mk_entry("one", vec![mk_win(11, true)])])));
+        for target in [BarTarget::App("one".into()), BarTarget::Window(11)] {
+            let fx = app.on(1, Msg::Do(0, Action::BarNew(target)));
+            assert_eq!(fx, [Effect::Launch("one".into())]);
+        }
+        assert!(app.on(2, Msg::Do(0, Action::BarNew(BarTarget::Window(99)))).is_empty());
     }
 
     #[test]

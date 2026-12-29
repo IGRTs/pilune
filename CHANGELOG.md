@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Shift-click an app icon to open another window, even when middle-click closes windows.
 - Turn on Jalali dates in Calendar settings to see Solar Hijri dates on the clock and alongside Gregorian calendar days.
 - Opening Quota falls back to the Antigravity CLI when T3 Code is missing or offline.
 - Store apps such as Scrble Ink stay on the bar and in Alt+Tab when Windows suspends them.
