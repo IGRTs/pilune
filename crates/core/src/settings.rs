@@ -114,6 +114,8 @@ pub struct Settings {
     pub catalog_scroll: usize,
     /// Danh sách chọn Chất liệu nền đang mở.
     pub material_menu: bool,
+    /// Danh sách chọn Ngôn ngữ đang mở.
+    pub language_menu: bool,
     /// Danh sách chọn việc khi bấm chỗ trống đang mở (`Some(false)` bấm đôi, `Some(true)` bấm giữa).
     pub blank_menu: Option<bool>,
     /// Thông báo kết quả chép / dán mã chia sẻ chủ đề (`true` là lỗi).
@@ -375,6 +377,8 @@ pub enum Do {
     UndoTheme,
     /// Mở/đóng danh sách chọn Chất liệu nền.
     ToggleMaterialMenu,
+    /// Mở/đóng danh sách chọn Ngôn ngữ.
+    ToggleLanguageMenu,
     /// Mở/đóng danh sách chọn việc khi bấm chỗ trống (`false` bấm đôi, `true` bấm giữa).
     ToggleBlankMenu(bool),
     /// Đổi việc khi bấm chỗ trống (`false` bấm đôi, `true` bấm giữa) và đóng danh sách.
@@ -612,6 +616,16 @@ impl App {
                                 if *b { Material::FrostedGlass } else { Material::Wallpaper };
                             self.tint();
                         }
+                        ("language", Value::Text(code)) => {
+                            if let Some(s) = &mut self.settings {
+                                s.language_menu = false;
+                            }
+                            if let Ok(parsed) = serde::Deserialize::deserialize(
+                                serde::de::value::StrDeserializer::<serde::de::value::Error>::new(code),
+                            ) {
+                                self.config.appearance.language = parsed;
+                            }
+                        }
                         _ => {}
                     }
                 }
@@ -831,6 +845,7 @@ impl App {
                         s.editing = None;
                     }
                     Some(s) if s.material_menu => s.material_menu = false,
+                    Some(s) if s.language_menu => s.language_menu = false,
                     Some(s) if s.blank_menu.is_some() => s.blank_menu = None,
                     Some(s) if s.catalog_open => {
                         s.catalog_open = false;
@@ -988,6 +1003,7 @@ impl App {
                     s.text.clear();
                     s.editing = None;
                     s.material_menu = false;
+                    s.language_menu = false;
                     s.blank_menu = None;
                     s.highlight = Some(row);
                     s.highlight_until = Some(self.now.saturating_add(1_200));
@@ -1039,6 +1055,16 @@ impl App {
                 if let Some(s) = &mut self.settings {
                     s.material_menu = !s.material_menu;
                     if s.material_menu {
+                        s.language_menu = false;
+                        s.blank_menu = None;
+                    }
+                }
+            }
+            Do::ToggleLanguageMenu => {
+                if let Some(s) = &mut self.settings {
+                    s.language_menu = !s.language_menu;
+                    if s.language_menu {
+                        s.material_menu = false;
                         s.blank_menu = None;
                     }
                 }
@@ -1048,6 +1074,7 @@ impl App {
                     s.blank_menu = if s.blank_menu == Some(middle) { None } else { Some(middle) };
                     if s.blank_menu.is_some() {
                         s.material_menu = false;
+                        s.language_menu = false;
                     }
                 }
             }
@@ -2393,5 +2420,25 @@ mod tests {
             "double_click".into(),
             Value::Text("desktop".into()),
         ))));
+    }
+
+    #[test]
+    fn language_dropdown_toggles_selects_and_escapes() {
+        use crate::config::Language;
+        let mut app = app();
+        app.on(0, Msg::Do(0, Action::Settings(Do::Open(Tab::Language))));
+        assert!(!app.settings.as_ref().unwrap().language_menu);
+
+        app.on(10, Msg::Do(0, Action::Settings(Do::ToggleLanguageMenu)));
+        assert!(app.settings.as_ref().unwrap().language_menu);
+        app.on(20, Msg::Do(0, Action::Settings(Do::Escape)));
+        assert!(!app.settings.as_ref().unwrap().language_menu);
+        assert!(app.settings.is_some());
+
+        app.on(30, Msg::Do(0, Action::Settings(Do::ToggleLanguageMenu)));
+        let fx = app.on(40, Msg::Do(0, Action::Settings(Do::Put("appearance".into(), "language".into(), Value::Text("tr".into())))));
+        assert!(!app.settings.as_ref().unwrap().language_menu);
+        assert_eq!(app.config.appearance.language, Language::Other(2));
+        assert!(fx.iter().any(|e| matches!(e, Effect::EditConfig(_))));
     }
 }

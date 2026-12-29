@@ -455,6 +455,9 @@ fn apply_highlight(nodes: &mut [N], target: &str, accent: Color) -> bool {
 fn changed(n: &N, changes: &[pilune_core::config::page::Field]) -> bool {
     n.on.iter().any(|(_, action)| match action {
         Action::Settings(Do::Put(section, key, _) | Do::Edit(Some(Slot::Text(section, key)))) => changes.contains(&(section.as_str(), key.as_str())),
+        Action::Settings(Do::ToggleLanguageMenu) => changes.contains(&("appearance", "language")),
+        Action::Settings(Do::ToggleMaterialMenu) => changes.contains(&("appearance", "material")),
+        Action::Settings(Do::ToggleBlankMenu(middle)) => changes.contains(&("bar", if *middle { "middle_click" } else { "double_click" })),
         _ => false,
     }) || (n.key == Some(Key::of("background_opacity")) && changes.contains(&("bar", "background_opacity")))
         || (n.key == Some(Key::of("icon_spacing")) && changes.contains(&("bar", "icon_spacing")))
@@ -514,7 +517,7 @@ fn body(cx: &Cx, s: &Settings) -> Vec<N> {
         Tab::Clock => clock(cx, s),
         Tab::Memory => memory(cx, s),
         Tab::Sort => vec![],
-        Tab::Language => vec![group("", vec![language(cx)])],
+        Tab::Language => vec![language_group(cx, s)],
         Tab::Displays => vec![monitor_options(cx, s).unwrap_or_else(|| {
             let msg = t!(
                 "Các tuỳ chọn cho nhiều màn hình sẽ hiện khi bạn nối thêm màn hình.",
@@ -1201,7 +1204,7 @@ fn tiles(list: Vec<N>) -> N {
     let mut rows = vec![];
     let mut list = list.into_iter().peekable();
     while list.peek().is_some() {
-        rows.push(row(list.by_ref().take(2).collect::<Vec<_>>()).gap(GAP));
+        rows.push(row(list.by_ref().take(2).collect::<Vec<_>>()).gap(GAP).align(Align::Start));
     }
     col(rows).gap(GAP).pad(0.0, 0.0, 0.0, 20.0)
 }
@@ -1837,29 +1840,72 @@ fn look(cx: &Cx, s: &Settings) -> Vec<N> {
     advanced(s, &mut out, || vec![tweak_group(cx, s, true), share_group(cx, s)]);
     out
 }
-fn language(cx: &Cx) -> N {
-    let c = &cx.app.config;
+pub(super) fn language_options(current: pilune_core::config::Language) -> Vec<(&'static str, &'static str, bool)> {
     use pilune_core::config::Language;
-    let language = |label, value, key| (label, c.appearance.language == value, choose("appearance", "language", key));
-                    let main = setting(
-                        t!("Ngôn ngữ", "Language"),
-                        t!("Theo Windows thì chọn theo danh sách ngôn ngữ của máy", "Windows follows your PC's language list"),
-                        segments(cx, "ngon-ngu", &[
-                            language("Windows", Language::Auto, "auto"),
-                            language("Tiếng Việt", Language::Vi, "vi"),
-                            language("English", Language::En, "en"),
-                        ]),
-                    );
-                    let extra = pilune_core::lang::LANGUAGES;
-                    if extra.is_empty() {
-                        main
-                    } else {
-                        let rows = extra.iter().enumerate().map(|(i, &(code, name))| {
-                            let option = language(name, Language::Other(i as u8 + 2), code);
-                            setting("", "", segments(cx, code, &[option]))
-                        });
-                        col(std::iter::once(main).chain(rows).collect::<Vec<_>>())
-                    }
+    let mut out = vec![
+        ("Windows", "auto", current == Language::Auto),
+        ("Tiếng Việt", "vi", current == Language::Vi),
+        ("English", "en", current == Language::En),
+    ];
+    for (i, &(code, name)) in pilune_core::lang::LANGUAGES.iter().enumerate() {
+        out.push((name, code, current == Language::Other(i as u8 + 2)));
+    }
+    out
+}
+
+pub(super) fn language_trigger(label: &str, current: pilune_core::config::Language, open: bool) -> N {
+    let options = language_options(current);
+    let active = options.iter().find(|o| o.2).map_or("English", |o| o.0);
+    row([
+        text(active, 13.0, 600),
+        icon(if open { "f-chevron-up" } else { "f-chevron-down" }, 13.0).color(MUTED),
+    ])
+    .gap(8.0)
+    .h(Len::Px(32.0))
+    .pad(12.0, 0.0, 10.0, 0.0)
+    .center()
+    .bg(CHIP)
+    .hover(CHIP_HOVER)
+    .radius(10.0)
+    .button(format!("{label}: {active}"), act(Do::ToggleLanguageMenu))
+}
+
+pub(super) fn language_menu_items(cx: &Cx, label: &str, current: pilune_core::config::Language) -> N {
+    let accent = cx.theme().accent;
+    let items: Vec<N> = language_options(current)
+        .into_iter()
+        .map(|(name, code, on)| {
+            let mut kids = vec![
+                ellipsis(name, 13.5, 600).color(if on { WHITE } else { WHITE.alpha(0.9) }).grow(),
+            ];
+            if on {
+                kids.push(icon("f-checkmark", 15.0).color(accent));
+            }
+            row(kids)
+                .gap(10.0)
+                .h(Len::Px(38.0))
+                .pad(12.0, 0.0, 12.0, 0.0)
+                .radius(10.0)
+                .bg(if on { WHITE.alpha(0.10) } else { WHITE.alpha(0.0) })
+                .hover(HOVER)
+                .button(format!("{label}: {name}"), choose("appearance", "language", code))
+        })
+        .collect();
+    col(items).gap(2.0)
+}
+
+fn language_group(cx: &Cx, s: &Settings) -> N {
+    let current = cx.app.config.appearance.language;
+    let label = t!("Ngôn ngữ", "Language");
+    let mut rows = vec![setting(
+        label,
+        t!("Theo Windows thì chọn theo danh sách ngôn ngữ của máy", "Windows follows your PC's language list"),
+        language_trigger(label, current, s.language_menu),
+    )];
+    if s.language_menu {
+        rows.push(language_menu_items(cx, label, current).pad(12.0, 4.0, 12.0, 8.0).w(Len::Px(W)));
+    }
+    group("", rows)
 }
 fn text_motion(cx: &Cx, s: &Settings) -> Vec<N> {
     let c = &cx.app.config;

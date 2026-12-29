@@ -5,20 +5,35 @@ pub(super) fn hello(cx: &Cx, s: &Settings) -> Vec<N> {
     let c = &app.config;
     let shape = |name, v: BarShape, key| (name, c.pill.shape == v, choose("pill", "shape", key));
 
-    use pilune_core::config::{AutoHide, Language};
-    let option = |name, key, value| (name, c.appearance.language == value, choose("appearance", "language", key));
+    use pilune_core::config::AutoHide;
     let edge = |name, value, key| (name, c.bar.position == value, choose("bar", "position", key));
     let hide = |name, value, key| (name, c.bar.auto_hide == value, choose("bar", "auto_hide", key));
     let size = |name, value, key| (name, c.appearance.size == value, choose("appearance", "size", key));
-    let tile = |id, label: &str, control: N| {
+    let jump_row = |id, label: &str| {
         let r = spec(id);
-        let jump = row([ellipsis(label, 13., 600).grow(), icon("f-chevron-right", 13.)])
+        row([ellipsis(label, 13., 600).grow(), icon("f-chevron-right", 13.)])
             .size((W - GAP) * 0.5 - 20., 28.)
             .radius(6.)
             .hover(HOVER)
             .button(label, act(Do::Jump { tab: r.tab, row: (r.title)().into() }))
-            .tip(r.tab.path());
-        col([jump, control]).size((W - GAP) * 0.5, 78.).pad(10., 5., 10., 8.).radius(12.).bg(TILE)
+            .tip(r.tab.path())
+    };
+    let tile = |id, label: &str, control: N| {
+        col([jump_row(id, label), control]).size((W - GAP) * 0.5, 78.).pad(10., 5., 10., 8.).radius(12.).bg(TILE)
+    };
+    let lang_tile = {
+        let label = Tab::Language.name();
+        let jump = jump_row(175, label);
+        let trigger = language_trigger(label, c.appearance.language, s.language_menu);
+        if s.language_menu {
+            col([jump, trigger, language_menu_items(cx, label, c.appearance.language).pad(0., 6., 0., 2.)])
+                .w(Len::Px((W - GAP) * 0.5))
+                .pad(10., 5., 10., 8.)
+                .radius(12.)
+                .bg(TILE)
+        } else {
+            col([jump, trigger]).size((W - GAP) * 0.5, 78.).pad(10., 5., 10., 8.).radius(12.).bg(TILE)
+        }
     };
     let compact = |label, options: &[(&str, bool, Action)]| {
         let n = options.len() as f32;
@@ -36,14 +51,7 @@ pub(super) fn hello(cx: &Cx, s: &Settings) -> Vec<N> {
             .collect::<Vec<_>>())
     };
     let quick = vec![
-        tile(
-            175,
-            Tab::Language.name(),
-            compact(
-                Tab::Language.name(),
-                &[option("Windows", "auto", Language::Auto), option("Tiếng Việt", "vi", Language::Vi), option("English", "en", Language::En)],
-            ),
-        ),
+        lang_tile,
         tile(
             1,
             (spec(1).title)(),
