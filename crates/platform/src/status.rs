@@ -128,6 +128,8 @@ const WM_APP_AUDIO_REBIND: u32 = WM_APP + 1;
 const WM_APP_DROP_STATUS: u32 = WM_APP + 2;
 const WM_APP_DROP_WALLPAPER: u32 = WM_APP + 3;
 const WM_APP_WALLPAPER: u32 = WM_APP + 4;
+const WM_APP_LAYOUT: u32 = WM_APP + 6;
+static LAYOUT_HOST: AtomicIsize = AtomicIsize::new(0);
 const WM_APP_DROP_RESUME: u32 = WM_APP + 5;
 
 static NEXT_TOKEN: AtomicU64 = AtomicU64::new(1);
@@ -323,6 +325,11 @@ fn sync_fg_hook_on_ui_thread(multiple: bool) -> Option<HWND> {
         let mut borrow = cell.borrow_mut();
         let inner = borrow.as_mut()?;
         let need_hook = multiple && !inner.status_slots.is_empty();
+        if need_hook {
+            LAYOUT_HOST.store(inner.hwnd.0 as isize, Ordering::Release);
+        } else {
+            let _ = LAYOUT_HOST.compare_exchange(inner.hwnd.0 as isize, 0, Ordering::AcqRel, Ordering::Acquire);
+        }
         if !need_hook && KEYBOARD_READS.replace(0) != 0 {
             // SAFETY: Timer belongs to the hidden window on this thread.
             unsafe {
@@ -759,7 +766,7 @@ unsafe extern "system" fn host_wnd_proc(
             }
             return LRESULT(0);
         }
-        WM_INPUTLANGCHANGE => {
+        WM_INPUTLANGCHANGE | WM_APP_LAYOUT => {
             keyboard_changed();
         }
         WM_APP_AUDIO_REBIND => {
@@ -3224,9 +3231,14 @@ fn refresh_keyboard(multiple: bool) {
     reread_keyboard(multiple);
 }
 
-/// Sample once without extending the burst of retries used by native notifications.
-pub fn check_keyboard() {
-    reread_keyboard(keyboard_layout_count() >= 2);
+/// The focused app may be the only window to receive WM_INPUTLANGCHANGE.
+/// Schedule the same bounded retries without querying layouts on the hook thread.
+pub(crate) fn layout_shortcut() {
+    let host = LAYOUT_HOST.load(Ordering::Acquire);
+    if host != 0 {
+        // SAFETY: No pointers in the message. A closed status host can ignore it.
+        unsafe { let _ = PostMessageW(Some(HWND(host as _)), WM_APP_LAYOUT, WPARAM(0), LPARAM(0)); }
+    }
 }
 
 fn reread_keyboard(multiple: bool) {
@@ -3680,7 +3692,7 @@ mod tests {
         let slot = HOST.with(|c| c.borrow().as_ref().unwrap().status_slots[0].clone());
         // Simulate a missed notification without changing the user's keyboard.
         slot.borrow_mut().last_keyboard = Some(Some("stale".into()));
-        check_keyboard();
+        reread_keyboard(keyboard_layout_count() >= 2);
         let current = slot.borrow().last_keyboard.clone().unwrap();
         assert_ne!(current.as_deref(), Some("stale"));
         assert!(slot.borrow_mut().poll_keyboard(&current).is_none());

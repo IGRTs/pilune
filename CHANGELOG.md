@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The keyboard badge follows layout shortcuts within the same window and distinguishes Persian (FA) from Persian Standard (FAS).
 - Win+Alt+1 through 9 opens the menu for the corresponding app or group on the current screen.
 - Ctrl+Shift-click a supported app icon to run as administrator through Windows. Cancelling UAC ends the request.
 - Ctrl-click an app icon to cycle through its windows without minimizing the active one.

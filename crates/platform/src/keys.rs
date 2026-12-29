@@ -242,6 +242,7 @@ enum WinTap {
 /// Máy trạng thái thuần, không gọi Windows.
 struct Machine {
     want: Want,
+    layout_picker: bool,
     /// Lúc bắt đầu nhấn Win, và tới giờ có còn là một lần bấm riêng hay không.
     win: Option<(u64, WinTap)>,
     /// Đang giữ Alt để chọn cửa sổ.
@@ -291,6 +292,15 @@ fn is_alt(vk: VIRTUAL_KEY) -> bool {
     matches!(vk, VK_MENU | VK_LMENU | VK_RMENU)
 }
 
+fn layout_release(vk: VIRTUAL_KEY, mods: Mods) -> bool {
+    match vk {
+        VK_SPACE => mods.win || (mods.ctrl && !mods.alt),
+        VK_SHIFT | VK_LSHIFT | VK_RSHIFT => mods.alt || mods.ctrl,
+        VK_CONTROL | VK_LCONTROL | VK_RCONTROL => mods.shift,
+        _ => is_alt(vk) && mods.shift,
+    }
+}
+
 fn is_modifier(vk: VIRTUAL_KEY) -> bool {
     is_win(vk)
         || is_alt(vk)
@@ -324,6 +334,7 @@ impl Machine {
     fn new(want: Want) -> Self {
         Self {
             want,
+            layout_picker: false,
             win: None,
             choosing: false,
             alt_pass: false,
@@ -816,6 +827,12 @@ fn handle(k: &KBDLLHOOKSTRUCT, down: bool) -> bool {
             shift: pressed(VK_SHIFT),
             ctrl: pressed(VK_CONTROL),
         };
+        if down && vk == VK_SPACE && mods.win {
+            s.machine.layout_picker = true;
+        }
+        if !down && (layout_release(vk, mods) || (is_win(vk) && std::mem::take(&mut s.machine.layout_picker))) {
+            crate::status::layout_shortcut();
+        }
         let health = s.health.as_ref();
         let out = s.machine.on(
             vk,
@@ -1424,6 +1441,17 @@ mod tests {
         b.mods.alt = false;
         b.ms += 1_000;
         combos(&mut b, "mất tin nhả Alt");
+    }
+
+    #[test]
+    fn layout_release_detects_either_modifier_order() {
+        let mods = Mods::default();
+        assert!(layout_release(VK_SPACE, Mods { win: true, ..mods }));
+        assert!(layout_release(VK_LSHIFT, Mods { alt: true, ..mods }));
+        assert!(layout_release(VK_RCONTROL, Mods { shift: true, ..mods }));
+        assert!(layout_release(VK_LMENU, Mods { shift: true, ..mods }));
+        assert!(!layout_release(VK_RSHIFT, mods));
+        assert!(!layout_release(VK_A, Mods { win: true, ..mods }));
     }
 
     #[test]
