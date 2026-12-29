@@ -122,9 +122,32 @@ fn stamp(stat: &scan::FileStat) -> u64 {
     (u64::from(ft.dwHighDateTime) << 32) | u64::from(ft.dwLowDateTime)
 }
 
+/// External drives often report themselves as fixed, and any open handle makes Windows refuse to eject them.
+fn on_external_drive(path: &Path) -> bool {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Storage::FileSystem::{BusType1394, BusTypeSd, BusTypeUsb};
+    use windows::Win32::System::IO::DeviceIoControl;
+    use windows::Win32::System::Ioctl::{IOCTL_STORAGE_QUERY_PROPERTY, STORAGE_DEVICE_DESCRIPTOR, STORAGE_PROPERTY_QUERY};
+    use std::os::windows::fs::OpenOptionsExt;
+    let Some(letter) = path.to_str().and_then(|p| p.chars().next()) else { return true };
+    let Ok(volume) = fs::OpenOptions::new().access_mode(0).share_mode(7).open(format!(r"\\.\{letter}:")) else { return false };
+    // The default query asks for the device descriptor.
+    let query = STORAGE_PROPERTY_QUERY::default();
+    let mut info = STORAGE_DEVICE_DESCRIPTOR::default();
+    // SAFETY: Both buffers match the sizes passed and the volume handle stays open during the call.
+    let read = unsafe {
+        DeviceIoControl(HANDLE(volume.as_raw_handle()), IOCTL_STORAGE_QUERY_PROPERTY,
+            Some((&raw const query).cast()), size_of::<STORAGE_PROPERTY_QUERY>() as u32,
+            Some((&raw mut info).cast()), size_of::<STORAGE_DEVICE_DESCRIPTOR>() as u32, Some(&mut 0), None)
+    };
+    read.is_ok() && [BusTypeUsb, BusType1394, BusTypeSd].contains(&info.BusType)
+}
+
 fn track(path: &str) -> Option<Tracked> {
     let p = Path::new(path);
     scan::drive_watchable(p).ok()?;
+    if on_external_drive(p) { return None; }
     let file = scan::open_no_follow(p, 0, 7).ok()?;
     let stat = scan::file_info(&file).ok()?;
     if scan::is_reparse(stat.attrs) || scan::is_cloud_only(stat.attrs)

@@ -1,4 +1,8 @@
 Türkçe
+Ctrl/Shift to select and drag multiple files. Press Space to preview.	Birden çok dosyayı seçip birlikte sürüklemek için Ctrl/Shift kullanın. Önizlemek için boşluk tuşuna basın.
+Preview (F3)	Önizle (F3)
+Preview unavailable	Önizleme yok
+Switch Windows keyboard (Win + Space)	Windows klavyesini değiştir (Win + Space)
 \n… ({} more lines)	\n… ({} satır daha)
  AM	 ÖÖ
  PM	 ÖS
@@ -3203,6 +3207,7 @@ yields to the active timer	etkin zamanlayıcıya yer verir
 {age} / 29.5 days	{age} / 29,5 gün
 {a} ahead, {b} behind main	main'den {a} ileri, {b} geri
 {base} · stale	{base} · eski
+{count} selected	{count} seçildi
 {count} tests failed	{count} test başarısız
 {cycles} cycles	{cycles} döngü
 {date_part} at {h:02}:{min:02}–{:02}:{:02}	{date_part} {h:02}:{min:02}–{:02}:{:02}

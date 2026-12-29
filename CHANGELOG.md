@@ -4,6 +4,10 @@
 
 - Connecting a game controller while the device battery widget is on no longer makes Pilune fill the memory.
 - Settings are arranged by where things are on the screen: Overview, then groups such as the bar, the pill, Start and the system. Every group has short sub-pages, a small picture shows which part of the screen a page changes, and related pages link to each other.
+- Press Space or F3 on a file in Start or the shelf to preview it: pictures, text, the first page of a PDF, and video without sound.
+- Select several files on the shelf with Ctrl or Shift and drag them out together.
+- The shelf follows a file that is renamed or moved to another folder. Files on USB drives are not followed, so the drive can still be ejected.
+- Win+Space and Ctrl+Space always reach Windows, so switching the input language works while a panel is open.
 - Language is a drop-down list on Overview and in Settings > System > Language.
 - Store apps that Windows has suspended stay on the bar and in Alt+Tab.
 - The right-click menu of an app shows the tasks from its Windows Jump List, such as New window.
