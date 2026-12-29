@@ -3642,7 +3642,7 @@ mod tests {
             unsafe { let _ = UnhookWinEvent(hook); }
         }
         inner().sync_fg_location_hook(win.0, &weak);
-        let wait_event = |ready: &dyn Fn() -> bool| {
+        let wait_event = |at: u32, ready: &dyn Fn() -> bool| {
             let deadline = Instant::now() + Duration::from_secs(2);
             while !ready() {
                 // Deliver out-of-context WinEvents without dispatching the helper timers.
@@ -3651,7 +3651,7 @@ mod tests {
                     let _ = PeekMessageW(&mut MSG::default(), None, 0, 0,
                         windows::Win32::UI::WindowsAndMessaging::PM_NOREMOVE);
                 }
-                assert!(Instant::now() < deadline, "WinEvent was not delivered");
+                assert!(Instant::now() < deadline, "WinEvent was not delivered {at} {:?} hook {} watch {} pending {:?}", EVENT_COUNTS.get(), inner().fg_hook.is_some(), inner().frame_watch.is_some(), inner().pending_refresh);
                 std::thread::yield_now();
             }
         };
@@ -3659,7 +3659,7 @@ mod tests {
 
         // Chuột đi: sự kiện đầu tới qua hook thật, nhịp kế gỡ hook.
         cursor_event(win.0);
-        wait_event(&|| inner().frame_watch.is_some());
+        wait_event(1, &|| inner().frame_watch.is_some());
         inner().on_frame_tick(&weak, (0, 0));
         assert!(inner().fg_hook.is_none());
         let before = EVENT_COUNTS.get()[1];
@@ -3689,13 +3689,13 @@ mod tests {
         assert!(inner().fg_hook.is_some());
         inner().pending_refresh = None;
         move_to(500);
-        wait_event(&|| inner().pending_refresh.is_some());
+        wait_event(2, &|| inner().pending_refresh.is_some());
         assert!(EVENT_COUNTS.get()[1] - before < 50);
         assert_eq!(inner().pending_refresh, Some(RefreshKind::Slow));
 
         // Đổi cửa sổ giữa lúc chuột đi thì dọn hẹn giờ.
         cursor_event(win.0);
-        wait_event(&|| inner().frame_watch.is_some());
+        wait_event(3, &|| inner().frame_watch.is_some());
         inner().on_frame_tick(&weak, (0, 0));
         inner().sync_fg_location_hook(HWND::default(), &weak);
         assert!(inner().fg_hook.is_none() && inner().frame_watch.is_none());
