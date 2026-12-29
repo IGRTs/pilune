@@ -1076,7 +1076,12 @@ fn cluster_status(cx: &Cx) -> Node<Action> {
         let node = if node.on.iter().any(|(g, _)| *g == Gesture::Click) {
             node
         } else {
-            let mut node = node.on(Gesture::Click, Action::StatusClick);
+            let mut node = match id {
+                "wifi" => node.button(t!("Mạng", "Network"), Action::StatusClick),
+                "sound" => node.button(t!("Âm thanh", "Sound"), Action::StatusClick),
+                "battery" => node.button(t!("Pin", "Battery"), Action::StatusClick),
+                _ => node.on(Gesture::Click, Action::StatusClick),
+            };
             node.press = 0.96;
             node
         };

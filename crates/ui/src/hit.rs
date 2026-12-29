@@ -65,6 +65,20 @@ pub struct Target<A> {
     pub scroll_max: f32,
 }
 
+pub(crate) fn is_target<A>(n: &Node<A>) -> bool {
+    !n.on.is_empty()
+        || n.hold.is_some()
+        || n.wheel.is_some()
+        || n.drag.is_some()
+        || n.carry.is_some()
+        || n.accept.is_some()
+        || n.sort.is_some()
+        || (n.tip && n.label.is_some())
+        || n.hover.is_some()
+        || matches!(n.kind, Kind::Input { .. })
+        || n.scroll
+}
+
 impl<A> Target<A> {
     pub fn has_pointer_action(&self) -> bool {
         !self.on.is_empty()
@@ -224,19 +238,7 @@ fn collect<A: Clone>(
         _ => (false, None, None, None, None, None),
     };
 
-    let interesting = !n.on.is_empty()
-        || n.hold.is_some()
-        || n.wheel.is_some()
-        || n.drag.is_some()
-        || n.carry.is_some()
-        || n.accept.is_some()
-        || n.sort.is_some()
-        || (n.tip && n.label.is_some())
-        || n.hover.is_some()
-        || is_input
-        || n.scroll;
-
-    if interesting {
+    if is_target(n) {
         let id = out.len();
         out.push(Target {
             id,

@@ -119,7 +119,7 @@ fn round_button(cx: &Cx, name: &str, image: &'static str, on: bool, action: Acti
 
 fn switch(cx: &Cx, name: &str, on: bool, action: Action) -> Node<Action> {
     // Vùng bấm cao 28 px, công tắc vẽ 25 px.
-    row([super::cards::switch(cx, name, on)]).center().size(42.0, 28.0).radius(14.0).button(name, action)
+    row([super::cards::switch(cx, name, on)]).center().size(42.0, 28.0).radius(14.0).button(name, action).control(pilune_ui::node::Control::Toggle(on))
 }
 
 struct Slider {
@@ -152,6 +152,7 @@ impl Slider {
         .radius(16.0)
         .hover(HOVER)
         .drag(self.slot, 16.0, self.make)
+        .control(pilune_ui::node::Control::Slider { min: 0, max: 100, value: self.value })
         .tip_name(self.name)
     }
 
@@ -170,6 +171,7 @@ impl Slider {
         .radius(14.0)
         .hover(HOVER)
         .drag(self.slot, 10.0, self.make)
+        .control(pilune_ui::node::Control::Slider { min: 0, max: 100, value: self.value })
         .tip_name(self.name)
     }
 }

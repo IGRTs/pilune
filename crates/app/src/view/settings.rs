@@ -225,7 +225,7 @@ fn side(s: &Settings, win_h: f32) -> N {
         }
             .gap(8.).pad(if nested { 19. } else { 5. }, 0., 4., 0.)
             .size(SIDE_W - 24., ROW_H).radius(9.).hover(HOVER)
-            .button(label, act(Do::Open(tab)));
+            .button(label, act(Do::Open(tab))).control(pilune_ui::node::Control::ListItem);
         tabs.push(if active && !searching { item.bg(WHITE.alpha(0.13)).key(Key::of("active-page"), Motion::Jump) } else { item });
     };
     for category in Category::ALL {
@@ -616,7 +616,7 @@ fn admin_switch(cx: &Cx) -> N {
 }
 
 fn onoff(cx: &Cx, name: &str, on: bool, a: Action) -> N {
-    row([switch(cx, &format!("settings/{name}"), on)]).center().size(46.0, 30.0).radius(15.0).button(name, a)
+    row([switch(cx, &format!("settings/{name}"), on)]).center().size(46.0, 30.0).radius(15.0).button(name, a).control(pilune_ui::node::Control::Toggle(on))
 }
 
 fn monitor_options(cx: &Cx, s: &Settings) -> Option<N> {
@@ -1515,19 +1515,20 @@ fn push_blank_choice(
 
 fn opacity_slider(cx: &Cx) -> N {
     let value = cx.app.background_opacity();
-    let bar = track(f32::from(value) / 100., cx.theme().accent)
+    let name = t!("Độ đục nền thanh", "Bar background opacity");
+    let bar = track(name, value, 0, 100, cx.theme().accent)
         .drag(0, 10., |_, f| act(Do::BackgroundOpacity((f * 100.).round() as u8)))
         .on(Gesture::DragEnd, act(Do::FinishSize))
         .key(Key::of("background_opacity"), Motion::Slide);
     let num = row([text(format!("{value}%"), 12.5, 600).color(MUTED)]).w(Len::Px(46.)).justify(Align::End);
-    setting(t!("Độ đục nền thanh", "Bar background opacity"), t!("0% để nền trong suốt", "Set to 0% for a transparent bar"), row([bar, num]).gap(6.).align(Align::Center))
+    setting(name, t!("0% để nền trong suốt", "Set to 0% for a transparent bar"), row([bar, num]).gap(6.).align(Align::Center))
 }
 
 fn style_slider(cx: &Cx, gap: bool) -> N {
     let value = cx.app.bar_style(gap);
     let (name, max, unit) =
-        if gap { (t!("Khoảng hở tới mép", "Edge gap"), 24., " px") } else { (t!("Độ đậm bóng", "Shadow"), 100., "%") };
-    let bar = track(f32::from(value) / max, cx.theme().accent)
+        if gap { (t!("Khoảng hở tới mép", "Edge gap"), 24, " px") } else { (t!("Độ đậm bóng", "Shadow"), 100, "%") };
+    let bar = track(name, value, 0, max, cx.theme().accent)
         .drag(u64::from(gap), 10., |slot, f| act(Do::BarStyle(slot == 1, (f * if slot == 1 { 24. } else { 100. }).round() as u8)))
         .on(Gesture::DragEnd, act(Do::FinishSize))
         .key(Key::at("bar-style", gap), Motion::Slide);
@@ -1539,8 +1540,8 @@ fn spacing_slider(cx: &Cx) -> N {
     use pilune_core::config::MAX_ICON_SPACING;
     let value = cx.app.icon_spacing();
     let min = cx.app.min_icon_spacing();
-    let fraction = f32::from(value - min) / f32::from(MAX_ICON_SPACING - min);
-    let bar = track(fraction, cx.theme().accent)
+    let name = t!("Khoảng cách biểu tượng", "Icon spacing");
+    let bar = track(name, value, min, MAX_ICON_SPACING, cx.theme().accent)
         .drag(u64::from(min), 10., |slot, f| {
             let min = slot as u8;
             act(Do::IconSpacing(min + (f * f32::from(MAX_ICON_SPACING - min)).round() as u8))
@@ -1548,7 +1549,7 @@ fn spacing_slider(cx: &Cx) -> N {
         .on(Gesture::DragEnd, act(Do::FinishSize))
         .key(Key::of("icon_spacing"), Motion::Slide);
     let num = row([text(format!("{value} px"), 12.5, 600).color(MUTED)]).w(Len::Px(46.)).justify(Align::End);
-    setting(t!("Khoảng cách biểu tượng", "Icon spacing"), "", row([bar, num]).gap(6.).align(Align::Center))
+    setting(name, "", row([bar, num]).gap(6.).align(Align::Center))
 }
 
 enum BarSize { Icon, Height, Width }
@@ -1559,8 +1560,7 @@ fn size_slider(cx: &Cx, size: BarSize) -> N {
         BarSize::Height => (1, cx.app.bar_size(true), t!("Chiều cao thanh", "Bar height"), 30, 50),
         BarSize::Width => (2, cx.app.side_width(), t!("Chiều rộng thanh", "Bar width"), 40, 64),
     };
-    let fraction = f32::from(value - min) / f32::from(max - min);
-    let bar = track(fraction, cx.theme().accent)
+    let bar = track(name, value, min, max, cx.theme().accent)
         .drag(slot, 10., |slot, f| {
             if slot == 2 { return act(Do::SideWidth(40 + (f * 24.).round() as u8)); }
             let (min, range) = if slot == 1 { (30, 20.) } else { (16, 16.) };
@@ -1572,20 +1572,24 @@ fn size_slider(cx: &Cx, size: BarSize) -> N {
     setting(name, "", row([bar, num]).gap(6.).align(Align::Center))
 }
 
-fn track(fraction: f32, accent: Color) -> N {
+fn track(name: &str, value: u8, min: u8, max: u8, accent: Color) -> N {
+    let fraction = f32::from(value - min) / f32::from(max - min);
     const TRACK_W: f32 = 188.0;
     let at = 10.0 + (TRACK_W - 20.0) * fraction;
-    stack([
+    let mut bar = stack([
         row([blank(Len::Px(TRACK_W), 6.0).bg(WHITE.alpha(0.18)).radius(3.0)]).pad(0.0, 11.0, 0.0, 0.0),
         row([blank(Len::Px(at), 6.0).bg(accent).radius(3.0)]).pad(0.0, 11.0, 0.0, 0.0),
         row([blank(Len::Px(16.0), 16.0).bg(WHITE).color(WHITE).radius(8.0)]).pad(at - 8.0, 6.0, 0.0, 0.0),
     ])
     .size(TRACK_W, 28.0)
+    .control(pilune_ui::node::Control::Slider { min, max, value });
+    bar.label = Some(name.into());
+    bar
 }
 
 fn glass_slider(name: &str, value: u8, slot: u64, accent: Color) -> N {
     let clamped = value.min(100);
-    let bar = track(f32::from(clamped) / 100., accent)
+    let bar = track(name, clamped, 0, 100, accent)
     .drag(slot, 10.0, |slot, f| {
         let v = (f * 100.0).round().clamp(0.0, 100.0) as u8;
         match slot {
@@ -1594,8 +1598,6 @@ fn glass_slider(name: &str, value: u8, slot: u64, accent: Color) -> N {
             _ => act(Do::SetGlass { blur: None, opacity: None, tint: Some(v) }),
         }
     });
-    let mut bar = bar;
-    bar.label = Some(name.into());
     let num = row([text(format!("{clamped}%"), 12.5, 600).color(MUTED)]).w(Len::Px(38.0)).justify(Align::End);
     row([bar, num]).gap(6.0).align(Align::Center)
 }
@@ -4033,15 +4035,14 @@ fn search_engines(cx: &Cx, s: &Settings, custom: bool) -> N {
 }
 
 fn switch_slider(cx: &Cx, dim: bool, value: u8) -> N {
-    let (name, min, range) = if dim { ((spec(93).title)(), 0, 60.) } else { (t!("Cỡ Alt+Tab", "Alt+Tab size"), 60, 100.) };
-    let mut bar = track(f32::from(value - min) / range, cx.theme().accent)
+    let (name, min, range) = if dim { ((spec(93).title)(), 0, 60) } else { (t!("Cỡ Alt+Tab", "Alt+Tab size"), 60, 100) };
+    let bar = track(name, value, min, min + range, cx.theme().accent)
         .drag(u64::from(dim), 10., |slot, f| {
             let value = if slot == 1 { f * 60. } else { 60. + f * 100. };
             act(Do::SwitchSlider(slot == 1, value.round() as u8))
         })
         .on(Gesture::DragEnd, act(Do::FinishSize))
         .key(Key::at("switch-slider", dim), Motion::Slide);
-    bar.label = Some(name.into());
     let num = row([text(format!("{value}%"), 12.5, 600).color(MUTED)]).w(Len::Px(46.)).justify(Align::End);
     setting(name, "", row([bar, num]).gap(6.).align(Align::Center))
 }

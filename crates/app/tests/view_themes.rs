@@ -516,3 +516,21 @@ fn appearance_and_catalog_pages_fit_and_are_complete() {
     assert_eq!(dual.themes[0].top, dual.themes[1].top);
     let _ = (BLACK, Slot::ThemeSaveName, view::PANEL_W);
 }
+
+#[test]
+fn status_icon_buttons_have_names() {
+    use pilune_ui::node::Gesture;
+    fn visit(n: &Node<Action>) {
+        if n.on.iter().any(|(g,a)| *g == Gesture::Click && matches!(a, Action::StatusClick))
+            && n.on.iter().any(|(_,a)| matches!(a,Action::Open(Place::Menu(Menu::StatusIcon("wifi" | "sound" | "battery")))))
+        {
+            assert!(n.label.as_ref().is_some_and(|s| !s.trim().is_empty()));
+        }
+        if let Kind::Row(k) | Kind::Col(k) | Kind::Stack(k) = &n.kind {
+            for child in k { visit(child); }
+        }
+    }
+    let ink = Ink::new().unwrap();
+    let app = make_rich_sample(&ink);
+    for f in frames::bar(&Cx::new(&app,0,&ink),1920.).0 { visit(&f.content); }
+}

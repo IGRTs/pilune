@@ -383,6 +383,7 @@ pub struct Node<A> {
     pub on_keys: Option<fn(Nav) -> Option<A>>,
     /// Tên đọc cho công cụ hỗ trợ. Rê chuột 0,4 giây thì hiện tên này khi `tip` bật.
     pub label: Option<String>,
+    pub control: Control,
     pub tip: bool,
     /// Chú giải tức thời chỉ nhận đúng vùng vẽ, dùng cho ô dữ liệu nhỏ sát nhau.
     pub instant_tip: bool,
@@ -466,6 +467,14 @@ pub struct Sort<A> {
     pub source: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Control {
+    Plain,
+    Toggle(bool),
+    Slider { min: u8, max: u8, value: u8 },
+    ListItem,
+}
+
 impl<A> Node<A> {
     pub fn new(kind: Kind<A>) -> Self {
         Self {
@@ -506,6 +515,7 @@ impl<A> Node<A> {
             on_nav: None,
             on_keys: None,
             label: None,
+            control: Control::Plain,
             tip: false,
             instant_tip: false,
         }
@@ -587,6 +597,11 @@ impl<A> Node<A> {
         self
     }
     /// Nút bấm: nhận cú bấm trái, có tên, lún nhẹ khi nhấn.
+    pub fn control(mut self, control: Control) -> Self {
+        self.control = control;
+        self
+    }
+
     pub fn button(mut self, label: impl Into<String>, a: A) -> Self {
         self.label = Some(label.into());
         self.press = 0.96;
@@ -750,6 +765,7 @@ impl<A> Node<A> {
             on_nav,
             on_keys,
             label,
+            control,
             tip,
             instant_tip,
         } = self;
@@ -811,6 +827,7 @@ impl<A> Node<A> {
             on_nav,
             on_keys,
             label,
+            control,
             tip,
             instant_tip,
         }
@@ -856,6 +873,7 @@ impl<A> Node<A> {
             on_nav: _,
             on_keys: _,
             label: _,
+            control: _,
             tip: _,
             instant_tip: _,
         } = self;
@@ -910,6 +928,7 @@ impl<A> Node<A> {
             on_nav: None,
             on_keys: None,
             label: None,
+            control: Control::Plain,
             tip: false,
             instant_tip: false,
         }

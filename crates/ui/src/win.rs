@@ -144,6 +144,7 @@ const TIMER_THUMBS: usize = 4;
 const TIMER_TYPED: usize = 5;
 /// Tự cuộn vùng cuộn chứa các mốc khi đang kéo một món sát mép trên hoặc dưới.
 const TIMER_SORT_SCROLL: usize = 6;
+mod access;
 mod paging;
 mod region;
 const TIMER_PAGE: usize = 7;
@@ -3555,7 +3556,16 @@ impl<A: Clone + PartialEq + 'static> Win<A> {
             target: Some(target),
             handle: Box::new(move |hwnd, msg, wparam, lparam| {
                 let inner = weak.upgrade()?;
-                inner.on_msg(hwnd, msg, wparam, lparam)
+                if msg == windows::Win32::UI::WindowsAndMessaging::WM_GETOBJECT
+                    && lparam.0 as i32 == windows::Win32::UI::Accessibility::UiaRootObjectId
+                {
+                    return Some(access::connect(&inner, wparam, lparam));
+                }
+                let result = inner.on_msg(hwnd, msg, wparam, lparam);
+                if matches!(msg, WM_KEYDOWN | WM_LBUTTONDOWN) {
+                    access::focus_changed(hwnd);
+                }
+                result
             }),
         });
         let raw = Rc::into_raw(dispatch);
@@ -3933,7 +3943,10 @@ impl<A: Clone + PartialEq + 'static> Win<A> {
     pub fn focus_buttons(&self, filter: Option<fn(&A) -> bool>, advance: bool) -> bool {
         let mut st = self.inner.state.borrow_mut();
         st.button_filter = filter;
-        self.inner.select_button(&mut st, i32::from(advance))
+        let selected = self.inner.select_button(&mut st, i32::from(advance));
+        drop(st);
+        access::focus_changed(self.inner.hwnd);
+        selected
     }
 
     pub fn focus(&self) {
@@ -3946,6 +3959,8 @@ impl<A: Clone + PartialEq + 'static> Win<A> {
         if st.pages.is_none() {
             self.inner.autofocus_input(&mut st);
         }
+        drop(st);
+        access::focus_changed(self.inner.hwnd);
     }
 
     /// Hích lớp của nút mang khoá này: nó nảy lên rồi tự về chỗ, không phải vẽ lại.
@@ -6827,6 +6842,7 @@ unsafe extern "system" fn win_wnd_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     if msg == WM_NCDESTROY {
+        access::disconnect(hwnd);
         // SAFETY: Thu hồi `Rc<WndDispatch>` và đóng `DesktopWindowTarget` đúng một lần khi cửa sổ bị hủy.
         unsafe {
             let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const WndDispatch;
@@ -9081,6 +9097,127 @@ mod tests {
         win.visible(false);
         win.set(Vec::new());
         assert!(win.inner.state.borrow().saved_frames.is_empty());
+    }
+
+    #[test]
+    fn automation_on_private_desktop() {
+        use windows::Win32::System::Com::*;
+        use windows::Win32::System::StationsAndDesktops::{CreateDesktopW, SetThreadDesktop, HDESK};
+        use windows::Win32::UI::Accessibility::*;
+        use windows::Win32::UI::WindowsAndMessaging::{PeekMessageW, PM_REMOVE};
+        // SAFETY: Both test threads attach before creating any windows. Never switch desktops.
+        let desk = unsafe {
+            let d = CreateDesktopW(w!("PiluneAutomation"), None, None, Default::default(), 0x1ff, None).unwrap();
+            SetThreadDesktop(d).unwrap();
+            d.0 as usize
+        };
+        let ui = Ui::new().unwrap();
+        let invoked = Rc::new(Cell::new(false));
+        let flag = invoked.clone();
+        let moved = Rc::new(Cell::new(false));
+        let slider_flag = moved.clone();
+        let win = Win::new(&ui, true, move |event| {
+            if let Input::Do(42) = event { flag.set(true); }
+            if let Input::Do(50) = event { slider_flag.set(true); }
+        }).unwrap();
+        win.origin(100, 100, 1.);
+        let secret = Node::new(Kind::Input {
+            hint: "Key".into(), style: TextStyle::new(14., 500), make: |_| 0, live: None, secret: true,
+        }).size(200., 32.);
+        let button = space().size(200., 32.).button("Apply", 42);
+        let slider = space().size(200., 32.).drag(0, 10., |_, x| (x * 100.).round() as i32)
+            .control(Control::Slider { min: 20, max: 60, value: 25 }).tip("Size");
+        win.set(vec![at_origin(col([button, secret, slider]), 200., 96.)]);
+        win.visible(true);
+        assert!(!access::connected(win.hwnd()));
+        let handle = win.hwnd().0 as usize;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let client = std::thread::spawn(move || {
+            // SAFETY: The client owns this MTA thread. Only handle values cross apartments.
+            unsafe {
+                SetThreadDesktop(HDESK(desk as _)).unwrap();
+                CoInitializeEx(None, COINIT_MULTITHREADED).ok().unwrap();
+                let api: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).unwrap();
+                let root = api.ElementFromHandle(HWND(handle as _)).unwrap();
+                let walker = api.RawViewWalker().unwrap();
+                let button = walker.GetFirstChildElement(&root).unwrap();
+                assert_eq!(button.CurrentName().unwrap(), "Apply");
+                assert_eq!(button.CurrentControlType().unwrap(), UIA_ButtonControlTypeId);
+                let r = button.CurrentBoundingRectangle().unwrap();
+                assert_eq!((r.left, r.top, r.right, r.bottom), (100, 100, 300, 132));
+                let edit = walker.GetNextSiblingElement(&button).unwrap();
+                assert_eq!(edit.CurrentControlType().unwrap(), UIA_EditControlTypeId);
+                assert!(edit.CurrentIsPassword().unwrap().as_bool());
+                assert_eq!(edit.CurrentName().unwrap(), "Key");
+                if let Ok(value) = edit.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) {
+                    value.SetValue(&windows::core::BSTR::from("private-test-value")).unwrap();
+                    if let Ok(s) = value.CurrentValue() { assert!(s.is_empty()); }
+                    assert_eq!(edit.CurrentName().unwrap(), "Key");
+                }
+                let slider = walker.GetNextSiblingElement(&edit).unwrap();
+                assert_eq!(slider.CurrentControlType().unwrap(), UIA_SliderControlTypeId);
+                let range = slider.GetCurrentPatternAs::<IUIAutomationRangeValuePattern>(UIA_RangeValuePatternId).unwrap();
+                assert_eq!(range.CurrentValue().unwrap(), 25.);
+                range.SetValue(40.).unwrap();
+                button.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId).unwrap().Invoke().unwrap();
+                tx.send(()).unwrap();
+                for _ in 0..1000 {
+                    if button.CurrentName().is_err() { return; }
+                }
+                panic!("Detached provider still responds");
+            }
+        });
+        let mut window = Some(win);
+        let start = Instant::now();
+        while !client.is_finished() {
+            assert!(start.elapsed() < Duration::from_secs(30));
+            if rx.try_recv().is_ok() { drop(window.take()); }
+            let mut msg = MSG::default();
+            // SAFETY: Dispatch only this private thread's messages.
+            unsafe {
+                while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                    DispatchMessageW(&msg);
+                }
+            }
+            std::thread::yield_now();
+        }
+        client.join().unwrap();
+        assert!(!access::connected(HWND(handle as _)));
+        assert!(invoked.get());
+        assert!(moved.get());
+    }
+
+    #[test]
+    #[ignore = "Frame CPU benchmark"]
+    fn access_frame_cycles() {
+        use windows::Win32::System::StationsAndDesktops::{CreateDesktopW, SetThreadDesktop};
+        // SAFETY: Attach only the benchmark thread to a private desktop.
+        unsafe {
+            let desk = CreateDesktopW(w!("PiluneFrameCost"), None, None, Default::default(), 0x1ff, None).unwrap();
+            SetThreadDesktop(desk).unwrap();
+        }
+        let ui = Ui::new().unwrap();
+
+        use windows::Win32::System::{Threading::GetCurrentThread, WindowsProgramming::QueryThreadCycleTime};
+        let win: Win<()> = Win::new(&ui, true, |_| {}).unwrap();
+        win.origin(0, 0, 1.);
+        let cycles = || {
+            let mut n = 0;
+            // SAFETY: Read the calling thread's counter.
+            unsafe { QueryThreadCycleTime(GetCurrentThread(), &mut n).unwrap() };
+            n
+        };
+        let mut samples = [0; 21];
+        for sample in &mut samples {
+            let start = cycles();
+            for _ in 0..200 {
+                let row = Node::new(Kind::Space).size(200., 32.).button("row", ());
+                win.inner.apply_frames(vec![at_origin(row, 200., 32.)], false);
+            }
+            *sample = (cycles() - start) / 200;
+        }
+        samples.sort();
+        eprintln!("cycles/frame p25 median p75 {} {} {}", samples[5], samples[10], samples[15]);
     }
 
     #[test]

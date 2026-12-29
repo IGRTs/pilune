@@ -848,6 +848,7 @@ pub(super) fn seek_bar(cx: &Cx, media: &Media, frac: f32, remaining: Option<u32>
     let mut n = stack(layers)
         .w(Len::Fill(1.0))
         .h(Len::Px(SEEK_H))
+        .control(pilune_ui::node::Control::Slider { min: 0, max: 100, value: (frac * 100.).round() as u8 })
         .drag(track, KNOB * 0.5, |_, at| Action::Seek((at * 1_000.0).round() as u16))
         .on(Gesture::Enter, Action::SeekNear(true))
         .on(Gesture::Leave, Action::SeekNear(false));
