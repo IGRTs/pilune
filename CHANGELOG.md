@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Settings are arranged by where things are on the screen: Overview, then groups such as the bar, the pill, Start and the system. Every group has short sub-pages, a small picture shows which part of the screen a page changes, and related pages link to each other.
+- Language is a drop-down list on Overview and in Settings > System > Language.
+- Store apps that Windows has suspended stay on the bar and in Alt+Tab.
+- The right-click menu of an app shows the tasks from its Windows Jump List, such as New window.
+- The pill and the notch take the color of the cover while music plays. Ordinary videos keep the normal color.
+- Music played in a browser can show a sharp square cover, and lyrics follow playback more closely.
+- The icon spacing slider shows the gap you really get with small icons.
+- Experimental support for Windows 10 22H2, with solid backgrounds instead of glass. It has not been tested on a real Windows 10 PC yet.
+- Pilune keeps following window changes after the mouse stops moving.
 - The Messages widget shows one icon per chat app with a red mark and its own count, and the icon of an app on the bar gets the same mark. Switching windows leaves unread messages intact.
 
 ## 0.1.4 (2026-12-29)
