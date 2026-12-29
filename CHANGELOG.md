@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Win+number and Win+Shift+number follow the visible app order on the screen under the pointer.
 - Restoring minimized or maximized windows into a grid keeps the intended size and position.
 - Win+Alt+number and Win+Ctrl+number follow visible pinned icons when other apps overflow.
 - Win+T and arrow keys continue from the app focused by assistive technology.

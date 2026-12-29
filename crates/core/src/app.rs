@@ -2841,14 +2841,20 @@ impl App {
                     Group(usize),
                     App(AppEntry),
                 }
-                let pick = match self.bar_slots().get(n) {
+                let pick = match self.slots_on(mon).get(n) {
                     Some(BarItem::Window(_, w)) => {
                         let w = (*w).clone();
                         self.toggle_window(&w, fx);
                         return;
                     }
                     Some(BarItem::Group { index, .. }) => Pick::Group(*index),
-                    Some(BarItem::App(entry)) => Pick::App((*entry).clone()),
+                    Some(BarItem::App(entry)) => {
+                        let mut entry = (*entry).clone();
+                        if self.config.bar.apps_per_screen {
+                            entry.windows.retain(|w| w.monitor == mon);
+                        }
+                        Pick::App(entry)
+                    }
                     None => return,
                 };
                 match pick {
@@ -2940,7 +2946,7 @@ impl App {
                 self.on_action(now, mon, Action::Open(Place::Menu(menu)), fx);
             }
             Action::Hot(Hot::NewWindow(n)) => {
-                match self.bar_slots().get(n) {
+                match self.slots_on(mon).get(n) {
                     Some(BarItem::App(a) | BarItem::Window(a, _)) => {
                         let id = a.id.clone();
                         self.on_action(now, mon, Action::AppNew(id), fx);
@@ -6653,6 +6659,24 @@ mod tests {
         app.on(4, Msg::Do(0, Action::Hot(Hot::AppMenu(0))));
         assert_eq!(app.bar_focus, None);
         assert_eq!(app_menu_id(&app.open), Some("editor"));
+    }
+
+    #[test]
+    fn all_number_shortcuts_target_the_same_local_app() {
+        let mut app = mk_app();
+        app.config.bar.apps_per_screen = true;
+        let mut here = mk_win(22, false);
+        here.monitor = 1;
+        app.on(0, Msg::Event(Event::Apps(vec![
+            mk_entry("other", vec![mk_win(11, false)]),
+            mk_entry("here", vec![mk_win(33, false), here]),
+        ])));
+        for key in [Hot::Number(0), Hot::LastActive(0)] {
+            assert_eq!(app.on(1, Msg::Do(1, Action::Hot(key))), [Effect::Activate(22)]);
+        }
+        assert_eq!(app.on(2, Msg::Do(1, Action::Hot(Hot::NewWindow(0)))), [Effect::Launch("here".into())]);
+        app.on(3, Msg::Do(1, Action::Hot(Hot::AppMenu(0))));
+        assert_eq!(app_menu_id(&app.open), Some("here"));
     }
 
     #[test]
