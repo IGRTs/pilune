@@ -400,10 +400,36 @@ fn side_bar(cx: &Cx) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>) {
         }
         out.push(f);
     }
-    if cx.app.sorting.as_ref().is_some_and(|s| s.bar == Some(cx.monitor)) {
-        for (id, key, y) in [(settings::LEFT_END, "left-end", 0.), (settings::RIGHT_END, "right-end", band.h - 14.)] {
-            let r = RectF { y, h: 14., ..band };
-            out.push(frame(Key::of(key), r, row([]).size(r.w, r.h).sort(id, None)));
+    if let Some(s) = cx.app.sorting.as_ref().filter(|s| s.bar == Some(cx.monitor) && !cx.app.config.bar.locked) {
+        // A side bar has a separate horizontal pill. Its two lists meet in the
+        // open interval between the upper and lower clusters.
+        let bar = &cx.app.config.bar;
+        let mut top = EDGE;
+        let mut bottom = band.h - EDGE;
+        let mut taken = [false; 2];
+        for &(c, r) in &places {
+            if s.away && c.id() == s.id { continue; }
+            let upper = bar.left.iter().any(|id| id == c.id());
+            if upper { top = top.max(r.y + r.h); } else { bottom = bottom.min(r.y); }
+            if c != Cluster::Walls && !(c == Cluster::Status && cx.app.side_of(c.id()).is_none()) {
+                taken[usize::from(!upper)] = true;
+            }
+        }
+        let mid = (band.h * 0.5).clamp(top, bottom.max(top));
+        let mut zone = |id, key, y, h| {
+            if h > 0. {
+                let r = RectF { y, h, ..band };
+                out.push(frame(Key::of(key), r, row([]).size(r.w, r.h).sort(id, None)));
+            }
+        };
+        if !taken[0] {
+            let h = (mid - top).min(46.);
+            zone(settings::LEFT_END, "left-end", mid - h, h);
+        }
+        if s.id == settings::STATUS_ID && cx.app.side_of(s.id).is_some() {
+            zone(settings::RIGHT_END, "right-end", band.h - 60., 46.);
+        } else if !taken[1] {
+            zone(settings::RIGHT_END, "right-end", mid, (bottom - mid).min(46.));
         }
     }
     if !tucked && cx.app.config.bar.desktop_corner {

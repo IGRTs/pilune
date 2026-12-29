@@ -2465,7 +2465,11 @@ fn apps(cx: &Cx, s: &Settings) -> Vec<N> {
                     ],
                 ),
             ),
-            toggle(cx, (spec(17).title)(), t!("Tự ẩn tên khi thiếu chỗ", "Hide labels if space is tight"), c.dock.labels, "dock", "labels"),
+            if cx.edge.vertical() {
+                note(t!("Tên ứng dụng chỉ hiện trên thanh ngang.", "App names are only shown on horizontal bars."))
+            } else {
+                toggle(cx, (spec(17).title)(), t!("Tự ẩn tên khi thiếu chỗ", "Hide labels if space is tight"), c.dock.labels, "dock", "labels")
+            },
             toggle(cx, t!("Hiện hồ sơ trình duyệt trên biểu tượng", "Show browser profiles on icons"), "", c.dock.browser_profiles, "dock", "browser_profiles"),
             toggle(cx, (spec(18).title)(), t!("Mỗi cửa sổ một icon", "One icon per window"), c.dock.split_windows, "dock", "split_windows"),
             toggle(

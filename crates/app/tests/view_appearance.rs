@@ -1226,6 +1226,7 @@ fn side_bar_pictures_and_bounds() {
                     if std::env::var_os("PILUNE_OUT").is_some() { pilune_core::lang::set_english(english); }
                     for edge in [Edge::Left, Edge::Right] {
                         app.config.bar.position = edge;
+                        app.config.pill.shape = if light == "light" { pilune_core::config::Shape::Floating } else { pilune_core::config::Shape::Notch };
                         let cx = Cx::new(&app, 0, &ink);
                         let (mut frames, places) = frames::bar(&cx, w as f32);
                         assert!(places.iter().any(|p| p.0 == Cluster::Apps));
