@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.4 (2026-12-29)
 
 - Pilune now hides the Windows taskbar on every display even when another app holds the screen edge, and retries after a slow login or update.
 - Overview now offers to hide the Windows taskbar when it is visible.
