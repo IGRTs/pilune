@@ -567,6 +567,11 @@ fn note(s: impl Into<String>) -> N {
     Node::new(Kind::Text(s.into(), style)).color(MUTED).w(Len::Px(W - 8.0)).pad(4.0, 0.0, 4.0, 0.0)
 }
 
+/// Ghi chú nằm trong ô, thẳng hàng với tên cài đặt.
+fn card_note(s: impl Into<String>) -> N {
+    note(s).w(Len::Px(W)).pad(15.0, 2.0, 15.0, 10.0)
+}
+
 fn words(name: &str, sub: &str) -> N {
     let mut kids = vec![ellipsis(name, 14.0, 600)];
     if !sub.is_empty() {
@@ -840,7 +845,6 @@ fn cluster_icon(cx: &Cx, id: &str, size: f32) -> N {
 }
 
 /// Ô nơi xem thời tiết, dùng chung cho trang Tổng quan và trang Lịch và thời tiết.
-
 fn weather_rows(cx: &Cx, s: &Settings) -> Vec<N> {
     let c = &cx.app.config;
     let st = &cx.app.widgets.online;
@@ -1849,7 +1853,7 @@ fn look(cx: &Cx, s: &Settings) -> Vec<N> {
 pub(super) fn language_options(current: pilune_core::config::Language) -> Vec<(&'static str, &'static str, bool)> {
     use pilune_core::config::Language;
     let mut out = vec![
-        ("Windows", "auto", current == Language::Auto),
+        (t!("Theo Windows", "Match Windows"), "auto", current == Language::Auto),
         ("Tiếng Việt", "vi", current == Language::Vi),
         ("English", "en", current == Language::En),
     ];
@@ -3460,16 +3464,16 @@ fn focus_rules(cx: &Cx, s: &Settings) -> N {
     let sites = f.map_or(&[][..], |f| f.sites.as_slice());
     let apps = f.map_or(&[][..], |f| f.apps.as_slice());
     let mut rows = vec![
-        note(t!(
+        card_note(t!(
             "Chỉ thu nhỏ cửa sổ trong phiên tập trung. Bạn có thể cho dùng lại 5 phút trên pill.",
             "Windows are only minimized during focus. Allow 5 minutes from the pill."
         ))
-        .pad(11., 5., 11., 2.),
+        .pad(15., 8., 15., 2.),
     ];
     let blocked: Vec<_> = sites.iter().map(|site| (site.clone(), String::new(), Action::FocusSite(site.clone()))).collect();
     rows.extend(list(cx, s, &blocked, (spec(77).title)(), t!("Tên miền, ví dụ facebook.com", "Domain, e.g. facebook.com"), Slot::FocusSite));
     if s.editing == Some(Slot::FocusSite) && !s.text.is_empty() && pilune_core::focus::domain(&s.text).is_none() {
-        rows.push(note(t!("Chỉ nhập tên miền, không kèm đường dẫn.", "Enter the domain without a path.")));
+        rows.push(card_note(t!("Chỉ nhập tên miền, không kèm đường dẫn.", "Enter the domain without a path.")));
     }
     let suggestions: Vec<_> = ["facebook.com", "youtube.com", "tiktok.com"]
         .into_iter()
@@ -4072,7 +4076,7 @@ fn chat(cx: &Cx, s: &Settings) -> Vec<N> {
             });
         }
     }
-    rows.push(note(t!(
+    rows.push(card_note(t!(
         "Khi gửi, nguồn AI nhận cả cuộc trò chuyện. Đổi cấu hình trò chuyện sẽ xoá cuộc hiện tại.",
         "Sending shares the full chat with the AI provider. Changing chat settings clears it."
     )));
@@ -4106,7 +4110,7 @@ fn developer(cx: &Cx, s: &Settings) -> Vec<N> {
         t!("Thêm lệnh", "Add command"),
         t!("Tên = lệnh, ví dụ Chạy dev = wt -d {project} npm run dev", "Name = command, e.g. Dev = wt -d {project} npm run dev"),
     );
-    rows.push(note(t!(
+    rows.push(card_note(t!(
         "Lệnh hiện trong tiện ích Nút nhanh. {project} là thư mục của dự án đang mở.",
         "Commands appear in Quick actions. {project} is the open project folder."
     )));
@@ -4505,7 +4509,7 @@ fn backup(cx: &Cx, s: &Settings) -> Vec<N> {
             t!("Đặt lại từ đầu", "Reset settings"),
             if let Some(keys) = cx.app.settings.as_ref().and_then(|s| s.reset) {
                 vec![
-                    note(t!(
+                    card_note(t!(
                         "Pilune sẽ sao lưu cấu hình rồi đặt lại giao diện, phím tắt, bố cục và kết nối. Ghi chú, lịch sử, kịch bản và ảnh vẫn còn.",
                         "Pilune will back up settings and reset appearance, shortcuts, layout and connections. Notes, history, scripts and images stay."
                     )),
@@ -4515,10 +4519,15 @@ fn backup(cx: &Cx, s: &Settings) -> Vec<N> {
                         onoff(cx, t!("Xoá khoá", "Delete credentials"), keys, act(Do::Reset(Some(!keys)))),
                     ),
                     row([button(t!("Huỷ", "Cancel"), act(Do::Reset(None))), button(t!("Xác nhận đặt lại", "Confirm reset"), act(Do::ConfirmReset))])
-                        .gap(10.),
+                        .gap(10.)
+                        .pad(15., 4., 15., 10.),
                 ]
             } else {
-                vec![button(t!("Đặt lại từ đầu", "Reset settings"), act(Do::Reset(Some(false))))]
+                vec![setting(
+                    t!("Đưa mọi cài đặt về mặc định", "Restore all defaults"),
+                    t!("Pilune sao lưu cấu hình trước và hỏi lại một lần", "Pilune backs up your settings first and asks once more"),
+                    button(t!("Đặt lại từ đầu", "Reset settings"), act(Do::Reset(Some(false)))),
+                )]
             },
         ),
     ];
