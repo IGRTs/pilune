@@ -194,7 +194,7 @@ fn panel_shell_with(
     }
 }
 
-pub(crate) fn full_art(cx: &Cx) -> bool {
+fn full_art(cx: &Cx) -> bool {
     (cx.app.lyrics_open() || cx.app.page_index() == 0 || cx.app.tile_page("music") == Some(cx.app.page_index()))
         && cx.app.config.music.album_background == pilune_core::config::AlbumBackground::WholePanel
         && (cx.app.current_cover().is_some() || cx.art.is_some())
@@ -275,7 +275,7 @@ fn home_art_aura(cx: &Cx) -> Option<Node<Action>> {
     if full {
         // Chỉ nền đặc theo chiều cao bảng. Khung ngoài cắt phần ảnh thừa ở dưới.
         let backdrop = cover.map(blurred_cover);
-        let deep = backdrop.as_ref().map_or(cx.theme().deep, |b| b.deep);
+        let deep = if cx.theme().surface.light { cx.theme().deep } else { backdrop.as_ref().map_or(cx.theme().deep, |b| b.deep) };
         let mut layers = vec![fill(space()).bg(deep).key(Key::of("home-base"), Motion::Jump)];
         let h = if cx.art.is_some_and(|a| a.portrait) {
             PANEL_W * 4. / 3.
@@ -308,7 +308,9 @@ fn home_art_aura(cx: &Cx) -> Option<Node<Action>> {
         if let Some(art) = cx.art {
             layers.push(surface(art.clone(), PANEL_W, h).key(Key::at("home-video", art.id), Motion::Slide));
         }
-        let stops = if cx.app.lyrics_open() {
+        let stops = if cx.theme().surface.light {
+            vec![(0., cx.theme().top.alpha(0.85)), (0.46, deep.alpha(0.8)), (0.97, deep), (1., deep)]
+        } else if cx.app.lyrics_open() {
             lyric_scrim(scrim, cx.art.is_some(), h)
         } else {
             let middle = if cx.art.is_some() { 0.46 } else { (scrim[1] - 0.12).max(0.28) };
@@ -972,7 +974,7 @@ pub(super) fn tile_body(cx: &Cx, id: WidgetId, full: bool) -> Node<Action> {
 /// Một ô: kéo để đổi chỗ, kéo ra ngoài để bỏ, bấm phải để mở phần tuỳ chỉnh.
 fn tile(cx: &Cx, id: WidgetId, full: bool) -> Node<Action> {
     let mut body = tile_body(cx, id, full);
-    if full_art(cx) && body.fill.is_some() {
+    if !cx.theme().surface.light && full_art(cx) && body.fill.is_some() {
         body = body.bg(Color::rgb(0x20222a).alpha(0.46));
     }
     let carried = cx.app.tile_sorting.as_ref().is_some_and(|s| s.id == id);

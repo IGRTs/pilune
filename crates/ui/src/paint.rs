@@ -406,6 +406,7 @@ fn draw_kind<A>(
             let dots = live.as_ref().filter(|_| *secret).map(|l| "•".repeat(l.value.chars().count()));
             let (s, color) = match live {
                 Some(l) if !l.value.is_empty() => (dots.as_ref().unwrap_or(&l.value), color),
+                Some(_) if color.alpha(1.) == pilune_core::color::LIGHT_INK => (hint, color.alpha(0.72)),
                 Some(_) => (hint, MUTED),
                 None => (hint, color),
             };

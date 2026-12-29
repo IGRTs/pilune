@@ -3,7 +3,7 @@
 use pilune_core::t;
 use pilune_core::color::{BLACK, Color, WHITE, adjust_chroma};
 use pilune_core::config::{Config, Edge};
-use pilune_core::msg::{Action, Card, Menu, Page, Place};
+use pilune_core::msg::{Action, Card, Menu, Place};
 use pilune_core::settings;
 use pilune_ui::node::{Fill, Gesture, Key, Kind, Len, Motion, Node, Shape as UiShape, row, shape, stack};
 use pilune_ui::{Frame, Laid, RectF, Shadow, layout};
@@ -255,7 +255,6 @@ fn decorate_frame(cx: &Cx, mut f: Frame<Action>, allow_border: bool, light: bool
         f.content = stack([f.content, border]).size(f.rect.w, f.rect.h);
     }
     if light && !(f.id == Key::of("pill") && match open_place(cx) {
-        Some(Place::Panel(Page::Home | Page::Lyrics)) => view::panel::full_art(cx),
         Some(Place::Start | Place::Chat | Place::Panel(_)) => false,
         _ => view::pill::album_colors(cx).is_some(),
     }) {
@@ -600,11 +599,17 @@ fn bar_dark_ink(cx: &Cx, rect: RectF) -> bool {
     let Some(pic) = &t.thumb else { return t.surface.light };
     let (w, h) = (pic.0.w as usize, pic.0.h as usize);
     if w == 0 || h == 0 || pic.0.px.len() / 4 < w * h { return t.surface.light; }
-    let y = if cx.below() { h - 1 } else { 0 };
     let mut rgb = [0u32; 3];
     for i in 0..12 {
-        let x = (rect.x + rect.w * (i as f32 + 0.5) / 12.) / cx.screen_w().max(1.);
-        let offset = (y * w + ((x * w as f32) as usize).min(w - 1)) * 4;
+        let fraction = (i as f32 + 0.5) / 12.;
+        let (x, y) = if cx.edge.vertical() {
+            let y = (rect.y + rect.h * fraction) / cx.screen_h().max(1.);
+            (if cx.edge == Edge::Left { 0 } else { w - 1 }, ((y * h as f32) as usize).min(h - 1))
+        } else {
+            let x = (rect.x + rect.w * fraction) / cx.screen_w().max(1.);
+            (((x * w as f32) as usize).min(w - 1), if cx.below() { h - 1 } else { 0 })
+        };
+        let offset = (y * w + x) * 4;
         for (sum, channel) in rgb.iter_mut().zip(&pic.0.px[offset..]) { *sum += u32::from(*channel); }
     }
     let [b,g,r] = rgb.map(|v| (v / 12) as u8);

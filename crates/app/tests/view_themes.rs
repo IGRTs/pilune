@@ -195,7 +195,10 @@ fn transparent_bar_uses_the_wallpaper_even_with_fixed_brightness() {
     use pilune_core::data::Pic;
     let ink = Ink::new().unwrap();
     let mut app = make_rich_sample(&ink);
-    for opacity in [0, 15, 30] {
+    use pilune_core::config::Edge;
+    for edge in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right] {
+        app.config.bar.position = edge;
+        for opacity in [0, 15, 30] {
         app.config.bar.background_opacity = opacity;
         for (v, expected) in [(252, LIGHT_INK), (3, WHITE)] {
             app.themes[0].thumb = Some(Pic(std::sync::Arc::new(Bitmap { w: 1, h: 1, px: vec![v,v,v,255] })));
@@ -209,7 +212,8 @@ fn transparent_bar_uses_the_wallpaper_even_with_fixed_brightness() {
                     }
                 });
             }
-            assert!(count > 0, "{v} at {opacity}");
+            assert!(count > 0, "{edge:?}: {v} at {opacity}");
+        }
         }
     }
 }
@@ -231,6 +235,18 @@ fn brightness_follows_windows_only_when_requested() {
             for mat in [Material::Wallpaper, Material::Solid, Material::FrostedGlass, Material::LiquidGlass] {
                 app.on(110, Msg::Do(0, Action::Settings(Do::SetMaterial(mat))));
                 if let Ok(dir) = std::env::var("PILUNE_GROUNDS") {
+                    use pilune_core::config::Edge;
+                    for edge in [Edge::Left, Edge::Right] {
+                        app.config.bar.position = edge;
+                        let cx = Cx::new(&app, 0, &ink);
+                        let mut side = Bitmap { w: 112, h: cx.screen_h() as u32, px: [130, 133, 140, 255].repeat(112 * cx.screen_h() as usize) };
+                        for f in frames::bar(&cx, cx.screen_w()).0 {
+                            let dx = if edge == Edge::Left { 0. } else { cx.screen_w() - 112. };
+                            blit_over(&mut side, &paint_frame(&ink, &f, 1.), (f.rect.x - dx) as i32, f.rect.y as i32);
+                        }
+                        save_out(&format!("side-{edge:?}-{mode:?}-{mat:?}"), &side);
+                    }
+                    app.config.bar.position = Edge::Top;
                     for name in ["bright", "dark", "document"] {
                         let pic = load(&Path::new(&dir).join(format!("{name}.png")), (1920, 920)).unwrap();
                         app.themes[0].thumb = Some(pic.0.shrunk(320));
