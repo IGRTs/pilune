@@ -227,6 +227,54 @@ fn api(c: &ChatConfig, req: &Request, feed: &mut impl FnMut(&[u8]) -> Result<()>
     }
 }
 
+mod workspace;
+
+fn claude_permissions(c: &ChatConfig) -> Vec<String> {
+    let mut allow = Vec::new();
+    let mut deny = vec!["mcp__*"];
+    for (enabled, tools) in [
+        (c.read_files, &["Read", "Grep", "Glob"][..]),
+        (c.use_web, &["WebFetch", "WebSearch"]),
+        (c.edit_files, &["Edit", "Write"]),
+        (c.run_commands, &["Bash"]),
+    ] {
+        let target = if enabled { &mut allow } else { &mut deny };
+        target.extend_from_slice(tools);
+    }
+    let mut args = vec![
+        "--permission-mode".into(), "dontAsk".into(),
+        "--tools".into(), allow.join(","),
+        "--disallowedTools".into(), deny.join(","),
+    ];
+    if !allow.is_empty() {
+        args.extend(["--allowedTools".into(), allow.join(",")]);
+    }
+    args
+}
+
+#[test]
+fn ask_ai_all_permission_combinations() {
+    for bits in 0..16 {
+        let c = ChatConfig {
+            read_files: bits & 1 != 0,
+            use_web: bits & 2 != 0,
+            edit_files: bits & 4 != 0,
+            run_commands: bits & 8 != 0,
+            ..Default::default()
+        };
+        let args = claude_permissions(&c);
+        let value = |flag: &str| args.windows(2).find(|a| a[0] == flag).map_or("", |a| a[1].as_str());
+        assert_eq!(value("--permission-mode"), "dontAsk");
+        assert_eq!(value("--allowedTools"), value("--tools"));
+        for (tool, on) in [("Read", c.read_files), ("Grep", c.read_files), ("Glob", c.read_files),
+            ("WebFetch", c.use_web), ("WebSearch", c.use_web), ("Edit", c.edit_files),
+            ("Write", c.edit_files), ("Bash", c.run_commands), ("mcp__*", false)] {
+            assert_eq!(value("--tools").split(',').any(|v| v == tool), on);
+            assert_eq!(value("--disallowedTools").split(',').any(|v| v == tool), !on);
+        }
+    }
+}
+
 fn cli(
     c: &ChatConfig,
     req: &Request,
@@ -254,10 +302,9 @@ fn cli(
                 "--strict-mcp-config",
                 "--setting-sources",
                 "",
-                "--tools",
-                "",
+                "--disable-slash-commands",
                 "--system-prompt",
-                "Answer only the last user message. No tools.",
+                "Answer only the last user message.",
             ],
         )
     } else {
@@ -296,7 +343,12 @@ fn cli(
             ],
         )
     };
+    let permissions;
     let mut args = args.to_vec();
+    if source == Provider::ClaudeCode {
+        permissions = claude_permissions(c);
+        args.extend(permissions.iter().map(String::as_str));
+    }
     if !model.is_empty() {
         args.extend(["--model", model]);
     }
@@ -304,63 +356,80 @@ fn cli(
         args.push("-");
     }
     let path = quota::find(tool).ok_or(t!("Không tìm thấy chương trình AI đã chọn trên máy.", "Selected AI tool not found"))?;
-    let dir = quota::empty_dir().ok_or(failed())?;
-    let result = (|| {
-        let job = quota::job().ok_or(failed())?;
-        let mut child = Command::new(path)
-            .args(args)
-            .current_dir(&dir)
-            .env_remove("ANTHROPIC_API_KEY")
-            .env_remove("OPENAI_API_KEY")
-            .env_remove("CODEX_API_KEY")
-            .creation_flags((CREATE_SUSPENDED | CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS).0)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|_| failed())?;
-        if quota::attach(&job, &child).is_none() {
-            let _ = child.kill();
-            let _ = child.wait();
+    let claude = source == Provider::ClaudeCode;
+    let tools = claude && (c.read_files || c.edit_files || c.use_web || c.run_commands);
+    if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("cmd")) {
+        if tools {
+            return Err(t!("Hãy dùng bản Claude Code .exe để cấp quyền.", "Use the native Claude Code executable for tools."));
+        }
+        if path.to_str().is_none_or(|s| s.contains(['%', '!', '^', '&', '|', '<', '>', '"', '\r', '\n'])) {
             return Err(failed());
         }
-        let mut stdin = child.stdin.take().ok_or(failed())?;
-        let mut stdout = child.stdout.take().ok_or(failed())?;
-        let input = format!(
-            "Answer the last user message in this JSON conversation. Do not use tools.\n{}",
-            Value::Array(messages(req))
-        );
-        worker::aside(move || {
-            let _ = stdin.write_all(input.as_bytes());
-        });
-        let (tx, rx) = mpsc::sync_channel(8);
-        worker::aside(move || {
-            let mut b = [0; 8192];
-            while let Ok(n) = stdout.read(&mut b) {
-                if n == 0 || tx.send(b[..n].to_vec()).is_err() {
-                    break;
-                }
-            }
-        });
-        let start = Instant::now();
-        loop {
-            if stop.load(Ordering::Acquire) || start.elapsed() >= TIMEOUT {
-                return Err(network());
-            }
-            match rx.recv_timeout(TICK) {
-                Ok(bytes) => feed(&bytes)?,
-                Err(mpsc::RecvTimeoutError::Timeout) => continue,
-                Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    if let Some(status) = child.try_wait().map_err(|_| failed())? {
-                        return status.success().then_some(()).ok_or(failed());
-                    }
-                    std::thread::sleep(TICK);
-                }
+    }
+    let folder = if claude && (c.read_files || c.edit_files || c.run_commands) { c.folder.trim() } else { "" };
+    let dir = workspace::Directory::open(folder)?;
+    let job = quota::job().ok_or(failed())?;
+    if stop.load(Ordering::Acquire) {
+        return Err(failed());
+    }
+    let mut command = Command::new(path);
+    if claude {
+        command.env("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")
+            .env("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1")
+            .env_remove("CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD")
+            .env_remove("ANTHROPIC_AUTH_TOKEN");
+    }
+    let mut child = command
+        .args(args)
+        .current_dir(&dir.path)
+        .env_remove("ANTHROPIC_API_KEY")
+        .env_remove("OPENAI_API_KEY")
+        .env_remove("CODEX_API_KEY")
+        .creation_flags((CREATE_SUSPENDED | CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS).0)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| failed())?;
+    if quota::attach(&job, &child).is_none() {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(failed());
+    }
+    let mut stdin = child.stdin.take().ok_or(failed())?;
+    let mut stdout = child.stdout.take().ok_or(failed())?;
+    let input = format!(
+        "Answer the last user message in this JSON conversation.\n{}",
+        Value::Array(messages(req))
+    );
+    worker::aside(move || {
+        let _ = stdin.write_all(input.as_bytes());
+    });
+    let (tx, rx) = mpsc::sync_channel(8);
+    worker::aside(move || {
+        let mut b = [0; 8192];
+        while let Ok(n) = stdout.read(&mut b) {
+            if n == 0 || tx.send(b[..n].to_vec()).is_err() {
+                break;
             }
         }
-    })();
-    let _ = std::fs::remove_dir(&dir);
-    result
+    });
+    let start = Instant::now();
+    loop {
+        if stop.load(Ordering::Acquire) || start.elapsed() >= TIMEOUT {
+            return Err(network());
+        }
+        match rx.recv_timeout(TICK) {
+            Ok(bytes) => feed(&bytes)?,
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                if let Some(status) = child.try_wait().map_err(|_| failed())? {
+                    return status.success().then_some(()).ok_or(failed());
+                }
+                std::thread::sleep(TICK);
+            }
+        }
+    }
 }
 
 #[test]

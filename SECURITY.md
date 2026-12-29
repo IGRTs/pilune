@@ -12,6 +12,10 @@ The bar normally runs at user privilege. Review changes across the boundary betw
 - The scheduled helper only reports Pilune shortcuts, brings windows forward, requests closure of the user’s own windows and frees RAM. Force quit, privileged file deletion and startup changes require separate elevation.
 - Treat data from plugins, command output, downloads, imported settings and other processes as untrusted. Review changes to key storage, OAuth sessions and the data sent to external services.
 
+## Ask AI
+
+Claude Code tools require the native executable. Pilune passes an explicit tool list, disables ordinary settings sources, requests strict MCP configuration and sends the conversation over stdin. It does not edit Claude settings or clean up project files. Tool permissions govern Claude’s built-in tools. They do not isolate a process. Commands can read, write and use the network regardless of other switches. Editing scripts can also change what runs later. Use only trusted folders and requests. A cancelled process cannot undo changes already made.
+
 ## Báo lỗi riêng
 
 Dùng mục Security → Advisories của kho GitHub để báo riêng khi tính năng này được bật. Nếu chưa có nút báo lỗi, xin kênh riêng từ người duy trì. Không đăng chi tiết công khai. Ghi phiên bản, quyền đang dùng và cách tái hiện với dữ liệu giả. Phạm vi gồm trợ thủ quyền quản trị, tác vụ đã lên lịch, bộ cài, dữ liệu riêng và kết nối dịch vụ.

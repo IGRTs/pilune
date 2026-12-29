@@ -207,6 +207,11 @@ pub static ROWS: &[Row] = &[
     Row { tab: Tab::Bar, title: || crate::t!("Chiều rộng thanh", "Bar width"), terms: &["Chiều rộng thanh", "Bar width", "thanh dọc", "sidebar width"], advanced: false }, // 198
     Row { tab: Tab::Bar, title: || crate::t!("Vị trí ứng dụng", "App alignment"), terms: &["Vị trí ứng dụng", "App alignment", "căn giữa", "center apps"], advanced: false }, // 199
     Row { tab: Tab::Displays, title: || crate::t!("Vị trí thanh", "Bar position"), terms: &["Vị trí từng màn hình", "Bar position per display"], advanced: false }, // 200
+    Row { tab: Tab::Chat, title: || crate::t!("Đọc tệp", "Read files"), terms: &["Đọc tệp", "Read files", "Claude Code"], advanced: false }, // 201
+    Row { tab: Tab::Chat, title: || crate::t!("Dùng web", "Use the web"), terms: &["Dùng web", "Use the web", "Claude Code"], advanced: false }, // 202
+    Row { tab: Tab::Chat, title: || crate::t!("Sửa tệp", "Edit files"), terms: &["Sửa tệp", "Edit files", "Claude Code"], advanced: false }, // 203
+    Row { tab: Tab::Chat, title: || crate::t!("Chạy lệnh", "Run commands"), terms: &["Chạy lệnh", "Run commands", "Claude Code"], advanced: false }, // 204
+    Row { tab: Tab::Chat, title: || crate::t!("Thư mục làm việc", "Working folder"), terms: &["Thư mục làm việc", "Working folder", "Claude Code"], advanced: false }, // 205
 ];
 pub fn row(id: usize) -> &'static Row { &ROWS[id-1] }
 

@@ -1440,6 +1440,11 @@ pub struct ChatConfig {
     pub model: String,
     pub claude_model: String,
     pub codex_model: String,
+    pub read_files: bool,
+    pub use_web: bool,
+    pub edit_files: bool,
+    pub run_commands: bool,
+    pub folder: String,
 }
 impl ChatConfig {
     pub fn cli_model(&self) -> &str {
@@ -1461,6 +1466,11 @@ impl Default for ChatConfig {
             model: String::new(),
             claude_model: String::new(),
             codex_model: String::new(),
+            read_files: false,
+            use_web: false,
+            edit_files: false,
+            run_commands: false,
+            folder: String::new(),
         }
     }
 }
@@ -1752,6 +1762,12 @@ model = \"\"
 # Empty uses the tool default.
 claude_model = \"\"
 codex_model = \"\"
+# Optional Claude Code tools. The folder is a starting point, not a sandbox.
+read_files = false
+use_web = false
+edit_files = false
+run_commands = false
+folder = \"\"
 
 [screenshot]
 # \"pilune\" or \"windows\".
@@ -2672,7 +2688,9 @@ tiles = ["music", "weather", "agent", "project", "quota", "timer", "focus", "tod
         assert_eq!(c.chat.cli_model(), "opus");
         c.chat.provider = Provider::Codex;
         assert_eq!(c.chat.cli_model(), "o3");
-        assert_eq!(parse("[chat]").unwrap().chat.cli_model(), "");
+        let old = parse("[chat]").unwrap().chat;
+        assert_eq!(old.cli_model(), "");
+        assert!(!old.read_files && !old.edit_files && !old.use_web && !old.run_commands);
         assert_eq!(page::changed(crate::settings::Tab::Chat, &c).len(), 3);
     }
 

@@ -345,7 +345,7 @@ impl Tab {
             category: Category::Ai, area: Area::Bar, icon: "k-bot-sparkle",
             name: || crate::t!("Hạn mức AI và agent", "AI usage and agents"),
             about: || crate::t!("Chọn nguồn đọc hạn mức AI và bật báo tin khi agent làm xong hoặc chờ duyệt", "Choose AI quota sources and get notified when coding agents finish"),
-            parent: None, related: &[26],
+            parent: None, related: &[26, 160],
             @fields
             quota { command_code, cursor }
             t3code { enabled }
@@ -356,7 +356,7 @@ impl Tab {
             about: || crate::t!("Bật khung trò chuyện nhanh với AI, chọn phím tắt và nguồn trả lời", "Enable quick Ask AI chat, set its shortcut and pick a provider"),
             parent: None, related: &[156],
             @fields
-            chat { address, api, enabled, model, claude_model, codex_model, provider, shortcut }
+            chat { address, api, enabled, model, claude_model, codex_model, provider, shortcut, read_files, use_web, edit_files, run_commands, folder }
         },
         Developer {
             category: Category::Ai, area: Area::Bar, icon: "k-bot-sparkle",

@@ -4185,7 +4185,18 @@ fn chat(cx: &Cx, s: &Settings) -> Vec<N> {
         "Khi gửi, nguồn AI nhận cả cuộc trò chuyện. Đổi cấu hình trò chuyện sẽ xoá cuộc hiện tại.",
         "Sending shares the full chat with the AI provider. Changing chat settings clears it."
     )));
-    vec![group(t!("Hỏi AI", "Ask AI"), rows)]
+    let mut out = vec![group(t!("Hỏi AI", "Ask AI"), rows)];
+    if chat.provider == Provider::ClaudeCode {
+        out.push(group(t!("Quyền của Claude Code", "Claude Code permissions"), vec![
+            toggle(cx, (spec(201).title)(), t!("Nội dung tệp có thể được gửi cho Claude.", "Claude may receive file contents."), chat.read_files, "chat", "read_files"),
+            toggle(cx, (spec(202).title)(), t!("Từ khoá và đường dẫn có thể được gửi ra ngoài.", "Searches and URLs may be shared externally."), chat.use_web, "chat", "use_web"),
+            toggle(cx, (spec(203).title)(), t!("Claude có thể ghi đè tệp mà không hỏi lại.", "Claude can overwrite files without asking."), chat.edit_files, "chat", "edit_files"),
+            toggle(cx, (spec(204).title)(), t!("Lệnh có mọi quyền của bạn, kể cả khi tắt các mục trên.", "Commands have your full access, even with the switches above off."), chat.run_commands, "chat", "run_commands"),
+            field((spec(205).title)(), &chat.folder, t!("Để trống để dùng thư mục tạm", "Blank for a temporary folder"), "folder"),
+            card_note(t!("Thư mục chỉ là nơi bắt đầu, không giới hạn quyền truy cập.", "The working folder does not limit access.")),
+        ]));
+    }
+    out
 }
 fn developer(cx: &Cx, s: &Settings) -> Vec<N> {
     let c = &cx.app.config;

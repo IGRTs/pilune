@@ -13,6 +13,7 @@
 - The icon of an app that you open and close right away stops bouncing sooner.
 - Chromium browser windows and pins can show their profile picture and name. Turn this off in Settings → Apps on the bar.
 - Place the bar on any screen edge, choose a different edge per display, and align apps at the start, center or end. Side bars remember their width and keep the pill horizontal.
+- Claude Code can read files, use the web, edit files or run commands in Ask AI. Each tool group starts off. Closing the chat cancels the current CLI request.
 - Ask AI remembers a separate model for Claude Code and Codex. Leave it blank to use the tool default.
 
 ## 0.1.5 (2026-12-29)

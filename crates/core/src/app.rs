@@ -748,6 +748,9 @@ impl App {
             }
         }
 
+        if self.chat.busy && !matches!(self.open, Some(Open { place: Place::Chat, .. })) {
+            self.chat.act(crate::ask::Do::Stop, &mut fx);
+        }
         self.coding_after(now, &mut fx);
         self.watch_trees(&mut fx);
         self.sweep_after(&mut fx);
@@ -2904,7 +2907,7 @@ impl App {
                 }
             }
             Action::Chat(a) => {
-                if self.config.chat.enabled {
+                if self.config.chat.enabled && matches!(self.open, Some(Open { place: Place::Chat, .. })) {
                     self.chat.act(a, fx)
                 }
             }

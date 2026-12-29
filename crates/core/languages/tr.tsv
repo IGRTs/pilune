@@ -3403,3 +3403,17 @@ Light	Açık
 Follow Windows	Windows’u izle
 The model name is not valid.	Model adı geçerli değil.
 Tool default	Araç varsayılanı
+Read files	Dosyaları oku
+Claude may receive file contents.	Dosya içeriği Claude’a gönderilebilir.
+Use the web	Web’i kullan
+Searches and URLs may be shared externally.	Aramalar ve adresler dışarıyla paylaşılabilir.
+Edit files	Dosyaları düzenle
+Claude can overwrite files without asking.	Claude sormadan dosyaların üzerine yazabilir.
+Run commands	Komut çalıştır
+Commands have your full access, even with the switches above off.	Üstteki seçenekler kapalı olsa bile komutlar tüm yetkilerinize sahiptir.
+Working folder	Çalışma klasörü
+Blank for a temporary folder	Geçici klasör için boş bırakın
+Claude Code permissions	Claude Code izinleri
+The working folder does not limit access.	Çalışma klasörü erişimi sınırlamaz.
+Choose an existing local folder without links.	Bağlantı içermeyen mevcut bir yerel klasör seçin.
+Use the native Claude Code executable for tools.	Araçlar için yerel Claude Code uygulamasını kullanın.

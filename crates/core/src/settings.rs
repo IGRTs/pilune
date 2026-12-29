@@ -1446,6 +1446,7 @@ impl App {
                     ("wallpaper", "folder") => c.wallpaper.folder.clone(),
                     ("chat", "shortcut") => c.chat.shortcut.clone(),
                     ("chat", "codex_model") => c.chat.codex_model.clone(),
+                    ("chat", "folder") => c.chat.folder.clone(),
                     ("chat", "model") => c.chat.model.clone(),
                     ("chat", "address") => c.chat.address.clone(),
                     ("screenshot", "shortcut") => c.screenshot.shortcut.clone(),
@@ -1818,6 +1819,16 @@ mod tests {
         config.bar.left = ["wallpaper", "project", "machine", "quota"].map(String::from).into();
         config.bar.right = ["apps", "github"].map(String::from).into();
         App::new(config, Saved::default())
+    }
+
+    #[test]
+    fn ask_ai_invalid_model_stays_in_the_editor() {
+        let mut app = app();
+        run(&mut app, Do::Open(Tab::Chat));
+        run(&mut app, Do::Edit(Some(Slot::Text("chat".into(), "codex_model".into()))));
+        let fx = run(&mut app, Do::Typed("bad&dir".into()));
+        assert!(app.settings.as_ref().unwrap().editing.is_some());
+        assert!(!fx.iter().any(|e| matches!(e, Effect::EditConfig(_))));
     }
 
     #[test]

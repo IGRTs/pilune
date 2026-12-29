@@ -283,6 +283,29 @@ mod tests {
         }
     }
     #[test]
+    fn ask_ai_close_cancels_and_ignores_late_send() {
+        let mut app = App::new(Default::default(), Default::default());
+        app.config.chat.enabled = true;
+        app.on(1, Msg::Do(0, Action::Hot(Hot::Chat)));
+        app.chat.draft = "hello".into();
+        app.on(2, Msg::Do(0, Action::Chat(Do::Send)));
+        let fx = app.on(3, Msg::Do(0, Action::Hot(Hot::Chat)));
+        assert!(fx.contains(&Effect::Chat(None)));
+        app.chat.draft = "late".into();
+        app.on(4, Msg::Do(0, Action::Chat(Do::Send)));
+        assert!(!app.chat.busy);
+    }
+
+    #[test]
+    fn ask_ai_long_quoted_prompt_stays_in_history() {
+        let prompt = r#""quoted" %PATH% !x! & | $() "#.repeat(500);
+        let mut chat = Chat { draft: prompt.clone(), ..Default::default() };
+        let mut fx = vec![];
+        chat.act(Do::Send, &mut fx);
+        assert!(matches!(&fx[..], [Effect::Chat(Some(req))] if req.messages[0].1 == prompt.trim()));
+    }
+
+    #[test]
     fn conversation() {
         let mut app = App::new(Default::default(), Default::default());
         app.config.chat.enabled = true;
