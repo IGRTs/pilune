@@ -320,7 +320,7 @@ Dịch vụ nào hỗ trợ thì có đăng nhập qua trình duyệt, hoặc d�
 | Win+V | Kho tạm |
 | Win+B | Khay hệ thống |
 | Win+T | Chọn biểu tượng ứng dụng. Dùng phím mũi tên để di chuyển, Enter để mở, Shift+F10 để xem menu và Esc để thoát |
-| Win+X | Menu nhanh |
+| Win+X | Menu nhanh, có ngủ, ngủ đông, đăng xuất, khởi động lại và tắt máy |
 | Win+1…9 | Mở hoặc chuyển tới app. Thêm Shift để mở cửa sổ mới |
 | Win+Ctrl+1…9 | Chuyển tới cửa sổ vừa dùng của ứng dụng hoặc nhóm |
 | Win+Alt+1…9 | Mở menu ứng dụng hoặc nhóm |

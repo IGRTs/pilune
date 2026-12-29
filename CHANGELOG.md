@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The Win+X menu has Sleep, Hibernate, Sign out, Restart and Shut down. The last three ask once more before they close your apps.
+
 - The Settings window can be resized and maximized, and fills the place a tiling window manager gives it.
 
 - Pinned apps in Start can be grouped into folders: drop one icon on another, or use the right-click menu or Ctrl+P.
