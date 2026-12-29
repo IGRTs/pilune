@@ -9,6 +9,7 @@
 - A widget dragged from the right of the pill to the left can be dropped back right next to the pill, no longer only near the corner of the screen.
 - Widgets on the bar can be locked in place, so a stray drag does not move or remove them. Right-click a widget to lock or unlock.
 - The icon of an app that you open and close right away stops bouncing sooner.
+- Chromium browser windows and pins can show their profile picture and name. Turn this off in Settings → Apps on the bar.
 
 ## 0.1.5 (2026-12-29)
 
