@@ -484,6 +484,10 @@ mod tests {
         app.apps = vec![entry("Brave", "Brave", &browser, false), entry(r"c:\zalo\zalo.exe", "Zalo", &zalo, false)];
         assert_eq!(first(&app), Bit::New(Glyph::Pic(zalo)));
         assert!(Marks::new(&app).has_new(&app.apps[0]) && !Marks::new(&app).has_new(&app.apps[1]), "only the app that showed it");
+        app.apps[0].name = "Brave (Work)".into();
+        app.apps.push(entry("Brave.Other", "Brave (Other)", &browser, false));
+        assert!(Marks::new(&app).has_new(&app.apps[0]));
+        assert!(!Marks::new(&app).has_new(&app.apps[2]));
         app.apps[0].windows[0].active = true;
         assert!(!Marks::new(&app).has_new(&app.apps[0]));
     }

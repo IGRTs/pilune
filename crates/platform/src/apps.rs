@@ -927,7 +927,9 @@ impl Inner {
             .clone();
 
         let profile = exe.as_deref().and_then(|path| profiles::Profile::window(hwnd, path));
-        let id = win_aumid
+        let pinned_profile = profile.as_ref().map(profiles::Profile::fallback_id)
+            .filter(|id| self.profile_options.as_ref().is_some_and(|(pins, _)| pins.contains(id)));
+        let id = pinned_profile.or(win_aumid)
             .or(child_aumid)
             .or_else(|| profile.as_ref().map(profiles::Profile::fallback_id))
             .or(proc_aumid)
@@ -956,7 +958,7 @@ impl Inner {
                 {
                     // Chromium can set the properties after showing the window.
                     self.profiles_dirty = true;
-                    if w.profile.is_none() {
+                    if w.profile.is_none() || w.id.starts_with("Pilune.Browser.") {
                         self.hwnd_cache.remove(&wid);
                     }
                 }

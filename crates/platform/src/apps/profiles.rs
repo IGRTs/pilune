@@ -57,6 +57,14 @@ impl Profile {
         )
     }
     fn parse(exe: &str, resource: &str, command: &str, home: &str) -> Option<Self> {
+        // A PWA or private window must retain its shell icon and launch semantics.
+        let lower = command.to_ascii_lowercase();
+        if ["--app", "--guest", "--incognito", "--inprivate"]
+            .iter()
+            .any(|flag| lower.contains(flag))
+        {
+            return None;
+        }
         let icon = resource
             .trim()
             .strip_suffix(",0")
@@ -90,7 +98,11 @@ impl Profile {
             return None;
         }
         let name = dir.file_name()?.to_str()?;
-        (!name.starts_with('-') && !name.contains(char::is_control)).then_some(name)
+        (!name.eq_ignore_ascii_case("Guest Profile")
+            && !name.eq_ignore_ascii_case("System Profile")
+            && !name.starts_with('-')
+            && !name.contains(char::is_control))
+        .then_some(name)
     }
     // Most browsers already use a distinct AppUserModelID for each profile.
     // Without one, never collapse two profile folders into the same executable.
@@ -115,7 +127,7 @@ impl Profile {
 }
 
 // Walk from the root so a junction cannot redirect even a metadata lookup to a share.
-fn stamp(path: &Path, limit: u64) -> Option<(SystemTime, u64)> {
+fn local_metadata(path: &Path) -> Option<std::fs::Metadata> {
     crate::sort::scan::drive_watchable(path).ok()?;
     let mut parts = PathBuf::new();
     for part in path.components() {
@@ -127,11 +139,16 @@ fn stamp(path: &Path, limit: u64) -> Option<(SystemTime, u64)> {
         if m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
             return None;
         }
-        if parts == path && m.is_file() && m.len() <= limit {
-            return Some((m.modified().ok()?, m.len()));
+        if parts == path {
+            return Some(m);
         }
     }
     None
+}
+
+fn stamp(path: &Path, limit: u64) -> Option<(SystemTime, u64)> {
+    let m = local_metadata(path)?;
+    (m.is_file() && m.len() <= limit).then_some((m.modified().ok()?, m.len()))
 }
 
 fn read(path: &Path, limit: u64) -> Option<Vec<u8>> {
@@ -222,14 +239,18 @@ fn saved() -> Pins {
 }
 
 impl Cache {
-    fn display(&mut self, home: &str, p: &Profile) -> Option<(String, Pic)> {
-        let dir = p.directory(home)?;
+    fn labels(&mut self, p: &Profile) -> Option<Arc<HashMap<String, Label>>> {
         let state = p.icon.parent()?.parent()?.join("Local State");
-        let labels = cached(&mut self.states, &state, 8 << 20, |b| {
+        cached(&mut self.states, &state, 8 << 20, |b| {
             Some(Arc::new(
                 serde_json::from_slice::<State>(b).ok()?.profile.info_cache,
             ))
-        })?;
+        })
+    }
+
+    fn display(&mut self, home: &str, p: &Profile) -> Option<(String, Pic)> {
+        let dir = p.directory(home)?;
+        let labels = self.labels(p)?;
         if labels.len() < 2 {
             return None;
         }
@@ -378,7 +399,19 @@ pub(super) fn launch(
             .cloned()
     })?;
     crate::sort::scan::drive_watchable(Path::new(&profile.exe)).ok()?;
-    let mut cmd = profile.command(&std::env::var("USERPROFILE").ok()?)?;
+    let home = std::env::var("USERPROFILE").ok()?;
+    let dir = profile.directory(&home)?;
+    // Chromium creates a fresh profile if given a directory that was removed.
+    if cache
+        .lock()
+        .ok()?
+        .labels(&profile)
+        .is_some_and(|labels| !labels.contains_key(dir))
+        || !local_metadata(profile.icon.parent()?).is_some_and(|m| m.is_dir())
+    {
+        return Some(Err(io::ErrorKind::NotFound.into()));
+    }
+    let mut cmd = profile.command(&home)?;
     Some(cmd.spawn().map(|_| ()))
 }
 
@@ -394,6 +427,30 @@ mod tests {
         let parse = |icon: &str, command: &str| Profile::parse(EXE, icon, command, home);
         let cmd = r#""other.exe" "--profile-directory=Profile 1""#;
         let icon = r"C:\Users\Test\Browser\User Data\Profile 1\Browser Profile.ico,0";
+        for flag in [
+            "--app-id=test",
+            "--app=https://example.org",
+            "--guest",
+            "--incognito",
+            "--inprivate",
+        ] {
+            assert!(
+                parse(
+                    icon,
+                    &format!("browser {flag} --profile-directory=Profile 1")
+                )
+                .is_none()
+            );
+        }
+        for browser in [
+            "msedge.exe",
+            "chrome.exe",
+            "brave.exe",
+            "vivaldi.exe",
+            "chromium.exe",
+        ] {
+            assert!(Profile::parse(&EXE.replace("chrome.exe", browser), icon, cmd, home).is_some());
+        }
         let p = parse(icon, cmd).unwrap();
         let second = parse(
             &icon.replace("Profile 1", "Default"),
@@ -481,6 +538,12 @@ mod tests {
             .set_len((4 << 20) + 1)
             .unwrap();
         assert!(cache.display(home, &p).is_none());
+        fs::write(
+            &state,
+            r#"{"profile":{"info_cache":{"Profile 1":{},"Profile 2":{}}}}"#,
+        )
+        .unwrap();
+        assert!(!cache.labels(&p).unwrap().contains_key("Default"));
         fs::remove_file(icon).unwrap();
         assert!(cache.display(home, &p).is_none());
         fs::remove_dir_all(root).unwrap();

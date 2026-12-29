@@ -1967,6 +1967,9 @@ fn browser_profiles_at_smallest_size() {
             let laid = layout(&ink, &node, 1280., 800.);
             save_png(&paint(&ink, &node, &laid, scale), &dir.join(format!("{name}-{pct}.png"))).unwrap();
         }
-        save_png(&render_bar_scaled(&ink, &app, 1280., scale), &dir.join(format!("bar-{pct}.png"))).unwrap();
+        for size in [16, 22, 32] {
+            app.config.bar.icon_size = size;
+            save_png(&render_bar_scaled(&ink, &app, 1280., scale), &dir.join(format!("bar-{size}-{pct}.png"))).unwrap();
+        }
     }
 }
