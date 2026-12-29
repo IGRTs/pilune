@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Win+T and arrow keys continue from the app focused by assistive technology.
 - Showing seconds on an idle horizontal bar now refreshes the status area without rebuilding the whole bar.
 - Light and liquid glass themes improve the contrast of calendar dates, widget labels and Alt+Tab previews.
 - Light sliders and switches use accent fills, white thumbs with a thin rim and pale empty tracks.

@@ -9020,6 +9020,13 @@ mod tests {
         win.set(vec![at_origin(row([button(3)]).size(200., 40.), 200., 40.)]);
         assert!(win.focus_buttons(Some(|n| *n > 0), false));
         assert_eq!(key(VK_RETURN), [Input::Do(3)]);
+        let button = |name, n| text("App", 14., 500).button(name, n);
+        win.set(vec![at_origin(row([button("One", 1), button("Two", 2), button("Three", 3)]), 200., 40.)]);
+        assert!(win.focus_buttons(Some(|_| true), false));
+        access::focus_named(&win.inner, "Two");
+        assert_eq!(key(VK_RETURN), [Input::Do(2)]);
+        key(VK_DOWN);
+        assert_eq!(key(VK_RETURN), [Input::Do(3)]);
     }
 
     #[test]

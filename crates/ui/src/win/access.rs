@@ -112,6 +112,13 @@ pub(super) fn focus_changed(hwnd: HWND) {
         }
     }
 }
+#[cfg(test)]
+pub(super) fn focus_named<A: Clone + PartialEq + 'static>(win: &WinInner<A>, name: &str) {
+    let items = query(win, None, Request::Read).unwrap();
+    let item = items.iter().find(|i| i.id.name == name).unwrap();
+    query(win, Some(&item.id), Request::Focus).unwrap();
+}
+
 fn query<A: Clone + PartialEq + 'static>(
     win: &WinInner<A>,
     id: Option<&Id>,
@@ -183,6 +190,10 @@ fn query<A: Clone + PartialEq + 'static>(
             } else {
                 if let Some(ring) = &st.focus_ring {
                     ring.show(t.rect, t.radius, st.scale);
+                }
+                if let Some(filter) = st.button_filter {
+                    let action = t.gesture(Gesture::Click).filter(|a| filter(a)).cloned();
+                    st.selected_button = action;
                 }
                 st.kbd_focus = Some(tr);
             }
