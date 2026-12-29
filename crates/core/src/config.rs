@@ -1300,6 +1300,7 @@ pub struct SnapConfig {
     pub tool: SnapTool,
     /// Bật thì phím Print Screen mở chụp của Pilune qua hook đang có.
     pub print_screen: bool,
+    pub include_settings: bool,
     /// Phím tắt riêng để chụp, ví dụ `"Ctrl+Shift+S"`. Trống là tắt.
     pub shortcut: String,
     /// Thư mục lưu ảnh chụp. Trống là `Ảnh\Pilune`.
@@ -1786,6 +1787,8 @@ folder = \"\"
 tool = \"pilune\"
 # Print Screen opens Pilune's screenshot tool.
 print_screen = false
+# Include the visible Pilune settings window in screenshots.
+include_settings = false
 # For example \"Ctrl+Shift+S\". Empty is off.
 shortcut = \"\"
 # Where screenshots go. Empty is Pictures\\Pilune.
@@ -2437,6 +2440,8 @@ height = 38
         let def = Config::default();
         assert_eq!(def.screenshot.tool, SnapTool::Pilune);
         assert!(!def.screenshot.print_screen);
+        assert!(!def.screenshot.include_settings);
+        assert!(parse("[screenshot]\ninclude_settings = true").unwrap().screenshot.include_settings);
         assert!(def.screenshot.shortcut.is_empty() && def.screenshot.folder.is_empty());
         assert_eq!(parse("").unwrap().screenshot, def.screenshot);
         assert_eq!(parse(DEFAULT).unwrap().screenshot, def.screenshot);

@@ -3948,6 +3948,7 @@ fn capture(cx: &Cx, s: &Settings) -> Vec<N> {
                 "screenshot",
                 "print_screen",
             ),
+            toggle(cx, (spec(209).title)(), "", ch.include_settings, "screenshot", "include_settings"),
             editable(
                 cx,
                 s,
@@ -5228,7 +5229,7 @@ fn navigation_and_search_targets_exist() {
     let ink = pilune_ui::Ink::new().unwrap();
     let app = pilune_core::sample::app(&|s| pilune_ui::sample_pic(&ink, s));
     let cx = Cx::new(&app, 0, &ink);
-    assert_eq!(ROWS.len(), 208);
+    assert_eq!(ROWS.len(), 209);
     const QUERIES: &[(&str, usize)] = &[
         ("doi ngon ngu", 175),
         ("tu an thanh", 4),
@@ -5240,6 +5241,7 @@ fn navigation_and_search_targets_exist() {
         ("am lich", 127),
         ("Persian", 208),
         ("chup man hinh", 107),
+        ("include pilune settings", 209),
         ("dat lai tu dau", 193),
         ("tiếng anh", 175),
         ("khởi động cùng windows", 176),

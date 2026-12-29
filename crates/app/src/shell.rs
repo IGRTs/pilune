@@ -2619,7 +2619,7 @@ impl Shell {
             out.push(m.bar.hwnd().0 as isize);
             out.push(m.pill.hwnd().0 as isize);
         }
-        if let Some(s) = &self.settings {
+        if !self.app.config.screenshot.include_settings && let Some(s) = &self.settings {
             out.push(s.hwnd().0 as isize);
         }
         if let Some(t) = &self.taskmgr {

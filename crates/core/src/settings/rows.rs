@@ -215,6 +215,7 @@ pub static ROWS: &[Row] = &[
     Row { tab: Tab::Chat, title: || crate::t!("Hồ sơ máy chủ MCP", "MCP server profile"), terms: &["MCP", "Hồ sơ máy chủ MCP", "MCP server profile"], advanced: false }, // 206
     Row { tab: Tab::Look, title: || crate::t!("Sáng tối", "Brightness"), terms: &["Sáng tối", "Brightness", "giao diện sáng", "chế độ tối", "light theme", "dark theme"], advanced: false }, // 207
     Row { tab: Tab::Calendar, title: || crate::t!("Ngày Jalali", "Jalali date"), terms: &["Ngày Jalali", "Jalali date", "Persian", "Solar Hijri", "Ba Tư", "Celali", "Şemsi Hicri"], advanced: false }, // 208
+    Row { tab: Tab::Capture, title: || crate::t!("Chụp cả cửa sổ Cài đặt Pilune", "Include Pilune settings in screenshots"), terms: &["Chụp cả cửa sổ Cài đặt Pilune", "Include Pilune settings in screenshots"], advanced: false }, // 209
 ];
 pub fn row(id: usize) -> &'static Row { &ROWS[id-1] }
 

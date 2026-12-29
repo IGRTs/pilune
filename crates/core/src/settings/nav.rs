@@ -273,7 +273,7 @@ impl Tab {
             about: || crate::t!("Chọn công cụ chụp, phím Print Screen, phím tắt riêng và thư mục lưu ảnh", "Choose capture tool, Print Screen behavior, shortcut and save folder"),
             parent: None, related: &[42],
             @fields
-            screenshot { auto_name, folder, print_screen, shortcut, tool }
+            screenshot { auto_name, folder, include_settings, print_screen, shortcut, tool }
         },
         Terminal {
             category: Category::Windows, area: Area::Windows, icon: "i-windows11",
