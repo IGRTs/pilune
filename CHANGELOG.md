@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Pressing Win over a fullscreen game shows the bar together with Start, and hides it again when Start closes.
+- Win+Ctrl+1 through 9 switches to the last active window of the corresponding app or group.
 - Drop files on an app icon to open them when its Windows Shell drop target accepts them.
 - Win+T focuses app icons. Cycle with Win+T or the arrow keys, press Enter to open, Shift+F10 or Menu for options, and Esc to return.
 - The keyboard badge follows layout shortcuts within the same window and distinguishes Persian (FA) from Persian Standard (FAS).

@@ -326,6 +326,7 @@ fn return_on_failure(hot: Hot) -> bool {
         hot,
         Hot::VolumeUp | Hot::VolumeDown | Hot::VolumeMute | Hot::Clips | Hot::Notices | Hot::Search
             | Hot::Quick | Hot::TaskManager | Hot::Tray | Hot::Bar | Hot::Control | Hot::Number(_) | Hot::NewWindow(_) | Hot::AppMenu(_)
+            | Hot::LastActive(_)
             | Hot::Terminal | Hot::Snap | Hot::Chat
     )
 }
@@ -517,6 +518,12 @@ impl Machine {
                 _ => None,
             };
             return hot.map_or(PASS, |hot| Out { mask: Mask::Key, ..block(hot) });
+        }
+        if mods == (Mods { win: true, ctrl: true, ..Mods::default() })
+            && self.want.numbers
+            && let Some(n) = digit(vk)
+        {
+            return Out { mask: Mask::Key, ..block(Hot::LastActive(n)) };
         }
         if mods == (Mods { win: true, alt: true, ..Mods::default() })
             && self.want.numbers
@@ -1201,13 +1208,16 @@ mod tests {
             machine: Machine::new(ALL), seen: 0, tx, owed: None, dead: false, mouse: None,
             health: Some(UiHealth::for_helper(1)),
         };
-        assert!(s.deliver(VK_V, block(Hot::Clips)));
-        assert_eq!(rx.try_recv(), Ok(KeyEvent::Down(Hot::Clips, b'V')));
-        s.release_admin(b'A');
-        s.release_admin(b'V');
-        s.release_admin(b'V');
-        assert_eq!(rx.try_recv(), Ok(KeyEvent::Up(b'V')));
-        assert!(rx.try_recv().is_err());
+        for (vk, hot) in [(VK_V, Hot::Clips), (VK_T, Hot::Bar), (ONE, Hot::LastActive(0))] {
+            let key = vk.0 as u8;
+            assert!(s.deliver(vk, block(hot)));
+            assert_eq!(rx.try_recv(), Ok(KeyEvent::Down(hot, key)));
+            s.release_admin(b'A');
+            s.release_admin(key);
+            s.release_admin(key);
+            assert_eq!(rx.try_recv(), Ok(KeyEvent::Up(key)));
+            assert!(rx.try_recv().is_err());
+        }
     }
 
     #[test]
@@ -1521,6 +1531,18 @@ mod tests {
     }
 
     #[test]
+    fn bar_ctrl_number_requires_enabled_numbers() {
+        for enabled in [false, true] {
+            let mut b = Board::new(Want { numbers: enabled, ..ALL });
+            b.down(VK_LWIN);
+            b.down(VK_LCONTROL);
+            let expected = Out { mask: Mask::Key, ..block(Hot::LastActive(0)) };
+            assert_eq!(b.down(ONE), if enabled { expected } else { PASS });
+            assert_eq!(b.up(ONE), if enabled { BLOCK } else { PASS });
+        }
+    }
+
+    #[test]
     fn bar_alt_number_requires_enabled_numbers() {
         let mut b = Board::new(ALL);
         b.down(VK_LWIN);
@@ -1570,6 +1592,7 @@ mod tests {
         let mut b = Board::new(ALL);
         b.down(VK_LWIN);
         b.down(VK_LCONTROL);
+        b.down(VK_LSHIFT);
         assert_eq!(b.down(ONE), PASS);
         assert_eq!(Board::new(ALL).down(ONE), PASS);
     }

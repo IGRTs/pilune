@@ -2907,6 +2907,20 @@ impl App {
                 self.set_open((!shown).then_some(Open { monitor: mon, place, held: true }), fx);
                 self.direct = page;
             }
+            Action::Hot(Hot::LastActive(n)) => {
+                let Some(slot) = self.slots_on(mon).into_iter().nth(n) else { return };
+                let local = |w: &&AppWindow| !self.config.bar.apps_per_screen || w.monitor == mon;
+                let recent = |w: &&AppWindow| std::cmp::Reverse((w.active, w.used));
+                let window = match slot {
+                    BarItem::Window(_, w) => Some(w),
+                    BarItem::App(a) => a.windows.iter().filter(local).min_by_key(recent),
+                    BarItem::Group { apps, .. } => apps.into_iter().flat_map(|a| &a.windows)
+                        .filter(local).min_by_key(recent),
+                };
+                if let Some(id) = window.map(|w| w.id) {
+                    self.on_action(now, mon, Action::WindowClick(id), fx);
+                }
+            }
             Action::Hot(Hot::AppMenu(n)) => {
                 let menu = match self.slots_on(mon).get(n) {
                     Some(BarItem::App(a) | BarItem::Window(a, _)) => Menu::App(a.id.clone()),
@@ -6622,6 +6636,24 @@ mod tests {
         assert!(app.on(1, Msg::Do(1, Action::Hot(Hot::AppMenu(1)))).is_empty());
         app.on(2, Msg::Do(1, Action::Hot(Hot::AppMenu(0))));
         assert_eq!(app_menu_id(&app.open), Some("here"));
+    }
+
+    #[test]
+    fn bar_last_active_uses_recent_local_window_without_cycling() {
+        let mut app = mk_app();
+        app.config.bar.apps_per_screen = true;
+        let mut recent = mk_win(22, false);
+        recent.used = 50;
+        recent.minimized = true;
+        let mut remote = mk_win(33, true);
+        remote.monitor = 1;
+        remote.used = 100;
+        app.on(0, Msg::Event(Event::Apps(vec![mk_entry("editor", vec![mk_win(11, false), recent, remote])])));
+        for at in 1..=2 {
+            assert_eq!(app.on(at, Msg::Do(0, Action::Hot(Hot::LastActive(0)))), [Effect::Activate(22)]);
+        }
+        assert_eq!(app.on(3, Msg::Do(1, Action::Hot(Hot::LastActive(0)))), [Effect::Activate(33)]);
+        assert!(app.on(4, Msg::Do(0, Action::Hot(Hot::LastActive(1)))).is_empty());
     }
 
     #[test]
