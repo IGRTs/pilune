@@ -3630,3 +3630,7 @@ Tile windows automatically	Pencereleri otomatik döşe
 Manual layouts pause automatic tiling.	Elle yerleştirme otomatik döşemeyi duraklatır.
 Add Shift to send a window.	Pencere göndermek için Shift ekleyin.
 Alt+Tab on the current workspace	Geçerli çalışma alanında Alt+Tab
+The file is empty	Dosya boş
+Reads settings on preview only. Shell commands are skipped.	Ayarlar yalnızca önizlemede okunur. Kabuk komutları atlanır.
+Skipped {} entries	{} giriş atlandı
+Could not read GlazeWM settings.	GlazeWM ayarları okunamadı.

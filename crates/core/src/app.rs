@@ -2284,6 +2284,9 @@ impl App {
                 }
             }
             Event::AppPopup(id) => self.on_app_popup(now, id),
+            Event::GlazePreview(result) => {
+                if let Some(s) = &mut self.settings { s.glaze = Some(result); }
+            }
             Event::WorkspaceRest(rest) => self.workspace_rest = rest,
             Event::Workspaces(list) => self.workspaces = list,
             Event::Apps(list) => {

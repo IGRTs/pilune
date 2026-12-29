@@ -21,6 +21,7 @@ pub mod control;
 pub mod binds;
 pub mod data;
 pub mod desks;
+pub mod glaze;
 pub mod tiling;
 pub mod lang;
 pub mod discord;

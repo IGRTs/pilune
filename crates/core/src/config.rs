@@ -1722,6 +1722,7 @@ impl CleanConfig {
 /// Một thay đổi Pilune tự ghi vào file cấu hình. Phần còn lại của file, kể cả ghi chú, phải giữ nguyên.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Edit {
+    Glaze(crate::glaze::Import),
     Change(page::Change, bool),
     Page(crate::settings::Tab, page::PageReset, bool),
     PillPages { first: Vec<String>, pages: Vec<PillPage>, removed: Option<usize> },
@@ -2402,6 +2403,11 @@ pub fn edit(text: &str, e: &Edit) -> Result<String, String> {
     })?;
 
     match e {
+        Edit::Glaze(plan) => {
+            for (section, key, value) in &plan.puts {
+                set_value(table_mut(&mut doc, section)?, key, value.toml());
+            }
+        }
         Edit::Change(change, undo) => change.apply(&mut doc, *undo)?,
         Edit::Page(tab, backup, undo) => backup.apply(&mut doc, *tab, *undo)?,
         Edit::PillPages { first, pages, removed } => {

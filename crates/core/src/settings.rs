@@ -120,6 +120,7 @@ impl ShortcutRecording {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Settings {
+    pub glaze: Option<Option<crate::glaze::Import>>,
     pub release_notes: bool,
     pub recording: Option<ShortcutRecording>,
     pub page_undo: Option<crate::config::page::PageReset>,
@@ -402,6 +403,8 @@ pub enum Side {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Do {
+    PreviewGlaze,
+    FinishGlaze(bool),
     ReleaseNotes(bool),
     RecordShortcut,
     ShortcutKey { vk: u16, down: bool },
@@ -601,6 +604,7 @@ pub enum Account {
 /// Việc `platform` phải làm.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Ask {
+    PreviewGlaze,
     Mcp(u64, McpJob),
     Reset(bool),
     Mail(u64, mail::Job),
@@ -982,6 +986,12 @@ impl App {
             s.discord = discord::Wizard::default();
         }
         match what {
+            Do::PreviewGlaze => fx.push(Effect::Settings(Ask::PreviewGlaze)),
+            Do::FinishGlaze(apply) => {
+                if let Some(Some(plan)) = self.settings.as_mut().and_then(|s| s.glaze.take()) && apply {
+                    fx.push(Effect::EditConfig(Edit::Glaze(plan)));
+                }
+            }
             Do::ReleaseNotes(open) => {
                 self.release_hint = false;
                 if open {

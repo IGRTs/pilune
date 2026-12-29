@@ -433,6 +433,12 @@ impl Files {
     }
 }
 
+/// Where GlazeWM keeps its settings.
+pub fn glaze_config() -> Option<PathBuf> {
+    let set = std::env::var_os("GLAZEWM_CONFIG_PATH").filter(|p| !p.is_empty()).map(PathBuf::from);
+    set.or_else(|| Some(Path::new(&std::env::var_os("USERPROFILE")?).join(r".glzr\glazewm\config.yaml")))
+}
+
 /// Cửa sổ chủ ẩn cùng luồng giữ hộp thoại hệ thống trên các khung luôn nổi.
 /// Không mượn cửa sổ giao diện vì nó có thể biến mất khi mất tiêu điểm.
 pub(crate) fn with_dialog_owner<T>(show: impl FnOnce(Option<windows::Win32::Foundation::HWND>) -> T) -> T {

@@ -44,6 +44,7 @@ pub enum Event {
     Apps(Vec<AppEntry>),
     Workspaces(Option<Vec<crate::data::Workspace>>),
     WorkspaceRest(Option<crate::data::WorkspaceRest>),
+    GlazePreview(Option<crate::glaze::Import>),
     /// An app showed its own notification window. Carries the app id.
     AppPopup(String),
     FrontIcons(Vec<Option<Pic>>),

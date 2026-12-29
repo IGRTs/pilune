@@ -2619,6 +2619,29 @@ fn apps(cx: &Cx, s: &Settings) -> Vec<N> {
             None => t!("Nhấp để chuyển, nhấp phải để gửi cửa sổ.", "Click to switch, right-click to send a window."),
         }, button(t!("Hiện tất cả cửa sổ đã ẩn", "Show all hidden windows"), Action::ShowAllWindows)),
     ]));
+    let mut import = vec![setting("GlazeWM",
+        t!("Chỉ đọc cấu hình khi xem trước. Bỏ qua lệnh shell.", "Reads settings on preview only. Shell commands are skipped."),
+        button(t!("Xem trước", "Preview"), act(Do::PreviewGlaze)))];
+    if let Some(result) = &s.glaze {
+        if let Some(plan) = result {
+            for (section, key, value) in &plan.puts {
+                let value = match value {
+                    Value::Text(t) => t.clone(),
+                    Value::List(list) => list.join(", "),
+                    Value::Int(i) => i.to_string(),
+                    Value::Bool(b) => b.to_string(),
+                    Value::Number(n) => n.to_string(),
+                };
+                import.push(note(&format!("{section}.{key} = {value}")));
+            }
+            import.push(setting(&tf!("Bỏ qua {} mục", "Skipped {} entries", plan.skipped.len()), "",
+                button(t!("Áp dụng", "Apply"), act(Do::FinishGlaze(true)))));
+        } else {
+            import.push(note(t!("Không đọc được cấu hình GlazeWM.", "Could not read GlazeWM settings.")));
+        }
+        import.push(line(vec![button(t!("Hủy", "Cancel"), act(Do::FinishGlaze(false)))]));
+    }
+    out.push(group("GlazeWM", import));
     if c.dock.workspaces {
         use pilune_core::config::WorkspaceKeys;
         let key = |label, value, name| (label, c.dock.workspace_keys == value, choose("dock", "workspace_keys", name));

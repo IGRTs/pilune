@@ -3944,6 +3944,19 @@ impl Shell {
                     queue.push(Item::ConfigIo{text:text.into(),error});
                 });
             }
+            Effect::Settings(settings::Ask::PreviewGlaze) => {
+                let old = self.app.config.clone();
+                let send = self.emit.clone();
+                self.worker.slow(move || {
+                    use std::io::Read;
+                    let plan = pilune_platform::files::glaze_config().and_then(|path| {
+                        let mut text = String::new();
+                        std::fs::File::open(path).ok()?.take(256 * 1024 + 1).read_to_string(&mut text).ok()?;
+                        pilune_core::glaze::import(&text, &old).ok()
+                    });
+                    send(Event::GlazePreview(plan));
+                });
+            }
             Effect::Settings(settings::Ask::ImportConfig) => {
                 let importer = self.files.importer();
                 let queue = self.queue.clone();
