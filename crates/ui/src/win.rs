@@ -5420,6 +5420,11 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                     }
                 }
             }
+            if let Some(filter) = st.button_filter
+                && !found.as_ref().is_some_and(|(_, t)| t.gesture(Gesture::Click).is_some_and(filter))
+            {
+                out.push(Input::FocusLost);
+            }
             let Some((fid, target)) = found else {
                 return out;
             };
@@ -8987,6 +8992,12 @@ mod tests {
 
     #[test]
     fn bar_navigation_only_cycles_launcher_buttons() {
+        use windows::Win32::System::StationsAndDesktops::{CreateDesktopW, SetThreadDesktop};
+        // SAFETY: This test thread has no windows and never switches the input desktop.
+        unsafe {
+            let desk = CreateDesktopW(w!("PiluneBarKeys"), None, None, Default::default(), 0x1ff, None).unwrap();
+            SetThreadDesktop(desk).unwrap();
+        }
         let ui = Ui::new().unwrap();
         let win = Win::new(&ui, true, |_| {}).unwrap();
         win.origin(0, 0, 1.0);
@@ -9003,6 +9014,28 @@ mod tests {
         key(VK_DOWN);
         assert_eq!(key(VK_RETURN), [Input::Do(2)]);
         assert_eq!(key(VK_ESCAPE), [Input::Escape]);
+        win.set(vec![at_origin(row([button(2), button(3)]).size(200., 40.), 200., 40.)]);
+        assert!(win.focus_buttons(Some(|n| *n > 0), false));
+        assert_eq!(key(VK_RETURN), [Input::Do(2)]);
+        win.set(vec![at_origin(row([button(3)]).size(200., 40.), 200., 40.)]);
+        assert!(win.focus_buttons(Some(|n| *n > 0), false));
+        assert_eq!(key(VK_RETURN), [Input::Do(3)]);
+    }
+
+    #[test]
+    fn fullscreen_bar_focus_ends_on_blank_space_click() {
+        use windows::Win32::System::StationsAndDesktops::{CreateDesktopW, SetThreadDesktop};
+        // SAFETY: The test never switches the input desktop.
+        unsafe {
+            let desk = CreateDesktopW(w!("PiluneBarBlank"), None, None, Default::default(), 0x1ff, None).unwrap();
+            SetThreadDesktop(desk).unwrap();
+        }
+        let ui = Ui::new().unwrap();
+        let win = Win::new(&ui, true, |_| {}).unwrap();
+        win.origin(0, 0, 1.0);
+        win.set(vec![at_origin(row([text("App", 14., 500).button("App", 1)]).size(200., 40.), 200., 40.)]);
+        assert!(win.focus_buttons(Some(|_| true), false));
+        assert_eq!(win.inner.handle_lbutton_down(190, 20), [Input::FocusLost]);
     }
 
     #[test]

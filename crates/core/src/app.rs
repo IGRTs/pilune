@@ -2622,7 +2622,11 @@ impl App {
                 self.set_open(None, fx);
             }
             Action::BarCycle(target) => {
-                let Some(entry) = self.bar_target(&target).cloned() else { return };
+                let Some(mut entry) = self.bar_target(&target).cloned() else { return };
+                if self.config.bar.apps_per_screen && !entry.windows.is_empty() {
+                    entry.windows.retain(|w| w.monitor == mon);
+                    if entry.windows.is_empty() { return; }
+                }
                 self.set_open(None, fx);
                 match entry.windows.as_slice() {
                     [] => fx.push(Effect::Launch(entry.id)),
@@ -6578,6 +6582,28 @@ mod tests {
             assert_eq!(fx, [Effect::Launch("one".into())]);
         }
         assert!(app.on(2, Msg::Do(0, Action::BarNew(BarTarget::Window(99)))).is_empty());
+    }
+
+    #[test]
+    fn bar_focus_ends_when_switching_windows() {
+        let mut app = mk_app();
+        app.on(0, Msg::Event(Event::Apps(vec![mk_entry("editor", vec![mk_win(11, false)])])));
+        app.on(1, Msg::Do(0, Action::Hot(Hot::Bar)));
+        app.on(2, Msg::Do(0, Action::Hot(Hot::Switch { back: false })));
+        assert_eq!(app.bar_focus, None);
+        assert!(app.switch.is_some());
+    }
+
+    #[test]
+    fn bar_ctrl_click_stays_on_the_filtered_monitor() {
+        let mut app = mk_app();
+        app.config.bar.apps_per_screen = true;
+        let mut remote = mk_win(22, false);
+        remote.monitor = 1;
+        app.on(0, Msg::Event(Event::Apps(vec![mk_entry("editor", vec![mk_win(11, true), remote])])));
+        let click = Action::BarCycle(crate::msg::BarTarget::App("editor".into()));
+        assert_eq!(app.on(1, Msg::Do(0, click.clone())), [Effect::Activate(11)]);
+        assert_eq!(app.on(2, Msg::Do(1, click)), [Effect::Activate(22)]);
     }
 
     #[test]

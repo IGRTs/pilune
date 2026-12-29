@@ -1990,7 +1990,7 @@ impl Shell {
         if self.app.shelf_ui.preview.is_none() { self.src.shelf.cancel_preview(); }
         self.video.sync(&self.app.shelf_ui, &self.worker, &self.queue);
         for i in 0..self.monitors.len() {
-            let on = self.bar_visible(i) || typing == Some(Role::Bar(i));
+            let on = self.bar_visible(i);
             if on {
                 let w = self.logical_width(i);
                 if matches!(self.app.pill, Pill::Media(_)) && self.app.lyric_for_width().is_some() {
@@ -3982,8 +3982,21 @@ fn game_focus_on_private_desktop() {
 // or change the game's fullscreen state when the user presses Win.
 fn show_bar_on_screen(app: &App, i: MonitorId, edge_shown: bool) -> bool {
     app.fullscreen.get(i) != Some(&true)
+        || app.bar_focus == Some(i)
         || app.open.as_ref().is_some_and(|o| o.monitor == i && o.place == Place::Start)
         || (app.config.bar.fullscreen == FullscreenBar::EdgeTouch && edge_shown)
+}
+
+#[test]
+fn fullscreen_bar_focus_counts_as_visible_until_dismissed() {
+    let mut app = App::new(Config::default(), Default::default());
+    app.on(1, Msg::Event(Event::Fullscreen(0, true)));
+    app.on(2, Msg::Event(Event::Fullscreen(1, true)));
+    app.on(3, Msg::Do(1, Action::Hot(Hot::Bar)));
+    assert!(show_bar_on_screen(&app, 1, false));
+    assert!(!show_bar_on_screen(&app, 0, false));
+    app.on(4, Msg::Do(1, Action::Dismiss));
+    assert!(!show_bar_on_screen(&app, 1, false));
 }
 
 #[test]
