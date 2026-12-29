@@ -6,7 +6,7 @@ use crate::artwork::{self, ArtworkState};
 use crate::code;
 use crate::coding::Coding;
 use crate::settings::Settings;
-use crate::widget::Widgets;
+use crate::widget::{Widgets, chat};
 use crate::color::{Color, Theme};
 use crate::config::{Config, Edit, OpenBy};
 use crate::control::Control;
@@ -2031,6 +2031,7 @@ impl App {
                         && self.state.front_icons != self.state.settled_icons).then_some(now.saturating_add(150));
                 }
             }
+            Event::AppPopup(id) => self.on_app_popup(now, id),
             Event::Apps(list) => {
                 let before: Vec<_> = self.apps.iter().flat_map(|a| &a.windows).map(|w| w.id).collect();
                 let changed = self.focus.is_some() && front_key(&list) != front_key(&self.state.raw_apps);
@@ -2241,7 +2242,7 @@ impl App {
             Event::Notices(list) => {
                 let list = dedup_phone_link_notices(list);
                 let live = |n: &Notice| list.iter().any(|m| m.id == n.id && m.app_id == n.app_id && m.toast == n.toast);
-                self.state.pill.retain_notices(live);
+                self.state.pill.retain_notices(|n| n.id == POPUP_NOTICE || live(n));
                 if let Some(id) = self.reply_id() && !self.notices.iter().any(|n| n.id == id && live(n)) {
                     self.set_open(None, fx);
                 }
@@ -2423,6 +2424,11 @@ impl App {
                             }
                             News::Renewal(id, _) => {
                                 self.edit_plan(mon, id, fx);
+                            }
+                            News::Notice(n) if n.id == POPUP_NOTICE => {
+                                let front = self.apps.iter().find(|a| a.id == n.app_id)
+                                    .and_then(|a| a.windows.iter().max_by_key(|w| w.used));
+                                fx.push(front.map_or(Effect::Launch(n.app_id), |w| Effect::Activate(w.id)));
                             }
                             News::Notice(n) => {
                                 self.notices.retain(|item| item.id != n.id);
@@ -4729,6 +4735,33 @@ impl App {
             && self.notices.iter().any(|n| self.is_unread(n) && self.state.pill_unseen.contains(&(n.id, n.at)))
     }
 
+    /// Chat apps such as Zalo draw their own popup and never tell Windows, so the pill can only say that
+    /// something arrived. A toast from the same app already said more.
+    fn on_app_popup(&mut self, now: Ms, id: String) {
+        let known = self.state.known_apps.get(&id);
+        let Some(chat) = chat::native_entry(known.map_or("", |k| &k.0), &id) else { return };
+        let at = self.clock.unix;
+        if self.notices.iter().any(|n| n.at.abs_diff(at) < 10 && chat::classify(n) == Some(chat)) {
+            return;
+        }
+        let (name, icon) = known.cloned().unwrap_or_else(|| (chat.name().into(), None));
+        if self.notice_ignored(&name, &id) {
+            return;
+        }
+        let notice = Notice {
+            toast: Default::default(), id: POPUP_NOTICE, app_id: id, app: name.clone(), icon,
+            title: name, body: crate::t!("Có tin nhắn mới", "New message").into(), at,
+        };
+        self.state.pill.retain_notices(|n| n.id != POPUP_NOTICE || n.app_id != notice.app_id);
+        let focus = self.is_focus();
+        self.state.pill.push(now, News::Notice(notice), focus);
+    }
+
+    fn notice_ignored(&self, app: &str, id: &str) -> bool {
+        let (app, id) = (app.to_lowercase(), id.to_lowercase());
+        self.config.pill.ignored_apps.iter().map(|s| s.to_lowercase()).any(|s| s == app || s == id)
+    }
+
     fn on_notice(&mut self, now: Ms, notice: Notice) {
         self.state.pill_unseen.retain(|&(id, _)| id != notice.id);
         let pl = notice.is_phone_link();
@@ -4782,15 +4815,10 @@ impl App {
         self.notices.retain(|n| n.id != notice.id);
         self.notices.insert(0, notice.clone());
 
-        let app_lower = notice.app.to_lowercase();
-        let id_lower = notice.app_id.to_lowercase();
-        if self.config.pill.ignored_apps.iter().any(|skip| {
-            let s = skip.to_lowercase();
-            s == app_lower || s == id_lower
-        }) {
+        if self.notice_ignored(&notice.app, &notice.app_id) {
             return;
         }
-        if self.config.t3code.enabled && app_lower.starts_with("t3 code") {
+        if self.config.t3code.enabled && notice.app.to_lowercase().starts_with("t3 code") {
             return;
         }
 
@@ -5180,6 +5208,32 @@ mod tests {
 
     fn mk_win(id: WindowId, active: bool) -> AppWindow {
         AppWindow { id, title: format!("Win {id}"), monitor: 0, minimized: false, active, attention: false, used: 0 }
+    }
+
+    #[test]
+    fn a_popup_drawn_by_a_chat_app_reaches_the_pill() {
+        let mut app = mk_app();
+        let zalo = r"C:\Programs\Zalo\Zalo.exe";
+        let popup = |id: &str| Msg::Event(Event::AppPopup(id.into()));
+        app.on(0, popup(r"C:\Programs\Player\Player.exe"));
+        assert_eq!(app.pill, Pill::Date);
+
+        app.on(1, popup(zalo));
+        assert!(matches!(&app.pill, Pill::Notice(n) if n.app == "Zalo" && !n.body.is_empty()));
+        // Windows does not know this notice, so its own list must not remove it.
+        app.on(2, Msg::Event(Event::Notices(vec![])));
+        assert!(matches!(app.pill, Pill::Notice(_)));
+        assert!(app.notices.is_empty());
+        let fx = app.on(3, Msg::Do(0, Action::PillClick));
+        assert!(fx.contains(&Effect::Launch(zalo.into())) && !fx.iter().any(|e| matches!(e, Effect::OpenNotice(_))));
+
+        app.on(4, Msg::Event(Event::Apps(vec![mk_entry(zalo, vec![mk_win(7, false)])])));
+        app.on(5, popup(zalo));
+        assert!(app.on(6, Msg::Do(0, Action::PillClick)).contains(&Effect::Activate(7)));
+
+        app.config.pill.ignored_apps = vec![zalo.into()];
+        app.on(7, popup(zalo));
+        assert!(!matches!(app.pill, Pill::Notice(_)));
     }
 
     #[test]

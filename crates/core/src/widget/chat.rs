@@ -157,7 +157,7 @@ pub fn chat_unread_count(app: &App) -> usize {
 const CHIP_APPS: usize = 4;
 
 // A Windows app ID can be a full executable path. Parent folders are not app identities.
-fn native_entry(name: &str, id: &str) -> Option<ChatApp> {
+pub(crate) fn native_entry(name: &str, id: &str) -> Option<ChatApp> {
     if let Some((_, file)) = id.rsplit_once(['/', '\\']) {
         let exe = file.to_ascii_lowercase();
         let stem = exe.strip_suffix(".exe")?;

@@ -260,13 +260,22 @@ pub fn bar(cx: &Cx, screen_w: f32) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>
             let zone = at_edge(cx, RectF { x: left - 60.0, y, w: 46.0, h });
             zones.push(frame(Key::of("left-end"), zone, row([]).size(zone.w, h).sort(settings::LEFT_END, None)));
         }
-        // Khi kéo cụm trạng thái khỏi góc phải, hoặc bên phải trống, đặt mốc góc phải để thả về.
+        // Status goes back to its corner. Other clusters land next to the pill, as on the left side.
+        // Status resting in the corner does not make the right side taken.
         let right_edge = (screen_w + pill_w) * 0.5;
-        let need_right_zone = (s.id == settings::STATUS_ID && cx.app.side_of(settings::STATUS_ID).is_some())
-            || (!cx.apart() && !places.iter().any(|p| p.1.x >= right_edge));
+        let status = s.id == settings::STATUS_ID;
+        let in_corner = cx.app.side_of(settings::STATUS_ID).is_none();
+        let need_right_zone = (status && !in_corner)
+            || (!cx.apart() && !places.iter().any(|p| p.1.x >= right_edge && !(in_corner && p.0 == Cluster::Status)));
         if need_right_zone {
-            let x = (screen_w - EDGE - 72.0).max(right_edge + 14.0);
-            let zone = at_edge(cx, RectF { x, y, w: (screen_w - EDGE - x).max(46.0), h });
+            let near = right_edge + 14.0;
+            let (x, w) = if status {
+                let x = (screen_w - EDGE - 72.0).max(near);
+                (x, (screen_w - EDGE - x).max(46.0))
+            } else {
+                (near, 46.0)
+            };
+            let zone = at_edge(cx, RectF { x, y, w, h });
             zones.push(frame(Key::of("right-end"), zone, row([]).size(zone.w, h).sort(settings::RIGHT_END, None)));
         }
         if !places.iter().any(|p| p.0 == c) {
@@ -303,7 +312,7 @@ pub fn bar(cx: &Cx, screen_w: f32) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>
         if cx.app.background_opacity() < 100 { bar_contrast(&mut content); }
         // Icon phóng to thò ra ngoài cụm, nên hàng icon có khung riêng nằm trên nền của cụm.
         let dock = (c == Cluster::Apps).then(|| {
-            let icons = std::mem::replace(&mut content, view::movable(row([]), c.id()));
+            let icons = std::mem::replace(&mut content, view::movable(cx, row([]), c.id()));
             let h = view::dock_height(cx);
             let y = if cx.below() { rect.y + rect.h - h } else { rect.y };
             let rect = RectF { y, h, ..rect };

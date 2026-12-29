@@ -5,6 +5,10 @@
 - Icons on a see-through bar are drawn as they are, without the hard black edge. Text and glyphs get a soft shadow so they stay readable.
 - The light under the pointer fades from one button to the next, and every button of Control Center lights up and gives way when pressed.
 - Buttons on the bar, pill, tiles, Start, calendar, notifications, mail, shelf, menus, Alt+Tab and Settings now respond more consistently to hovering and pressing.
+- The popup that Zalo draws for a new message no longer counts as a second window, so one click on the icon opens Zalo. The pill now says that a message arrived.
+- A widget dragged from the right of the pill to the left can be dropped back right next to the pill, no longer only near the corner of the screen.
+- Widgets on the bar can be locked in place, so a stray drag does not move or remove them. Right-click a widget to lock or unlock.
+- The icon of an app that you open and close right away stops bouncing sooner.
 
 ## 0.1.5 (2026-12-29)
 

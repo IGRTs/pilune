@@ -1,8 +1,11 @@
 Türkçe
 Ctrl/Shift to select and drag multiple files. Press Space to preview.	Birden çok dosyayı seçip birlikte sürüklemek için Ctrl/Shift kullanın. Önizlemek için boşluk tuşuna basın.
+Lock widgets in place	Araçları yerinde kilitle
+New message	Yeni mesaj
 Preview (F3)	Önizle (F3)
 Preview unavailable	Önizleme yok
 Switch Windows keyboard (Win + Space)	Windows klavyesini değiştir (Win + Space)
+Widgets on the bar can no longer be dragged by accident	Çubuktaki araçlar artık yanlışlıkla sürüklenemez
 \n… ({} more lines)	\n… ({} satır daha)
  AM	 ÖÖ
  PM	 ÖS
@@ -860,7 +863,7 @@ Downloads on pill	Pill'de indirmeler
 Draft question	Taslak soru
 Drag icons here to hide	Gizlemek için simgeleri buraya sürükle
 Drag to a page number to move a tile, or outside to remove it.	Taşımak için bir sayfa numarasına, kaldırmak için dışarı sürükle.
-Drag to move, drag out to remove. You can also drag on the bar.	Taşımak için sürükle, kaldırmak için dışarı çek. Çubukta da sürükleyebilirsin.
+Drag to move, drag out to remove.	Taşımak için sürükle, kaldırmak için dışarı sürükle.
 Drag to select	Seçmek için sürükle
 Drag to the bar to keep visible	Görünür tutmak için çubuğa sürükle
 Dragon Boat Festival	Ejderha Teknesi Festivali

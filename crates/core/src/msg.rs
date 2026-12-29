@@ -42,6 +42,8 @@ pub enum Event {
     Fullscreen(MonitorId, bool),
     /// Danh sách đầy đủ, theo thứ tự mở. Đã gộp cửa sổ theo app.
     Apps(Vec<AppEntry>),
+    /// An app showed its own notification window. Carries the app id.
+    AppPopup(String),
     FrontIcons(Vec<Option<Pic>>),
     /// Sharper app icons by app id, for places larger than the normal icon.
     LargeIcons(HashMap<String, Pic>),

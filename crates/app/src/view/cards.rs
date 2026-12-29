@@ -1558,6 +1558,12 @@ pub fn menu(cx: &Cx, m: &Menu) -> Node<Action> {
                 kids.push(item(t!("Cài đặt plugin này", "Plugin settings"), Some("f-settings"), set(settings::Do::Plugin(Some(id)))));
             }
             kids.push(item(t!("Thêm tiện ích", "Add widget"), Some("f-add"), set(settings::Do::Widgets)));
+            let locked = cx.app.config.bar.locked;
+            kids.push(toggle(
+                t!("Khoá vị trí tiện ích", "Lock widgets in place"),
+                locked,
+                set(settings::Do::Put("bar".into(), "locked".into(), Value::Bool(!locked))),
+            ));
             (kids, None)
         }
         Menu::Pill => {

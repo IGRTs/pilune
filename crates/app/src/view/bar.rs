@@ -135,12 +135,15 @@ pub fn cluster(cx: &Cx, c: Cluster) -> Node<Action> {
     }
     match c {
         Cluster::Walls => n.on(Gesture::Right, Action::Open(Place::Menu(Menu::Cluster(c.id())))),
-        _ => movable(n, c.id()).on(Gesture::Right, Action::Open(Place::Menu(Menu::Cluster(c.id())))),
+        _ => movable(cx, n, c.id()).on(Gesture::Right, Action::Open(Place::Menu(Menu::Cluster(c.id())))),
     }
 }
 
-/// Cho kéo `n` như cụm `id` trên thanh.
-pub fn movable(n: Node<Action>, id: WidgetId) -> Node<Action> {
+/// Cho kéo `n` như cụm `id` trên thanh, trừ khi thanh đang khoá.
+pub fn movable(cx: &Cx, n: Node<Action>, id: WidgetId) -> Node<Action> {
+    if cx.app.config.bar.locked {
+        return n;
+    }
     n.sort(settings::code(id), Some(|id, step| Action::Settings(settings::Do::Sort { id, step, bar: true })))
 }
 

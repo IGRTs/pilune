@@ -137,7 +137,7 @@ impl Tab {
             about: || crate::t!("Đặt thanh ở trên hay dưới, chỉnh cỡ, tự ẩn và thao tác chuột", "Place the bar top or bottom, adjust size, auto-hide and mouse actions"),
             parent: None, related: &[181, 177, 58],
             @fields
-            bar { auto_hide, background_opacity, desktop_corner, double_click, fullscreen, gap, height, middle_click, position, reveal_delay, shadow, slide, wheel }
+            bar { auto_hide, background_opacity, desktop_corner, double_click, fullscreen, gap, height, locked, middle_click, position, reveal_delay, shadow, slide, wheel }
         },
         Apps {
             category: Category::Bar, area: Area::Bar, icon: "k-apps-list",

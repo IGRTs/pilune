@@ -61,6 +61,8 @@ pub struct BarConfig {
     /// Màn hình phụ cũng có thanh.
     pub other_screens: bool,
     pub desktop_corner: bool,
+    /// Widgets on the bar stay where they are. Settings can still move them.
+    pub locked: bool,
     pub gap: u8,
     pub shadow: u8,
     pub hidden_screens: Vec<String>,
@@ -176,6 +178,7 @@ impl Default for BarConfig {
             position: Edge::Top,
             other_screens: true,
             desktop_corner: true,
+            locked: false,
             gap: 10,
             shadow: 18,
             hidden_screens: vec![],
@@ -1406,6 +1409,8 @@ position = \"top\"
 other_screens = true
 # Click the end of the bar to show the desktop, and again to bring the windows back.
 desktop_corner = true
+# Keep widgets in place, so a stray drag cannot move them.
+locked = false
 # Gap around the floating bar in px, and shadow strength in percent.
 gap = 10
 shadow = 18

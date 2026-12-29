@@ -2892,6 +2892,9 @@ impl Shell {
         let at = now() + LAND_MS;
         let new: Vec<Hop> =
             self.app.apps.iter().filter(landed).map(|a| Hop { app: a.id.clone(), at, jumps: None, windows: 0 }).collect();
+        // A window may open and close again between two hops. The app got the click, so stop here.
+        let apps = &self.app.apps;
+        self.hops.retain(|h| h.jumps.is_none() || apps.iter().find(|a| a.id == h.app).is_none_or(|a| a.windows.len() <= h.windows));
         if !new.is_empty() {
             // Bấm dồn dập thì mỗi icon chỉ chờ một lần phồng.
             self.hops.retain(|h| h.jumps.is_some() || new.iter().all(|n| n.app != h.app));
@@ -2904,7 +2907,7 @@ impl Shell {
     fn jump_until_open(&mut self, id: &str) {
         let windows = self.app.apps.iter().find(|a| a.id == id).map_or(0, |a| a.windows.len());
         self.hops.retain(|h| h.app != id);
-        let jumps = Some(if windows == 0 { 10 } else { 3 });
+        let jumps = Some(if windows == 0 { 5 } else { 3 });
         self.hops.push(Hop { app: id.into(), at: now(), jumps, windows });
         self.hop_tick();
     }

@@ -168,6 +168,8 @@ struct Inner {
     open_order: Vec<String>,
     tracked_windows: HashSet<WindowId>,
     attention: HashSet<WindowId>,
+    /// Notification windows an app draws itself, until they hide or are activated.
+    popups: HashSet<WindowId>,
     last_used: HashMap<WindowId, u64>,
     use_seq: u64,
     steam_parents: HashMap<u32, Option<String>>,
@@ -254,6 +256,7 @@ impl Apps {
             open_order: Vec::new(),
             tracked_windows: HashSet::new(),
             attention: HashSet::new(),
+            popups: HashSet::new(),
             last_used: HashMap::new(),
             use_seq: 0,
             steam_parents: HashMap::new(),
@@ -702,7 +705,9 @@ impl Inner {
             self.attention.remove(&fg_wid);
         }
 
-        let hwnds = app_window_states(&all_own);
+        self.popups.remove(&fg_wid);
+        let mut hwnds = app_window_states(&all_own);
+        hwnds.retain(|(h, _)| !self.popups.contains(&(h.0 as isize)));
         let live_set: HashSet<WindowId> = hwnds.iter().map(|(h, _)| h.0 as isize).collect();
         self.attention.retain(|wid| live_set.contains(wid));
         self.last_used.retain(|wid, _| live_set.contains(wid));
@@ -932,6 +937,7 @@ impl Inner {
                 self.sync_fg_location_hook(hwnd, weak);
                 self.mark_used(wid);
                 self.attention.remove(&wid);
+                self.popups.remove(&wid);
                 self.schedule_refresh(RefreshKind::Fast);
             }
             EVENT_OBJECT_DESTROY => {
@@ -939,6 +945,7 @@ impl Inner {
                     || wid == self.fg_hwnd
                     || self.any_fullscreen();
                 self.attention.remove(&wid);
+                self.popups.remove(&wid);
                 self.last_used.remove(&wid);
                 self.hwnd_cache.remove(&wid);
                 if was_tracked {
@@ -946,6 +953,7 @@ impl Inner {
                 }
             }
             EVENT_OBJECT_HIDE => {
+                self.popups.remove(&wid);
                 if self.tracked_windows.contains(&wid)
                     || wid == self.fg_hwnd
                     || self.any_fullscreen()
@@ -977,7 +985,15 @@ impl Inner {
                         true
                     }
                 };
-                if relevant {
+                if relevant && notification_popup(hwnd) {
+                    if self.popups.insert(wid) {
+                        self.hwnd_cache.remove(&wid);
+                        if let Some((_, ident)) = self.identify_window(hwnd) {
+                            let id = self.alias.get(&ident.id).cloned().unwrap_or(ident.id);
+                            (self.emit)(Event::AppPopup(id));
+                        }
+                    }
+                } else if relevant {
                     self.hwnd_cache.remove(&wid);
                     self.schedule_refresh(RefreshKind::Fast);
                 }
@@ -2132,6 +2148,26 @@ fn current_desktop(h: HWND) -> bool {
             CoCreateInstance(&VirtualDesktopManager, None, CLSCTX_INPROC_SERVER);
         manager.and_then(|m| m.IsWindowOnCurrentVirtualDesktop(h)).is_ok_and(|v| v.as_bool())
     }
+}
+
+/// A frameless always-on-top window shown without focus, such as the message popup of Zalo. Electron keeps
+/// it off the Windows taskbar with `ITaskbarList::DeleteTab`, which leaves nothing to read on the window.
+fn notification_popup(h: HWND) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GWL_STYLE, WS_CAPTION, WS_THICKFRAME};
+    let mut r = RECT::default();
+    // SAFETY: Only reads attributes of a window from a WinEvent.
+    let (style, ex) = unsafe {
+        if h == GetForegroundWindow() || !IsWindowVisible(h).as_bool() || GetWindowRect(h, &mut r).is_err() {
+            return false;
+        }
+        (GetWindowLongW(h, GWL_STYLE) as u32, GetWindowLongW(h, GWL_EXSTYLE) as u32)
+    };
+    ex & (WS_EX_TOPMOST.0 | WS_EX_APPWINDOW.0) == WS_EX_TOPMOST.0
+        && style & WS_CAPTION.0 != WS_CAPTION.0
+        && style & WS_THICKFRAME.0 == 0
+        && !monitor_bounds(h).is_some_and(|m| rect_covers(Rect {
+            x: r.left, y: r.top, w: r.right - r.left, h: r.bottom - r.top,
+        }, m))
 }
 
 fn monitor_bounds(h: HWND) -> Option<Rect> {
@@ -3873,6 +3909,22 @@ mod tests {
         while !renamed(&apps.inner.borrow().last_apps) {
             assert!(Instant::now() < until, "tiêu đề mới phải tới qua SHELLHOOK");
             pump_for(Duration::from_millis(10));
+        }
+
+        // The popup Zalo draws: frameless, on top, shown without focus. It is news, not a second window.
+        {
+            let ids = |st: &Inner| -> Vec<WindowId> { st.last_apps.iter().flatten().flat_map(|a| &a.windows).map(|w| w.id).collect() };
+            let popup = TestWindow::create(WS_EX_TOPMOST, WS_POPUP, "popup", Rect { x: -32000, y: -32000, w: 352, h: 82 }, None);
+            let wid = popup.0.0 as isize;
+            let weak = Rc::downgrade(&apps.inner);
+            pump_for(Duration::from_millis(80));
+            let mut st = apps.inner.borrow_mut();
+            assert!(st.popups.contains(&wid), "popup must be noticed through its WinEvent");
+            st.scan_and_emit();
+            assert!(!ids(&st).contains(&wid));
+            st.on_win_event(EVENT_SYSTEM_FOREGROUND, popup.0, &weak);
+            st.scan_and_emit();
+            assert!(ids(&st).contains(&wid), "a window the user went to is a window");
         }
 
         // Kiểm tra cờ đòi chú ý HSHELL_FLASH bật lên rồi tắt khi cửa sổ đó được đưa lên trước.

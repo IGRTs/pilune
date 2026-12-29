@@ -900,13 +900,15 @@ const GAP: f32 = 10.0;
 fn model(cx: &Cx, s: &Settings) -> N {
     const PILL: f32 = 58.0;
     const STATUS: f32 = 74.0;
+    const DROP: f32 = 92.0;
     let (left, right) = cx.app.bar_order();
     let walls = left.contains(&"wallpaper");
     let left: Vec<WidgetId> = left.into_iter().filter(|id| *id != "wallpaper").collect();
     // Đang kéo ra ngoài thì vẫn tính chỗ của nó, để các ô khác không phình ra.
     let out = usize::from(cx.app.sorting.as_ref().is_some_and(|x| x.away));
     let count = (left.len() + right.len() + out + usize::from(walls)).max(1) as f32;
-    let cell = ((W - 20.0 - PILL - STATUS) / count).clamp(30.0, 84.0);
+    let empty = if left.is_empty() || right.is_empty() { DROP } else { 0.0 };
+    let cell = ((W - 20.0 - PILL - STATUS - empty) / count).clamp(30.0, 84.0);
     let missing = missing(cx, &left, &right);
 
     let chip = |id: WidgetId| {
@@ -975,11 +977,11 @@ fn model(cx: &Cx, s: &Settings) -> N {
     let mut kids: Vec<N> = vec![];
     kids.extend(walls.then(|| chip("wallpaper")));
     kids.push(blank(Len::Fill(1.0), 1.0));
-    if left.is_empty() {
-        kids.push(row([text(t!("Kéo vào đây", "Drop here"), 12.0, 500).color(MUTED)]).size(92.0, 54.0).center().sort(LEFT_END, None));
-    }
+    let drop = |slot| row([text(t!("Kéo vào đây", "Drop here"), 12.0, 500).color(MUTED)]).size(DROP, 54.0).center().sort(slot, None);
+    kids.extend(left.is_empty().then(|| drop(LEFT_END)));
     kids.extend(left.iter().map(|&id| drag(id)));
     kids.push(row([pill]).size(PILL, 54.0).center());
+    kids.extend(right.is_empty().then(|| drop(RIGHT_END)));
     kids.extend(right.iter().map(|&id| drag(id)));
     kids.push(blank(Len::Fill(1.0), 1.0));
     kids.push(corner_slot);
@@ -1021,8 +1023,8 @@ fn about_picked(cx: &Cx, s: &Settings, missing: &[(WidgetId, &'static str)]) -> 
         return base(vec![if full.is_empty() {
             ellipsis(
                 t!(
-                    "Kéo để đổi chỗ, kéo ra ngoài để bỏ. Kéo ngay trên thanh thật cũng được.",
-                    "Drag to move, drag out to remove. You can also drag on the bar."
+                    "Kéo để đổi chỗ, kéo ra ngoài để bỏ.",
+                    "Drag to move, drag out to remove."
                 ),
                 13.0,
                 500,
@@ -2319,6 +2321,14 @@ fn bar_style(cx: &Cx, s: &Settings) -> Vec<N> {
                 bar.desktop_corner,
                 "bar",
                 "desktop_corner",
+            ));
+            mouse_rows.push(toggle(
+                cx,
+                t!("Khoá vị trí tiện ích", "Lock widgets in place"),
+                t!("Không kéo nhầm tiện ích trên thanh được nữa", "Widgets on the bar can no longer be dragged by accident"),
+                bar.locked,
+                "bar",
+                "locked",
             ));
             group(t!("Chuột trên thanh", "Bar mouse actions"), mouse_rows)
         },
