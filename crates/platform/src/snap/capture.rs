@@ -174,6 +174,25 @@ fn scrgb_to_srgb(white: f32) -> Vec<u8> {
     table
 }
 
+fn row_layout(w: usize, h: usize, pitch: usize, bpp: usize) -> Option<(usize, usize)> {
+    let src = w.checked_mul(bpp)?;
+    let len = w.checked_mul(h)?.checked_mul(4)?;
+    (src <= pitch && pitch.checked_mul(h)? <= isize::MAX as usize).then_some((src, len))
+}
+
+fn convert_row(src: &[u8], dst: &mut [u8], table: Option<&[u8]>) {
+    if let Some(table) = table {
+        let channel = |lo, hi| table[u16::from_le_bytes([lo, hi]) as usize];
+        for (rgba, bgra) in src.as_chunks::<8>().0.iter().zip(dst.as_chunks_mut::<4>().0) {
+            let &[r0, r1, g0, g1, b0, b1, _, _] = rgba;
+            *bgra = [channel(b0, b1), channel(g0, g1), channel(r0, r1), 255];
+        }
+    } else {
+        dst.copy_from_slice(src);
+        for p in dst.as_chunks_mut::<4>().0 { p[3] = 255; }
+    }
+}
+
 fn read_texture_bgra(
     device: &ID3D11Device,
     ctx: &ID3D11DeviceContext,
@@ -215,29 +234,20 @@ fn read_texture_bgra(
         let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
         ctx.Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
         let pitch = mapped.RowPitch as usize;
-        let row_bytes = (w as usize) * 4;
-        let mut px = vec![0u8; row_bytes * (h as usize)];
         let src_base = mapped.pData.cast::<u8>();
-        let src_bytes = w as usize * pixel_bytes;
-        if src_base.is_null() || pitch < src_bytes {
+        let layout = row_layout(w as usize, h as usize, pitch, pixel_bytes);
+        let mut px = Vec::new();
+        let Some((src_bytes, len)) = layout.filter(|&(_, len)| {
+            !src_base.is_null() && px.try_reserve_exact(len).is_ok()
+        }) else {
             ctx.Unmap(&staging, 0);
             return Err(Error::from(E_FAIL));
-        }
-        for (y, dst) in px.chunks_exact_mut(row_bytes).enumerate() {
+        };
+        px.resize(len, 0);
+        for (y, dst) in px.chunks_exact_mut(w as usize * 4).enumerate() {
+            // Read only initialized pixel bytes, skipping any padding between rows.
             let src = std::slice::from_raw_parts(src_base.add(y * pitch), src_bytes);
-            if let Some(table) = &table {
-                let channel = |lo, hi| table[u16::from_le_bytes([lo, hi]) as usize];
-                for (rgba, bgra) in src.as_chunks::<8>().0.iter().zip(dst.as_chunks_mut::<4>().0) {
-                    let &[r0, r1, g0, g1, b0, b1, _, _] = rgba;
-                    *bgra = [channel(b0, b1), channel(g0, g1), channel(r0, r1), 255];
-                }
-            } else {
-                dst.copy_from_slice(src);
-                // Ảnh màn hình luôn đục hoàn toàn.
-                for p in dst.as_chunks_mut::<4>().0 {
-                    p[3] = 255;
-                }
-            }
+            convert_row(src, dst, table.as_deref());
         }
         ctx.Unmap(&staging, 0);
         Ok(Bitmap { w, h, px })
@@ -245,6 +255,13 @@ fn read_texture_bgra(
 }
 
 fn capture_item_wgc(item: &GraphicsCaptureItem, hdr_white: Option<f32>) -> Result<Bitmap> {
+    if hdr_white.is_some() && let Ok(bitmap) = capture_format(item, hdr_white) {
+        return Ok(bitmap);
+    }
+    capture_format(item, None)
+}
+
+fn capture_format(item: &GraphicsCaptureItem, hdr_white: Option<f32>) -> Result<Bitmap> {
     let size = item.Size()?;
     if size.Width <= 0 || size.Height <= 0 {
         return Err(Error::from(E_FAIL));
@@ -354,6 +371,12 @@ fn capture_monitor_dxgi(screen: &Screen) -> Result<Bitmap> {
     let (adapter, output) = dxgi_output(screen)?;
     // SAFETY: The device uses the output's adapter and each acquired frame is released below.
     unsafe {
+        // Duplication returns an unrotated surface. Let the GDI fallback
+        // capture desktop coordinates when WGC failed on a rotated output.
+        use windows::Win32::Graphics::Dxgi::Common::DXGI_MODE_ROTATION_IDENTITY;
+        if output.GetDesc()?.Rotation != DXGI_MODE_ROTATION_IDENTITY {
+            return Err(Error::from(E_FAIL));
+        }
         let mut dev = None;
         let mut ctx = None;
         D3D11CreateDevice(
@@ -571,6 +594,40 @@ mod tests {
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::WindowsAndMessaging::*;
     use windows::core::w;
+
+    #[test]
+    fn hdr_rows_and_stride() {
+        let lut = scrgb_to_srgb(2.);
+        assert_eq!(lut[0x7c00], 255);
+        assert_eq!((lut[0xfc00], lut[0x7e01], lut[0xbc00]), (0, 0, 0));
+        assert!(lut[..=0x7c00].windows(2).all(|w| w[0] <= w[1]));
+        assert_eq!(lut[0x3c00], 188);
+        let mut out = [0; 4];
+        convert_row(&[0, 0x3c, 0, 0xbc, 0, 0x7c, 0, 0], &mut out, Some(&lut));
+        assert_eq!(out, [255, 0, 188, 255]);
+        convert_row(&[33, 127, 249, 1], &mut out, None);
+        assert_eq!(out, [33, 127, 249, 255]);
+        assert_eq!(row_layout(3, 2, 32, 8), Some((24, 24)));
+        assert_eq!(row_layout(3, 2, 23, 8), None);
+        assert_eq!(row_layout(3, usize::MAX, 32, 8), None);
+        assert_eq!(row_layout(usize::MAX, 3, 32, 8), None);
+    }
+
+    #[test]
+    #[ignore = "Measure synthetic 4K conversion without accessing a display"]
+    fn hdr_conversion_cost() {
+        let src = (0..3840 * 2160 * 8).map(|i| i as u8).collect::<Vec<_>>();
+        let mut dst = vec![0; 3840 * 2160 * 4];
+        for _ in 0..4 {
+            let start = std::time::Instant::now();
+            let lut = scrgb_to_srgb(2.5);
+            for (row, out) in src.chunks_exact(3840 * 8).zip(dst.chunks_exact_mut(3840 * 4)) {
+                convert_row(row, out, Some(&lut));
+            }
+            std::hint::black_box(&dst);
+            eprintln!("4K HDR {:?}", start.elapsed());
+        }
+    }
 
     const TEST_RGB: u32 = 0x00C4_7A28; // COLORREF 0x00BBGGRR => R=0x28, G=0x7A, B=0xC4
 
