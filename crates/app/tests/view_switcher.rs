@@ -175,6 +175,24 @@ fn scene(ink: &Ink, count: usize, w: i32, h: i32, scale: f32) -> App {
 }
 
 #[test]
+fn close_button_stays_above_live_preview() {
+    let ink = Ink::new().unwrap();
+    for titles in [true, false] {
+        let mut app = scene(&ink, 2, 1920, 1080, 1.);
+        app.config.start.alt_tab_style = Previews;
+        app.config.start.alt_tab_titles = titles;
+        let s = app.switch.as_mut().unwrap();
+        let id = s.windows[0];
+        s.hover = Some(id);
+        let (node, laid) = view(&ink, &app, 1200.);
+        let nodes = all(&node, &laid);
+        let close = nodes.iter().find(|(n, _)| n.on.iter().any(|(_, a)| *a == Action::WindowClose(id))).unwrap().1;
+        let top = nodes.iter().find(|(n, _)| matches!(n.kind, Kind::Window(_))).unwrap().1.y;
+        assert!(close.y + close.h < top);
+    }
+}
+
+#[test]
 fn readable_previews() {
     let ink = Ink::new().unwrap();
     for (count, min) in [(2, 280.0), (5, 280.0), (9, 280.0), (16, 240.0), (40, 195.0)] {

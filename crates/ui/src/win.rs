@@ -9892,6 +9892,7 @@ mod tests {
             let spread = i as f32 * 0.25;
             let w = 200. + spread;
             let mut frame = at_origin(row([]).size(w, 54.).follow(|_| ()), w, 54.);
+            frame.content.pointer_x = Some(i);
             frame.rect.x = 100. - spread;
             win.set(vec![frame]);
             let state = win.inner.state.borrow();
@@ -9899,6 +9900,14 @@ mod tests {
             assert_eq!(live.pos_track.target.x, ((100. - spread) * 1.5).round());
             assert_eq!(live.size_track.target.x, (w * 1.5).round());
         }
+        win.set(vec![at_origin(row([]).size(200., 54.).follow(|_| ()), 200., 54.)]);
+        let idle = Instant::now() + Duration::from_secs(10);
+        let state = win.inner.state.borrow();
+        assert!(state.exiting_frames.is_empty());
+        assert!(state.frames.iter().all(|f| f.is_settled(idle) && f.next_deadline(idle).is_none()));
+        win.inner.arm_settle_timer(&state, idle);
+        // SAFETY: The private test window owns this timer. It should already be gone.
+        assert!(unsafe { KillTimer(Some(win.hwnd()), TIMER_SETTLE) }.is_err());
     }
 
     /// Icon trên Dock: chuột đi tới đâu cũng báo, rời ra báo một lần, và phóng to không vẽ lại gì.

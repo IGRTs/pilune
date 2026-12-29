@@ -1193,3 +1193,37 @@ fn side_bar_aligned_apps_track_the_pointer_through_thin_borders() {
         assert!(apps.content.follow.is_some());
     }
 }
+
+#[test]
+#[ignore = "Measure frame cycles on a private desktop"]
+fn sweep_cycles() {
+    use windows::Win32::System::{Threading::GetCurrentThread, WindowsProgramming::QueryThreadCycleTime};
+    let cycles = || {
+        let mut count = 0;
+        // SAFETY: Only the current thread's counter is read.
+        unsafe { QueryThreadCycleTime(GetCurrentThread(), &mut count).unwrap() };
+        count
+    };
+    let ui = pilune_ui::Ui::new().unwrap();
+    for dock in [true, false] {
+        let win = pilune_ui::Win::new(&ui, false, |_| {}).unwrap();
+        win.origin(0, 0, 1.5);
+        let mut app = sample::switch(&|name| sample_pic(ui.ink(), name));
+        let r = frames::bar(&Cx::new(&app, 0, ui.ink()), W).1.into_iter().find(|p| p.0 == Cluster::Apps).unwrap().1;
+        for run in 0..4 {
+            let start = cycles();
+            for i in 0..120 {
+                if dock {
+                    let t = (i % 40 - 20_i32).abs() as f32 / 20.;
+                    app.dock = Some(pilune_core::dock::Dock { monitor: 0, x: Some((r.x + r.w * t) as i32) });
+                    win.set(frames::bar(&Cx::new(&app, 0, ui.ink()), W).0);
+                } else {
+                    let s = app.switch.as_mut().unwrap();
+                    s.picked = i as usize % s.windows.len();
+                    win.set(vec![frames::switch(&Cx::new(&app, 0, ui.ink()), W)]);
+                }
+            }
+            if run > 0 { eprintln!("dock={dock} cycles/frame={}", (cycles() - start) / 120); }
+        }
+    }
+}
