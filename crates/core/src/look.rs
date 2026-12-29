@@ -53,13 +53,11 @@ pub enum Material {
     FrostedGlass,
     /// Đúng màu của chủ đề, không lấy gì từ hình nền, nhẹ nhất.
     Solid,
-    /// Chừa chỗ cho Việc 27 (Kính lỏng, chỉ dùng GPU). Nhận được từ cấu hình nhưng chưa hiện trong danh sách.
     LiquidGlass,
 }
 
 impl Material {
-    /// Bốn lựa chọn hiện trong Cài đặt → Giao diện (chưa hiện `KinhLong`).
-    pub const VISIBLE: [Self; 4] = [Self::Wallpaper, Self::WallpaperVivid, Self::FrostedGlass, Self::Solid];
+    pub const VISIBLE: [Self; 5] = [Self::Wallpaper, Self::WallpaperVivid, Self::FrostedGlass, Self::LiquidGlass, Self::Solid];
 
     pub const fn key(self) -> &'static str {
         match self {
@@ -107,6 +105,7 @@ impl Material {
             1 => Some(Self::WallpaperVivid),
             2 => Some(Self::FrostedGlass),
             3 => Some(Self::Solid),
+            4 => Some(Self::LiquidGlass),
             _ => None,
         }
     }
@@ -472,7 +471,7 @@ impl Look {
             top: self.top,
             deep: self.deep,
             accent: self.accent_override.or(self.accent),
-            material: if self.material == Material::LiquidGlass { Material::FrostedGlass } else { self.material },
+            material: self.material,
             glass: self.glass,
             corners: self.corners,
             thin_border: self.thin_border,
@@ -781,10 +780,7 @@ pub fn encode_share(s: &ShareLook) -> String {
     }
     flags |= (s.corners.to_u8() & 0x03) << 4;
 
-    let mat = match s.material {
-        Material::LiquidGlass => Material::FrostedGlass.to_u8(),
-        m => m.to_u8(),
-    };
+    let mat = s.material.to_u8();
     let rgb = |c: Option<Color>| c.map_or([0, 0, 0], |c| [c.r, c.g, c.b]);
     let [tr, tg, tb] = rgb(s.top);
     let [dr, dg, db] = rgb(s.deep);
@@ -1050,6 +1046,12 @@ mod tests {
             let ac = clamp_accent(c, clamped, Color::rgb(0x0a0a0a));
             assert!(contrast_ratio(ac, clamped) >= 3.0, "màu nhấn #{i} ({ac:?}) trên ({clamped:?}) < 3:1");
         }
+    }
+
+    #[test]
+    fn liquid_glass_keeps_its_material_in_share_codes() {
+        let look = Look { material: Material::LiquidGlass, ..Look::default() };
+        assert_eq!(decode_share(&encode_share(&look.to_share())).unwrap().material, Material::LiquidGlass);
     }
 
     #[test]

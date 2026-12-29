@@ -207,7 +207,7 @@ fn transparent_bar_uses_the_wallpaper_even_with_fixed_brightness() {
             for f in bars {
                 let laid = layout(&ink, &f.content, f.rect.w, f.rect.h);
                 walk(&f.content, &laid, &mut |n, _| {
-                    if matches!(n.kind, Kind::Text(..)) && n.outline && n.color.unwrap_or(WHITE) == expected {
+                    if matches!(n.kind, Kind::Text(..) | Kind::Icon(..)) && n.outline && n.color.or(f.content.color).unwrap_or(WHITE) == expected {
                         count += 1;
                     }
                 });
@@ -283,6 +283,52 @@ fn brightness_follows_windows_only_when_requested() {
                 app.on(125, Msg::Do(0, Action::Settings(Do::SetMaterial(Material::Wallpaper))));
             }
         }
+    }
+}
+
+/// Captures only the test-owned offscreen HWND. Never sample the monitor.
+#[test]
+#[ignore]
+fn glass_compositor_probe() {
+    use pilune_ui::{Ui, Win};
+    use windows::Win32::{Foundation::FILETIME, System::Threading::{GetCurrentProcess, GetProcessTimes}};
+    fn cpu() -> u64 {
+        let (mut a, mut b, mut k, mut u) = Default::default();
+        // SAFETY: The four writable FILETIMEs outlive the query.
+        unsafe { GetProcessTimes(GetCurrentProcess(), &mut a, &mut b, &mut k, &mut u).unwrap(); }
+        let ticks = |t: FILETIME| (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime);
+        ticks(k) + ticks(u)
+    }
+    let ui = Ui::new().unwrap();
+    ui.reduced_motion(true);
+    let mut app = make_rich_sample(ui.ink());
+    let win = Win::<Action>::new(&ui, false, |_| {}).unwrap();
+    win.origin(-26000, -26000, 1.);
+    for mat in [Material::FrostedGlass, Material::LiquidGlass] {
+        ui.set_liquid(mat == Material::LiquidGlass);
+        app.on(100, Msg::Do(0, Action::Settings(Do::SetMaterial(mat))));
+        app.open = Some(Open { monitor: 0, place: Place::Start, held: true });
+        let frames = frames::pill(&Cx::new(&app, 0, ui.ink()), 1920.);
+        win.set(frames);
+        assert!(!ui.glass_failed());
+        let mut rect = windows::Win32::Foundation::RECT::default();
+        // SAFETY: Read the coordinates of our test window before showing it.
+        unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowRect(win.hwnd(), &mut rect).unwrap(); }
+        assert!(rect.right < -20000 && rect.bottom < -20000);
+        win.visible(true);
+        // SAFETY: Flush compositor updates before requesting a single frame.
+        unsafe { windows::Win32::Graphics::Dwm::DwmFlush().unwrap(); }
+        match pilune_platform::snap::capture_window_wgc(win.hwnd()) {
+            Ok(bmp) => save_out(&format!("compositor-{mat:?}"), &bmp),
+            Err(e) => eprintln!("offscreen capture unavailable: {e:?}"),
+        }
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        let start = cpu();
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        let elapsed = cpu() - start;
+        let (private, _) = pilune_platform::snap::process_memory_bytes();
+        eprintln!("{mat:?}: private={private} idle_cpu_100ns={elapsed}");
+        win.visible(false);
     }
 }
 

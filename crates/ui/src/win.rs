@@ -35,7 +35,7 @@ use windows::Win32::Foundation::{
 };
 use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_BORDER_MODE_HARD};
 use windows::Win32::Graphics::Direct2D::{
-    CLSID_D2D1GaussianBlur, D2D1_GAUSSIANBLUR_OPTIMIZATION_BALANCED,
+    CLSID_D2D1GaussianBlur, CLSID_D2D1Saturation, CLSID_D2D12DAffineTransform, D2D1_GAUSSIANBLUR_OPTIMIZATION_BALANCED,
     D2D1_GAUSSIANBLUR_PROP_BORDER_MODE, D2D1_GAUSSIANBLUR_PROP_OPTIMIZATION,
     D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION,
 };
@@ -372,15 +372,16 @@ const THEME_FADE_MS: u64 = 220;
 /// Hiệu ứng Gaussian Blur của Direct2D bọc trong `IGraphicsEffect` / `IGraphicsEffectD2D1Interop`
 /// để `Windows.UI.Composition` làm mờ trực tiếp `HostBackdropBrush`.
 #[implement(IGraphicsEffect, IGraphicsEffectSource, IGraphicsEffectD2D1Interop)]
-struct GaussianBlurEffect {
+struct GlassEffect {
     name: Mutex<HSTRING>,
     blur_amount: f32,
+    effect_id: GUID,
     source: AgileReference<IGraphicsEffectSource>,
 }
 
-impl IGraphicsEffectSource_Impl for GaussianBlurEffect_Impl {}
+impl IGraphicsEffectSource_Impl for GlassEffect_Impl {}
 
-impl IGraphicsEffect_Impl for GaussianBlurEffect_Impl {
+impl IGraphicsEffect_Impl for GlassEffect_Impl {
     fn Name(&self) -> windows::core::Result<HSTRING> {
         Ok(self.name.lock().unwrap_or_else(|e| e.into_inner()).clone())
     }
@@ -391,9 +392,9 @@ impl IGraphicsEffect_Impl for GaussianBlurEffect_Impl {
     }
 }
 
-impl IGraphicsEffectD2D1Interop_Impl for GaussianBlurEffect_Impl {
+impl IGraphicsEffectD2D1Interop_Impl for GlassEffect_Impl {
     fn GetEffectId(&self) -> windows::core::Result<GUID> {
-        Ok(CLSID_D2D1GaussianBlur)
+        Ok(self.effect_id)
     }
 
     fn GetNamedPropertyMapping(
@@ -422,10 +423,21 @@ impl IGraphicsEffectD2D1Interop_Impl for GaussianBlurEffect_Impl {
     }
 
     fn GetPropertyCount(&self) -> windows::core::Result<u32> {
-        Ok(3)
+        Ok(if self.effect_id == CLSID_D2D1Saturation { 1 } else if self.effect_id == CLSID_D2D12DAffineTransform { 4 } else { 3 })
     }
 
     fn GetProperty(&self, index: u32) -> windows::core::Result<IPropertyValue> {
+        if self.effect_id == CLSID_D2D1Saturation && index == 0 {
+            return PropertyValue::CreateSingle(1.15)?.cast();
+        }
+        if self.effect_id == CLSID_D2D12DAffineTransform {
+            return match index {
+                0 | 1 => PropertyValue::CreateUInt32(1)?.cast(),
+                2 => PropertyValue::CreateSingleArray(&[1., 0., 0., 1., 2.5, 1.75])?.cast(),
+                3 => PropertyValue::CreateSingle(0.)?.cast(),
+                _ => Err(E_INVALIDARG.into()),
+            };
+        }
         match index {
             0 => PropertyValue::CreateSingle(self.blur_amount)?.cast(),
             1 => PropertyValue::CreateUInt32(D2D1_GAUSSIANBLUR_OPTIMIZATION_BALANCED.0 as u32)?.cast(),
@@ -447,16 +459,42 @@ impl IGraphicsEffectD2D1Interop_Impl for GaussianBlurEffect_Impl {
     }
 }
 
+fn optical_brush(comp: &Compositor, backdrop: &CompositionBackdropBrush, sigma: f32, bend: bool) -> windows::core::Result<CompositionBrush> {
+    let parameter = CompositionEffectSourceParameter::Create(h!("source"))?;
+    let mut source: IGraphicsEffectSource = parameter.cast()?;
+    for (effect_id, name) in [(CLSID_D2D1Saturation, "Color"), (CLSID_D2D1GaussianBlur, "Blur"), (CLSID_D2D12DAffineTransform, "Rim")] {
+        if !bend && effect_id == CLSID_D2D12DAffineTransform { break; }
+        let effect: IGraphicsEffect = GlassEffect {
+            effect_id, name: Mutex::new(HSTRING::from(name)),
+            blur_amount: sigma, source: AgileReference::new(&source)?,
+        }.into();
+        source = effect.cast()?;
+    }
+    let effect: IGraphicsEffect = source.cast()?;
+    let brush = comp.CreateEffectFactory(&effect)?.CreateBrush()?;
+    brush.SetSourceParameter(h!("source"), backdrop)?;
+    brush.cast()
+}
+
 struct GlassBrush {
+    rim: Option<CompositionBrush>,
     backdrop: CompositionBackdropBrush,
     brush: CompositionBrush,
 }
 
 impl GlassBrush {
-    fn create(comp: &Compositor, blur_amount: f32) -> windows::core::Result<Self> {
+    fn create(comp: &Compositor, blur_amount: f32, liquid: bool) -> windows::core::Result<Self> {
+        if liquid {
+            let backdrop = comp.CreateHostBackdropBrush()?;
+            let sigma = (blur_amount * 0.24).max(1.);
+            let brush = optical_brush(comp, &backdrop, sigma, false)?;
+            let rim = optical_brush(comp, &backdrop, sigma.min(1.5), true).ok();
+            return Ok(Self { backdrop, brush, rim });
+        }
         let src_param = CompositionEffectSourceParameter::Create(h!("source"))?;
         let source: IGraphicsEffectSource = src_param.cast()?;
-        let effect: IGraphicsEffect = GaussianBlurEffect {
+        let effect: IGraphicsEffect = GlassEffect {
+            effect_id: CLSID_D2D1GaussianBlur,
             name: Mutex::new(HSTRING::from("PiluneGlassBlur")),
             blur_amount: blur_amount.clamp(1.0, 48.0),
             source: AgileReference::new(&source)?,
@@ -467,7 +505,7 @@ impl GlassBrush {
         let backdrop = comp.CreateHostBackdropBrush()?;
         effect_brush.SetSourceParameter(h!("source"), &backdrop)?;
         let brush: CompositionBrush = effect_brush.cast()?;
-        Ok(Self { backdrop, brush })
+        Ok(Self { backdrop, brush, rim: None })
     }
 
     fn close(self) {
@@ -485,6 +523,7 @@ pub struct Ui {
     ui_scale: Cell<f32>,
     glass: RefCell<Option<GlassBrush>>,
     light: Cell<bool>,
+    liquid: Cell<bool>,
     glass_blur: Cell<f32>,
     glass_gen: Cell<u32>,
     build: u32,
@@ -508,6 +547,13 @@ struct TrimState {
 }
 
 impl Ui {
+    pub fn set_liquid(&self, liquid: bool) -> bool {
+        if self.liquid.replace(liquid) == liquid { return false; }
+        self.glass_gen.set(self.glass_gen.get().wrapping_add(1));
+        self.release_glass();
+        true
+    }
+
     pub fn set_light(&self, light: bool) -> bool {
         self.light.replace(light) != light
     }
@@ -566,6 +612,7 @@ impl Ui {
             ui_scale: Cell::new(1.0),
             glass: RefCell::new(None),
             light: Cell::new(false),
+            liquid: Cell::new(false),
             glass_blur: Cell::new(GLASS_BLUR_AMOUNT),
             glass_gen: Cell::new(0),
             build,
@@ -648,7 +695,8 @@ impl Ui {
         if let Some(g) = slot.as_ref() {
             return Some(g.brush.clone());
         }
-        match GlassBrush::create(&self.compositor, self.glass_blur.get()) {
+        let make = |liquid| GlassBrush::create(&self.compositor, self.glass_blur.get(), liquid);
+        match if self.liquid.get() { make(true).or_else(|_| make(false)) } else { make(false) } {
             Ok(g) => {
                 let brush = g.brush.clone();
                 *slot = Some(g);
@@ -1012,6 +1060,37 @@ fn try_attach_glass_visual(
     Ok(Some(vis))
 }
 
+/// Share the animated clip so the inner half of each stroke tracks the rim,
+/// including the two square corners of a notch. No extra drawing surfaces.
+fn liquid_edge(ui: &Ui, parent: &SpriteVisual, geometry: &CompositionRoundedRectangleGeometry) -> windows::core::Result<()> {
+    let comp = ui.compositor();
+    let edge = comp.CreateShapeVisual()?;
+    edge.SetRelativeSizeAdjustment(Vector2 { x: 1., y: 1. })?;
+    let stroke = |width, brush: &CompositionBrush| -> windows::core::Result<()> {
+        let shape = comp.CreateSpriteShapeWithGeometry(geometry)?;
+        shape.SetStrokeThickness(width)?;
+        shape.SetStrokeBrush(brush)?;
+        edge.Shapes()?.Append(&shape)
+    };
+    if let Some(rim) = ui.glass.borrow().as_ref().and_then(|g| g.rim.as_ref()) {
+        let _ = stroke(6., rim);
+    }
+    let gradient = |colors: [Color; 3]| -> windows::core::Result<CompositionBrush> {
+        let brush = comp.CreateLinearGradientBrush()?;
+        brush.SetStartPoint(Vector2::zero())?;
+        brush.SetEndPoint(Vector2 { x: 1., y: 1. })?;
+        for (offset, c) in [0., 0.5, 1.].into_iter().zip(colors) {
+            brush.ColorStops()?.Append(&comp.CreateColorGradientStopWithOffsetAndColor(offset, to_ui_color(c))?)?;
+        }
+        brush.cast()
+    };
+    let shade = Color::rgb(0x101925);
+    stroke(9., &gradient([shade.alpha(0.02), shade.alpha(0.06), shade.alpha(0.12)])?)?;
+    stroke(5., &gradient([WHITE.alpha(0.18), WHITE.alpha(0.04), shade.alpha(0.10)])?)?;
+    stroke(2., &gradient([WHITE.alpha(0.79), WHITE.alpha(0.37), WHITE.alpha(0.14)])?)?;
+    parent.Children()?.InsertAtTop(&edge)
+}
+
 fn remove_glass_visual(shell: &ContainerVisual, vis: SpriteVisual) {
     let _ = vis.StopAnimation(h!("Size"));
     let _ = vis.SetBrush(None::<&CompositionBrush>);
@@ -1285,6 +1364,9 @@ impl<A: Clone + PartialEq> FrameVisual<A> {
         let bg_visual = comp.CreateSpriteVisual()?;
         bg_visual.SetSize(Vector2 { x: sw, y: sh })?;
         bg_visual.SetBrush(&bg_brush)?;
+        if ui.liquid.get() && glass_visual.is_some() {
+            let _ = liquid_edge(ui, &bg_visual, &clip_geom);
+        }
         if frame.background_opacity < 1. {
             bg_visual.SetOpacity(frame.background_opacity)?;
             if let Some(glass) = &glass_visual { glass.SetOpacity(frame.background_opacity)?; }
@@ -1459,6 +1541,7 @@ impl<A: Clone + PartialEq> FrameVisual<A> {
         let glass_blur_changed = matches!(next.fill, Fill::Glass(_)) && self.glass_gen != ui.glass_gen();
         if next.fill != old_fill || scale_changed || glass_blur_changed {
             let want_glass = matches!(next.fill, Fill::Glass(_));
+            let rebuild_edge = glass_blur_changed || want_glass != self.glass_visual.is_some();
             if want_glass && (self.glass_visual.is_none() || glass_blur_changed) {
                 if let Some(old_gv) = self.glass_visual.take() {
                     remove_glass_visual(&self.shell, old_gv);
@@ -1470,6 +1553,12 @@ impl<A: Clone + PartialEq> FrameVisual<A> {
                 && let Some(gv) = self.glass_visual.take()
             {
                 remove_glass_visual(&self.shell, gv);
+            }
+            if rebuild_edge {
+                self.bg_visual.Children()?.RemoveAll()?;
+                if ui.liquid.get() && self.glass_visual.is_some() {
+                    let _ = liquid_edge(ui, &self.bg_visual, &self.clip_geom);
+                }
             }
             if next.fill != old_fill || scale_changed {
                 let effective_fill = if want_glass && self.glass_visual.is_none() {
@@ -9857,6 +9946,46 @@ mod tests {
     }
 
     #[test]
+    fn liquid_glass_effects_attach_to_a_hidden_window() {
+        let ui = Ui::new().unwrap();
+        if ui.build < 22000 { return; }
+        ui.set_liquid(true);
+        let win = Win::<()>::new(&ui, false, |_| {}).unwrap();
+        win.origin(-26000, -26000, 1.);
+        let mut frame = Frame {
+            id: Key::of("liquid-probe"),
+            rect: RectF { x: 0., y: 0., w: 220., h: 48. },
+            radius: [24.; 4],
+            fill: Fill::Glass(Box::new(Fill::Color(BLACK.alpha(0.6)))),
+            shadow: Shadow::Small,
+            background_opacity: 1.,
+            opacity: 1.,
+            from: None,
+            into: None,
+            content: text("Sample", 14., 600),
+            enter: None,
+            leave: None,
+        };
+        for radius in [[24.; 4], [0.; 4], [0., 0., 16., 16.]] {
+            frame.radius = radius;
+            frame.rect.w += 100.;
+            win.set(vec![frame.clone()]);
+            assert!(!win.is_visible());
+            let st = win.inner.state.borrow();
+            assert!(st.frames[0].glass_visual.is_some());
+            assert_eq!(st.frames[0].bg_visual.Children().unwrap().Count().unwrap(), 1);
+        }
+        let slot = ui.glass.borrow();
+        let brush = slot.as_ref().unwrap();
+        eprintln!("Affine backdrop brush accepted: {}", brush.rim.is_some());
+        assert!(optical_brush(ui.compositor(), &brush.backdrop, 4., false).is_ok());
+        drop(slot);
+        ui.set_liquid(false);
+        win.set(vec![frame]);
+        assert_eq!(win.inner.state.borrow().frames[0].bg_visual.Children().unwrap().Count().unwrap(), 0);
+    }
+
+    #[test]
     fn windows_10_glass_frame_uses_solid_fill_without_host_backdrop() {
         let ui = Ui::new_for_build(19045).unwrap();
         assert_eq!(ui.glass_block(), Some(GlassBlock::Unsupported));
@@ -9903,10 +10032,11 @@ mod tests {
         };
         assert!(dwm_res.is_ok(), "DWMWA_USE_HOSTBACKDROPBRUSH phải trả S_OK: {dwm_res:?}");
 
-        // Kiểm tra thêm GaussianBlurEffect hoạt động cả với `CreateBackdropBrush` (trong cây visual).
+        // Kiểm tra thêm GlassEffect hoạt động cả với `CreateBackdropBrush` (trong cây visual).
         let src_param = CompositionEffectSourceParameter::Create(h!("source")).unwrap();
         let src_iface: IGraphicsEffectSource = src_param.cast().unwrap();
-        let effect: IGraphicsEffect = GaussianBlurEffect {
+        let effect: IGraphicsEffect = GlassEffect {
+            effect_id: CLSID_D2D1GaussianBlur,
             name: Mutex::new(HSTRING::from("PiluneGlassBlurTest")),
             blur_amount: GLASS_BLUR_AMOUNT,
             source: AgileReference::new(&src_iface).unwrap(),
@@ -9928,7 +10058,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "xác minh trực quan GaussianBlurEffect trên nền sáng/tối bằng CreateBackdropBrush"]
+    #[ignore = "xác minh trực quan GlassEffect trên nền sáng/tối bằng CreateBackdropBrush"]
     fn verify_gaussian_blur_interop_visual() {
         use windows::Win32::Graphics::Gdi::{
             BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC,
@@ -9973,11 +10103,12 @@ mod tests {
         };
         win.set(vec![bg_frame]);
 
-        // Gắn trực tiếp lớp kính dùng đúng `GaussianBlurEffect` + `CreateBackdropBrush` + bo góc lên trên.
+        // Gắn trực tiếp lớp kính dùng đúng `GlassEffect` + `CreateBackdropBrush` + bo góc lên trên.
         let comp = ui.compositor();
         let src_param = CompositionEffectSourceParameter::Create(h!("source")).unwrap();
         let src_iface: IGraphicsEffectSource = src_param.cast().unwrap();
-        let effect: IGraphicsEffect = GaussianBlurEffect {
+        let effect: IGraphicsEffect = GlassEffect {
+            effect_id: CLSID_D2D1GaussianBlur,
             name: Mutex::new(HSTRING::from("PiluneGlassBlur")),
             blur_amount: GLASS_BLUR_AMOUNT,
             source: AgileReference::new(&src_iface).unwrap(),
