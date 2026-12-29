@@ -92,6 +92,21 @@ impl Profile {
         let name = dir.file_name()?.to_str()?;
         (!name.starts_with('-') && !name.contains(char::is_control)).then_some(name)
     }
+    // Most browsers already use a distinct AppUserModelID for each profile.
+    // Without one, never collapse two profile folders into the same executable.
+    pub(super) fn fallback_id(&self) -> String {
+        let folder = self
+            .icon
+            .parent()
+            .unwrap_or(&self.icon)
+            .to_string_lossy()
+            .to_lowercase();
+        format!(
+            "Pilune.Browser.{:016x}",
+            pilune_core::settings::code(&folder)
+        )
+    }
+
     fn command(&self, home: &str) -> Option<std::process::Command> {
         let mut cmd = std::process::Command::new(&self.exe);
         cmd.arg(format!("--profile-directory={}", self.directory(home)?));
@@ -192,6 +207,7 @@ pub(super) struct Cache {
     states: HashMap<PathBuf, Cached<Arc<HashMap<String, Label>>>>,
     images: HashMap<PathBuf, Cached<Pic>>,
     badges: HashMap<PathBuf, (Pic, Pic)>,
+    plain: HashMap<String, Option<Pic>>,
     names: HashMap<String, String>,
     shown: Display,
 }
@@ -266,6 +282,21 @@ impl Cache {
         Some((format!("{browser} ({name})"), icon))
     }
 
+    // A closed profile pinned from the bar may have no AppsFolder entry.
+    // Keep that Start pin usable even if profile pictures have been turned off.
+    fn plain(&mut self, p: &Profile) -> Option<(String, Pic)> {
+        let icon = self
+            .plain
+            .entry(p.exe.clone())
+            .or_insert_with(|| icons::icon_of(&p.exe, LARGE_ICON_PX))
+            .clone()?;
+        let name = self
+            .names
+            .entry(p.exe.clone())
+            .or_insert_with(|| resolve_app_name(&p.exe, None));
+        Some((name.clone(), icon))
+    }
+
     pub(super) fn refresh(
         &mut self,
         mut live: Pins,
@@ -293,8 +324,12 @@ impl Cache {
         }
         live.extend(old.clone());
         if !enabled {
-            live.clear()
+            self.badges.clear();
+            self.images.clear();
+            self.states.clear();
         }
+        self.plain
+            .retain(|exe, _| live.values().any(|p| p.exe == *exe));
         self.badges
             .retain(|path, _| live.values().any(|p| p.icon == *path));
         self.images
@@ -307,7 +342,19 @@ impl Cache {
             .retain(|exe, _| live.values().any(|p| p.exe == *exe));
         let next: Display = live
             .iter()
-            .filter_map(|(id, p)| Some((id.clone(), self.display(&home, p)?)))
+            .filter_map(|(id, p)| {
+                let display = if enabled {
+                    self.display(&home, p)
+                } else {
+                    None
+                };
+                let value = match display {
+                    Some(value) => value,
+                    None if pinned.contains(id) => self.plain(p)?,
+                    None => return None,
+                };
+                Some((id.clone(), value))
+            })
             .collect();
         if self.shown != next {
             self.shown = next.clone();
@@ -348,7 +395,15 @@ mod tests {
         let cmd = r#""other.exe" "--profile-directory=Profile 1""#;
         let icon = r"C:\Users\Test\Browser\User Data\Profile 1\Browser Profile.ico,0";
         let p = parse(icon, cmd).unwrap();
-        let launch = p.command(home).unwrap();
+        let second = parse(
+            &icon.replace("Profile 1", "Default"),
+            "browser --profile-directory=Default",
+        )
+        .unwrap();
+        assert_ne!(p.fallback_id(), second.fallback_id());
+        let saved: Profile = serde_json::from_slice(&serde_json::to_vec(&p).unwrap()).unwrap();
+        assert_eq!(saved.fallback_id(), p.fallback_id());
+        let launch = saved.command(home).unwrap();
         assert_eq!(launch.get_program(), EXE);
         assert_eq!(
             launch.get_args().collect::<Vec<_>>(),

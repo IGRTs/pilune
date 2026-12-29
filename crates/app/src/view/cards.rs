@@ -1076,7 +1076,7 @@ fn windows(cx: &Cx, id: &str) -> Node<Action> {
                 let id = pilune_core::settings::code(&item.slot_key());
                 let line = match item {
                     BarItem::App(app) => more_app(app),
-                    BarItem::Window(app, w) => row([ellipsis(&app.name, 14., 600), ellipsis(&w.title, 13., 500).grow()])
+                    BarItem::Window(app, w) => row([cx.app_pic(app, 20.).unwrap_or_else(|| blank(Len::Px(20.), 20.)), ellipsis(&app.name, 14., 600), ellipsis(&w.title, 13., 500).grow()])
                         .gap(8.).h(Len::Px(40.)).button(&w.title, Action::WindowClick(w.id))
                         .on(Gesture::Middle, Action::WindowClose(w.id)),
                     BarItem::Group { index, name, apps } => more_group(index, name, &apps),
@@ -1440,6 +1440,11 @@ pub fn menu(cx: &Cx, m: &Menu) -> Node<Action> {
             } else {
                 item(t!("Ghim vào thanh", "Pin to bar"), Some("f-pin"), Action::AppPin(id.clone(), true))
             });
+            if cx.app.browser_profiles.contains_key(id) {
+                let pinned = cx.app.start.pinned.contains(id);
+                let label = if pinned { t!("Bỏ ghim khỏi Start", "Unpin from Start") } else { t!("Ghim vào Start", "Pin to Start") };
+                kids.push(item(label, Some(if pinned { "f-pin-off" } else { "f-pin" }), Action::StartPin(id.clone(), !pinned)));
+            }
             kids.push(item(t!("Ẩn khỏi thanh", "Hide from bar"), Some("f-eye"), Action::AppHide(id.clone(), true)));
             kids.push(item(t!("Đổi icon", "Change icon"), Some("f-image"), Action::AppPickIcon(id.clone())));
             if has_custom {

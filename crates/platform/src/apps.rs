@@ -926,14 +926,15 @@ impl Inner {
             .or_insert_with(|| query_process_identity(effective_pid))
             .clone();
 
+        let profile = exe.as_deref().and_then(|path| profiles::Profile::window(hwnd, path));
         let id = win_aumid
             .or(child_aumid)
+            .or_else(|| profile.as_ref().map(profiles::Profile::fallback_id))
             .or(proc_aumid)
             .or_else(|| exe.clone())?;
         if exe.as_deref().is_some_and(is_ignored_launcher) || is_ignored_launcher(&id) {
             return None;
         }
-        let profile = exe.as_deref().and_then(|path| profiles::Profile::window(hwnd, path));
         self.profiles_dirty |= profile.is_some();
         let ident = WindowIdentity { id, exe, profile };
         self.hwnd_cache.insert(wid, (pid, ident.clone()));

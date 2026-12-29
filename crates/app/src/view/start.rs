@@ -113,6 +113,9 @@ fn kbd_enter(prefix: Option<&str>) -> Node<Action> {
 }
 
 fn app_icon(cx: &Cx, id: &str, size: f32) -> Node<Action> {
+    if let Some((_, icon)) = cx.app.browser_profiles.get(id) {
+        return picture(Some(cx.app.custom_icons.get(id).unwrap_or(icon)), size);
+    }
     let running = || cx.app.apps.iter().find(|a| a.id == id).and_then(|a| a.icon.as_ref());
     picture(cx.app.start.icons.get(id).or_else(running), size)
 }
@@ -122,6 +125,7 @@ fn picture(p: Option<&Pic>, size: f32) -> Node<Action> {
 }
 
 fn app_name<'a>(cx: &Cx<'a>, id: &'a str) -> &'a str {
+    if let Some((name, _)) = cx.app.browser_profiles.get(id) { return name }
     cx.app.start.apps.iter().find(|a| a.id == id).map_or(id, |a| &a.name)
 }
 
@@ -350,7 +354,8 @@ fn every_app(cx: &Cx) -> Node<Action> {
 
 fn listed(cx: &Cx, i: usize, app: &Installed) -> Node<Action> {
     let hot = cx.app.start.picked == Some(i);
-    let name = ellipsis(&app.name, 14.0, 600);
+    let label = cx.app.browser_profiles.get(&app.id).map_or(&app.name, |p| &p.0);
+    let name = ellipsis(label, 14.0, 600);
     let mut kids = vec![app_icon(cx, &app.id, 22.0)];
     if is_new(app, cx.app.unix()) {
         kids.extend([name, blank(6.0, 6.0).bg(cx.theme().accent).radius(3.0)]);
@@ -364,7 +369,7 @@ fn listed(cx: &Cx, i: usize, app: &Installed) -> Node<Action> {
         .pad(9.0, 0.0, 9.0, 0.0)
         .radius(12.0)
         .hover(HOT)
-        .button(&app.name, Action::AppOpen(app.id.clone()))
+        .button(label, Action::AppOpen(app.id.clone()))
         .on(Gesture::Right, Action::StartMenu(Some(app.id.clone())));
     // Chỉ dòng đang chọn hoặc đang mở menu mới cần khoá: hàng trăm lớp riêng thì tốn bộ nhớ vô ích.
     let menu = cx.app.start.menu.as_ref() == Some(&app.id);

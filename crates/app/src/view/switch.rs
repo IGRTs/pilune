@@ -150,7 +150,11 @@ pub fn switch(cx: &Cx, max_w: f32) -> N {
     let mut title = String::new();
     for (i, &id) in s.windows.iter().enumerate() {
         let Some((app, window)) = find(cx, id) else { continue };
-        let name = window_name(app, window);
+        let name = if cx.app.browser_profiles.contains_key(&app.id) && !window.title.trim().is_empty() {
+            tf!("{} · {}", "{} · {}", app.name, window.title)
+        } else {
+            window_name(app, window)
+        };
         if show_title && i == s.picked {
             title.clone_from(&name);
         }
