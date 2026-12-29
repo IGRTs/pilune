@@ -404,6 +404,8 @@ pub struct App {
     /// Icon riêng đã nạp theo mã app.
     pub custom_icons: HashMap<String, Pic>,
     pub large_icons: HashMap<String, Pic>,
+    /// Tác vụ trong Jump List của ứng dụng đang mở menu.
+    pub menu_tasks: Vec<String>,
     /// Các cửa sổ đang treo của app mở menu chuột phải.
     pub menu_hung: Vec<WindowId>,
     /// App đang mở menu không được phép buộc tắt (như `explorer.exe` hoặc nằm trong thư mục Windows).
@@ -589,6 +591,7 @@ impl App {
             bar_up: None,
             custom_icons: HashMap::new(),
             large_icons: HashMap::new(),
+            menu_tasks: Vec::new(),
             menu_hung: Vec::new(),
             menu_no_kill: false,
             app_kill_confirm: None,
@@ -2037,6 +2040,11 @@ impl App {
                 }
                 self.layout_apps(now, &before, fx);
             }
+            Event::AppTasks(id, tasks) => {
+                if app_menu_id(&self.open) == Some(id.as_str()) {
+                    self.menu_tasks = tasks;
+                }
+            }
             Event::AppMenuStatus { app_id, hung, can_kill } => {
                 if matches!(&self.open, Some(Open { place: Place::Menu(Menu::App(m)), .. }) if m == &app_id) {
                     self.menu_hung = hung;
@@ -2579,6 +2587,13 @@ impl App {
                     && let Some(w) = entry.windows.iter().min_by_key(|w| std::cmp::Reverse((w.active, w.used)))
                 {
                     self.on_action(now, mon, Action::WindowClose(w.id), fx);
+                }
+            }
+            Action::AppTask(id, title) => {
+                if app_menu_id(&self.open) == Some(id.as_str()) && self.menu_tasks.contains(&title) {
+                    let wins = self.app_window_ids(&id);
+                    self.set_open(None, fx);
+                    fx.push(Effect::RunAppTask(id, wins, title));
                 }
             }
             Action::AppNew(id) => {
@@ -3431,11 +3446,15 @@ impl App {
         let old_app_menu = app_menu_id(&self.open).map(str::to_string);
         let new_app_menu = app_menu_id(&next).map(str::to_string);
         if old_app_menu != new_app_menu {
+            self.menu_tasks.clear();
             self.menu_hung.clear();
             self.app_kill_confirm = None;
             if let Some(id) = new_app_menu {
                 self.menu_no_kill = is_protected_app_id(&id);
                 let wins = self.app_window_ids(&id);
+                if !self.away {
+                    fx.push(Effect::LoadAppTasks(id.clone(), wins.clone()));
+                }
                 if !wins.is_empty() && !self.away {
                     fx.push(Effect::InspectAppMenu(id, wins));
                     self.state.app_menu_poll = Some(self.now.saturating_add(APP_MENU_POLL_MS));
@@ -6594,6 +6613,22 @@ mod tests {
         let fx_cancel = step(&mut app, "code", Sorted::Cancel);
         assert!(!fx_cancel.iter().any(|e| matches!(e, Effect::EditConfig(_))));
         assert_eq!(ids(&app), ["discord", "term", "code"]);
+    }
+
+    #[test]
+    fn jump_tasks_are_scoped_to_the_open_menu() {
+        let mut app = mk_app();
+        let open = |id: &str| Msg::Do(0, Action::Open(Place::Menu(Menu::App(id.into()))));
+        let fx = app.on(1, open("editor"));
+        assert!(fx.contains(&Effect::LoadAppTasks("editor".into(), vec![])));
+        app.on(2, Msg::Event(Event::AppTasks("other".into(), vec!["Wrong".into()])));
+        assert!(app.menu_tasks.is_empty());
+        app.on(3, Msg::Event(Event::AppTasks("editor".into(), vec!["New file".into()])));
+        let click = Msg::Do(0, Action::AppTask("editor".into(), "New file".into()));
+        let run = Effect::RunAppTask("editor".into(), vec![], "New file".into());
+        assert!(app.on(4, click.clone()).contains(&run));
+        assert!(app.menu_tasks.is_empty());
+        assert!(!app.on(5, click).contains(&run));
     }
 
     #[test]

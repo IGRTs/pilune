@@ -330,10 +330,12 @@ fn app_menu_shows_header_windows_hung_actions_and_force_kill_confirm() {
         })
         .collect();
     app.menu_hung = vec![20];
+    app.menu_tasks = vec!["New file".into()];
 
     let node = view::menu(&Cx::new(&app, 0, &ink), &Menu::App("vscode".into()));
     let txt = all(&node);
     for want in [
+        "New file",
         "Visual Studio Code",
         "Cửa sổ số 1",
         "Cửa sổ số 8",
@@ -351,6 +353,7 @@ fn app_menu_shows_header_windows_hung_actions_and_force_kill_confirm() {
     assert!(!txt.contains("Về icon gốc"), "chưa đổi icon thì chưa hiện Về icon gốc: {txt}");
     assert!(has_color_text(&node, "Không trả lời", WARN), "chữ treo phải màu WARN");
     assert!(has_color_text(&node, "Buộc tắt", BAD), "Buộc tắt phải chữ đỏ BAD");
+    assert!(has_action(&node, &|a| *a == Action::AppTask("vscode".into(), "New file".into())));
     assert!(has_action(&node, &|a| *a == Action::WindowClick(20)));
     assert!(has_action(&node, &|a| *a == Action::AppHide("vscode".into(), true)));
     assert!(has_action(&node, &|a| *a == Action::AppPickIcon("vscode".into())));

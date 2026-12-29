@@ -46,6 +46,7 @@ pub enum Event {
     /// Sharper app icons by app id, for places larger than the normal icon.
     LargeIcons(HashMap<String, Pic>),
     /// Trạng thái treo và quyền buộc tắt cho menu chuột phải của một app.
+    AppTasks(String, Vec<String>),
     AppMenuStatus { app_id: String, hung: Vec<WindowId>, can_kill: bool },
     /// Các icon riêng đã đọc từ `%LOCALAPPDATA%\Pilune\icon\`.
     CustomIcons(std::collections::HashMap<String, Pic>),
@@ -481,6 +482,7 @@ pub enum Action {
 
     AppClick(String),
     /// Bấm giữa, hoặc "Cửa sổ mới".
+    AppTask(String, String),
     AppNew(String),
     AppMiddle(String),
     AppPin(String, bool),
@@ -718,6 +720,8 @@ pub enum Effect {
     /// Đóng mọi cửa sổ của một app.
     CloseApp(Vec<WindowId>),
     /// Hỏi `IsHungAppWindow` và quyền buộc tắt cho các cửa sổ của app đang mở menu.
+    LoadAppTasks(String, Vec<WindowId>),
+    RunAppTask(String, Vec<WindowId>, String),
     InspectAppMenu(String, Vec<WindowId>),
     /// Tắt các tiến trình đang giữ cửa sổ của app này.
     ForceKillApp(String, Vec<WindowId>),

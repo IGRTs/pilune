@@ -1384,6 +1384,15 @@ pub fn menu(cx: &Cx, m: &Menu) -> Node<Action> {
                     .pad(10.0, 0.0, 10.0, 0.0),
                 rule(),
             ];
+            if !cx.app.menu_tasks.is_empty() {
+                for title in &cx.app.menu_tasks {
+                    kids.push(row([icon("f-window", 16.0).color(MUTED), ellipsis(title, 14.0, 600).grow()])
+                        .h(Len::Px(34.0)).gap(10.0).pad(10.0, 0.0, 10.0, 0.0)
+                        .radius(10.0).hover(WHITE.alpha(0.1))
+                        .button(title, Action::AppTask(id.clone(), title.clone())));
+                }
+                kids.push(rule());
+            }
             if let Some(entry) = entry
                 && !entry.windows.is_empty()
             {

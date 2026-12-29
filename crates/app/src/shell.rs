@@ -3000,6 +3000,18 @@ impl Shell {
             Effect::Minimize(w) => apps::minimize(w),
             Effect::CloseWindow(w) => self.close_windows(&[w]),
             Effect::CloseApp(windows) => self.close_windows(&windows),
+            Effect::LoadAppTasks(id, windows) => {
+                let emit = self.emit.clone();
+                self.worker.slow(move || {
+                    let tasks = apps::jump::titles(&id, &windows);
+                    if !tasks.is_empty() {
+                        emit(Event::AppTasks(id, tasks));
+                    }
+                });
+            }
+            Effect::RunAppTask(id, windows, title) => {
+                self.aside("app-task", move || apps::jump::run(&id, &windows, &title));
+            }
             Effect::InspectAppMenu(app_id, windows) => {
                 let emit = self.emit.clone();
                 self.worker.run(move || {
