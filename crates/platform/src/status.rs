@@ -317,18 +317,18 @@ fn maybe_destroy_host() {
     }
 }
 
-fn sync_fg_hook_on_ui_thread() {
-    let need_hook = HOST.with(|cell| {
-        cell.borrow()
-            .as_ref()
-            .is_some_and(|inner| !inner.status_slots.is_empty())
-    }) && keyboard_layout_count() >= 2;
-
+/// Return the host that can receive delayed keyboard updates.
+fn sync_fg_hook_on_ui_thread(multiple: bool) -> Option<HWND> {
     HOST.with(|cell| {
         let mut borrow = cell.borrow_mut();
-        let Some(inner) = borrow.as_mut() else {
-            return;
-        };
+        let inner = borrow.as_mut()?;
+        let need_hook = multiple && !inner.status_slots.is_empty();
+        if !need_hook && KEYBOARD_READS.replace(0) != 0 {
+            // SAFETY: Timer belongs to the hidden window on this thread.
+            unsafe {
+                let _ = KillTimer(Some(inner.hwnd), TIMER_KEYBOARD);
+            }
+        }
         match (need_hook, inner.fg_hook) {
             (true, None) => {
                 // SAFETY: Hook out-of-context chỉ chạy trong vòng lặp tin luồng giao diện khi có >= 2 bàn phím.
@@ -356,7 +356,8 @@ fn sync_fg_hook_on_ui_thread() {
             }
             _ => {}
         }
-    });
+        need_hook.then_some(inner.hwnd)
+    })
 }
 
 unsafe extern "system" fn fg_win_event_proc(
@@ -365,24 +366,11 @@ unsafe extern "system" fn fg_win_event_proc(
     _hwnd: HWND,
     _id_object: i32,
     _id_child: i32,
-    event_thread: u32,
+    _event_thread: u32,
     _event_time: u32,
 ) {
-    let slots = HOST.with(|cell| {
-        cell.borrow()
-            .as_ref()
-            .map(|h| h.status_slots.clone())
-            .unwrap_or_default()
-    });
-    for slot in slots {
-        let to_emit = {
-            let mut st = slot.borrow_mut();
-            st.poll_keyboard(Some(event_thread))
-        };
-        if let Some((emit, kbd)) = to_emit {
-            emit(Event::Keyboard(kbd));
-        }
-    }
+    // An asynchronous foreground event may refer to an old window or a UWP frame.
+    reread_keyboard(keyboard_layout_count() >= 2);
 }
 
 fn is_wallpaper_setting_change(wparam: usize, lparam: isize) -> bool {
@@ -564,7 +552,7 @@ fn remove_status_slot(token: u64) {
     if let Some(slot) = removed {
         slot.borrow_mut().teardown();
     }
-    sync_fg_hook_on_ui_thread();
+    sync_fg_hook_on_ui_thread(keyboard_layout_count() >= 2);
     maybe_destroy_host();
 }
 
@@ -592,7 +580,9 @@ unsafe extern "system" fn host_wnd_proc(
                 return LRESULT(0);
             }
             if wparam.0 == TIMER_KEYBOARD {
-                let left = KEYBOARD_READS.get().saturating_sub(1);
+                let Some(left) = KEYBOARD_READS.get().checked_sub(1) else {
+                    return LRESULT(0); // Already queued when the timer was cancelled.
+                };
                 KEYBOARD_READS.set(left);
                 if left == 0 {
                     // SAFETY: Gỡ hẹn giờ của chính cửa sổ này.
@@ -600,7 +590,7 @@ unsafe extern "system" fn host_wnd_proc(
                         let _ = KillTimer(Some(hwnd), TIMER_KEYBOARD);
                     }
                 }
-                reread_keyboard();
+                reread_keyboard(keyboard_layout_count() >= 2);
                 return LRESULT(0);
             }
             if wparam.0 == TIMER_WALLPAPER {
@@ -746,7 +736,9 @@ unsafe extern "system" fn host_wnd_proc(
             if is_wallpaper_setting_change(wparam.0, lparam.0) {
                 wallpaper_touched(hwnd);
             }
-            sync_fg_hook_on_ui_thread();
+            let multiple = keyboard_layout_count() >= 2;
+            sync_fg_hook_on_ui_thread(multiple);
+            let keyboard = read_keyboard(multiple);
             let slots = HOST.with(|c| {
                 c.borrow()
                     .as_ref()
@@ -756,7 +748,7 @@ unsafe extern "system" fn host_wnd_proc(
             for slot in slots {
                 let (rm_ev, kb_ev) = {
                     let mut st = slot.borrow_mut();
-                    (st.poll_reduced_motion(), st.poll_keyboard(None))
+                    (st.poll_reduced_motion(), st.poll_keyboard(&keyboard))
                 };
                 if let Some((emit, rm)) = rm_ev {
                     emit(Event::ReducedMotion(rm));
@@ -769,7 +761,6 @@ unsafe extern "system" fn host_wnd_proc(
         }
         WM_INPUTLANGCHANGE => {
             keyboard_changed();
-            return LRESULT(0);
         }
         WM_APP_AUDIO_REBIND => {
             release_peak();
@@ -958,16 +949,15 @@ impl StatusUi {
         Some((self.emit.clone(), reduced))
     }
 
-    fn poll_keyboard(&mut self, tid_hint: Option<u32>) -> Option<(Emit, Option<String>)> {
+    fn poll_keyboard(&mut self, kbd: &Option<String>) -> Option<(Emit, Option<String>)> {
         if self.dead.load(Ordering::Acquire) {
             return None;
         }
-        let kbd = read_keyboard(tid_hint);
-        if self.last_keyboard.as_ref() == Some(&kbd) {
+        if self.last_keyboard.as_ref() == Some(kbd) {
             return None;
         }
         self.last_keyboard = Some(kbd.clone());
-        Some((self.emit.clone(), kbd))
+        Some((self.emit.clone(), kbd.clone()))
     }
 
     fn rebind_audio(&mut self) -> Option<(Emit, Volume)> {
@@ -2867,11 +2857,11 @@ fn keyboard_layout_count() -> i32 {
     unsafe { GetKeyboardLayoutList(None) }
 }
 
-fn read_keyboard(tid_hint: Option<u32>) -> Option<String> {
-    if keyboard_layout_count() <= 1 {
+fn read_keyboard(multiple: bool) -> Option<String> {
+    if !multiple {
         return None;
     }
-    let tid = tid_hint.unwrap_or_else(|| {
+    let tid = {
         // SAFETY: Lấy luồng của cửa sổ đang ở trên cùng để biết đúng ngôn ngữ đang gõ.
         unsafe {
             // App UWP gõ chữ ở cửa sổ con thuộc luồng khác với cửa sổ khung.
@@ -2884,7 +2874,7 @@ fn read_keyboard(tid_hint: Option<u32>) -> Option<String> {
                 GetWindowThreadProcessId(fg, None)
             }
         }
-    });
+    };
     // SAFETY: Đọc HKL của cửa sổ đang gõ (dự phòng luồng hiện tại nếu trả 0).
     let mut hkl = unsafe { GetKeyboardLayout(tid) };
     if hkl.0.is_null() && tid != 0 {
@@ -2930,7 +2920,8 @@ impl Status {
         let (clock, sec, ms) = read_clock();
         let battery = read_battery();
         let reduced = read_reduced_motion();
-        let keyboard = read_keyboard(None);
+        let multiple = keyboard_layout_count() >= 2;
+        let keyboard = read_keyboard(multiple);
 
         let mut initial_vol = None;
         if let Some(h) = hwnd {
@@ -2982,7 +2973,7 @@ impl Status {
                     inner.status_slots.push(ui);
                 }
             });
-            sync_fg_hook_on_ui_thread();
+            sync_fg_hook_on_ui_thread(multiple);
         }
 
         // Gửi giá trị ban đầu ngay khi khởi động.
@@ -3211,26 +3202,31 @@ fn key_input(vk: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS) -> INPUT {
 
 /// Windows báo vừa đổi ngôn ngữ trước khi app đang gõ đổi xong, nên đọc lại thêm vài lần sau đó.
 pub(crate) fn keyboard_changed() {
-    sync_fg_hook_on_ui_thread();
-    reread_keyboard();
-    if let Some(hwnd) = HOST.with(|c| c.borrow().as_ref().map(|h| h.hwnd)) {
-        KEYBOARD_READS.set(KEYBOARD_REREADS);
-        // SAFETY: `hwnd` là cửa sổ của chính luồng này, hẹn giờ trùng mã thì đặt lại từ đầu.
-        unsafe {
-            let _ = SetTimer(Some(hwnd), TIMER_KEYBOARD, KEYBOARD_REREAD_MS, None);
-        }
-    }
+    refresh_keyboard(keyboard_layout_count() >= 2);
 }
 
-fn reread_keyboard() {
+fn refresh_keyboard(multiple: bool) {
+    if let Some(hwnd) = sync_fg_hook_on_ui_thread(multiple) {
+        // SAFETY: Reset the timer on this thread's hidden window.
+        let id = unsafe { SetTimer(Some(hwnd), TIMER_KEYBOARD, KEYBOARD_REREAD_MS, None) };
+        KEYBOARD_READS.set(if id == 0 { 0 } else { KEYBOARD_REREADS });
+    }
+    reread_keyboard(multiple);
+}
+
+fn reread_keyboard(multiple: bool) {
     let slots = HOST.with(|c| {
         c.borrow()
             .as_ref()
             .map(|h| h.status_slots.clone())
             .unwrap_or_default()
     });
+    if slots.is_empty() {
+        return;
+    }
+    let keyboard = read_keyboard(multiple);
     for slot in slots {
-        let ev = slot.borrow_mut().poll_keyboard(None);
+        let ev = slot.borrow_mut().poll_keyboard(&keyboard);
         if let Some((emit, kb)) = ev {
             emit(Event::Keyboard(kb));
         }
@@ -3616,6 +3612,50 @@ mod tests {
         let empty = resolve_privacy_names_with(&bg_only, &procs, 999, &mut bg_pids, exe_name, pkg_name);
         assert!(empty.is_empty());
         assert!(bg_pids.is_empty());
+    }
+
+    #[test]
+    fn keyboard_native_notifications_only_retry_for_multiple_layouts() {
+        use windows::Win32::UI::WindowsAndMessaging::SendMessageW;
+        let worker = Worker::start();
+        let status = Status::start(&worker, Arc::new(|_| {}));
+        assert_ne!(status.hwnd, 0);
+        let hwnd = HWND(status.hwnd as *mut c_void);
+        let tick = || {
+            // SAFETY: Only dispatch to the test's own hidden host.
+            unsafe {
+                let _ = SendMessageW(hwnd, WM_TIMER, Some(WPARAM(TIMER_KEYBOARD)), None);
+            }
+        };
+        let count = keyboard_layout_count();
+        keyboard_changed();
+        eprintln!("Windows layouts={count}, retries={}", KEYBOARD_READS.get());
+        assert_eq!(KEYBOARD_READS.get(), if count >= 2 { KEYBOARD_REREADS } else { 0 });
+        // Simulate layout availability without installing layouts or injecting keys.
+        refresh_keyboard(true);
+        assert_eq!(KEYBOARD_READS.get(), KEYBOARD_REREADS);
+        for left in (0..KEYBOARD_REREADS).rev() {
+            tick();
+            assert_eq!(KEYBOARD_READS.get(), left);
+        }
+        refresh_keyboard(true);
+        refresh_keyboard(false);
+        assert_eq!(KEYBOARD_READS.get(), 0);
+        HOST.with(|c| {
+            let host = c.borrow();
+            let host = host.as_ref().unwrap();
+            assert!(host.fg_hook.is_none());
+            let mut slot = host.status_slots[0].borrow_mut();
+            assert_eq!(slot.last_keyboard, Some(None));
+            slot.last_keyboard = None; // A queued tick must not repopulate this cache.
+        });
+        tick();
+        HOST.with(|c| {
+            assert!(c.borrow().as_ref().unwrap().status_slots[0].borrow().last_keyboard.is_none());
+        });
+        refresh_keyboard(true);
+        drop(status);
+        assert_eq!(KEYBOARD_READS.get(), 0);
     }
 
     #[test]
