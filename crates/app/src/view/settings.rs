@@ -188,10 +188,12 @@ pub fn settings(cx: &Cx, s: &Settings) -> N {
         model.into_iter().chain([body]).collect()
     };
     let page: Vec<N> = std::iter::once(head(cx, s, !changes.is_empty())).chain(main).collect();
-    row([side(s, win_h), col(page).w(Len::Px(win_w - SIDE_W)).h(Len::Px(win_h))])
+    let mut window = row([side(s, win_h), col(page).w(Len::Px(win_w - SIDE_W)).h(Len::Px(win_h))])
         .align(Align::Start)
         .size(win_w, win_h)
-        .fill(Fill::Down(vec![(0.0, theme.top), (300.0, theme.surface.window_bottom)]))
+        .fill(Fill::Down(vec![(0.0, theme.top), (300.0, theme.surface.window_bottom)]));
+    super::button_feedback(&mut window, None);
+    window
 }
 
 fn related(tab: Tab) -> Vec<N> {
@@ -614,7 +616,7 @@ fn admin_switch(cx: &Cx) -> N {
 }
 
 fn onoff(cx: &Cx, name: &str, on: bool, a: Action) -> N {
-    row([switch(cx, &format!("settings/{name}"), on)]).center().size(46.0, 30.0).button(name, a)
+    row([switch(cx, &format!("settings/{name}"), on)]).center().size(46.0, 30.0).radius(15.0).button(name, a)
 }
 
 fn monitor_options(cx: &Cx, s: &Settings) -> Option<N> {

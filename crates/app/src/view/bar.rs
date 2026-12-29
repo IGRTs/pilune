@@ -128,7 +128,11 @@ fn wheel(id: Option<String>, steps: i32) -> Action {
 
 /// Dựng cây giao diện của một cụm trên thanh. Cầm vào đâu cũng kéo được cả cụm; riêng hình nền đứng yên ở góc trái.
 pub fn cluster(cx: &Cx, c: Cluster) -> Node<Action> {
-    let n = body(cx, c).wheel(bar_wheel);
+    let mut n = body(cx, c).wheel(bar_wheel);
+    // Dock magnification already follows the pointer and scales the icon on press.
+    if c != Cluster::Apps || cx.pointer.is_none() || cx.app.config.dock.labels {
+        super::button_feedback(&mut n, None);
+    }
     match c {
         Cluster::Walls => n.on(Gesture::Right, Action::Open(Place::Menu(Menu::Cluster(c.id())))),
         _ => movable(n, c.id()).on(Gesture::Right, Action::Open(Place::Menu(Menu::Cluster(c.id())))),
@@ -1011,7 +1015,9 @@ fn cluster_status(cx: &Cx) -> Node<Action> {
         let node = if node.on.iter().any(|(g, _)| *g == Gesture::Click) {
             node
         } else {
-            node.on(Gesture::Click, Action::StatusClick)
+            let mut node = node.on(Gesture::Click, Action::StatusClick);
+            node.press = 0.96;
+            node
         };
         let node = node.on(Gesture::Right, Action::Open(Place::Menu(Menu::StatusIcon(id))));
         if inset > 0. { row([node]).pad(-inset, 0., -inset, 0.) } else { node }

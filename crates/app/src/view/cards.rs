@@ -27,7 +27,7 @@ const WEEK: Unix = 7 * 86_400;
 const FIVE_HOURS: Unix = 5 * 3_600;
 
 pub fn card(cx: &Cx, c: &Card) -> Node<Action> {
-    match c {
+    let mut card = match c {
         Card::Machine(Tab::Clean) => clean(cx),
         Card::Machine(tab) => machine(cx, *tab),
         Card::Quota => {
@@ -43,7 +43,11 @@ pub fn card(cx: &Cx, c: &Card) -> Node<Action> {
         Card::GitHub => sheet(cx, 380.0, [15.0, 13.0, 15.0, 15.0], library::github(cx)),
         Card::Walls(tab) => sheet(cx, 380.0, [15.0, 13.0, 15.0, 15.0], library::walls(cx, *tab)),
         Card::Widget(id) => sheet(cx, 380.0, [15.0, 13.0, 15.0, 15.0], super::widget::card(cx, id)),
+    };
+    if matches!(c, Card::Widget(_) | Card::Windows(_) | Card::Group(_) | Card::Tray) {
+        super::button_feedback(&mut card, None);
     }
+    card
 }
 
 /// Khung chung của thẻ. Cao hơn màn hình thì phần trong cuộn được.
@@ -1676,7 +1680,8 @@ pub fn menu(cx: &Cx, m: &Menu) -> Node<Action> {
     };
     let room = (cx.screen_h() - top - EDGE - 12.0).max(80.0);
     let max_w = fixed_w.unwrap_or(440.0) - 12.0;
-    let body = col(kids);
+    let mut body = col(kids);
+    super::button_feedback(&mut body, Some("menu-button"));
     let box_node = if layout(cx.ink, &body, max_w, f32::INFINITY).rect.h > room {
         col([body.max_h(room).key(Key::of("menu-scroll"), Motion::Slide).scroll()])
     } else {

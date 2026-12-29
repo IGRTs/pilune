@@ -57,7 +57,11 @@ pub fn panel(cx: &Cx, page: Page) -> Node<Action> {
         Page::Layouts => page_layouts(cx, max_h),
         Page::Sort => super::sort::page_sort(cx, max_h),
     };
-    wrap_panel(cx, page, content, max_h)
+    let mut panel = wrap_panel(cx, page, content, max_h);
+    if matches!(page, Page::Home | Page::Notices | Page::Reply(_) | Page::Shelf | Page::Sort) {
+        super::button_feedback(&mut panel, (page == Page::Home).then_some("tile-button"));
+    }
+    panel
 }
 
 fn max_panel_h(cx: &Cx) -> f32 {

@@ -63,7 +63,8 @@ pub fn start(cx: &Cx) -> Node<Action> {
     } else {
         kids.push(footer(cx));
     }
-    let page = col(kids).w(Len::Px(w));
+    let mut page = col(kids).w(Len::Px(w));
+    super::button_feedback(&mut page, None);
     // Menu của một app nằm ở cửa sổ khác, nên bấm vào chỗ trống của Start phải tự đóng nó.
     if s.menu.is_none() {
         return page;
