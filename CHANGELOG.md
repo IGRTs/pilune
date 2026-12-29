@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Store windows skipped by desktop enumeration stay on the bar and in Alt+Tab when suspended.
+
 ## 0.1.6 (2026-12-30)
 
 - Choose light or dark colors, or follow Windows. Liquid glass adds a softly lit rim and a lighter blur. Transparent bars adjust text and status marks to the wallpaper.
