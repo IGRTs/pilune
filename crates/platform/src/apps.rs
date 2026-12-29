@@ -702,8 +702,8 @@ impl Inner {
             self.attention.remove(&fg_wid);
         }
 
-        let hwnds = enumerate_app_windows(&all_own);
-        let live_set: HashSet<WindowId> = hwnds.iter().map(|h| h.0 as isize).collect();
+        let hwnds = app_window_states(&all_own);
+        let live_set: HashSet<WindowId> = hwnds.iter().map(|(h, _)| h.0 as isize).collect();
         self.attention.retain(|wid| live_set.contains(wid));
         self.last_used.retain(|wid, _| live_set.contains(wid));
         self.hwnd_cache.retain(|wid, _| live_set.contains(wid));
@@ -714,7 +714,7 @@ impl Inner {
         let mut raw_windows = Vec::with_capacity(hwnds.len());
         let mut meta_requests: Vec<(String, Option<String>, Option<HWND>)> = Vec::new();
 
-        for (z_order, hwnd) in hwnds.into_iter().enumerate() {
+        for (z_order, (hwnd, minimized)) in hwnds.into_iter().enumerate() {
             let wid = hwnd.0 as isize;
             let Some((pid, mut ident)) = self.identify_window(hwnd) else {
                 continue;
@@ -731,8 +731,6 @@ impl Inner {
             }
             live_pids.insert(pid);
             let title = read_window_title(hwnd);
-            // SAFETY: Đọc trạng thái thu nhỏ của HWND đang sống.
-            let minimized = unsafe { IsIconic(hwnd).as_bool() };
             let active = !minimized && wid == fg_wid;
             let attention = !active && self.attention.contains(&wid);
             let monitor = monitor_index_for(hwnd, &self.screens);
@@ -2016,6 +2014,7 @@ pub(crate) struct Candidate {
     pub shell: bool,
     pub own: bool,
     pub cloaked: u32,
+    pub minimized: bool,
     pub app: bool,
     pub representative: bool,
 }
@@ -2222,9 +2221,7 @@ fn inspect_candidate(h: HWND, own: &[WindowId], desktop: HWND, shell: HWND) -> C
         )
         .is_err();
         let small = IsIconic(h).as_bool();
-        if keep_store_window(cloak, small, || store_frame(h) && current_desktop(h), || suspended_frame(h)) {
-            cloak = 0;
-        }
+        let retained = keep_store_window(cloak, small, || store_frame(h) && current_desktop(h), || suspended_frame(h));
         Candidate {
             hidden: unknown || (!small && helper(h, style)),
             shell: false,
@@ -2232,7 +2229,9 @@ fn inspect_candidate(h: HWND, own: &[WindowId], desktop: HWND, shell: HWND) -> C
             tool: false,
             no_activate,
             app,
-            cloaked: cloak,
+            cloaked: if retained { 0 } else { cloak },
+            // A retained frame is switchable but must not cover the bar or supply a foreground icon.
+            minimized: small || retained,
             representative: false,
         }
     }
@@ -2271,7 +2270,7 @@ struct EnumAppsState<'a> {
     own: &'a [WindowId],
     desktop: HWND,
     shell: HWND,
-    list: Vec<HWND>,
+    list: Vec<(HWND, bool)>,
 }
 
 unsafe extern "system" fn collect_app_window(h: HWND, data: LPARAM) -> BOOL {
@@ -2281,13 +2280,18 @@ unsafe extern "system" fn collect_app_window(h: HWND, data: LPARAM) -> BOOL {
     if !c.hidden && !c.tool && !c.shell && !c.own && c.cloaked == 0 {
         c.representative = representative_window(h, c.app, st.own, st.desktop, st.shell) == h;
         if c.switchable() {
-            st.list.push(h);
+            st.list.push((h, c.minimized));
         }
     }
     BOOL(1)
 }
 
-pub(crate) fn enumerate_app_windows(own: &[WindowId]) -> Vec<HWND> {
+#[cfg(test)]
+pub(crate) fn enumerate_app_windows(own: &[WindowId]) -> impl Iterator<Item = HWND> {
+    app_window_states(own).into_iter().map(|(h, _)| h)
+}
+
+fn app_window_states(own: &[WindowId]) -> Vec<(HWND, bool)> {
     // SAFETY: GetDesktopWindow và GetShellWindow luôn an toàn.
     let (desktop, shell) = unsafe { (GetDesktopWindow(), GetShellWindow()) };
     // SAFETY: IsWindow chỉ kiểm tra HWND còn tồn tại, kể cả bên desktop ảo khác.
@@ -4056,5 +4060,49 @@ mod profile_tests {
         assert!(valid_steam_parent("steam.exe", 1, 2, 3, 3));
         assert!(!valid_steam_parent("steam.exe", 3, 2, 3, 3));
         assert!(!valid_steam_parent("steam.exe", 1, 2, 3, 4));
+    }
+}
+
+#[test]
+#[ignore = "requires an open Store app identified by PILUNE_TEST_APPID"]
+fn local_store_frame() {
+    use windows::Win32::UI::WindowsAndMessaging::FindWindowExW;
+    use windows::core::w;
+    let id = std::env::var("PILUNE_TEST_APPID").unwrap();
+    let _com = ComGuard::init();
+    let mut prev = None;
+    // SAFETY: Only reading window attributes for the selected application.
+    let h = unsafe {
+        loop {
+            let frame = FindWindowExW(None, prev, w!("ApplicationFrameWindow"), None).expect("no matching frame");
+            prev = Some(frame);
+            if window_aumid(frame).as_deref() == Some(&id) && !read_window_title(frame).is_empty() && current_desktop(frame) {
+                break frame;
+            }
+        }
+    };
+    let mut cloak = 0u32;
+    // SAFETY: DWM writes one DWORD and IsIconic only queries window state.
+    unsafe {
+        DwmGetWindowAttribute(h, DWMWA_CLOAKED, (&raw mut cloak).cast(), 4).unwrap();
+        eprintln!("cloak={cloak} iconic={} live={}", IsIconic(h).as_bool(), suspended_frame(h));
+    }
+    let states = app_window_states(&[]);
+    let (_, minimized) = states.iter().find(|(hwnd, _)| *hwnd == h).expect("missing Store window");
+    if cloak == DWM_CLOAKED_SHELL {
+        assert!(*minimized);
+    }
+    if std::env::var("PILUNE_TEST_RESTORE").as_deref() == Ok("1") {
+        activate(h.0 as isize);
+        for _ in 0..100 {
+            // SAFETY: Only query the foreground window.
+            if unsafe { GetForegroundWindow() == h && !IsIconic(h).as_bool() }
+                && app_window_states(&[]).contains(&(h, false))
+            {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        panic!("window did not return to foreground");
     }
 }
