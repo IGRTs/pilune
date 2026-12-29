@@ -339,7 +339,9 @@ The songs are real: *Blinding Lights* by The Weeknd and *Kill Bill* by SZA, with
 
 ## Install
 
-Pilune needs Windows 11 (x64). Get `Pilune-Setup.exe` from [Releases](https://github.com/JunnDung/pilune/releases), or [build it](#build-from-source). It installs for the current user without administrator rights, starts with Windows as soon as you sign in, and keeps itself up to date from GitHub Releases. The installer is not code-signed yet, so SmartScreen may warn about an unknown publisher. Compare the SHA-256 on the release page first.
+Pilune officially supports Windows 11 (x64). Get `Pilune-Setup.exe` from [Releases](https://github.com/JunnDung/pilune/releases), or [build it](#build-from-source). It installs for the current user without administrator rights, starts with Windows as soon as you sign in, and keeps itself up to date from GitHub Releases. The installer is not code-signed yet, so SmartScreen may warn about an unknown publisher. Compare the SHA-256 on the release page first.
+
+**Windows 10 22H2 (x64, build 19045) compatibility is experimental in the source build.** Pilune uses a solid background for frosted glass and opens Windows Settings for Focus assist and Night light. Search omits several Windows 11 settings pages. The installer, system tray and taskbar restoration still need testing on Windows 10.
 
 **To get the Windows taskbar back**, run this in PowerShell, or uninstall Pilune in Windows Settings → Apps:
 

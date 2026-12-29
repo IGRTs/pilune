@@ -306,11 +306,11 @@ fn windows_build() -> u32 {
 
 /// Thứ đang ngăn Windows hiện kính mờ, `None` là dùng được.
 pub fn glass_block() -> Option<GlassBlock> {
-    glass_block_for(false)
+    glass_block_for(windows_build(), false)
 }
 
-fn glass_block_for(failed: bool) -> Option<GlassBlock> {
-    if !glass_supported(windows_build(), failed) {
+fn glass_block_for(build: u32, failed: bool) -> Option<GlassBlock> {
+    if !glass_supported(build, failed) {
         return Some(GlassBlock::Unsupported);
     }
     // SAFETY: `GetSystemMetrics(SM_REMOTESESSION)` không cần con trỏ và an toàn mọi lúc.
@@ -461,6 +461,7 @@ pub struct Ui {
     glass: RefCell<Option<GlassBrush>>,
     glass_blur: Cell<f32>,
     glass_gen: Cell<u32>,
+    build: u32,
     glass_failed: Cell<bool>,
     trim_hwnd: HWND,
     trim_armed: Rc<Cell<Trim>>,
@@ -482,6 +483,10 @@ struct TrimState {
 
 impl Ui {
     pub fn new() -> windows::core::Result<Rc<Self>> {
+        Self::new_for_build(windows_build())
+    }
+
+    fn new_for_build(build: u32) -> windows::core::Result<Rc<Self>> {
         ensure_dispatcher()?;
         let hinstance = ensure_window_classes()?;
         let ink = Ink::new()?;
@@ -524,6 +529,7 @@ impl Ui {
             glass: RefCell::new(None),
             glass_blur: Cell::new(GLASS_BLUR_AMOUNT),
             glass_gen: Cell::new(0),
+            build,
             glass_failed: Cell::new(false),
             trim_hwnd,
             trim_armed,
@@ -592,11 +598,11 @@ impl Ui {
     }
 
     pub fn glass_block(&self) -> Option<GlassBlock> {
-        glass_block_for(self.glass_failed())
+        glass_block_for(self.build, self.glass_failed())
     }
 
     pub(crate) fn glass_brush(&self) -> Option<CompositionBrush> {
-        if self.glass_failed.get() {
+        if !glass_supported(self.build, self.glass_failed.get()) {
             return None;
         }
         let mut slot = self.glass.borrow_mut();
@@ -3335,8 +3341,10 @@ impl<A: Clone + PartialEq + 'static> Win<A> {
             let (round, dark, frame) = (DWMWCP_ROUND, BOOL(1), MARGINS { cyTopHeight: 1, ..Default::default() });
             // SAFETY: Cửa sổ vừa tạo, các giá trị sống qua lời gọi. Không đặt được thì chỉ mất bóng hoặc góc bo.
             unsafe {
-                let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, (&raw const round).cast(), 4);
-                let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, (&raw const dark).cast(), 4);
+                if inner.ui.build >= 22_000 {
+                    let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, (&raw const round).cast(), 4);
+                    let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, (&raw const dark).cast(), 4);
+                }
                 let _ = DwmExtendFrameIntoClientArea(hwnd, &frame);
                 // Tính lại khung sau khi đã có chỗ xử lý WM_NCCALCSIZE, để thanh tiêu đề gốc biến mất.
                 let _ = SetWindowPos(hwnd, None, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER);
@@ -3802,7 +3810,9 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
     fn apply_frames(&self, mut frames: Vec<Frame<A>>, force_scale_refresh: bool) {
         #[cfg(feature = "measure")]
         let _span = crate::measure::span("Win");
-        self.sync_host_backdrop(frames.iter().any(|f| matches!(f.fill, Fill::Glass(_))));
+        if self.ui.build >= 22_000 {
+            self.sync_host_backdrop(frames.iter().any(|f| matches!(f.fill, Fill::Glass(_))));
+        }
         for f in &mut frames {
             layer::lift(&mut f.content, f.id);
         }
@@ -9533,10 +9543,18 @@ mod tests {
     #[test]
     fn glass_blur_brush_builds_and_attaches_to_rounded_frame() {
         let ui = Ui::new().expect("Ui::new phải thành công");
-        let brush = ui.glass_brush().expect("HostBackdrop + GaussianBlur phải tạo được trên Windows 11");
-        drop(brush);
+        check_glass_frame(&ui);
+    }
 
-        let win = Win::<()>::new(&ui, false, |_| {}).expect("Win::new phải thành công");
+    #[test]
+    fn windows_10_glass_frame_uses_solid_fill_without_host_backdrop() {
+        let ui = Ui::new_for_build(19045).unwrap();
+        assert_eq!(ui.glass_block(), Some(GlassBlock::Unsupported));
+        check_glass_frame(&ui);
+    }
+
+    fn check_glass_frame(ui: &Rc<Ui>) {
+        let win = Win::<()>::new(ui, false, |_| {}).expect("Win::new phải thành công");
         win.origin(0, 0, 1.0);
         let glass_frame = Frame {
             id: Key::of("glass-test"),
@@ -9553,6 +9571,13 @@ mod tests {
             leave: None,
         };
         win.set(vec![glass_frame.clone()]);
+        if ui.build < 22_000 {
+            assert!(ui.glass_brush().is_none());
+            assert!(!ui.glass_failed());
+            assert!(!win.inner.host_backdrop.get());
+            assert!(win.inner.state.borrow().frames[0].glass_visual.is_none());
+            return;
+        }
         assert!(win.inner.host_backdrop.get());
         assert!(win.inner.state.borrow().frames[0].glass_visual.is_some());
         // Kiểm tra trực tiếp DwmSetWindowAttribute(DWMWA_USE_HOSTBACKDROPBRUSH) trả S_OK trên WS_POPUP.

@@ -31,6 +31,7 @@ pub enum View {
 #[derive(Clone, Debug, Default)]
 pub struct Start {
     pub decimal_point: bool,
+    pub windows_build: Option<u32>,
     pub view: View,
     pub query: String,
     /// Tăng mỗi lần Pilune tự đổi `query`, để ô tìm biết phải thay chữ đang có trong ô.
@@ -345,7 +346,11 @@ impl App {
             now: self.unix(),
             clock: self.clock,
         };
-        let mut found = search::find_with_decimal(&self.start.query, &src, if self.start.decimal_point || crate::lang::english() { '.' } else { ',' });
+        let mut found = search::find_for_build(
+            &self.start.query, &src,
+            if self.start.decimal_point || crate::lang::english() { '.' } else { ',' },
+            self.start.windows_build,
+        );
         if !found.is_empty() {
             search::add_files(&mut found, self.start.files.clone());
         }

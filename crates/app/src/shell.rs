@@ -634,6 +634,7 @@ fn start(opt: Options) -> windows::core::Result<()> {
         use windows::Win32::Globalization::{GetLocaleInfoEx, LOCALE_SDECIMAL};
         GetLocaleInfoEx(windows::core::PCWSTR::null(), LOCALE_SDECIMAL, Some(&mut decimal))
     };
+    app.start.windows_build = pilune_platform::widgets::windows_build();
     app.start.decimal_point = written == 2 && decimal[0] == u16::from(b'.');
     let themes_path = files.config_path().with_file_name("themes.toml");
     if let Ok(text) = std::fs::read_to_string(&themes_path) {
