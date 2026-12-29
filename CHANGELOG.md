@@ -10,6 +10,7 @@
 - Opening Quota falls back to the Antigravity CLI when T3 Code is missing or offline.
 - Store apps such as Scrble Ink stay on the bar and in Alt+Tab when Windows suspends them.
 - Start keeps its height while you move between search results.
+- Dock icons on floating side bars magnify under the pointer even with thin borders enabled.
 - Side bars now show seconds and AM or PM when enabled in clock settings.
 
 ## 0.1.6 (2026-12-30)

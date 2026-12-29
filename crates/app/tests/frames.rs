@@ -1135,3 +1135,18 @@ fn side_bar_short_displays_keep_start_and_overflow_at_all_scales() {
         }
     }
 }
+
+#[test]
+fn side_bar_aligned_apps_track_the_pointer_through_thin_borders() {
+    let ink = Ink::new().unwrap();
+    let mut app = app(&ink);
+    app.config.pill.shape = Shape::Floating;
+    app.config.bar.app_alignment = Some(pilune_core::config::AppAlignment::Center);
+    app.themes[0].surface.thin_border = true;
+    for edge in [Edge::Left, Edge::Right] {
+        app.config.bar.position = edge;
+        let (frames, _) = frames::bar(&Cx::new(&app, 0, &ink), W);
+        let apps = frames.iter().find(|f| f.id == Key::at("cluster", "apps")).unwrap();
+        assert!(apps.content.follow.is_some());
+    }
+}

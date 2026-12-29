@@ -518,10 +518,11 @@ fn side_bar(cx: &Cx) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>) {
         let mut content = view::cluster(cx, c);
         let (fill, radius) = lift(&mut content);
         if cx.app.background_opacity() < 100 { bar_contrast(&mut content); }
-        if c == Cluster::Apps {
-            content = content.follow(|y| Action::Dock(y.map(|v| v as i32)));
-        }
         let mut f = cluster_frame(cx, c, rect, content, fill, radius);
+        if c == Cluster::Apps {
+            // Pointer tracking is read from the frame root, including any border wrapper.
+            f.content = f.content.follow(|y| Action::Dock(y.map(|v| v as i32)));
+        }
         if cx.app.sorting.as_ref().is_some_and(|s| s.bar == Some(cx.monitor) && s.away && s.id == c.id()) {
             f.opacity = 0.5;
         }
