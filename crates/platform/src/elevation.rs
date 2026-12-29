@@ -129,6 +129,7 @@ const HOT: &[Hot] = &[
     Hot::Close,
     Hot::Cancel,
     Hot::Commit,
+    Hot::Bar,
 ];
 fn hot_from(n: u8) -> Option<Hot> {
     Some(match n {

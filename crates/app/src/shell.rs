@@ -128,9 +128,10 @@ const FS_EDGE_MS: u32 = 50;
 /// Chỉ chạy khi thanh tự ẩn đang trượt ra.
 const BAR_NEAR_MS: u32 = 100;
 
-/// Cửa sổ nào của Pilune: thanh không bao giờ nhận phím, còn pill và thẻ thì có khi mở bằng cách bấm.
+/// The bar takes keyboard focus only during Win+T navigation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Role {
+    Bar(MonitorId),
     Pill(MonitorId),
     Pop(MonitorId),
     /// Cửa sổ Cài đặt: tự nhận phím như mọi cửa sổ thường, nên không nằm trong phần giành và trả quyền gõ.
@@ -942,6 +943,10 @@ fn hot_keys(queue: &Arc<Queue>, config: &Config, hidden: bool, health: &UiHealth
     Keys::start_with_health(want, Some(health.clone()), move |key| queue.push(Item::Msg(Msg::Do(0, Action::Hot(key)))))
 }
 
+fn launcher(action: &Action) -> bool {
+    matches!(action, Action::AppClick(_) | Action::WindowClick(_) | Action::GroupClick(_))
+}
+
 fn bar_input(input: Input<Action>) -> Input<Action> {
     let Input::Do(action @ (Action::AppClick(_) | Action::WindowClick(_))) = input else { return input };
     // SAFETY: Read the modifiers for this click before queuing the action.
@@ -1415,6 +1420,15 @@ impl Shell {
                 });
                 Msg::Do(self.under_cursor(), Action::TaskMgr(taskmgr::Do::ToggleHotkey { foreground }))
             }
+            Msg::Do(_, Action::Hot(Hot::Bar)) => {
+                if let Some(Role::Bar(i)) = self.typing
+                    && self.app.bar_focus == Some(i) && let Some(m) = self.monitors.get(i)
+                {
+                    m.bar.focus_buttons(Some(launcher), true);
+                    return;
+                }
+                Msg::Do(self.under_cursor(), Action::Hot(Hot::Bar))
+            }
             Msg::Do(_, Action::Hot(key @ Hot::Switch { .. })) => Msg::Do(self.cursor_monitor(), Action::Hot(key)),
             Msg::Do(_, Action::Hot(key)) => Msg::Do(self.under_cursor(), Action::Hot(key)),
             msg => msg,
@@ -1696,7 +1710,7 @@ impl Shell {
         for (i, screen) in screens.iter().enumerate() {
             if i == self.monitors.len() {
                 let queue = self.queue.clone();
-                let bar = Win::new(&self.ui, false, move |x| queue.push(item(bar_input(x), Role::Pill(i), i)))?;
+                let bar = Win::new(&self.ui, false, move |x| queue.push(item(bar_input(x), Role::Bar(i), i)))?;
                 // Thanh dưới cùng không cần một HWND cao từ đỉnh đến đáy màn hình.
                 bar.desktop_strip(frames::desktop_spaces())?;
                 bar.compact_overlay(true);
@@ -1940,6 +1954,9 @@ impl Shell {
         self.set_fs_edge();
         self.watch_bar_edge();
         // Trả tiêu điểm trước khi ẩn cửa sổ, lúc Windows vẫn biết bảng nào đang ở trước.
+        if self.app.bar_focus.is_some_and(|i| i >= self.monitors.len() || !self.app.has_bar(i)) {
+            self.app.bar_focus = None;
+        }
         let typing = self.wants_typing();
         let entering = self.typing != typing;
         if typing.is_none() && self.typing.is_some() {
@@ -1972,7 +1989,7 @@ impl Shell {
         if self.app.shelf_ui.preview.is_none() { self.src.shelf.cancel_preview(); }
         self.video.sync(&self.app.shelf_ui, &self.worker, &self.queue);
         for i in 0..self.monitors.len() {
-            let on = self.bar_visible(i);
+            let on = self.bar_visible(i) || typing == Some(Role::Bar(i));
             if on {
                 let w = self.logical_width(i);
                 if matches!(self.app.pill, Pill::Media(_)) && self.app.lyric_for_width().is_some() {
@@ -2010,6 +2027,9 @@ impl Shell {
                         m.bar.set_slide(bar, self.app.config.bar.slide);
                     } else {
                         m.bar.set(bar);
+                    }
+                    if typing == Some(Role::Bar(i)) && !m.bar.focus_buttons(Some(launcher), false) {
+                        self.app.bar_focus = None;
                     }
                 }
             } else {
@@ -2751,6 +2771,9 @@ impl Shell {
     // ---- Quyền gõ ----
 
     fn wants_typing(&self) -> Option<Role> {
+        if let Some(i) = self.app.bar_focus {
+            return Some(Role::Bar(i));
+        }
         let open = self.app.open.as_ref()?;
         match open.place {
             Place::Panel(_) => open.held.then_some(Role::Pill(open.monitor)),
@@ -2804,6 +2827,10 @@ impl Shell {
         }
         let had = std::mem::replace(&mut self.typing, want);
         for (i, m) in self.monitors.iter().enumerate() {
+            m.bar.takes_keys(want == Some(Role::Bar(i)));
+            if had == Some(Role::Bar(i)) {
+                m.bar.focus_buttons(None, false);
+            }
             m.pill.takes_keys(want == Some(Role::Pill(i)));
         }
         // Menu nằm đè lên Start thì không được lấy quyền gõ của ô tìm.
@@ -2817,6 +2844,16 @@ impl Shell {
                     self.focus_back = front;
                 }
                 match role {
+                    Role::Bar(i) => {
+                        let bar = &self.monitors[i].bar;
+                        if bar.focus_buttons(Some(launcher), false) {
+                            bar.focus();
+                            self.claim(bar.hwnd());
+                        } else {
+                            self.app.bar_focus = None;
+                            self.move_typing();
+                        }
+                    }
                     Role::Pop(_) => {
                         self.pop.focus();
                         self.claim(self.pop.hwnd());

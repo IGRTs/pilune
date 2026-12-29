@@ -3299,6 +3299,8 @@ struct WinState<A> {
     hover_overlay: Option<HoverOverlay>,
     focus_ring: Option<FocusRingOverlay>,
     kbd_focus: Option<TargetRef>,
+    button_filter: Option<fn(&A) -> bool>,
+    selected_button: Option<A>,
     lit_grip: Option<(Key, Key)>,
     grip_drag: Option<(Key, Key, f32)>,
     active_press: Option<ActivePress<A>>,
@@ -3529,6 +3531,8 @@ impl<A: Clone + PartialEq + 'static> Win<A> {
                 hover_overlay: None,
                 focus_ring: Some(focus_ring),
                 kbd_focus: None,
+                button_filter: None,
+                selected_button: None,
                 lit_grip: None,
                 grip_drag: None,
                 active_press: None,
@@ -3923,6 +3927,13 @@ impl<A: Clone + PartialEq + 'static> Win<A> {
         unsafe {
             let _ = ShowWindow(self.inner.hwnd, SW_MINIMIZE);
         }
+    }
+
+    /// Restrict keyboard navigation to visible buttons matching the filter.
+    pub fn focus_buttons(&self, filter: Option<fn(&A) -> bool>, advance: bool) -> bool {
+        let mut st = self.inner.state.borrow_mut();
+        st.button_filter = filter;
+        self.inner.select_button(&mut st, i32::from(advance))
     }
 
     pub fn focus(&self) {
@@ -4573,6 +4584,31 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
             .iter()
             .find(|f| f.id == tr.frame_id)
             .and_then(|f| f.hit.targets.get(tr.target_id))
+    }
+
+    fn select_button(&self, st: &mut WinState<A>, step: i32) -> bool {
+        let buttons: Vec<_> = st.frames.iter().flat_map(|f| {
+            f.hit.targets.iter().map(move |t| (f.id, t))
+        }).filter_map(|(frame_id, t)| {
+            let action = t.gesture(Gesture::Click)?;
+            st.button_filter?(action).then_some((frame_id, t, action))
+        }).collect();
+        if buttons.is_empty() {
+            st.kbd_focus = None;
+            st.selected_button = None;
+            if let Some(ring) = &st.focus_ring { ring.hide(); }
+            return false;
+        }
+        let index = buttons.iter().position(|(_, _, a)| Some(*a) == st.selected_button.as_ref())
+            .map_or(0, |i| (i as i32 + step).rem_euclid(buttons.len() as i32) as usize);
+        let (frame_id, t, action) = buttons[index];
+        st.selected_button = Some(action.clone());
+        st.kbd_focus = Some(TargetRef { frame_id, target_id: t.id });
+        if let Some(ring) = &st.focus_ring {
+            let _ = ring.brush.SetColor(to_ui_color(self.ui.ink_color().alpha(210. / 255.)));
+            ring.show(t.rect, t.radius, st.scale);
+        }
+        true
     }
 
     fn autofocus_input(&self, st: &mut WinState<A>) {
@@ -5912,6 +5948,23 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
         let mut out = Vec::new();
         let mut st = self.state.borrow_mut();
 
+        if st.button_filter.is_some() && vk != VK_ESCAPE.0 {
+            let (prev, next) = if st.bar_edge.vertical() { (VK_UP, VK_DOWN) } else { (VK_LEFT, VK_RIGHT) };
+            if vk == prev.0 || vk == next.0 || vk == VK_TAB.0 {
+                let back = vk == prev.0 || (vk == VK_TAB.0 && shift);
+                self.select_button(&mut st, if back { -1 } else { 1 });
+            } else if let Some(t) = st.kbd_focus.and_then(|tr| self.get_target(&st, tr)) {
+                let gesture = if vk == VK_RETURN.0 {
+                    Gesture::Click
+                } else if vk == VK_APPS.0 || (vk == VK_F10.0 && shift) {
+                    Gesture::Right
+                } else {
+                    return out;
+                };
+                out.extend(t.gesture(gesture).cloned().map(Input::Do));
+            }
+            return out;
+        }
         let typing = st.input_state.is_some();
         if let Some(pages) = &mut st.pages {
             if vk == VK_ESCAPE.0 && pages.busy() {
@@ -8803,6 +8856,26 @@ mod tests {
         assert_eq!(start.inner.handle_key_down_inner(u16::from(b'1'), false, false), []);
         start.inner.handle_char(u16::from(b'1'));
         assert_eq!(text_of(&start).0, "1");
+    }
+
+    #[test]
+    fn bar_navigation_only_cycles_launcher_buttons() {
+        let ui = Ui::new().unwrap();
+        let win = Win::new(&ui, true, |_| {}).unwrap();
+        win.origin(0, 0, 1.0);
+        let button = |n| text("App", 14., 500).button("App", n).on(Gesture::Right, n + 10);
+        win.set(vec![at_origin(row([button(0), button(1), button(2)]), 200., 40.)]);
+        let key = |vk: VIRTUAL_KEY| win.inner.handle_key_down_inner(vk.0, false, false);
+        assert!(win.focus_buttons(Some(|n| *n > 0), false));
+        assert_eq!(key(VK_RETURN), [Input::Do(1)]);
+        key(VK_LEFT);
+        assert_eq!(key(VK_APPS), [Input::Do(12)]);
+        assert!(win.focus_buttons(Some(|n| *n > 0), true));
+        assert_eq!(win.inner.handle_key_down_inner(VK_F10.0, false, true), [Input::Do(11)]);
+        win.bar_edge(Edge::Left);
+        key(VK_DOWN);
+        assert_eq!(key(VK_RETURN), [Input::Do(2)]);
+        assert_eq!(key(VK_ESCAPE), [Input::Escape]);
     }
 
     #[test]

@@ -334,6 +334,7 @@ pub enum Hot {
     /// `Win+Shift` + số, đếm từ 0: mở thêm cửa sổ của app đó.
     NewWindow(usize),
     AppMenu(usize),
+    Bar,
     /// Phím tăng, giảm, tắt âm lượng.
     VolumeUp,
     VolumeDown,

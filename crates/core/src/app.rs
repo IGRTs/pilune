@@ -323,6 +323,7 @@ pub struct App {
     pub tray_hidden: Vec<TrayIcon>,
     /// Ô đang chọn bằng bàn phím (`Win+B`) trong bảng biểu tượng khay.
     pub tray_picked: Option<usize>,
+    pub bar_focus: Option<MonitorId>,
     /// Icon khay đang nằm dưới chuột, để thẻ khay ghi thông tin của nó.
     pub tray_over: Option<TrayId>,
     /// Biểu tượng khay đang chờ bấm lần hai trong 3 giây để tắt hẳn.
@@ -540,6 +541,7 @@ impl App {
             tray_pinned: Vec::new(),
             tray_hidden: Vec::new(),
             tray_picked: None,
+            bar_focus: None,
             tray_over: None,
             tray_kill_confirm: None,
             media_apps: vec![],
@@ -920,7 +922,7 @@ impl App {
         // Trên app toàn màn hình thì chế độ chạm mép đã lo việc ẩn hiện.
         let covered = self.fullscreen.get(mon).copied().unwrap_or(false);
         use crate::config::AutoHide;
-        if self.bar_up == Some(mon) || covered { return false; }
+        if self.bar_focus == Some(mon) || self.bar_up == Some(mon) || covered { return false; }
         if self.state.hidden_once == Some(mon) { return true; }
         match self.config.bar.auto_hide {
             AutoHide::Never => false,
@@ -2566,6 +2568,7 @@ impl App {
                     self.set_open(Some(Open { monitor: mon, place, held: true }), fx);
                 }
             }
+            Action::Back if self.bar_focus.is_some() => self.bar_focus = None,
             Action::Back if self.shelf_ui.preview.is_some() => self.shelf_ui.preview = None,
             Action::Back if self.shelf_menu.is_some() => self.shelf_menu = None,
             Action::Back if !self.shelf_ui.selected.is_empty() => {
@@ -2876,6 +2879,10 @@ impl App {
                     held: true,
                 });
                 self.set_open(next, fx);
+            }
+            Action::Hot(Hot::Bar) => {
+                self.set_open(None, fx);
+                self.bar_focus = Some(mon);
             }
             Action::Hot(Hot::Tray) => {
                 if matches!(self.open, Some(Open { place: Place::Card(Card::Tray), .. })) {
@@ -3481,6 +3488,7 @@ impl App {
     }
 
     pub(crate) fn set_open(&mut self, next: Option<Open>, fx: &mut Vec<Effect>) {
+        self.bar_focus = None;
         self.shelf_ui.preview = None;
         if matches!(next, Some(Open { place: Place::Panel(Page::Notices), .. })) {
             self.state.pill_unseen.clear();
@@ -6584,6 +6592,21 @@ mod tests {
             let fx = app.on(1, Msg::Do(0, Action::BarAdmin(target)));
             assert_eq!(fx, [Effect::AppVerb("one".into(), Verb::Admin)]);
         }
+    }
+
+    #[test]
+    fn bar_keyboard_focus_reveals_auto_hidden_icons_until_escape_or_menu() {
+        let mut app = mk_app();
+        app.config.bar.auto_hide = crate::config::AutoHide::Always;
+        app.on(0, Msg::Event(Event::Apps(vec![mk_entry("editor", vec![mk_win(7, false)])])));
+        app.on(1, Msg::Do(0, Action::Hot(Hot::Bar)));
+        assert!(!app.bar_tucked(0));
+        app.on(2, Msg::Do(0, Action::Back));
+        assert_eq!(app.bar_focus, None);
+        app.on(3, Msg::Do(0, Action::Hot(Hot::Bar)));
+        app.on(4, Msg::Do(0, Action::Hot(Hot::AppMenu(0))));
+        assert_eq!(app.bar_focus, None);
+        assert_eq!(app_menu_id(&app.open), Some("editor"));
     }
 
     #[test]

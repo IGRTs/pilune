@@ -325,7 +325,7 @@ fn return_on_failure(hot: Hot) -> bool {
     matches!(
         hot,
         Hot::VolumeUp | Hot::VolumeDown | Hot::VolumeMute | Hot::Clips | Hot::Notices | Hot::Search
-            | Hot::Quick | Hot::TaskManager | Hot::Tray | Hot::Control | Hot::Number(_) | Hot::NewWindow(_) | Hot::AppMenu(_)
+            | Hot::Quick | Hot::TaskManager | Hot::Tray | Hot::Bar | Hot::Control | Hot::Number(_) | Hot::NewWindow(_) | Hot::AppMenu(_)
             | Hot::Terminal | Hot::Snap | Hot::Chat
     )
 }
@@ -508,6 +508,7 @@ impl Machine {
             }
             let hot = match vk {
                 VK_A if self.want.win_a => Some(Hot::Control),
+                VK_T if self.want.numbers => Some(Hot::Bar),
                 VK_B if self.want.win_b => Some(Hot::Tray),
                 VK_V if self.want.win_v => Some(Hot::Clips),
                 VK_N if self.want.win_n => Some(Hot::Notices),
@@ -1865,7 +1866,7 @@ mod tests {
 
     #[test]
     fn win_a_and_win_b_eat_without_opening_start_and_respect_mods_and_fullscreen() {
-        for (vk, hot) in [(VK_A, Hot::Control), (VK_B, Hot::Tray)] {
+        for (vk, hot) in [(VK_A, Hot::Control), (VK_B, Hot::Tray), (VK_T, Hot::Bar)] {
             let mut b = Board::new(ALL);
             assert_eq!(b.down(VK_LWIN), PASS);
             let want = Out { mask: Mask::Key, ..block(hot) };

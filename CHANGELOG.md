@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Win+T focuses app icons. Cycle with Win+T or the arrow keys, press Enter to open, Shift+F10 or Menu for options, and Esc to return.
 - The keyboard badge follows layout shortcuts within the same window and distinguishes Persian (FA) from Persian Standard (FAS).
 - Win+Alt+1 through 9 opens the menu for the corresponding app or group on the current screen.
 - Ctrl+Shift-click a supported app icon to run as administrator through Windows. Cancelling UAC ends the request.
