@@ -30,8 +30,8 @@ impl Source {
         }
         let url = format!(
             "https://api.betterlyrics.org/getLyrics?s={}&a={}&al={}&d={}",
-            percent_encode(&key.title),
-            percent_encode(&key.artist),
+            percent_encode(super::clean(&key.title)),
+            percent_encode(super::clean(&key.artist)),
             percent_encode(&key.album),
             key.duration_s
         );
@@ -43,7 +43,11 @@ impl Source {
             MAX_BODY,
             Duration::from_millis(1500),
             Redirects::Never,
-        )?;
+        );
+        if reply.is_err() || reply.as_ref().is_ok_and(|r| r.status >= 500) {
+            *self.retry_at.lock().unwrap() = Some(Instant::now() + Duration::from_secs(30));
+        }
+        let reply = reply?;
         match reply.status {
             200 => {
                 let response: Response = serde_json::from_slice(&reply.body)?;
@@ -218,6 +222,7 @@ fn parse(xml: &str, duration: u64) -> Option<Lyrics> {
         if attr(p, "end").and_then(time).is_some_and(|end| end > duration + 3000) {
             return None;
         }
+        if words.iter().any(|&(t, _)| t > duration + 3000) { return None; }
         let extra = attr(p, "key").or_else(|| attr(p, "id")).and_then(|id| extras.get(id));
         let roman = extra.and_then(|e| e.romanization.as_deref()).filter(|&s| s != text);
         let english = extra.and_then(|e| e.translation.as_deref()).filter(|&s| s != text && Some(s) != roman);
@@ -235,4 +240,21 @@ fn parse(xml: &str, duration: u64) -> Option<Lyrics> {
         return None;
     }
     Some(Lyrics::synced(lines, Provider::BetterLyrics))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lyrics_ttml_preserves_syllables_and_rejects_late_marks() {
+        let xml = r#"<tt><head><transliteration><text for="a">River</text></transliteration></head>
+            <body><p id="a" begin="1s"><span begin="1s">Ri</span><span begin="1500ms" end="2s">ver</span></p></body></tt>"#;
+        let song = parse(xml, 5000).unwrap();
+        assert_eq!(song.lines[0].words, [(1000, 0), (1500, 2), (2000, 5)]);
+        assert_eq!(song.lines[0].romanization, None);
+        assert!(parse(&xml.replace("2s", "20s"), 5000).is_none());
+        assert!(parse("<tt><body/></tt>", 3000).is_none());
+        assert!(time("NaN").is_none());
+    }
 }

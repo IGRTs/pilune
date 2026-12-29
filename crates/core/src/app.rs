@@ -1115,6 +1115,12 @@ impl App {
     }
 
     fn sync_lyrics(&mut self, fx: &mut Vec<Effect>) {
+        if self.lyrics.pending.as_ref().is_some_and(|pending| {
+            !self.config.music.lyrics || self.media.as_ref().and_then(lyrics::track_key).as_ref() != Some(pending)
+        }) {
+            self.lyrics.pending = None;
+            fx.push(Effect::CancelLyrics);
+        }
         if !self.lyrics_open() || !self.config.music.lyrics || self.lyrics.resume.is_some_and(|t| self.now >= t) {
             self.lyrics.follow();
         }
@@ -1144,7 +1150,7 @@ impl App {
         let pos = lyrics::media_position(m, now);
         let idx = lyr.lines.partition_point(|l| l.at <= pos);
         let at = lyr.lines.get(idx)?.at;
-        (m.length == 0 || at <= m.length).then(|| now.saturating_add(at - pos))
+        (m.length == 0 || at <= m.length).then(|| now.saturating_add((at - pos).saturating_mul(1000).div_ceil(u64::from(m.rate_milli.max(1)))))
     }
 
     fn lyric_action(&mut self, action: lyrics::LyricDo, fx: &mut Vec<Effect>) {
@@ -1995,8 +2001,14 @@ impl App {
                 }
             }
             Event::Spots(spots) => self.layout_read(now, spots, fx),
-            Event::LyricsFailed(key) => self.lyrics.fail(key),
-            Event::Lyrics(key, lyr) => self.lyrics.insert(key, lyr),
+            Event::LyricsFailed(key) => {
+                if self.lyrics.pending.as_ref() == Some(&key) { self.lyrics.fail(key); }
+            }
+            Event::Lyrics(key, lyr) => {
+                if self.config.music.lyrics && self.media.as_ref().and_then(lyrics::track_key).as_ref() == Some(&key) {
+                    self.lyrics.insert(key, lyr);
+                }
+            }
             Event::Artwork(key, path) => self.artwork.insert(key, path),
             Event::ArtworkStill(key, pic) => self.artwork.insert_still(key, pic),
             Event::Headset(h) => {
@@ -5347,6 +5359,7 @@ mod tests {
             position: 0,
             at: 0,
             length: 120_000,
+            rate_milli: 1000,
             can_prev: true,
             can_next: true,
             can_seek: true,

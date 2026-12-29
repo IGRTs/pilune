@@ -1056,6 +1056,7 @@ fn the_pill_can_sit_on_the_other_edge_from_the_bar() {
         position: 10_500,
         at: app.now,
         length: 210_000,
+        rate_milli: 1000,
         can_prev: true,
         can_next: true,
         can_seek: true,

@@ -649,6 +649,7 @@ mod tests {
             position: 0,
             at: 0,
             length: 120_000,
+            rate_milli: 1000,
             can_prev: false,
             can_next: false,
             can_seek: false,

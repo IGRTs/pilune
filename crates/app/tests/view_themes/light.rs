@@ -189,6 +189,9 @@ fn light_panel_gallery() {
                     frames::taskmgr(&Cx::new(&app, 0, &ink), &state),
                 );
             }
+            if let Some(s) = &mut app.switch {
+                s.hover = s.windows.first().copied();
+            }
             for style in [Icons, List, Previews] {
                 app.config.start.alt_tab_style = style;
                 inspect(
@@ -235,6 +238,22 @@ fn light_panel_gallery() {
                     name.into(),
                     frames::pop(&Cx::new(&app, 0, &ink), &place, 1920., anchor).unwrap(),
                 );
+            }
+            if let Some(m) = &mut app.media {
+                use pilune_core::lyrics::{Provider, parse_lrc, track_key};
+                m.playing = false;
+                m.position = 3900;
+                let mut song = parse_lrc("[00:00]Paper boats\n[00:03]?????????\n[00:07]We fold the sky into a little envelope and leave it by the river");
+                song.provider = Provider::BetterLyrics;
+                song.lines[1].romanization = Some("Madobe de kumo ga hodokeru".into());
+                app.lyrics.insert(track_key(m).unwrap(), Some(song));
+                app.config.music.lyrics = true;
+                app.open = Some(Open { monitor: 0, place: Place::Panel(Page::Lyrics), held: true });
+                let old = app.config.bar.position;
+                app.config.bar.position = pilune_core::config::Edge::Left;
+                let frame = frames::pill(&Cx::new(&app, 0, &ink), 1920.).remove(0);
+                inspect("lyrics-side".into(), frame);
+                app.config.bar.position = old;
             }
             for place in [None, Some(Place::Start), Some(Place::Chat)]
                 .into_iter()

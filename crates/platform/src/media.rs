@@ -660,6 +660,8 @@ fn flush(
         artist: m.artist.clone(),
         album: m.album.clone(),
         playing,
+        rate_milli: playback.PlaybackRate().and_then(|r| r.Value()).ok()
+            .filter(|v| (0.1..=16.).contains(v)).map_or(1000, |v| (v * 1000.).round() as u32),
         raw_pos_ms,
         last_updated_ft,
         length,
@@ -805,6 +807,7 @@ fn now_filetime() -> i64 {
 fn resolve_position(
     raw_pos_ms: Ms,
     last_updated_ft: i64,
+    rate: u32,
     now_ft: i64,
     playing: bool,
     length: Ms,
@@ -813,14 +816,9 @@ fn resolve_position(
     if playing && last_updated_ft > 0 {
         let delta_ms = (i128::from(now_ft) - i128::from(last_updated_ft)) / 10_000;
         // Mốc hệ thống có thể đi trước đồng hồ vừa đọc. Không kéo lời lùi theo sai số này.
-        let adjusted = i128::from(raw_pos_ms) + delta_ms.max(0);
+        let adjusted = i128::from(raw_pos_ms) + delta_ms.max(0) * i128::from(rate) / 1000;
         pos = adjusted.min(i128::from(Ms::MAX)) as Ms;
     }
-    if length > 0 { pos.min(length) } else { pos }
-}
-
-fn expected_position(prev_pos: Ms, prev_at: Ms, now_tick: Ms, length: Ms) -> Ms {
-    let pos = prev_pos.saturating_add(now_tick.saturating_sub(prev_at));
     if length > 0 { pos.min(length) } else { pos }
 }
 
@@ -835,6 +833,7 @@ struct RawMedia {
     raw_pos_ms: Ms,
     last_updated_ft: i64,
     length: Ms,
+    rate_milli: u32,
     can_prev: bool,
     can_next: bool,
     can_seek: bool,
@@ -990,9 +989,9 @@ impl MediaState {
             self.settle = None;
         }
         let position = match &self.emitted {
-            Some(p) if settling && p.playing => expected_position(p.position, p.at, now_tick, r.length),
+            Some(p) if settling && p.playing => pilune_core::lyrics::media_position(p, now_tick),
             Some(p) if settling => p.position,
-            _ => resolve_position(r.raw_pos_ms, r.last_updated_ft, now_ft, r.playing, r.length),
+            _ => resolve_position(r.raw_pos_ms, r.last_updated_ft, r.rate_milli, now_ft, r.playing, r.length),
         };
         let next = Media {
             title: r.title,
@@ -1001,6 +1000,7 @@ impl MediaState {
             cover: self.cover.clone(),
             backdrop: self.backdrop.clone(),
             playing: r.playing,
+            rate_milli: r.rate_milli,
             position,
             at: now_tick,
             length: r.length,
@@ -1018,13 +1018,14 @@ impl MediaState {
                 && prev.cover == next.cover
                 && prev.backdrop == next.backdrop
                 && prev.playing == next.playing
+                && prev.rate_milli == next.rate_milli
                 && prev.length == next.length
                 && prev.can_prev == next.can_prev
                 && prev.can_next == next.can_next
                 && prev.can_seek == next.can_seek;
             if same_meta {
                 if next.playing {
-                    let expected = expected_position(prev.position, prev.at, now_tick, next.length);
+                    let expected = pilune_core::lyrics::media_position(prev, now_tick);
                     if next.position.abs_diff(expected) < POSITION_DRIFT_MS {
                         return None;
                     }
@@ -1103,6 +1104,7 @@ mod tests {
             raw_pos_ms: pos_ms,
             last_updated_ft,
             length: 180_000,
+            rate_milli: 1000,
             can_prev: true,
             can_next: true,
             can_seek: true,
@@ -1500,7 +1502,7 @@ mod tests {
         let short = state.apply(Some(sample_raw("Bài C", 13_080, ft0 + 10_000_000, false)),
             51_000, ft0 + 10_000_000, 65, || None, counting_decode).flatten().unwrap();
         assert_eq!(short.position, 13_080);
-        assert_eq!(resolve_position(10_000, ft0 + 8_000_000, ft0, true, 60_000), 10_000);
+        assert_eq!(resolve_position(10_000, ft0 + 8_000_000, 1000, ft0, true, 60_000), 10_000);
 
         let jumped = state
             .apply(

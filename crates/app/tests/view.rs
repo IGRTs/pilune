@@ -609,6 +609,7 @@ fn pill_follows_bar_height_across_states_and_shapes() {
         position: 5_000,
         at: 1_000,
         length: 210_000,
+        rate_milli: 1000,
         can_prev: true,
         can_next: true,
         can_seek: true,

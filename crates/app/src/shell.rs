@@ -3132,6 +3132,7 @@ impl Shell {
                     | Effect::ShelfAdd(_)
                     | Effect::ShelfRemove(_)
                     | Effect::ShelfClear
+                    | Effect::CancelLyrics
                     | Effect::FetchLyrics(_)
                     | Effect::FetchArtwork(_)
                     | Effect::ForceKillApp(..)
@@ -3562,6 +3563,7 @@ impl Shell {
                 }
             },
             Effect::RevealFile(path) => self.aside("shelf", move || shelf::reveal(&path)),
+            Effect::CancelLyrics => self.src.lyrics.cancel(),
             Effect::FetchLyrics(key) => self.src.lyrics.fetch(key),
             Effect::FetchArtwork(key) => {
                 let cover = self.app.current_cover().cloned();

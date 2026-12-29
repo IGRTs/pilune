@@ -10,6 +10,7 @@
 - Restoring minimized or maximized windows into a grid keeps the intended size and position.
 - Win+Alt+number and Win+Ctrl+number follow visible pinned icons when other apps overflow.
 - Win+T and arrow keys continue from the app focused by assistive technology.
+- Lyrics follow playback speed and use a bounded local cache to avoid repeat lookups.
 - Synced lyrics use Better Lyrics with LRCLIB fallback and offer original, romanized or both scripts.
 - Windows Graphics Capture tone maps HDR screenshots using the display-specific SDR white level.
 - Screenshots can include the visible Pilune Settings window when enabled.

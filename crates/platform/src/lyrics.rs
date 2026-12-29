@@ -1,6 +1,7 @@
 //! Better Lyrics first, then LRCLIB for missing or unavailable tracks.
 
 mod better;
+mod cache;
 
 use std::io;
 use std::sync::Arc;
@@ -14,7 +15,7 @@ use serde::Deserialize;
 use crate::http::{self, Redirects, Reply, percent_encode};
 use crate::worker;
 
-const TIMEOUT: Duration = Duration::from_secs(8);
+const TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_BODY: usize = 512 * 1024;
 const MAX_DURATION_DIFF_SECS: f64 = 3.0;
 
@@ -48,6 +49,10 @@ impl LyricsSource {
         Self { emit, seq: Arc::new(AtomicU64::new(0)), base_url: base_url.into(), better: None }
     }
 
+    pub fn cancel(&self) {
+        self.seq.fetch_add(1, Ordering::Relaxed);
+    }
+
     pub fn fetch(&self, key: TrackKey) {
         let ticket = self.seq.fetch_add(1, Ordering::Relaxed) + 1;
         let seq = self.seq.clone();
@@ -57,20 +62,29 @@ impl LyricsSource {
         worker::aside(move || {
             let cancelled = || seq.load(Ordering::Relaxed) != ticket;
             if cancelled() { return; }
-            let result = if crate::artwork::is_metered_network() {
-                Err(io::Error::other("Mạng tính phí"))
+            let dir = better.as_ref().map(|_| crate::files::Files::local_dir().join("lyrics"));
+            let result = if let Some(hit) = dir.as_ref().and_then(|d| cache::read(d, &key)) {
+                Ok(hit)
+            } else if crate::artwork::is_metered_network() {
+                Err(io::Error::other("Metered network"))
             } else {
                 if cancelled() { return; }
                 let first = better.map_or(Ok(None), |source| source.fetch(&key));
-                match first {
-                    Ok(Some(lyrics)) => Ok(Some(lyrics)),
-                    _ if cancelled() => return,
-                    // Preserve retry for transient failures when neither provider has lyrics.
-                    other => match lookup(&base, &key, cancelled) {
-                        Ok(None) => other,
+                if cancelled() { return; }
+                let result = if first.as_ref().is_ok_and(|l| l.as_ref().is_some_and(word_timed)) {
+                    first
+                } else {
+                    match lookup(&base, &key, cancelled) {
+                        Ok(Some(l)) if word_timed(&l) => Ok(Some(l)),
+                        _ if matches!(first, Ok(Some(_))) => first,
+                        Ok(None) => first,
                         result => result,
-                    },
+                    }
+                };
+                if !cancelled() && let (Some(dir), Ok(value)) = (dir, &result) {
+                    cache::save(&dir, &key, value.as_ref());
                 }
+                result
             };
             if !cancelled() {
                 emit(match result {
@@ -87,6 +101,10 @@ pub fn fetch_from(base: &str, key: &TrackKey, cancelled: impl Fn() -> bool) -> O
     lookup(base, key, cancelled).ok().flatten()
 }
 
+fn word_timed(song: &Lyrics) -> bool {
+    song.lines.iter().any(|line| line.words.len() > 1)
+}
+
 fn clean(s: &str) -> &str {
     let s = s.trim();
     let lower = s.to_ascii_lowercase();
@@ -95,6 +113,13 @@ fn clean(s: &str) -> &str {
         " (official music video)",
         " [official video]",
         " - topic",
+        " - youtube",
+        " (official audio)",
+        " [official music video]",
+        " (lyrics)",
+        " [lyrics]",
+        " (official mv)",
+        " [official mv]",
         " (feat.",
         " feat.",
         " ft.",
@@ -104,6 +129,10 @@ fn clean(s: &str) -> &str {
     .filter_map(|pat| lower.find(pat))
     .min()
     .unwrap_or(s.len());
+    // Do not strip a recording qualifier after a guest artist or video label.
+    if ["live", "remix", "acoustic", "remaster"].iter().any(|v| lower[end..].contains(v)) {
+        return s;
+    }
     s[..end].trim()
 }
 
@@ -141,12 +170,12 @@ fn lookup(base: &str, key: &TrackKey, cancelled: impl Fn() -> bool) -> io::Resul
         else {
             return false;
         };
-        let rank = (lyrics.plain, diff);
+        let rank = (lyrics.plain, !word_timed(&lyrics), diff);
         if best.as_ref().is_none_or(|(r, _)| rank < *r) {
             best = Some((rank, lyrics));
         }
         // /get có thể trả bản thu khác. Chỉ dừng sớm khi khớp tới giây làm tròn.
-        !rank.0 && rank.1 <= 0.5
+        !rank.0 && rank.2 <= 0.5
     };
     if key.duration_s > 0 {
         let reply = http_get(&format!("{base}/api/get?{query}&duration={}", key.duration_s))?;
@@ -185,7 +214,18 @@ fn lookup(base: &str, key: &TrackKey, cancelled: impl Fn() -> bool) -> io::Resul
 }
 
 fn http_get(url: &str) -> io::Result<Reply> {
-    http::send("GET", url, &[("User-Agent", "Pilune")], None, MAX_BODY, TIMEOUT, Redirects::Follow)
+    use std::{sync::Mutex, time::Instant};
+    static RETRY: Mutex<Option<Instant>> = Mutex::new(None);
+    let public = url.starts_with("https://lrclib.net/");
+    if public && RETRY.lock().unwrap().is_some_and(|t| t > Instant::now()) {
+        return Err(io::Error::other("LRCLIB backoff"));
+    }
+    let reply = http::send("GET", url, &[("User-Agent", "Pilune")], None, MAX_BODY, TIMEOUT, Redirects::Never);
+    if public && (reply.is_err() || reply.as_ref().is_ok_and(|r| r.status == 429 || r.status >= 500)) {
+        let secs = reply.as_ref().ok().and_then(|r| r.retry_after.as_ref()?.parse().ok()).unwrap_or(30u64);
+        *RETRY.lock().unwrap() = Some(Instant::now() + Duration::from_secs(secs.clamp(1, 86400)));
+    }
+    reply
 }
 
 #[cfg(test)]
@@ -230,6 +270,14 @@ mod tests {
         let long = l.lines.iter().map(|l| l.text.chars().count()).max().unwrap();
         println!("{} câu, dài nhất {long}, {} câu có mốc từng chữ, thường {}", l.lines.len(), l.lines.iter().filter(|l| !l.words.is_empty()).count(), l.plain);
         assert!(l.lines.iter().all(|l| !l.text.contains("{agent") && !l.text.contains("[0")) && long < 200);
+    }
+
+    #[test]
+    fn lyrics_keep_recording_qualifiers() {
+        assert_eq!(clean("Band - Topic"), "Band");
+        assert_eq!(clean("Song [Official MV]"), "Song");
+        assert_eq!(clean("Song feat. Guest (Live)"), "Song feat. Guest (Live)");
+        assert_ne!(clean("Song (Remix)"), "Song");
     }
 
     #[test]

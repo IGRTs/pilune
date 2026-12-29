@@ -11,6 +11,7 @@ pub const CACHE_MAX: usize = 30;
 
 /// Khoá định danh một bài hát để hỏi và lưu đệm lời.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct TrackKey {
     pub title: String,
     pub artist: String,
@@ -21,6 +22,7 @@ pub struct TrackKey {
 
 /// Một mốc lời trong file LRC. `text` rỗng là đoạn không lời.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct LyricLine {
     pub at: Ms,
     pub text: String,
@@ -45,6 +47,7 @@ impl LyricLine {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Provider {
     #[default]
     Lrclib,
@@ -74,7 +77,7 @@ pub fn track_key(media: &Media) -> Option<TrackKey> {
 
 /// Tính vị trí hiện tại của bài hát (mili giây) từ [`Media::position`] và [`Media::at`].
 pub fn media_position(media: &Media, now: Ms) -> Ms {
-    let pos = if media.playing { media.position.saturating_add(now.saturating_sub(media.at)) } else { media.position };
+    let pos = if media.playing { media.position.saturating_add(now.saturating_sub(media.at).saturating_mul(u64::from(media.rate_milli)) / 1000) } else { media.position };
     if media.length > 0 { pos.min(media.length) } else { pos }
 }
 
@@ -153,6 +156,7 @@ pub fn parse_lrc(raw: &str) -> Lyrics {
     let mut deduped: Vec<LyricLine> = Vec::with_capacity(lines.len());
     let mut start = 0;
     for line in lines {
+        if deduped.len() - start >= 32 && deduped.last().is_some_and(|l| l.at == line.at) { continue; }
         if deduped.last().is_none_or(|last| last.at != line.at) {
             start = deduped.len();
         } else if line.text.is_empty() {
@@ -420,7 +424,7 @@ impl Lyrics {
 #[derive(Default)]
 pub struct LyricsState {
     cache: VecDeque<(TrackKey, Option<Lyrics>)>,
-    pending: Option<TrackKey>,
+    pub(crate) pending: Option<TrackKey>,
     failed: VecDeque<TrackKey>,
     pub preview: Option<usize>,
     pub resume: Option<Ms>,
@@ -534,6 +538,7 @@ mod tests {
             position: pos,
             at,
             length: 200_000,
+            rate_milli: 1000,
             can_prev: true,
             can_next: true,
             can_seek: true,
@@ -629,6 +634,15 @@ mod tests {
         assert_eq!(lyr.line_at(19_500), None);
         assert_eq!(lyr.line_at(24_500), Some("Câu sau đoạn nhạc"));
         assert_eq!(lyr.line_at(29_750), Some("Điệp khúc"));
+    }
+
+    #[test]
+    fn rate_changes_do_not_advance_paused_lyrics() {
+        let mut m = sample_media("Paper", 4000, 100, true);
+        m.rate_milli = 1500;
+        assert_eq!(media_position(&m, 1100), 5500);
+        m.playing = false;
+        assert_eq!(media_position(&m, 1100), 4000);
     }
 
     #[test]

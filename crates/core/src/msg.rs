@@ -814,6 +814,7 @@ pub enum Effect {
     /// Mở thư mục chứa file và chọn sẵn file đó.
     RevealFile(String),
     FetchLyrics(TrackKey),
+    CancelLyrics,
     /// Tìm và tải bìa album động cho bài đang phát (`None` là huỷ yêu cầu đang chờ).
     FetchArtwork(Option<ArtKey>),
     /// Giữ máy và màn hình không tự ngủ.

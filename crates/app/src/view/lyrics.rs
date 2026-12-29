@@ -156,7 +156,14 @@ fn verses(cx: &Cx, lyr: &Lyrics, pos: u64, id: u64, w: f32, h: f32) -> Node<Acti
                 } else {
                     line.words.clone()
                 };
-                primary.sweep = (!marks.is_empty()).then(|| Box::new(Sweep { position: pos, playing: moving, marks }));
+                if !marks.is_empty() {
+                    let wall = |ms: u64| ms.saturating_mul(1000) / u64::from(m.rate_milli.max(1));
+                    let mut marks = marks;
+                    if m.rate_milli != 1000 {
+                        for (ms, _) in &mut marks { *ms = wall(*ms); }
+                    }
+                    primary.sweep = Some(Box::new(Sweep { position: wall(pos), playing: moving, marks }));
+                }
             }
             if roman.is_none() && line.translation.is_none() {
                 primary.pad(20., 9., 20., 9.)

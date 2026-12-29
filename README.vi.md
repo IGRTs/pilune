@@ -85,6 +85,7 @@ Mọi đoạn động dưới đây là giao diện do chính Pilune vẽ ra. G�
 - Bìa, tên bài, tiến độ và nút điều khiển cho mọi app báo nhạc với Windows, kể cả trình duyệt.
 - Màu lấy theo bìa và sóng nhạc chuyển động.
 - Lời đồng bộ từ Better Lyrics, dự phòng bằng LRCLIB, sáng từng chữ, trên pill hoặc cả trang. Bài chỉ có giờ theo dòng thì giờ từng chữ là ước lượng.
+- Khi bật lời bài hát, Pilune gửi tên bài, nghệ sĩ, album và thời lượng đến [Better Lyrics](https://docs.betterlyrics.org/) để tra trong bộ nhớ đệm. Nếu thiếu mốc từng từ, Pilune gửi tên bài, nghệ sĩ và thời lượng đến LRCLIB. Bộ nhớ đệm lời trên máy tối đa 32 MiB. Khi đọc, Pilune bỏ qua lời cũ hơn bảy ngày và kết quả trống cũ hơn 15 phút.
 - Kéo để cuộn lời, theo lại bài hát, chép một dòng hoặc cả bài.
 - Có thể bật bìa động của Apple Music, ba mức chất lượng, lưu sẵn trên máy.
 - Nhạc đang phát vẫn giữ chỗ trên pill khi có video chạy ở nơi khác.
