@@ -411,16 +411,20 @@ pub fn tucked_strip(cx: &Cx, screen_w: f32) -> Frame<Action> {
     strip
 }
 
-/// Các khung của cửa sổ thanh, và chỗ của từng cụm.
-pub fn bar(cx: &Cx, screen_w: f32) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>) {
-    // Pill bung ra tới đâu thì các cụm hai bên dạt ra tới đó.
-    let pill_w = match open_place(cx) {
+pub(crate) fn bar_pill_width(cx: &Cx, screen_w: f32) -> f32 {
+    match open_place(cx) {
         _ if cx.apart() => 0.0,
         Some(Place::Panel(_)) => view::PANEL_W,
         Some(Place::Chat) => view::ask::width(cx),
         Some(Place::Start) => view::start_width(cx),
         _ => layout(cx.ink, &view::pill(cx), screen_w, 100.0).rect.w,
-    };
+    }
+}
+
+/// Các khung của cửa sổ thanh, và chỗ của từng cụm.
+pub fn bar(cx: &Cx, screen_w: f32) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>) {
+    // Pill bung ra tới đâu thì các cụm hai bên dạt ra tới đó.
+    let pill_w = bar_pill_width(cx, screen_w);
     if cx.edge.vertical() { return side_bar(cx); }
     let cap = view::apps_limit(cx, screen_w, pill_w);
     let sized = Cx { apps_cap: Some(cap), ..*cx };

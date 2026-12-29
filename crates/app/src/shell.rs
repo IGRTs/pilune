@@ -1429,6 +1429,15 @@ impl Shell {
                 }
                 Msg::Do(self.under_cursor(), Action::Hot(Hot::Bar))
             }
+            Msg::Do(_, Action::Hot(key @ (Hot::AppMenu(n) | Hot::LastActive(n)))) => {
+                let mon = self.under_cursor();
+                let mut cx = self.cx(mon);
+                let width = cx.screen_w();
+                cx.apps_cap = Some(view::apps_limit(&cx, width, frames::bar_pill_width(&cx, width)));
+                let slot = view::bar::number_slot(&cx, n);
+                let key = if matches!(key, Hot::AppMenu(_)) { Hot::AppMenu(slot) } else { Hot::LastActive(slot) };
+                Msg::Do(mon, Action::Hot(key))
+            }
             Msg::Do(_, Action::Hot(key @ Hot::Switch { .. })) => Msg::Do(self.cursor_monitor(), Action::Hot(key)),
             Msg::Do(_, Action::Hot(key)) => Msg::Do(self.under_cursor(), Action::Hot(key)),
             msg => msg,

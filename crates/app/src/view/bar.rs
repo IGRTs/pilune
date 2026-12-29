@@ -707,6 +707,19 @@ fn cluster_quota(cx: &Cx) -> Node<Action> {
         .button(t!("Hạn mức AI", "AI usage"), Action::Toggle(Place::Card(Card::Quota)))
 }
 
+/// Number visible buttons first, then the overflow, preserving split window identity.
+pub(crate) fn number_slot(cx: &Cx, n: usize) -> usize {
+    let (visible, overflow) = split_items(cx);
+    if overflow.is_empty() { return n; }
+    let Some(slot) = visible.into_iter().chain(overflow).nth(n) else { return n };
+    cx.app.slots_on(cx.monitor).iter().position(|item| match (item, &slot) {
+        (BarItem::App(a), BarItem::App(b)) => a.id == b.id,
+        (BarItem::Window(_, a), BarItem::Window(_, b)) => a.id == b.id,
+        (BarItem::Group { index: a, .. }, BarItem::Group { index: b, .. }) => a == b,
+        _ => false,
+    }).unwrap_or(n)
+}
+
 /// Ô hiện trên thanh, và ô không đủ chỗ. Ưu tiên giữ app đã ghim và nhóm, cắt app chưa ghim ở cuối trước.
 fn split_items<'a>(cx: &Cx<'a>) -> (Vec<BarItem<'a>>, Vec<BarItem<'a>>) {
     let all = cx.app.slots_on(cx.monitor);
@@ -1424,6 +1437,22 @@ fn align_apps(cx: &Cx, places: &mut [(Cluster, RectF)], length: f32, pill: f32) 
         AppAlignment::End => hi - size,
     };
     if vertical { places[i].1.y = at; } else { places[i].1.x = at; }
+}
+
+#[test]
+fn number_shortcuts_follow_pins_that_displace_overflow_items() {
+    let ink = pilune_ui::Ink::new().unwrap();
+    let mut app = pilune_core::sample::app(&|name| pilune_ui::sample_pic(&ink, name));
+    app.config.apps.groups.clear();
+    app.config.dock.split_windows = false;
+    let order: Vec<_> = app.slots_on(0).iter().map(BarItem::slot_key).collect();
+    assert!(order.len() >= 3);
+    app.config.apps.pinned = Some(vec![order[2].clone()]);
+    let cx = Cx { apps_cap: Some(2), ..Cx::new(&app, 0, &ink) };
+    let (visible, _) = split_items(&cx);
+    assert_eq!(visible[1].slot_key(), order[2]);
+    assert_eq!(number_slot(&cx, 1), 2);
+    assert_eq!(number_slot(&cx, 2), 1);
 }
 
 #[test]
