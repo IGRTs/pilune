@@ -61,6 +61,7 @@ pub struct Cx<'a> {
     /// Phần đang vẽ nằm ở mép dưới màn hình. Mặc định là mép của thanh, xem [`Cx::for_pill`].
     pub below: bool,
     /// Mặt vẽ bìa album động đang sẵn sàng cho bảng chính (`None` trên pill thu gọn và pill giả lập).
+    pub video: Option<&'a pilune_ui::Surface>,
     pub art: Option<&'a pilune_ui::Surface>,
 }
 
@@ -77,7 +78,7 @@ static FALLBACK_THEME: Theme = Theme {
 
 impl<'a> Cx<'a> {
     pub fn new(app: &'a App, monitor: MonitorId, ink: &'a Ink) -> Self {
-        Self { app, monitor, ink, wave: [1.0; 4], pointer: None, zoom: f32::INFINITY, lyric_room: LYRIC_W, apps_cap: None, preview_width: None, below: app.config.bar_below(), art: None }
+        Self { app, monitor, ink, wave: [1.0; 4], pointer: None, zoom: f32::INFINITY, lyric_room: LYRIC_W, apps_cap: None, preview_width: None, below: app.config.bar_below(), video: None, art: None }
     }
 
     pub fn bar_gap(&self) -> f32 {

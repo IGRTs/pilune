@@ -189,6 +189,8 @@ enum Item {
     OverlayReady,
     GlassCheck,
     ArtReady,
+    VideoSource(u64, Option<windows::Media::Core::MediaSource>),
+    VideoReady(u64, bool),
     ArtLoading(pilune_core::artwork::ArtKey),
 }
 
@@ -302,6 +304,8 @@ struct Hop {
 const LAND_MS: Ms = 130;
 const JUMP_MS: Ms = 620;
 
+mod video;
+
 struct Shell {
     taskbar_attempt: u8,
     taskbar_starting: bool,
@@ -372,6 +376,7 @@ struct Shell {
     watch_edge: bool,
     /// Monitor of the revealed bar, and the one whose bar the cursor is on.
     edge_near: Option<(usize, Option<usize>)>,
+    video: video::PreviewPlayer,
     art_player: Option<ArtPlayer>,
     art_surface_id: u64,
     art_idle: ArtIdle,
@@ -625,6 +630,7 @@ fn start(opt: Options) -> windows::core::Result<()> {
         let queue = queue.clone();
         Win::new(&ui, false, move |input| queue.push(item(input, Role::Pop(MonitorId::MAX), MonitorId::MAX)))?
     };
+    switch.raw_input(src.shelf.shell_moves(switch.hwnd()));
     #[cfg(feature = "measure")]
     pilune_ui::measure::startup("cửa sổ phụ");
     let mut app = App::new(config, saved);
@@ -710,6 +716,7 @@ fn start(opt: Options) -> windows::core::Result<()> {
         fs_edge_on: false,
         watch_edge: false,
         edge_near: None,
+        video: Default::default(),
         art_player: None,
         art_surface_id: 0,
         art_idle: ArtIdle::default(),
@@ -1205,6 +1212,11 @@ impl Shell {
                     }
                     Item::GlassCheck => {}
                     Item::OverlayReady | Item::ArtReady => {}
+                    Item::VideoSource(id, source) => {
+                        let queue = self.queue.clone();
+                        self.video.open(id, source, self.ui.compositor(), move |ok| queue.push(Item::VideoReady(id, ok)));
+                    }
+                    Item::VideoReady(id, ok) => self.video.ready(id, ok),
                     Item::ArtLoading(key) => {
                         if self.app.artwork.is_pending(&key) {
                             self.art_loading = Some(key);
@@ -1889,6 +1901,7 @@ impl Shell {
         }
         // Giữ bộ phát cũ tới sau `render_pill` để mọi lớp Composition tách khỏi brush trước khi đóng.
         let _retired_art = self.sync_art_player();
+        self.video.sync(&self.app.shelf_ui, &self.worker, &self.queue);
         for i in 0..self.monitors.len() {
             let on = self.bar_visible(i);
             if on {
@@ -1975,7 +1988,7 @@ impl Shell {
 
     fn cx(&self, monitor: MonitorId) -> Cx<'_> {
         let lyric_room = self.monitors.get(monitor).map_or(LYRIC_W, |m| m.lyric_room);
-        Cx { wave: self.wave, lyric_room, ..Cx::new(&self.app, monitor, self.ui.ink()) }
+        Cx { video: self.video.surface(), wave: self.wave, lyric_room, ..Cx::new(&self.app, monitor, self.ui.ink()) }
     }
 
     fn home_open(&self, i: MonitorId) -> bool {

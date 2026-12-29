@@ -2925,6 +2925,7 @@ impl App {
             | Action::ShelfSelectAll
             | Action::ShelfSelect { .. }
             | Action::PreviewFile(_)
+            | Action::TogglePreview
             | Action::ClosePreview
             | Action::ShelfOpen(_)
             | Action::ShelfReveal(_)

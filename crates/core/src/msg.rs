@@ -599,6 +599,7 @@ pub enum Action {
     ShelfSelectAll,
     PreviewFile(String),
     ClosePreview,
+    TogglePreview,
     ShelfReveal(String),
     ShelfRemove(String),
     ShelfClear,

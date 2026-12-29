@@ -190,6 +190,16 @@ fn shelf_group_and_preview_layout() {
     look("shelf-menu", &ink, &menu, 500., 900.);
     assert!(collect_text(&menu).contains("Xem nhanh"));
     app.shelf_menu = None;
+    app.shelf_ui.preview = Some(("sample.mp4".into(), Preview::Video(None)));
+    let video = pilune_ui::Surface::cover(12, None);
+    for paused in [false, true] {
+        app.shelf_ui.paused = paused;
+        let cx = Cx { video: Some(&video), ..Cx::new(&app, 0, &ink) };
+        let panel = view::panel(&cx, Page::Shelf);
+        look("shelf-video", &ink, &panel, 500., 900.);
+        assert!(collect_text(&panel).contains(if paused { "Phát tiếp" } else { "Tạm dừng" }));
+        look("start-video", &ink, &view::start(&cx), 800., 900.);
+    }
     for (name, body) in [
         ("shelf-preview", Preview::Text("fn main() { }\n".repeat(10))),
         ("shelf-image", Preview::Image(app.shelf[0].icon.clone().unwrap())),
@@ -446,4 +456,69 @@ fn shelf_native_space_preview_and_close() {
     drop(shelf);
     drop(worker);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+#[ignore = "needs TEMP and project on different local volumes"]
+fn shelf_shell_move_across_drives() {
+    use pilune_platform::{shelf::Shelf, worker::Worker};
+    use pilune_ui::{Ui, Win};
+    use std::{fs, path::Path, sync::{Arc, mpsc}, time::{Duration, Instant}};
+    use windows::{core::PCWSTR, Win32::UI::{
+        Shell::{FO_MOVE, FOF_NO_UI, SHFILEOPSTRUCTW, SHFileOperationW},
+        WindowsAndMessaging::{DispatchMessageW, MSG, PM_REMOVE, PeekMessageW},
+    }};
+    let ui = Ui::new().unwrap();
+    let win: Win<()> = Win::new(&ui, false, |_| {}).unwrap();
+    let worker = Worker::start();
+    let name = format!("pilune-move-{}", std::process::id());
+    let from = std::env::temp_dir().join(&name);
+    let to = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap().join("target").join(&name);
+    assert_ne!(from.components().next(), to.components().next());
+    fs::create_dir(&from).unwrap();
+    fs::create_dir(&to).unwrap();
+    let src = from.join("tài liệu.txt");
+    let dest = to.join(src.file_name().unwrap());
+    let store = from.join("shelf.json");
+    fs::write(&src, "nội dung gốc").unwrap();
+    let (tx, rx) = mpsc::channel();
+    let shelf = Shelf::start(&worker, store.clone(), Arc::new(move |e| { let _ = tx.send(e); }));
+    win.raw_input(shelf.shell_moves(win.hwnd()));
+    let _ = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    shelf.add(vec![src.to_str().unwrap().into()]);
+    let _ = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    let wide = |p: &Path| p.to_str().unwrap().encode_utf16().chain([0, 0]).collect::<Vec<_>>();
+    let (a, b) = (wide(&src), wide(&to));
+    let mut op = SHFILEOPSTRUCTW {
+        wFunc: FO_MOVE, pFrom: PCWSTR(a.as_ptr()), pTo: PCWSTR(b.as_ptr()),
+        fFlags: FOF_NO_UI.0 as u16, ..Default::default()
+    };
+    // SAFETY: double-NUL paths name only the test's private file and empty directory.
+    assert_eq!(unsafe { SHFileOperationW(&mut op) }, 0);
+    assert!(dest.exists());
+    let deadline = Instant::now() + Duration::from_secs(8);
+    let mut found = false;
+    while Instant::now() < deadline && !found {
+        let mut msg = MSG::default();
+        // SAFETY: dispatch only messages belonging to this test thread.
+        unsafe {
+            while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() { DispatchMessageW(&msg); }
+        }
+        for ev in rx.try_iter() {
+            if let Event::Shelf(items, changes) = ev {
+                assert!(!items.iter().any(|i| !i.exists), "transient missing file");
+                assert!(changes.iter().any(|(a, b)| Path::new(a) == src && Path::new(b) == dest));
+                found |= items.iter().any(|i| i.exists && Path::new(&i.path) == dest);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    drop(win);
+    drop(shelf);
+    assert!(!src.exists());
+    let saved: Vec<String> = serde_json::from_slice(&fs::read(&store).unwrap()).unwrap();
+    fs::remove_dir_all(&from).unwrap();
+    fs::remove_dir_all(&to).unwrap();
+    assert!(found);
+    assert_eq!(saved, [dest.to_str().unwrap()]);
 }

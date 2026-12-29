@@ -80,6 +80,7 @@ pub enum Preview {
     Loading,
     Text(String),
     Image(crate::data::Pic),
+    Video(Option<crate::data::Pic>),
     Unavailable,
 }
 
@@ -87,13 +88,15 @@ pub enum Preview {
 pub struct ShelfUi {
     pub selected: HashSet<String>,
     pub(crate) anchor: Option<String>,
-    pub(crate) turn: u64,
+    pub turn: u64,
+    pub paused: bool,
     pub preview: Option<(String, Preview)>,
 }
 
 impl ShelfUi {
     fn load(&mut self, path: String, fx: &mut Vec<Effect>) {
         self.turn = self.turn.wrapping_add(1);
+        self.paused = false;
         self.preview = Some((path.clone(), Preview::Loading));
         fx.push(Effect::PreviewFile(self.turn, path));
     }
@@ -173,6 +176,7 @@ impl App {
                 self.shelf_ui.anchor = self.shelf.iter().find(|f| f.exists).map(|f| f.path.clone());
             }
             Action::ClosePreview => self.shelf_ui.preview = None,
+            Action::TogglePreview => self.shelf_ui.paused = !self.shelf_ui.paused,
             Action::ShelfSelect { path, ctrl, shift } => {
                 self.shelf_menu = None;
                 let index = |p: &String| self.shelf.iter().position(|f| f.exists && &f.path == p);

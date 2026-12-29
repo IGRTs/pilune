@@ -2072,7 +2072,18 @@ pub(super) fn file_preview(cx: &Cx, width: f32, max_h: f32) -> Option<Node<Actio
         Preview::Loading => text(t!("Đang tải…", "Loading…"), 14., 500).color(MUTED),
         Preview::Unavailable => text(t!("Không có bản xem trước", "Preview unavailable"), 14., 500).color(MUTED),
         Preview::Text(s) => Node::new(Kind::Text(s.clone(), TextStyle { font: pilune_ui::node::Font::Code, lines: 160, ..TextStyle::new(14., 400) })),
-        Preview::Image(p) => {
+        Preview::Video(_) if cx.video.is_some() => {
+            let video = cx.video.unwrap();
+            let label = if cx.app.shelf_ui.paused { t!("Phát tiếp", "Resume") } else { t!("Tạm dừng", "Pause") };
+            let control = row([icon(if cx.app.shelf_ui.paused { "f-play" } else { "f-pause" }, 14.), text(label, 13., 500)])
+                .gap(8.).h(Len::Px(32.)).center().radius(8.).hover(TILE)
+                .button(label, Action::TogglePreview);
+            let frame = surface(video.clone(), width - 40., h - 38.).key(Key::at("shelf-video", video.id), Motion::Jump)
+                .button(label, Action::TogglePreview);
+            col([frame, control]).gap(6.)
+        }
+        Preview::Video(None) => text(t!("Không có bản xem trước", "Preview unavailable"), 14., 500).color(MUTED),
+        Preview::Video(Some(p)) | Preview::Image(p) => {
             let scale = ((width - 40.) / p.0.w as f32).min(h / p.0.h as f32).min(1.);
             row([pic(p, p.0.w as f32 * scale, p.0.h as f32 * scale)]).w(Len::Px(width - 40.)).h(Len::Px(h.min(160.).max(p.0.h as f32 * scale))).center()
         }

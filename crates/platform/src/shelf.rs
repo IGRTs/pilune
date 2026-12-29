@@ -89,13 +89,20 @@ fn preview(path: &str) -> Option<Preview> {
                 && let Some(pic) = crate::icons::decode_wic_file(file, 768) {
                 return Some(Preview::Image(pic));
             }
-            let wide = encode_wide_nul(path);
-            // SAFETY: The worker owns COM and the returned bitmap until conversion.
-            let bitmap = unsafe {
-                let factory: IShellItemImageFactory = SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None).ok()?;
-                OwnedBitmap(factory.GetImage(SIZE { cx: 768, cy: 768 }, windows::Win32::UI::Shell::SIIGBF_THUMBNAILONLY).ok()?)
+            let thumbnail = || {
+                let wide = encode_wide_nul(path);
+                // SAFETY: The worker owns COM and the returned bitmap until conversion.
+                let bitmap = unsafe {
+                    let factory: IShellItemImageFactory = SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None).ok()?;
+                    OwnedBitmap(factory.GetImage(SIZE { cx: 768, cy: 768 }, windows::Win32::UI::Shell::SIIGBF_THUMBNAILONLY).ok()?)
+                };
+                from_hbitmap(bitmap.0)
             };
-            from_hbitmap(bitmap.0).map(Preview::Image)
+            if matches!(ext.as_str(), "mp4" | "webm" | "mov" | "avi" | "mkv" | "wmv") {
+                Some(Preview::Video(thumbnail()))
+            } else {
+                thumbnail().map(Preview::Image)
+            }
         }
         _ => None,
     }
@@ -132,6 +139,8 @@ fn relocated(file: &fs::File, old: &str) -> Option<String> {
     (scan::file_info_no_path(&candidate.file).ok()?.file_id == stat.file_id).then_some(path)
 }
 
+mod moves;
+
 const ICON_PX: u32 = 48;
 
 struct OwnedBitmap(HBITMAP);
@@ -153,6 +162,9 @@ struct Inner {
     icons: HashMap<String, Option<Pic>>,
     tracked: HashMap<String, Tracked>,
     missing: Vec<String>,
+    signatures: HashMap<String, (moves::Signature, Option<std::time::Instant>)>,
+    candidates: moves::Candidates,
+    move_pending: bool,
     /// Tăng mỗi lần danh sách đổi, để bản đọc dở của danh sách cũ không ghi đè lên giao diện.
     turn: u64,
     writable: bool,
@@ -228,6 +240,7 @@ impl Shelf {
             st.icons.remove(&key);
             st.tracked.retain(|p, _| p.to_lowercase() != key);
             st.missing.retain(|p| p.to_lowercase() != key);
+            st.signatures.retain(|p, _| p.to_lowercase() != key);
             st.dirty = true;
             st.turn += 1;
         }
@@ -242,6 +255,8 @@ impl Shelf {
             st.icons.clear();
             st.tracked.clear();
             st.missing.clear();
+            st.signatures.clear();
+            st.candidates = Default::default();
             st.dirty = true;
             st.turn += 1;
         }
@@ -291,9 +306,10 @@ impl Shelf {
         self.watch = Some(self.worker.every(1, move || {
             let (handles, missing) = {
                 let st = inner.lock().unwrap();
+                if st.move_pending { return; }
                 (st.tracked.clone(), st.missing.clone())
             };
-            if handles.iter().any(|(p, f)| !Path::new(p).exists() || scan::file_info(&f.file).is_ok_and(|s|
+            if handles.iter().any(|(p, f)| moves::deleting(f) || !Path::new(p).exists() || scan::file_info(&f.file).is_ok_and(|s|
                 s.final_path != *p || s.size != f.size || stamp(&s) != f.modified))
                 || missing.iter().any(|p| scan::drive_watchable(Path::new(p)).is_ok() && Path::new(p).exists()) {
                 sync_items(&inner, &emit, false);
@@ -330,29 +346,40 @@ impl Shelf {
 
 fn sync_items(inner: &Mutex<Inner>, emit: &Emit, recheck_icons: bool) {
     ensure_worker_com();
-    let (turn, snapshot) = {
+    let (turn, snapshot, candidates, mut previous) = {
         let st = inner.lock().unwrap();
         let known = |p: &String| if recheck_icons { None } else { st.icons.get(&p.to_lowercase()).cloned().flatten() };
-        (st.turn, st.paths.iter().map(|p| (p.clone(), known(p), st.tracked.get(p).cloned())).collect::<Vec<_>>())
+        (st.turn, st.paths.iter().map(|p| (p.clone(), known(p), st.tracked.get(p).cloned())).collect::<Vec<_>>(), st.candidates.clone(), st.signatures.clone())
     };
 
     let mut updated_icons = Vec::new();
     let mut items = Vec::with_capacity(snapshot.len());
     let mut tracked = HashMap::new();
+    let mut signatures = HashMap::new();
     let mut changes = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for (old, cached_icon, handle) in snapshot {
-        let path = handle.as_ref().and_then(|f| relocated(&f.file, &old)).unwrap_or_else(|| old.clone());
+        let pending = handle.as_ref().is_some_and(moves::deleting);
+        let signature = previous.remove(&old).filter(|(_, lost)| lost.is_none_or(|t| t.elapsed().as_secs() < 20));
+        let path = handle.as_ref().and_then(|f| relocated(&f.file, &old))
+            .or_else(|| signature.as_ref().and_then(|(sig, _)| candidates.resolve(&old, sig, pending)))
+            .unwrap_or_else(|| old.clone());
         if path != old { changes.push((old.clone(), path.clone())); }
         if !seen.insert(path.to_lowercase()) { continue; }
         if let Some(file) = track(&path) {
-            if path == old && handle.is_some_and(|f| file.modified != f.modified || file.size != f.size) {
+            let unchanged = handle.as_ref().is_some_and(|f| file.modified == f.modified && file.size == f.size);
+            let sig = if unchanged { signature.map(|(sig, _)| sig) } else { moves::signature(&path, &file) };
+            if let Some(sig) = sig { signatures.insert(path.clone(), (sig, None)); }
+            if path == old && handle.is_some() && !unchanged {
                 changes.push((old.clone(), path.clone()));
             }
             tracked.insert(path.clone(), file);
+        } else if let Some((sig, lost)) = signature {
+            signatures.insert(old.clone(), (sig, Some(lost.unwrap_or_else(std::time::Instant::now))));
         }
         let (name, folder) = name_and_folder(&path);
         let (exists, size) = match fs::metadata(&path) {
+            Ok(_) if pending && path == old && !tracked.contains_key(&path) => (false, None),
             Ok(meta) => (true, meta.is_file().then_some(meta.len())),
             Err(_) => (false, None),
         };
@@ -373,6 +400,7 @@ fn sync_items(inner: &Mutex<Inner>, emit: &Emit, recheck_icons: bool) {
         let mut st = inner.lock().unwrap();
         if st.turn != turn { return; }
         st.tracked = tracked;
+        st.signatures = signatures;
         st.missing = items.iter().filter(|item| !item.exists).map(|item| item.path.clone()).collect();
         if st.paths.iter().ne(items.iter().map(|item| &item.path)) {
             st.paths = items.iter().map(|item| item.path.clone()).collect();
@@ -740,7 +768,7 @@ mod tests {
     #[ignore = "requires a Windows MP4 thumbnail handler and repository media"]
     fn shelf_preview_local_video() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap().join("docs").join("media").join("pilune.mp4");
-        assert!(matches!(preview(path.to_str().unwrap()), Some(Preview::Image(_))));
+        assert!(matches!(preview(path.to_str().unwrap()), Some(Preview::Video(Some(_)))));
     }
 
     #[test]
