@@ -10,53 +10,7 @@ pub type Field = (&'static str, &'static str);
 pub fn changed(tab: Tab, cfg: &Config) -> Vec<Field> {
     static DEFAULTS: LazyLock<Config> = LazyLock::new(Config::default);
     let mut fields = Vec::new();
-    macro_rules! check {
-        ($($section:ident { $($key:ident),+ })+) => {{
-            $($(if cfg.$section.$key != DEFAULTS.$section.$key {
-                fields.push((stringify!($section), stringify!($key)));
-            })+)+
-        }};
-    }
-    match tab {
-        Tab::Bar => check! { bar { left, right, hidden_clusters, position, other_screens, desktop_corner, gap, shadow, hidden_screens, apps_per_screen, notices_on,
-                fullscreen, auto_hide, reveal_delay, slide, wheel, double_click, middle_click, height, icon_size, icon_spacing, background_opacity, hidden_status } machine { show } quota { show } },
-        Tab::Look => check! {
-            appearance { language, size, font_weight, motion, motion_speed, glass, theme, material, background_top,
-                background_bottom, corners, thin_border, glass_blur, glass_tint, glass_saturation }
-            color { follow_app, accent }
-        },
-        Tab::Walls => check! { wallpaper { folder } },
-        Tab::Pill => check! { pill { shape, edge, reserve_space, hide_after, stay_for_music, open_by, tiles, pages, lyrics_page_removed } clipboard { enabled } },
-        Tab::Music => check! { music { lyrics, motion_cover, album_background, cover_quality } },
-        Tab::Alerts => {
-            check! { pill { notice_seconds, hide_banners, ignored_apps, download_notices } downloads { folder, use_hyperdownload } }
-        }
-        Tab::Apps => check! {
-            dock { magnify, middle_click_closes, labels, split_windows, previews }
-            tray { hidden } apps { hidden, icons } coding_time { enabled, apps } screen_time { enabled } dev_ports { extra }
-        },
-        Tab::Start => check! {
-            start { terminal, hidden, pinned_only, project_folders, win_key, alt_tab, alt_tab_this_screen, alt_tab_delay,
-                alt_tab_style, alt_tab_size, alt_tab_dim, alt_tab_titles, alt_tab_hints, web_search, search_engines }
-            keys { block_win_in_games, win_a, win_b, win_v, win_n, win_s, win_x, ctrl_shift_esc, volume }
-            terminal { enabled, shortcut, shell, height, font, font_size }
-            screenshot { auto_name, tool, print_screen, shortcut, folder }
-        },
-        Tab::Ai => {
-            check! { github { enabled } t3code { enabled } quota { cursor, command_code } chat { enabled, shortcut, provider, api, address, model }
-            quick_commands { commands } sites { server } }
-        }
-        Tab::Clock => check! {
-            calendar { early_reminder, final_reminder, chime, lunar, week_start }
-            clock { twelve_hour, seconds, weekday, two_lines, date, pattern }
-            weather { place, latitude, longitude } world_clock { places } news { sources }
-        },
-        Tab::Memory => {
-            check! { ram { zones, excluded, auto, quiet_windows } cleanup { project_days, ignored } }
-        }
-        Tab::Privacy => check! { task_manager { history } },
-        Tab::Hello | Tab::About | Tab::Plugins | Tab::Sort => {}
-    }
+    (tab.page().changes)(cfg, &DEFAULTS, &mut fields);
     fields
 }
 

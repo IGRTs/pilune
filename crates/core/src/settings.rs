@@ -12,6 +12,8 @@ use crate::msg::{Action, Effect, Menu, Place, Sorted};
 use crate::pill::FEEDBACK_MS;
 use crate::widget::{self, Group, Info, WidgetId, find_tile, intern, zones};
 
+pub mod nav;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Tab {
     Hello,
@@ -71,48 +73,6 @@ impl Tab {
         Tab::About,
     ];
 
-    /// Một dòng nói trang này chỉnh gì, hiện dưới tên trang và ở các lối dẫn tới trang.
-    pub fn about(self) -> &'static str {
-        match self {
-            Tab::Hello => crate::t!("Bấm vào phần bạn muốn chỉnh", "Click the part you want to change"),
-            Tab::Bar => crate::t!("Vị trí, kích cỡ, tự ẩn và tiện ích", "Position, size, hiding and widgets"),
-            Tab::Pill => crate::t!("Dáng, vị trí và các ô trong bảng", "Shape, position and panel tiles"),
-            Tab::Look => crate::t!("Chủ đề, màu, cỡ chữ, ngôn ngữ và chuyển động", "Theme, colors, text size, language and motion"),
-            Tab::Walls => crate::t!("Đổi hình nền cho từng màn hình", "Change the wallpaper of each display"),
-            Tab::Music => crate::t!("Lời bài hát và bìa album trên pill", "Lyrics and album art on the pill"),
-            Tab::Alerts => crate::t!("Tin hiện trên pill, app bị chặn và tải xuống", "Alerts on the pill, muted apps and downloads"),
-            Tab::Plugins => crate::t!("Nối thêm dịch vụ khác vào thanh và pill", "Connect other services to the bar and pill"),
-            Tab::Apps => crate::t!("Biểu tượng ứng dụng trên thanh và giờ tập trung", "App icons on the bar and focus time"),
-            Tab::Start => crate::t!("Phím Win, Alt+Tab, terminal và chụp màn hình", "Win key, Alt+Tab, terminal and screenshots"),
-            Tab::Ai => crate::t!("Trợ lý AI, GitHub và lệnh nhanh", "AI assistants, GitHub and quick commands"),
-            Tab::Clock => crate::t!("Đồng hồ, lịch, nhắc hẹn và nơi xem thời tiết", "Clock, calendar, reminders and weather location"),
-            Tab::Memory => crate::t!("Dọn máy, dọn RAM và sắp xếp file", "Clean up the PC and RAM, sort files"),
-            Tab::Sort => crate::t!("Tự chuyển file vào đúng thư mục", "Move files into the right folders"),
-            Tab::Privacy => crate::t!("Pilune gửi gì ra mạng và đặt lại cài đặt", "What Pilune sends online, and reset"),
-            Tab::About => crate::t!("Phiên bản, cập nhật, sao lưu và báo lỗi", "Version, updates, backup and bug reports"),
-        }
-    }
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Tab::Hello => crate::t!("Tổng quan", "Overview"),
-            Tab::Bar => crate::t!("Thanh", "Bar"),
-            Tab::Look => crate::t!("Chủ đề và chữ", "Theme and text"),
-            Tab::Walls => crate::t!("Hình nền", "Wallpaper"),
-            Tab::Pill => crate::t!("Pill và Notch", "Pill and notch"),
-            Tab::Music => crate::t!("Nhạc và lời", "Music and lyrics"),
-            Tab::Alerts => crate::t!("Thông báo", "Notifications"),
-            Tab::Plugins => crate::t!("Plugin", "Plugins"),
-            Tab::Apps => crate::t!("Ứng dụng", "Apps"),
-            Tab::Start => crate::t!("Phím tắt và Start", "Shortcuts and Start"),
-            Tab::Ai => crate::t!("AI và GitHub", "AI and GitHub"),
-            Tab::Clock => crate::t!("Lịch và thời tiết", "Date and weather"),
-            Tab::Memory => crate::t!("Tệp và dọn dẹp", "Files and cleanup"),
-            Tab::Sort => crate::t!("Sắp xếp file", "Sort files"),
-            Tab::Privacy => crate::t!("Riêng tư và đặt lại", "Privacy and reset"),
-            Tab::About => crate::t!("Giới thiệu", "About"),
-        }
-    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

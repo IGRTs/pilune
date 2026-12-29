@@ -191,38 +191,8 @@ pub fn settings(cx: &Cx, s: &Settings) -> N {
         .fill(Fill::Down(vec![(0.0, theme.top), (300.0, theme.surface.window_bottom)]))
 }
 
-fn tab_icon(t: Tab) -> &'static str {
-    match t {
-        Tab::Hello => "k-w-sunrise",
-        Tab::Bar => "k-apps-list",
-        Tab::Look => "k-paint-brush",
-        Tab::Walls => "k-image",
-        Tab::Pill => "k-clock-alarm",
-        Tab::Music => "k-headphones",
-        Tab::Alerts => "f-alert",
-        Tab::Plugins => "k-puzzle-piece",
-        Tab::Apps => "k-apps",
-        Tab::Start => "i-windows11",
-        Tab::Ai => "k-bot-sparkle",
-        Tab::Clock => "k-calendar",
-        Tab::Memory => "k-ram",
-        Tab::Sort => "k-document-text",
-        Tab::Privacy => "k-shield-checkmark",
-        Tab::About => "k-lightbulb",
-    }
-}
-
-fn parent(tab: Tab) -> Option<Tab> {
-    match tab {
-        Tab::Plugins => Some(Tab::Bar),
-        Tab::Sort => Some(Tab::Memory),
-        Tab::Ai => Some(Tab::Apps),
-        _ => None,
-    }
-}
-
 fn link(tab: Tab) -> N {
-    row([icon(tab_icon(tab), 18.), words(tab.name(), tab.about()), icon("f-chevron-right", 15.)])
+    row([icon(tab.page().icon, 18.), words(tab.name(), tab.about()), icon("f-chevron-right", 15.)])
         .gap(12.).align(Align::Center).size(W, 54.).pad(14., 0., 14., 0.).radius(12.).bg(TILE).hover(HOVER)
         .button(tab.name(), act(Do::Open(tab)))
 }
@@ -247,11 +217,11 @@ fn side(s: &Settings, win_h: f32) -> N {
             need_h += 26.;
         }
         for &t in pages {
-            let active = !searching && t == parent(s.tab).unwrap_or(s.tab);
+            let active = !searching && t == s.tab.page().parent.unwrap_or(s.tab);
             if active {
                 top = need_h;
             }
-            tabs.push(row([icon(tab_icon(t), 19.), text(t.name(), 14., if active { 600 } else { 500 })])
+            tabs.push(row([icon(t.page().icon, 19.), text(t.name(), 14., if active { 600 } else { 500 })])
                 .gap(10.).pad(11., 0., 8., 0.).size(SIDE_W - 24., H)
                 .radius(10.).hover(HOVER).button(t.name(), act(Do::Open(t))));
             need_h += H;
@@ -315,7 +285,7 @@ fn head(cx: &Cx, s: &Settings, changed: bool) -> N {
                 cx.app.cluster_name(id).to_string()
             }
             None => {
-                if let Some(tab) = parent(s.tab) {
+                if let Some(tab) = s.tab.page().parent {
                     kids.push(round("f-chevron-left", tab.name(), act(Do::Open(tab))));
                 }
                 s.tab.name().to_string()
@@ -433,7 +403,7 @@ fn build_index(cx: &Cx) -> Vec<SettingHit> {
         let probe = Settings { tab, advanced: true, ..Settings::default() };
         let nodes = body(cx, &probe);
         collect_rows(tab, &nodes, "", &mut out);
-        if parent(tab).is_some() || matches!(tab, Tab::Walls | Tab::About) {
+        if tab.page().parent.is_some() || matches!(tab, Tab::Walls | Tab::About) {
             out.push(SettingHit { tab, name: tab.name().into(), sub: String::new(), group: String::new() });
         }
         if tab == Tab::Look && !out.iter().any(|h| h.tab == Tab::Look && h.name == t!("Kính mờ", "Frosted glass")) {
