@@ -7,11 +7,17 @@ use pilune_core::lyrics::{LyricLine, Lyrics, Provider, TrackKey};
 use roxmltree::{Document, Node, ParsingOptions};
 use serde::Deserialize;
 
-use super::{MAX_BODY, Redirects, http, percent_encode};
+use super::{MAX_BODY, Redirects, Trust, http, percent_encode};
 
-#[derive(Default)]
 pub(super) struct Source {
+    base_url: String,
     retry_at: Mutex<Option<Instant>>,
+}
+
+impl Default for Source {
+    fn default() -> Self {
+        Self { base_url: "https://api.betterlyrics.org".into(), retry_at: Mutex::new(None) }
+    }
 }
 
 #[derive(Deserialize)]
@@ -21,7 +27,12 @@ struct Response {
 }
 
 impl Source {
-    pub(super) fn fetch(&self, key: &TrackKey) -> io::Result<Option<Lyrics>> {
+    #[cfg(test)]
+    pub(super) fn with_base(base_url: impl Into<String>) -> Self {
+        Self { base_url: base_url.into(), ..Self::default() }
+    }
+
+    pub(super) fn fetch(&self, key: &TrackKey) -> io::Result<Option<(Lyrics, Trust)>> {
         if key.artist.is_empty() || key.duration_s == 0 {
             return Ok(None);
         }
@@ -29,7 +40,8 @@ impl Source {
             return Err(io::Error::other("Better Lyrics rate limit"));
         }
         let url = format!(
-            "https://api.betterlyrics.org/getLyrics?s={}&a={}&al={}&d={}",
+            "{}/getLyrics?s={}&a={}&al={}&d={}",
+            self.base_url.trim_end_matches('/'),
             percent_encode(super::clean(&key.title)),
             percent_encode(super::clean(&key.artist)),
             percent_encode(&key.album),
@@ -54,7 +66,15 @@ impl Source {
                 if response.score.is_some_and(|score| score < 0.9) {
                     return Ok(None);
                 }
-                Ok(parse(&response.ttml, u64::from(key.duration_s) * 1000))
+                let duration = u64::from(key.duration_s) * 1000;
+                let trust = if response.score.is_some() {
+                    Trust::Scored
+                } else if length(&response.ttml).is_some_and(|d| d.abs_diff(duration) <= 3000) {
+                    Trust::Length
+                } else {
+                    Trust::Unknown
+                };
+                Ok(parse(&response.ttml, duration).map(|l| (l, trust)))
             }
             // Uncached tracks may require a key. Only use the public cache.
             401 | 404 | 422 => Ok(None),
@@ -67,6 +87,12 @@ impl Source {
             _ => Err(io::Error::other("Better Lyrics")),
         }
     }
+}
+
+/// Track length written on the body.
+fn length(xml: &str) -> Option<u64> {
+    let tag = xml.split_once("<body")?.1.split_once('>')?.0;
+    time(tag.split_once(" dur=\"")?.1.split_once('"')?.0)
 }
 
 fn attr<'a>(node: Node<'a, '_>, name: &str) -> Option<&'a str> {
@@ -145,7 +171,7 @@ struct Extras {
     translation: Option<String>,
 }
 
-fn parse(xml: &str, duration: u64) -> Option<Lyrics> {
+pub(super) fn parse(xml: &str, duration: u64) -> Option<Lyrics> {
     let options = || ParsingOptions { nodes_limit: 32768, ..Default::default() };
     let mut repaired;
     let doc = match Document::parse_with_options(xml, options()) {
@@ -175,6 +201,10 @@ fn parse(xml: &str, duration: u64) -> Option<Lyrics> {
         return None;
     }
     let body = root.children().find(|n| n.has_tag_name("body"))?;
+    // Some files end with the last line, so allow a long outro but not a much shorter recording.
+    if attr(body, "dur").and_then(time).is_some_and(|d| d + 30_000 < duration || d > duration + 30_000) {
+        return None;
+    }
     let mut extras = HashMap::<&str, Extras>::new();
     for item in root
         .children()

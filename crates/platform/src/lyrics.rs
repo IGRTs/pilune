@@ -38,16 +38,21 @@ pub struct LyricsSource {
     seq: Arc<AtomicU64>,
     base_url: String,
     better: Option<Arc<better::Source>>,
+    cache: Option<std::path::PathBuf>,
     retry: Option<TrackKey>,
 }
 
 impl LyricsSource {
     pub fn start(emit: Emit) -> Self {
-        Self { better: Some(Arc::default()), ..Self::with_base(emit, "https://lrclib.net") }
+        Self {
+            better: Some(Arc::default()),
+            cache: Some(crate::files::Files::local_dir().join("lyrics")),
+            ..Self::with_base(emit, "https://lrclib.net")
+        }
     }
 
     pub fn with_base(emit: Emit, base_url: impl Into<String>) -> Self {
-        Self { emit, seq: Arc::new(AtomicU64::new(0)), base_url: base_url.into(), better: None, retry: None }
+        Self { emit, seq: Arc::new(AtomicU64::new(0)), base_url: base_url.into(), better: None, cache: None, retry: None }
     }
 
     pub fn cancel(&self) {
@@ -65,10 +70,10 @@ impl LyricsSource {
         let emit = self.emit.clone();
         let base = self.base_url.clone();
         let better = self.better.clone();
+        let dir = self.cache.clone();
         worker::aside(move || {
             let cancelled = || seq.load(Ordering::Relaxed) != ticket;
             if cancelled() { return; }
-            let dir = better.as_ref().map(|_| crate::files::Files::local_dir().join("lyrics"));
             let result = if !retry && let Some(hit) = dir.as_ref().and_then(|d| cache::read(d, &key)) {
                 Ok(hit)
             } else if crate::artwork::is_metered_network() {
@@ -77,15 +82,9 @@ impl LyricsSource {
                 if cancelled() { return; }
                 let first = better.map_or(Ok(None), |source| source.fetch(&key));
                 if cancelled() { return; }
-                let result = if first.as_ref().is_ok_and(|l| l.as_ref().is_some_and(word_timed)) {
-                    first
-                } else {
-                    match lookup(&base, &key, cancelled) {
-                        Ok(Some(l)) if word_timed(&l) => Ok(Some(l)),
-                        _ if matches!(first, Ok(Some(_))) => first,
-                        Ok(None) => first,
-                        result => result,
-                    }
+                let result = match first {
+                    Ok(Some((l, Trust::Scored))) if word_timed(&l) => Ok(Some(l)),
+                    first => choose(first, lookup(&base, &key, cancelled)),
                 };
                 if !cancelled() && let (Some(dir), Ok(value)) = (dir, &result) {
                     cache::save(&dir, &key, value.as_ref());
@@ -105,6 +104,44 @@ impl LyricsSource {
 /// Tìm lời khớp nhất từ một địa chỉ gốc LRCLIB (dùng được với server giả trong test).
 pub fn fetch_from(base: &str, key: &TrackKey, cancelled: impl Fn() -> bool) -> Option<Lyrics> {
     lookup(base, key, cancelled).ok().flatten()
+}
+
+/// How sure Better Lyrics is that its answer is the requested recording.
+enum Trust {
+    Scored,
+    /// No score, but the track length is the same.
+    Length,
+    Unknown,
+}
+
+fn choose(first: io::Result<Option<(Lyrics, Trust)>>, second: io::Result<Option<Lyrics>>) -> io::Result<Option<Lyrics>> {
+    match (first, second) {
+        (_, Ok(Some(l))) if word_timed(&l) => Ok(Some(l)),
+        (Ok(Some((b, Trust::Scored))), _) => Ok(Some(b)),
+        // Cached answers carry no score. LRCLIB matched title, artist and length, so it decides.
+        (Ok(Some((b, _))), Ok(Some(l))) => Ok(Some(if same_song(&b, &l) { b } else { l })),
+        (Ok(Some((b, Trust::Length))), _) => Ok(Some(b)),
+        (Err(e), Ok(None)) => Err(e),
+        (_, second) => second,
+    }
+}
+
+/// Compare the words only: both sources break lines, space and punctuate differently.
+fn same_song(better: &Lyrics, other: &Lyrics) -> bool {
+    use std::collections::HashSet;
+    fn grams<'a>(lines: impl Iterator<Item = &'a str>) -> HashSet<[char; 5]> {
+        let text: Vec<char> = lines
+            .flat_map(|l| l.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase))
+            .collect();
+        text.array_windows().copied().collect()
+    }
+    let known = grams(other.lines.iter().map(|l| l.text.as_str()));
+    let agrees = |part: HashSet<[char; 5]>| {
+        let least = part.len().min(known.len());
+        least > 0 && part.intersection(&known).count() * 5 >= least * 2
+    };
+    agrees(grams(better.lines.iter().map(|l| l.text.as_str())))
+        || agrees(grams(better.lines.iter().filter_map(|l| l.romanization.as_deref())))
 }
 
 fn word_timed(song: &Lyrics) -> bool {
@@ -136,7 +173,8 @@ fn clean(s: &str) -> &str {
     .min()
     .unwrap_or(s.len());
     // Do not strip a recording qualifier after a guest artist or video label.
-    if ["live", "remix", "acoustic", "remaster"].iter().any(|v| lower[end..].contains(v)) {
+    let kinds = ["live", "remix", "acoustic", "remaster", "remastered", "cover", "instrumental", "karaoke", "sped", "slowed"];
+    if lower[end..].split(|c: char| !c.is_alphanumeric()).any(|w| kinds.contains(&w)) {
         return s;
     }
     s[..end].trim()
@@ -176,6 +214,12 @@ fn lookup(base: &str, key: &TrackKey, cancelled: impl Fn() -> bool) -> io::Resul
         else {
             return false;
         };
+        // Timing that runs past the end belongs to another recording.
+        if key.duration_s > 0 && !lyrics.plain
+            && lyrics.lines.last().is_some_and(|l| l.at > u64::from(key.duration_s) * 1000 + 3000)
+        {
+            return false;
+        }
         let rank = (lyrics.plain, !word_timed(&lyrics), diff);
         if best.as_ref().is_none_or(|(r, _)| rank < *r) {
             best = Some((rank, lyrics));
@@ -284,6 +328,70 @@ mod tests {
         assert_eq!(clean("Song [Official MV]"), "Song");
         assert_eq!(clean("Song feat. Guest (Live)"), "Song feat. Guest (Live)");
         assert_ne!(clean("Song (Remix)"), "Song");
+    }
+
+    #[test]
+    fn unscored_answers_need_the_same_words_or_length() {
+        let timed = |text: &str, roman: Option<&str>| {
+            let mut l = parse_lrc(&format!("[00:01.00] {text}"));
+            l.lines[0].words = vec![(1000, 0), (1500, 1)];
+            l.lines[0].romanization = roman.map(str::to_owned);
+            l
+        };
+        let picked = |better: Lyrics, trust, other: Option<&str>| {
+            choose(Ok(Some((better, trust))), Ok(other.map(parse_lrc))).unwrap().map(|l| word_timed(&l))
+        };
+        let song = || timed("Paper boats and evening clouds", None);
+        let same = "[00:01.00] Paper boats,\n[00:03.00] and evening clouds!";
+        let wrong = "[00:01.00] Silver mountain rain falling";
+        assert_eq!(picked(song(), Trust::Unknown, Some(same)), Some(true));
+        assert_eq!(picked(song(), Trust::Length, Some(wrong)), Some(false));
+        assert_eq!(picked(song(), Trust::Scored, Some(wrong)), Some(true));
+        assert_eq!(picked(song(), Trust::Length, None), Some(true));
+        assert_eq!(picked(song(), Trust::Unknown, None), None);
+        let korean = timed("종이배와 저녁 구름", Some("jongibaewa jeonyeok gureum"));
+        assert_eq!(picked(korean, Trust::Unknown, Some("[00:01.00] Jongibaewa jeonyeok gureum")), Some(true));
+    }
+
+    #[test]
+    fn rejects_unscored_wrong_matches_covers_and_mismatched_durations() {
+        use pilune_core::lyrics::Provider;
+
+        // Recording qualifiers like (Cover) after feat. must not be stripped, while artist names like Oliver still strip.
+        assert_eq!(clean("Song feat. Guest (Cover)"), "Song feat. Guest (Cover)");
+        assert_eq!(clean("Song feat. Oliver"), "Song");
+
+        // TTML body duration far shorter than the playing track must be rejected.
+        let short_ttml = r#"<tt><body dur="2:00"><p begin="10s" end="12s"><span begin="10s">Paper</span> <span begin="11s" end="12s">boats</span></p></body></tt>"#;
+        assert!(better::parse(short_ttml, 200_000).is_none());
+
+        // LRCLIB entries whose synced timestamps run past the track duration must be rejected.
+        let late_lrc = r#"{"artistName":"Band","trackName":"Song","duration":200.0,"instrumental":false,"syncedLyrics":"[00:10.00] First line\n[04:30.00] Extended live outro"}"#;
+        let (lrc_url, _) = start_mock(vec![(200, late_lrc.into()), (200, "[]".into())]);
+        let key = TrackKey { album: String::new(), title: "Song".into(), artist: "Band".into(), duration_s: 200 };
+        assert!(lookup(&lrc_url, &key, || false).unwrap().is_none());
+
+        // Better Lyrics public cache hits omit `score`. When another artist shares the title and duration,
+        // Pilune must not display the famous artist's cached TTML over the actual artist's lyrics.
+        let cached_hit = r#"{"ttml":"<tt><body dur=\"3:20\"><p begin=\"10s\" end=\"14s\"><span begin=\"10s\">Golden</span> <span begin=\"11s\">harbor</span> <span begin=\"12s\" end=\"14s\">lights</span></p></body></tt>"}"#;
+        let other_artist_lrc = r#"{"artistName":"Indie Duo","trackName":"Harbor","duration":200.0,"instrumental":false,"syncedLyrics":"[00:10.00] Silver mountain rain"}"#;
+        let (bl_url, _) = start_mock(vec![(200, cached_hit.into())]);
+        let (lr_url, _) = start_mock(vec![(200, other_artist_lrc.into())]);
+        let (tx, rx) = mpsc::channel();
+        let mut src = LyricsSource {
+            better: Some(Arc::new(better::Source::with_base(bl_url))),
+            ..LyricsSource::with_base(Arc::new(move |ev| { let _ = tx.send(ev); }), lr_url)
+        };
+        let indie = TrackKey { album: String::new(), title: "Harbor".into(), artist: "Indie Duo".into(), duration_s: 200 };
+        src.fetch(indie.clone());
+        match rx.recv_timeout(Duration::from_secs(2)).unwrap() {
+            Event::Lyrics(k, Some(song)) => {
+                assert_eq!(k, indie);
+                assert_eq!(song.provider, Provider::Lrclib);
+                assert_eq!(song.line_at(10_000), Some("Silver mountain rain"));
+            }
+            other => panic!("unexpected event: {other:?}"),
+        }
     }
 
     #[test]
