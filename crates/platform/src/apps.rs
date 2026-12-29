@@ -1047,16 +1047,15 @@ impl Inner {
                         true
                     }
                 };
-                if relevant && notification_popup(hwnd) {
-                    if self.popups.insert(wid) {
-                        self.hwnd_cache.remove(&wid);
-                        if let Some((_, ident)) = self.identify_window(hwnd) {
-                            let id = self.alias.get(&ident.id).cloned().unwrap_or(ident.id);
-                            (self.emit)(Event::AppPopup(id));
-                        }
-                    }
-                } else if relevant {
+                if relevant {
                     self.hwnd_cache.remove(&wid);
+                    if notification_popup(hwnd)
+                        && self.popups.insert(wid)
+                        && let Some((_, ident)) = self.identify_window(hwnd)
+                    {
+                        let id = self.alias.get(&ident.id).cloned().unwrap_or(ident.id);
+                        (self.emit)(Event::AppPopup(id));
+                    }
                     self.schedule_refresh(RefreshKind::Fast);
                 }
             }
