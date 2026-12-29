@@ -1137,6 +1137,26 @@ fn side_bar_short_displays_keep_start_and_overflow_at_all_scales() {
 }
 
 #[test]
+fn side_bar_aligned_apps_leave_a_drop_target_for_the_empty_list() {
+    use pilune_core::config::AppAlignment;
+    use pilune_core::msg::{Msg, Sorted};
+    use pilune_core::settings::{Do, LEFT_END, code};
+    let ink = Ink::new().unwrap();
+    let mut app = app(&ink);
+    app.config.bar.locked = false;
+    app.config.bar.left.clear();
+    app.config.bar.right = vec!["apps".into(), "machine".into()];
+    app.config.bar.app_alignment = Some(AppAlignment::Start);
+    app.config.bar.position = Edge::Right;
+    app.on(0, Msg::Do(0, Action::Settings(Do::Sort { id: code("machine"), step: Sorted::Start, bar: true })));
+    let (frames, places) = frames::bar(&Cx::new(&app, 0, &ink), W);
+    let apps = places.iter().find(|p| p.0 == Cluster::Apps).unwrap().1;
+    let zone = frames.iter().find(|f| f.content.sort.as_ref().is_some_and(|s| s.id == LEFT_END))
+        .expect("empty upper list needs a drop target");
+    assert!(zone.rect.h > 0. && zone.rect.y + zone.rect.h <= apps.y);
+}
+
+#[test]
 fn side_bar_aligned_apps_track_the_pointer_through_thin_borders() {
     let ink = Ink::new().unwrap();
     let mut app = app(&ink);

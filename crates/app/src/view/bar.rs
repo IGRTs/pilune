@@ -1381,7 +1381,10 @@ pub(crate) fn side_layout(cx: &Cx) -> (usize, Vec<(Cluster, RectF)>) {
         out.push((c, RectF { x, y: at, w, h }));
     }
     out.sort_by(|a, b| a.1.y.total_cmp(&b.1.y));
-    align_apps(cx, &mut out, cx.screen_h(), 0.);
+    // Keep the gap between lists available for drop targets while moving a cluster.
+    if cx.app.sorting.as_ref().is_none_or(|s| s.bar != Some(cx.monitor)) {
+        align_apps(cx, &mut out, cx.screen_h(), 0.);
+    }
     (cap, out)
 }
 
