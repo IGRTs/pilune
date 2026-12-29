@@ -398,7 +398,8 @@ fn row_title(n: &N) -> Option<(&str, &str)> {
 fn collect_rows(tab: Tab, nodes: &[N], group_name: &str, out: &mut Vec<SettingHit>) {
     for n in nodes {
         if let Some((name, sub)) = row_title(n) {
-            if !out.iter().any(|h| h.tab == tab && h.name == name) {
+            // Rows of extra languages have no title of their own.
+            if !name.is_empty() && !out.iter().any(|h| h.tab == tab && h.name == name) {
                 // Dòng phím tắt thì tìm được cả theo tổ hợp phím.
                 let keys = match &n.kind {
                     Kind::Row(kids) => kids.iter().find(|k| k.on.is_empty() && k.label.is_some()).and_then(|k| k.label.clone()),

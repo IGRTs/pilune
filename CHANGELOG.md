@@ -19,6 +19,7 @@
 - The Messages widget counts unread messages only.
 - Startup apps whose shortcut or Store package cannot be read are no longer called missing.
 - Turning a volume knob handled by keyboard software no longer shows the Windows volume bar next to the one from Pilune.
+- Pilune is available in Turkish.
 - App icons are sharp at 125% scaling, on high-DPI displays and in Alt+Tab.
 
 ## 0.1.3 (2026-12-28)
