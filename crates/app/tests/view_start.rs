@@ -223,10 +223,13 @@ fn both_menus_have_named_items_that_fit() {
     let ink = Ink::new().unwrap();
     let app = app(&ink);
     let pinned = app.start.pinned[0].clone();
-    for menu in [Menu::Windows, Menu::StartApp(pinned), Menu::StartApp("t-v".into())] {
+    for menu in [Menu::Windows, Menu::Pill, Menu::StartApp(pinned), Menu::StartApp("t-v".into())] {
         let node = view::menu(&Cx::new(&app, 0, &ink), &menu);
         let laid = layout(&ink, &node, 440.0, f32::INFINITY);
         let items: Vec<_> = all(&node, &laid).into_iter().filter(|(n, _)| n.on.iter().any(|(g, _)| *g == Gesture::Click)).collect();
+        if menu == Menu::Pill {
+            assert!(items.iter().any(|(n, _)| n.on.contains(&(Gesture::Click, Action::HidePill))));
+        }
         assert!(items.len() >= 6, "{menu:?}");
         assert!(items.iter().all(|(n, r)| n.label.is_some() && r.h >= 28.0));
         println!("{menu:?} {}", words(&node, &laid));

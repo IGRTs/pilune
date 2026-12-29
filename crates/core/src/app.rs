@@ -459,6 +459,7 @@ pub(crate) struct State {
     /// Chuột đang ở thanh hoặc mép của nó. Pill có số riêng là `pill_hovered`.
     bar_near: Option<MonitorId>,
     hidden_once: Option<MonitorId>,
+    hidden_pill: Option<MonitorId>,
     charge_id: u64,
     lowest_battery: u8,
     /// Lúc thanh tự ẩn hiện ra, và lúc nó trượt đi.
@@ -621,6 +622,7 @@ impl App {
                 tuck_at: None,
                 bar_near: None,
                 hidden_once: None,
+                hidden_pill: None,
                 charge_id: 0,
                 lowest_battery: 100,
                 bar_windows: vec![],
@@ -917,6 +919,14 @@ impl App {
         }
     }
 
+    fn hide_bar_once(&mut self, mon: MonitorId) {
+        self.state.hidden_once = Some(mon);
+        self.bar_up = None;
+        self.state.bar_near = None;
+        self.state.bar_show = None;
+        self.state.bar_hide = None;
+    }
+
     /// Thanh đang trượt khỏi màn hình này.
     pub fn bar_tucked(&self, mon: MonitorId) -> bool {
         // Trên app toàn màn hình thì chế độ chạm mép đã lo việc ẩn hiện.
@@ -950,7 +960,7 @@ impl App {
     /// Pill đang thu lại còn một vạch trên màn hình này. Nằm giữa thanh thì thanh hiện là nó hiện theo.
     pub fn pill_tucked(&self, mon: MonitorId) -> bool {
         if self.apart_on(mon) {
-            !self.config.pill.reserve_space && self.tucked
+            self.state.hidden_pill == Some(mon) || (!self.config.pill.reserve_space && self.tucked)
         } else {
             (self.state.hidden_once == Some(mon) || self.tucked) && self.bar_tucked(mon)
         }
@@ -2412,7 +2422,21 @@ impl App {
 
     pub(crate) fn on_action(&mut self, now: Ms, mon: MonitorId, action: Action, fx: &mut Vec<Effect>) {
         match action {
+            Action::HidePill => {
+                self.state.pill_hovered = None;
+                self.state.hover_open = None;
+                self.set_open(None, fx);
+                if self.apart_on(mon) {
+                    self.state.hidden_pill = Some(mon);
+                } else {
+                    self.hide_bar_once(mon);
+                }
+            }
             Action::PillEnter => {
+                let tucked = self.pill_tucked(mon);
+                if self.state.hidden_pill == Some(mon) {
+                    self.state.hidden_pill = None;
+                }
                 self.state.pill_hovered = Some(mon);
                 if matches!(self.open, Some(Open { monitor: m, place: Place::Panel(_), held: false }) if m == mon) {
                     self.state.hover_close = None;
@@ -2427,7 +2451,7 @@ impl App {
                 // Đang giữ mở thẻ, menu hay bảng thì lướt qua pill không được đóng mất nó.
                 if self.config.pill.open_by == OpenBy::Hover && !self.open.as_ref().is_some_and(|o| o.held) {
                     // Chạm mép để gọi pill ra thì chỉ hiện pill, ở lại lâu hơn mới bung bảng.
-                    let wait = if self.pill_tucked(mon) { PEEK_OPEN_MS } else { HOVER_OPEN_MS };
+                    let wait = if tucked { PEEK_OPEN_MS } else { HOVER_OPEN_MS };
                     self.state.hover_open = Some((mon, now.saturating_add(wait)));
                 }
             }
@@ -2457,11 +2481,7 @@ impl App {
                     BlankAction::Start => Action::StartButton,
                     BlankAction::HideBar => {
                         self.set_open(None, fx);
-                        self.state.hidden_once = Some(mon);
-                        self.bar_up = None;
-                        self.state.bar_near = None;
-                        self.state.bar_show = None;
-                        self.state.bar_hide = None;
+                        self.hide_bar_once(mon);
                         return;
                     }
                 };
@@ -3531,6 +3551,11 @@ impl App {
 
     pub(crate) fn set_open(&mut self, next: Option<Open>, fx: &mut Vec<Effect>) {
         self.bar_focus = None;
+        if let Some(Open { monitor, place: Place::Panel(_) | Place::Chat | Place::Start, .. }) = &next
+            && self.state.hidden_pill == Some(*monitor)
+        {
+            self.state.hidden_pill = None;
+        }
         self.shelf_ui.preview = None;
         if matches!(next, Some(Open { place: Place::Panel(Page::Notices), .. })) {
             self.state.pill_unseen.clear();
@@ -5765,6 +5790,28 @@ mod tests {
         assert_eq!(app.pill, Pill::Said("Còn 9% pin".into()));
         app.on(5003, Msg::Event(Event::ChargeTime(1, None)));
         assert_eq!(app.pill, Pill::Said("Còn 9% pin".into()));
+    }
+
+    #[test]
+    fn temporary_hide_survives_music_until_edge_reveal() {
+        use crate::config::{Edge, PillEdge};
+        for edge in [PillEdge::Bar, PillEdge::Bottom] {
+            let mut app = mk_app();
+            app.config.bar.position = Edge::Top;
+            app.config.pill.edge = edge;
+            app.config.pill.stay_for_music = true;
+            let config = app.config.clone();
+            app.on(0, Msg::Event(Event::Media(Some(mk_media(true)))));
+            app.on(10, Msg::Do(1, Action::Open(Place::Menu(Menu::Pill))));
+            app.on(20, Msg::Do(1, Action::HidePill));
+            app.on(30, Msg::Event(Event::Media(Some(mk_media(true)))));
+            assert!(app.open.is_none() && app.pill_tucked(1) && !app.pill_tucked(0));
+            assert_eq!(app.bar_tucked(1), edge == PillEdge::Bar);
+            app.on(40, Msg::Do(1, Action::PillEnter));
+            app.on(1000, Msg::Event(Event::Wake));
+            assert!(!app.pill_tucked(1) && app.media.unwrap().playing);
+            assert_eq!(app.config, config);
+        }
     }
 
     #[test]
