@@ -1058,7 +1058,7 @@ fn cluster_status(cx: &Cx) -> Node<Action> {
 
     if bar.shows("input") && let Some(kb) = &cx.app.keyboard {
         let badge = row([typing_badge(kb, kb == "VI")]).size(28., 28.).center()
-            .button(t!("Đổi bàn phím", "Switch keyboard"), Action::NextKeyboard).tip(t!("Đổi bàn phím", "Switch keyboard"));
+            .button(t!("Đổi bàn phím", "Switch keyboard"), Action::NextKeyboard).tip(t!("Đổi bàn phím Windows (Win + Space)", "Switch Windows keyboard (Win + Space)"));
         info_kids.push(part(badge, "input"));
     }
     if bar.shows("wifi") { info_kids.push(part(icon(wifi_icon(cx.app.net), 17.).color(WHITE), "wifi")); }

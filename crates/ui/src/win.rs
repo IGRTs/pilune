@@ -85,7 +85,7 @@ use windows::Win32::UI::Input::Ime::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyState, ReleaseCapture, SetCapture, SetFocus, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
-    VIRTUAL_KEY, VK_APPS, VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F, VK_F10, VK_HOME,
+    VIRTUAL_KEY, VK_APPS, VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F, VK_F3, VK_F10, VK_HOME, VK_LWIN, VK_RWIN,
     VK_A, VK_C, VK_INSERT, VK_LEFT, VK_MENU, VK_NUMPAD1, VK_NUMPAD9, VK_P, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE,
     VK_TAB, VK_UP, VK_V, VK_X,
 };
@@ -5738,8 +5738,11 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
         {
             return vec![Input::Do(action.clone())];
         }
-        if vk == VK_SPACE.0 && !shift && !alt
-            && st.input_state.as_ref().is_none_or(|i| i.comp.is_empty() && (ctrl || i.text.is_empty()))
+        if vk == VK_SPACE.0 && (ctrl || alt || held(VK_LWIN) || held(VK_RWIN)) {
+            return out;
+        }
+        if (vk == VK_SPACE.0 || vk == VK_F3.0) && !ctrl && !shift && !alt
+            && st.input_state.as_ref().is_none_or(|i| i.comp.is_empty() && (vk == VK_F3.0 || i.text.is_empty()))
             && let Some(frame) = st.frames.last()
             && let Some(action) = st.kbd_focus.or(st.hovered_target)
                 .filter(|tr| tr.frame_id == frame.id)
@@ -5748,7 +5751,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                 .or_else(|| frame.hit.targets.iter().find_map(|t| t.gesture(Gesture::DefaultPreview)))
                 .cloned()
         {
-            if let Some(inp) = st.input_state.as_mut() { inp.skip_char = Some(u16::from(b' ')); }
+            if vk == VK_SPACE.0 && let Some(inp) = st.input_state.as_mut() { inp.skip_char = Some(u16::from(b' ')); }
             return vec![Input::Do(action)];
         }
 
@@ -6316,6 +6319,11 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
             }
             WM_KEYDOWN => {
                 let vk = (wparam.0 & 0xffff) as u16;
+                // Let DefWindowProc and the active input method handle language shortcuts.
+                if vk == VK_SPACE.0 && [VK_LWIN, VK_RWIN, VK_CONTROL, VK_MENU].iter().any(|key| {
+                    // SAFETY: only read the current thread's modifier state.
+                    unsafe { GetKeyState(i32::from(key.0)) < 0 }
+                }) { return None; }
                 let inputs = self.handle_key_down(vk);
                 self.emit(inputs);
                 Some(LRESULT(0))
@@ -8345,7 +8353,9 @@ mod tests {
         assert_eq!(win.inner.handle_char(97), typed("a"));
         assert!(space(false).is_empty());
         assert_eq!(win.inner.handle_char(32), typed("a "));
-        assert_eq!(space(true), [Input::Do(action)]);
+        assert!(space(true).is_empty());
+        assert_eq!(win.inner.handle_key_down_inner(VK_F3.0, false, false), [Input::Do(action)]);
+        assert_eq!(text_of(&win).0, "a ");
     }
 
     #[test]

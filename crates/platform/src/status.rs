@@ -3239,16 +3239,32 @@ fn reread_keyboard() {
 
 /// Đổi sang bàn phím kế tiếp bằng `Win+Space`, để Windows tự đổi cho mọi app kể cả bộ gõ tiếng Nhật.
 pub fn next_keyboard() {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_MENU, VK_RWIN, VK_SHIFT};
+    // Do not combine the Windows shortcut with a held key, or release a user's Win key.
+    if keyboard_layout_count() < 2 || [VK_LWIN, VK_RWIN, VK_CONTROL, VK_MENU, VK_SHIFT, VK_SPACE]
+        .into_iter().any(|key| {
+            // SAFETY: only query physical key state.
+            unsafe { GetAsyncKeyState(i32::from(key.0)) < 0 }
+        }) {
+        return;
+    }
     let batch = [
         key_input(VK_LWIN, KEYEVENTF_EXTENDEDKEY),
         key_input(VK_SPACE, KEYBD_EVENT_FLAGS(0)),
         key_input(VK_SPACE, KEYEVENTF_KEYUP),
         key_input(VK_LWIN, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP),
     ];
-    // SAFETY: Mảng 4 phần tử INPUT hợp lệ suốt lời gọi đồng bộ SendInput.
+    // SAFETY: all slices contain only initialized INPUT values. If the batch is
+    // interrupted, release just the keys whose down events Windows accepted.
     unsafe {
-        let _ = SendInput(&batch, size_of::<INPUT>() as i32);
+        let size = size_of::<INPUT>() as i32;
+        match SendInput(&batch, size) {
+            1 | 3 => { let _ = SendInput(&batch[3..], size); }
+            2 => { let _ = SendInput(&batch[2..], size); }
+            _ => {}
+        }
     }
+    keyboard_changed();
 }
 
 /// Mở Start gốc của Windows bằng phím `Win` (chạy được cả khi taskbar bị ẩn).

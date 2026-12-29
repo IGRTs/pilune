@@ -642,7 +642,7 @@ fn detail_pane(cx: &Cx, picked: usize, f: &Found) -> Node<Action> {
             if f.kind != FileKind::Folder {
                 actions.push(DetailAction {
                     icon: "f-document",
-                    label: t!("Xem nhanh", "Preview"),
+                    label: t!("Xem nhanh (F3)", "Preview (F3)"),
                     key: None,
                     action: Action::PreviewFile(f.path.clone()),
                 });

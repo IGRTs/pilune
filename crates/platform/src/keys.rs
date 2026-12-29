@@ -435,7 +435,11 @@ impl Machine {
             }
         }
         // Lần nhấn mới. Còn dấu của lần trước nghĩa là tin nhả đã mất.
-        let out = if self.choosing {
+        // Windows owns layout cycling and IME switching even with a conflicting
+        // custom shortcut or while our Alt+Tab overlay is on screen.
+        let out = if vk == VK_SPACE && (mods.win || (mods.ctrl && !mods.alt)) {
+            PASS
+        } else if self.choosing {
             self.choose(vk, mods, char)
         } else {
             self.first(vk, mods, audio, ui_alive)
@@ -1414,6 +1418,34 @@ mod tests {
         b.mods.alt = false;
         b.ms += 1_000;
         combos(&mut b, "mất tin nhả Alt");
+    }
+
+    #[test]
+    fn keyboard_language_shortcuts_go_to_windows_even_with_conflicts() {
+        for modifier in [VK_LWIN, VK_RWIN, VK_LCONTROL] {
+            let win = modifier != VK_LCONTROL;
+            let mut b = Board::new(Want {
+                terminal: VK_SPACE.0,
+                chat: Some(Shortcut { win, ctrl: !win, shift: false, alt: false, vk: VK_SPACE.0 }),
+                ..ALL
+            });
+            assert_eq!(b.down(modifier), PASS);
+            for _ in 0..3 {
+                assert_eq!(b.down(VK_SPACE), PASS);
+                assert_eq!(b.down(VK_SPACE), PASS);
+                assert_eq!(b.up(VK_SPACE), PASS);
+            }
+            assert_eq!(b.up(modifier), PASS);
+            b.idle();
+        }
+        for modifier in [VK_LMENU, VK_LCONTROL] {
+            let mut b = Board::new(ALL);
+            assert_eq!(b.down(modifier), PASS);
+            assert_eq!(b.down(VK_LSHIFT), PASS);
+            assert_eq!(b.up(VK_LSHIFT), PASS);
+            assert_eq!(b.up(modifier), PASS);
+            b.idle();
+        }
     }
 
     #[test]
