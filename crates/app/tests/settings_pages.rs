@@ -11,6 +11,11 @@ fn common_queries_land_on_the_right_control() {
         assert!(search_index_hits(&cx, query).contains(&(Tab::Start, name.to_owned())), "{query}");
     }
     for (query, tab, name) in [
+        ("ngon ngu", Tab::Look, "Ngôn ngữ"),
+        ("language", Tab::Look, "Ngôn ngữ"),
+        ("hide bar", Tab::Bar, "Tự ẩn thanh"),
+        ("mute app", Tab::Alerts, "Chặn ứng dụng"),
+        ("bigger text", Tab::Look, "Cỡ giao diện"),
         ("lich google", Tab::Clock, "Nối thêm lịch"),
         ("chan app", Tab::Alerts, "Chặn ứng dụng"),
         ("dat lai tu dau", Tab::Privacy, "Đặt lại từ đầu"),

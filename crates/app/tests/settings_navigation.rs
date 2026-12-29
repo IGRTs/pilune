@@ -1,15 +1,43 @@
 use pilune::view::{Cx, settings};
-use pilune_core::{lang, sample, settings::{Settings, Tab}};
+use pilune_core::{
+    config::{Value, edit},
+    msg::{Action, Effect, Msg},
+    settings::{Do, nav::Category},
+};
+use pilune_core::{
+    lang, sample,
+    settings::{Settings, Tab},
+};
 use pilune_ui::{Ink, layout, paint, sample_pic, save_png};
+use pilune_ui::{
+    Laid, hit,
+    node::{Kind, Node},
+};
 use std::time::Instant;
-use pilune_core::{msg::Action, settings::{Do,nav::Category}};
-use pilune_ui::{Laid, hit, node::{Node, Kind}};
 
 fn check(node: &Node<Action>, laid: &Laid, width: f32, height: f32, clipped: bool) {
     let r = laid.rect;
-    assert!(r.x >= -0.5 && r.x + r.w <= width + 0.5, "{:?} {r:?}", node.label);
+    assert!(
+        r.x >= -0.5 && r.x + r.w <= width + 0.5,
+        "{:?} {r:?}",
+        node.label
+    );
+    if !clipped
+        && r.x < 216.
+        && let Kind::Text(label, style) = &node.kind
+    {
+        let text = pilune_ui::text::shape(label, *style, 1000.).unwrap();
+        assert!(
+            text.width <= r.w + 0.5 && text.height <= r.h + 0.5,
+            "{label} {r:?}"
+        );
+    }
     if !clipped {
-        assert!(r.y >= -0.5 && r.y + r.h <= height + 0.5, "{:?} {r:?}", node.label);
+        assert!(
+            r.y >= -0.5 && r.y + r.h <= height + 0.5,
+            "{:?} {r:?}",
+            node.label
+        );
     }
     if let Kind::Col(k) | Kind::Row(k) | Kind::Stack(k) = &node.kind {
         for (kid, pos) in k.iter().zip(&laid.kids) {
@@ -19,7 +47,7 @@ fn check(node: &Node<Action>, laid: &Laid, width: f32, height: f32, clipped: boo
 }
 
 fn keyboard(tab: Tab, node: &Node<Action>, laid: &Laid) {
-    let tree = hit::build(node, laid, (0.,0.), &Default::default());
+    let tree = hit::build(node, laid, (0., 0.), &Default::default());
     let mut cursor = hit::next_tab(&tree, None, false);
     let mut prev = None;
     for category in Category::ALL {
@@ -28,7 +56,10 @@ fn keyboard(tab: Tab, node: &Node<Action>, laid: &Laid) {
             if prev.is_none() && tree.targets[cursor.unwrap()].is_input {
                 cursor = hit::next_tab(&tree, cursor, false);
             }
-            assert_eq!(hit::activate(&tree, cursor.unwrap()), Some(Action::Settings(Do::Open(page))));
+            assert_eq!(
+                hit::activate(&tree, cursor.unwrap()),
+                Some(Action::Settings(Do::Open(page)))
+            );
             if prev.is_some() {
                 assert_eq!(hit::next_arrow(&tree, prev, hit::Dir::Down), cursor);
             }
@@ -37,7 +68,6 @@ fn keyboard(tab: Tab, node: &Node<Action>, laid: &Laid) {
         }
     }
 }
-
 
 #[test]
 fn settings_navigation() {
@@ -48,7 +78,10 @@ fn settings_navigation() {
         std::fs::create_dir_all(dir).unwrap();
         let cx = Cx::new(&app, 0, &ink);
         for tab in [Tab::Hello, Tab::Bar] {
-            let state = Settings { tab, ..Settings::default() };
+            let state = Settings {
+                tab,
+                ..Settings::default()
+            };
             let mut times = Vec::new();
             for _ in 0..101 {
                 let start = Instant::now();
@@ -62,7 +95,10 @@ fn settings_navigation() {
     }
     let deadlines = app.wake_deadlines(0);
     for tab in Tab::ALL_WITH_HELLO {
-        app.settings = Some(Settings { tab, ..Settings::default() });
+        app.settings = Some(Settings {
+            tab,
+            ..Settings::default()
+        });
         assert_eq!(app.wake_deadlines(0), deadlines);
     }
     app.settings = None;
@@ -72,18 +108,70 @@ fn settings_navigation() {
             app.monitors[0].rect.h = height;
             app.monitors[0].scale = scale;
             let cx = Cx::new(&app, 0, &ink);
-            let (w,h) = settings::window_size(&cx);
+            let (w, h) = settings::window_size(&cx);
             for tab in Tab::ALL_WITH_HELLO {
-                let state = Settings { tab, ..Settings::default() };
+                let state = Settings {
+                    tab,
+                    ..Settings::default()
+                };
                 let node = settings::settings(&cx, &state);
                 let laid = layout(&ink, &node, w, h);
-                assert_eq!((laid.rect.w,laid.rect.h),(w,h));
+                assert_eq!((laid.rect.w, laid.rect.h), (w, h));
+                if let Some(dir) = &output {
+                    save_png(
+                        &paint(&ink, &node, &laid, scale),
+                        &dir.join(format!("{lang}-{tab:?}-{height}.png")),
+                    )
+                    .unwrap();
+                }
                 check(&node, &laid, w, h, false);
                 keyboard(tab, &node, &laid);
-                if let Some(dir) = &output {
-                    save_png(&paint(&ink,&node,&laid,scale), &dir.join(format!("{lang}-{tab:?}-{height}.png"))).unwrap();
-                }
             }
         }
     }
+
+    lang::set_english(false);
+    app.monitors[0].scale = 1.;
+    app.monitors[0].rect.h = 1080;
+    app.on(1, Msg::Do(0, Action::Settings(Do::Open(Tab::Music))));
+    let fx = app.on(
+        2,
+        Msg::Do(
+            0,
+            Action::Settings(Do::Put("music".into(), "lyrics".into(), Value::Bool(false))),
+        ),
+    );
+    let src = "[music]\nlyrics = true\n";
+    let apply = |input: &str, fx: &[Effect]| {
+        fx.iter()
+            .find_map(|effect| match effect {
+                Effect::EditConfig(e) => Some(edit(input, e).unwrap()),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let changed = apply(src, &fx);
+    app.config = pilune_core::config::parse(&changed).unwrap();
+    app.on(3, Msg::Do(0, Action::Settings(Do::Open(Tab::Hello))));
+    let cx = Cx::new(&app, 0, &ink);
+    let state = app.settings.as_ref().unwrap();
+    let node = settings::settings(&cx, state);
+    let laid = layout(&ink, &node, 900., 640.);
+    let tree = hit::build(&node, &laid, (0., 0.), &Default::default());
+    let undo = hit::focusables(&tree)
+        .into_iter()
+        .filter_map(|i| hit::activate(&tree, i))
+        .find(|a| matches!(a, Action::Settings(Do::UndoChange(_))))
+        .unwrap();
+    if let Some(dir) = &output {
+        save_png(&paint(&ink, &node, &laid, 1.), &dir.join("recent.png")).unwrap();
+        let search = Settings {
+            find: "nhac".into(),
+            ..Settings::default()
+        };
+        let results = settings::settings(&cx, &search);
+        let laid = layout(&ink, &results, 900., 640.);
+        save_png(&paint(&ink, &results, &laid, 1.), &dir.join("search.png")).unwrap();
+    }
+    assert_eq!(apply(&changed, &app.on(4, Msg::Do(0, undo))), src);
 }
