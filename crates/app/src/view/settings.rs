@@ -1680,18 +1680,7 @@ fn material_group(cx: &Cx, s: &Settings) -> N {
         .radius(10.0)
         .button(tf!("Chất liệu nền: {}", "Background: {}", mat.name()), act(Do::ToggleMaterialMenu));
 
-    use pilune_core::look::Brightness::{Dark, Light, System};
-    let brightness = t!("Sáng tối", "Brightness");
-    let choice = |label, mode| (label, g.brightness == mode, act(Do::SetBrightness(mode)));
     let mut rows = vec![
-        line(vec![
-            text(brightness, 13.5, 600).grow(),
-            segments(cx, brightness, &[
-                choice(t!("Tối", "Dark"), Dark),
-                choice(t!("Sáng", "Light"), Light),
-                choice(t!("Theo Windows", "Follow Windows"), System),
-            ]),
-        ]).h(Len::Px(52.0)),
         line(vec![
             row([icon("f-layer", 18.0).color(MUTED)]).size(24.0, 24.0).center(),
             words(t!("Chất liệu nền", "Background"), mat.about()),
@@ -1872,7 +1861,20 @@ fn glass(cx: &Cx, s: &Settings) -> Vec<N> {
     vec![material_group(cx, s), group("", rows)]
 }
 fn look(cx: &Cx, s: &Settings) -> Vec<N> {
+    use pilune_core::look::Brightness::{Dark, Light, System};
+    let brightness = t!("Sáng tối", "Brightness");
+    let choice = |label, mode| (label, cx.app.config.appearance.brightness == mode, act(Do::SetBrightness(mode)));
+    let brightness_row =
+        line(vec![
+            text(brightness, 13.5, 600).grow(),
+            segments(cx, brightness, &[
+                choice(t!("Tối", "Dark"), Dark),
+                choice(t!("Sáng", "Light"), Light),
+                choice(t!("Theo Windows", "Follow Windows"), System),
+            ]),
+        ]).h(Len::Px(52.0));
     let mut out = vec![
+        group("", vec![brightness_row]),
         theme_presets_group(cx),
         group(
             "",

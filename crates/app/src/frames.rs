@@ -201,14 +201,20 @@ pub(crate) fn light_content<A>(node: &mut Node<A>) {
         let mut fg = n.color.map_or(inherited, |c| {
             if inherited == WHITE && c.alpha(1.) == WHITE { c } else { ink(c) }
         });
-        if let Kind::Pic(p) = &mut n.kind && n.color.is_some() { dark_template(p); }
+        if let Kind::Pic(p) = &mut n.kind && n.color == Some(WHITE) { dark_template(p); }
         if let Some(Fill::Color(c)) = &mut n.fill {
-            if c.a >= 0.65 {
+            if c.a >= 0.65 && !matches!(n.kind, Kind::Space) {
                 fg = if pilune_core::look::luminance(*c) < 0.16 { WHITE } else { LIGHT_INK };
             }
-            *c = if matches!(n.kind, Kind::Space) && n.color == Some(*c) { ink(*c) } else { fill(*c) };
+            *c = if matches!(n.kind, Kind::Space) && n.color == Some(*c) {
+                ink(*c)
+            } else {
+                fill(*c)
+            };
         }
-        n.color = Some(fg);
+        if n.color.is_some() || fg != inherited || matches!(n.kind, Kind::Input { .. }) {
+            n.color = Some(fg);
+        }
         n.hover = n.hover.map(|c| if c.alpha(1.) == WHITE {
             LIGHT_INK.alpha((c.a * 0.62).min(0.15))
         } else { c });
@@ -228,6 +234,7 @@ pub(crate) fn light_content<A>(node: &mut Node<A>) {
             _ => {}
         }
     }
+    node.color.get_or_insert(WHITE);
     resolve(node, LIGHT_INK);
 }
 
