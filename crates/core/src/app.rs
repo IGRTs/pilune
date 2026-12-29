@@ -4513,12 +4513,12 @@ impl App {
         }
 
         self.tray_pinned = pinned;
+        self.tray_picked = self.tray_picked.and_then(|i| {
+            let last = hidden.len().checked_sub(1)?;
+            let id = self.tray_hidden.get(i)?.id;
+            Some(hidden.iter().position(|icon| icon.id == id).unwrap_or(i.min(last)))
+        });
         self.tray_hidden = hidden;
-        if self.tray_hidden.is_empty() {
-            self.tray_picked = None;
-        } else if let Some(i) = self.tray_picked {
-            self.tray_picked = Some(i.min(self.tray_hidden.len() - 1));
-        }
     }
 
     fn on_tray_nav(&mut self, nav: TrayNav, fx: &mut Vec<Effect>) {
@@ -7283,6 +7283,19 @@ mod tests {
     }
 
     // ---- Khay ----
+
+    #[test]
+    fn tray_selection_follows_the_icon_when_a_neighbor_disappears() {
+        let mut app = mk_app();
+        let mut icons = vec![mk_tray(1, "a"), mk_tray(2, "b"), mk_tray(3, "c")];
+        app.on(1, Msg::Event(Event::Tray(icons.clone())));
+        app.on(2, Msg::Do(0, Action::Hot(Hot::Tray)));
+        app.on(3, Msg::Do(0, Action::TrayNav(TrayNav::Right)));
+        icons.remove(0);
+        app.on(4, Msg::Event(Event::Tray(icons)));
+        let fx = app.on(5, Msg::Do(0, Action::TrayNav(TrayNav::Enter)));
+        assert!(matches!(fx.first(), Some(Effect::TrayClick(2, TrayClick::Left, _))));
+    }
 
     #[test]
     fn tray_updates_content_immediately_and_rebuilds_on_key_or_order_changes() {
