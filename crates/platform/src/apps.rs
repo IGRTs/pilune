@@ -3710,12 +3710,16 @@ mod tests {
             let deadline = Instant::now() + Duration::from_secs(2);
             while !ready() {
                 // Deliver out-of-context WinEvents without dispatching the helper timers.
-                // SAFETY: Only peek at the queue of this thread.
+                // A posted message left at the head of the queue would keep them back, so drop it.
+                // SAFETY: Only reads the queue of this thread.
                 unsafe {
-                    let _ = PeekMessageW(&mut MSG::default(), None, 0, 0,
-                        windows::Win32::UI::WindowsAndMessaging::PM_NOREMOVE);
+                    let _ = PeekMessageW(&mut MSG::default(), None, 0, 0, PM_REMOVE);
                 }
-                assert!(Instant::now() < deadline, "WinEvent was not delivered {at} {:?} hook {} watch {} pending {:?}", EVENT_COUNTS.get(), inner().fg_hook.is_some(), inner().frame_watch.is_some(), inner().pending_refresh);
+                if Instant::now() >= deadline {
+                    let st = inner();
+                    panic!("WinEvent was not delivered {at} {:?} hook {} watch {} pending {:?}",
+                        EVENT_COUNTS.get(), st.fg_hook.is_some(), st.frame_watch.is_some(), st.pending_refresh);
+                }
                 std::thread::yield_now();
             }
         };
