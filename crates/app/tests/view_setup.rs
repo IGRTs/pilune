@@ -191,10 +191,10 @@ fn hello_settings_tab_renders_with_all_first_run_items() {
     let mut start_texts = vec![];
     collect_texts(&start_node, &start_laid, &mut start_texts);
     for must in [
-        "Lịch sử chép (Win+V)",
+        "Lịch sử chép",
         "Thông báo",
-        "Menu công cụ hệ thống (Win+X)",
-        "Bảng điều khiển nhanh (Win+A)",
+        "Menu công cụ hệ thống",
+        "Bảng điều khiển nhanh",
         "Khay hệ thống",
         "Tắt phím Win khi chơi game",
         "Phím âm lượng hiện trên pill",
