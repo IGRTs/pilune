@@ -480,6 +480,28 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "reads the browsers open on this PC, prints counts only"]
+    fn read_local_profiles() {
+        let _com = ComGuard::init();
+        let home = std::env::var("USERPROFILE").unwrap();
+        let mut cache = Cache::default();
+        let (mut windows, mut found, mut shown) = (0, HashSet::new(), 0);
+        for hwnd in enumerate_app_windows(&[]) {
+            let mut pid = 0;
+            // SAFETY: pid is writable for this call.
+            unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+            let Some(exe) = query_process_identity(pid).1.filter(|e| browser(e)) else { continue };
+            windows += 1;
+            if let Some(p) = Profile::window(hwnd, &exe)
+                && found.insert(p.fallback_id())
+            {
+                shown += usize::from(cache.display(&home, &p).is_some());
+            }
+        }
+        println!("browser windows {windows}, profiles {}, with a picture {shown}", found.len());
+    }
+
+    #[test]
     fn fake_profiles_refresh_picture_and_name_only_when_changed() {
         use pilune_core::data::Bitmap;
         let root = std::env::temp_dir().join(format!("pilune-profiles-{}", std::process::id()));
