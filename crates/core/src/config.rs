@@ -1340,7 +1340,7 @@ pub enum Value {
     List(Vec<String>),
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Provider {
     #[default]
@@ -1366,6 +1366,21 @@ pub struct ChatConfig {
     pub api: Api,
     pub address: String,
     pub model: String,
+    pub claude_model: String,
+    pub codex_model: String,
+    pub cursor_model: String,
+    pub command_code_model: String,
+}
+impl ChatConfig {
+    pub fn cli_model(&self) -> &str {
+        match self.provider {
+            Provider::ClaudeCode => &self.claude_model,
+            Provider::Codex => &self.codex_model,
+            Provider::Cursor => &self.cursor_model,
+            Provider::CommandCode => &self.command_code_model,
+            Provider::ApiKey => "",
+        }
+    }
 }
 impl Default for ChatConfig {
     fn default() -> Self {
@@ -1376,6 +1391,10 @@ impl Default for ChatConfig {
             api: Api::default(),
             address: String::new(),
             model: String::new(),
+            claude_model: String::new(),
+            codex_model: String::new(),
+            cursor_model: String::new(),
+            command_code_model: String::new(),
         }
     }
 }
@@ -1653,6 +1672,11 @@ provider = \"claude_code\"
 api = \"openai\"
 address = \"\"
 model = \"\"
+# Empty uses the model chosen in that tool.
+claude_model = \"\"
+codex_model = \"\"
+cursor_model = \"\"
+command_code_model = \"\"
 
 [screenshot]
 # \"pilune\" or \"windows\".
@@ -2563,6 +2587,21 @@ tiles = ["music", "weather", "agent", "project", "quota", "timer", "focus", "tod
             parse("[chat]\nprovider = \"command_code\"\n").unwrap().chat.provider,
             Provider::CommandCode,
         );
+    }
+
+    #[test]
+    fn chat_cli_models_parse_and_follow_provider() {
+        let cfg = parse(
+            "[chat]\nprovider = \"cursor\"\ncursor_model = \"composer-2.5\"\nclaude_model = \"opus\"\n",
+        )
+        .unwrap();
+        assert_eq!(cfg.chat.cursor_model, "composer-2.5");
+        assert_eq!(cfg.chat.cli_model(), "composer-2.5");
+        let codex = parse("[chat]\nprovider = \"codex\"\ncodex_model = \"o3\"\n").unwrap();
+        assert_eq!(codex.chat.cli_model(), "o3");
+        let key = parse("[chat]\nprovider = \"api_key\"\nmodel = \"gpt-4\"\n").unwrap();
+        assert_eq!(key.chat.cli_model(), "");
+        assert!(DEFAULT.contains("claude_model"));
     }
 
     #[test]

@@ -407,7 +407,8 @@ impl Plugins {
             | Ask::SaveThemes(_)
             | Ask::PickColor(_)
             | Ask::Reset(_)
-            | Ask::PasteThemeCode => {}
+            | Ask::PasteThemeCode
+            | Ask::ListCliModels(_) => {}
         }
     }
 }

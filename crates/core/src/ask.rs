@@ -1,6 +1,61 @@
 use crate::msg::Effect;
 use std::sync::Arc;
 
+pub const CLAUDE_CODE_MODELS: &[&str] = &["fable", "opus", "sonnet", "haiku"];
+
+pub fn valid_cli_model_name(name: &str) -> Result<(), &'static str> {
+    let name = name.trim();
+    let plain = name.bytes().all(|b| {
+        b.is_ascii_alphanumeric()
+            || matches!(b, b'.' | b'/' | b'_' | b':' | b'@' | b'[' | b']' | b'=' | b',' | b'-')
+    });
+    if name.is_empty() || name.starts_with('-') || name.len() > 100 || !plain {
+        return Err(crate::t!("Tên model không hợp lệ.", "The model name is not valid."));
+    }
+    Ok(())
+}
+
+fn strip_zero_width(s: &str) -> String {
+    s.chars()
+        .filter(|c| !matches!(c, '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{feff}'))
+        .collect()
+}
+
+pub fn parse_cursor_agent_models(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let line = strip_zero_width(line.trim());
+        if line.eq_ignore_ascii_case("available models") || !line.contains(" - ") {
+            continue;
+        }
+        let id = line.split(" - ").next().unwrap_or("").trim();
+        if !id.is_empty() {
+            out.push(id.into());
+        }
+    }
+    out
+}
+
+pub fn parse_commandcode_models(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.ends_with(':') {
+            continue;
+        }
+        let word = trimmed.split_whitespace().next().unwrap_or("");
+        if !word.contains('/') {
+            continue;
+        }
+        let rest = trimmed.strip_prefix(word).unwrap_or("");
+        if rest.len() - rest.trim_start().len() < 2 {
+            continue;
+        }
+        out.push(word.into());
+    }
+    out
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Do {
     Draft(String),
@@ -249,6 +304,30 @@ fn markdown(mut s: &str) -> Vec<Span> {
 mod tests {
     use super::*;
     use crate::{app::App, msg::*};
+
+    #[test]
+    fn cli_model_name_rules() {
+        assert!(valid_cli_model_name("composer-2.5").is_ok());
+        assert!(valid_cli_model_name("deepseek/deepseek-v4").is_ok());
+        assert!(valid_cli_model_name("").is_err());
+        assert!(valid_cli_model_name(" -x").is_err());
+        assert!(valid_cli_model_name(&"a".repeat(101)).is_err());
+        for bad in ["bad&name", "two words", "a%PATH%", "a\"b", "a^b", "a|b", "a>b"] {
+            assert!(valid_cli_model_name(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn parse_cli_model_lists() {
+        let cursor = "Available models\ncomposer-2.5 - Composer 2.5 (current)\ngpt-4 - Other\n";
+        assert_eq!(
+            parse_cursor_agent_models(cursor),
+            ["composer-2.5", "gpt-4"]
+        );
+        let cc = "Providers\n\ndeepseek/deepseek-v4-pro                hybrid-attention\nshort line\n";
+        assert_eq!(parse_commandcode_models(cc), ["deepseek/deepseek-v4-pro"]);
+    }
+
     #[test]
     fn off() {
         let mut app = App::new(Default::default(), Default::default());

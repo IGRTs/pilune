@@ -3829,6 +3829,77 @@ fn start(cx: &Cx, s: &Settings) -> Vec<N> {
 
 // ---- AI và GitHub ----
 
+fn cli_model_rows(cx: &Cx, s: &Settings, chat: &pilune_core::config::ChatConfig) -> Vec<N> {
+    use pilune_core::config::Provider;
+    let (key, pick): (&str, fn(&str) -> Action) = match chat.provider {
+        Provider::ClaudeCode => ("claude_model", |v| choose("chat", "claude_model", v)),
+        Provider::Codex => ("codex_model", |v| choose("chat", "codex_model", v)),
+        Provider::Cursor => ("cursor_model", |v| choose("chat", "cursor_model", v)),
+        Provider::CommandCode => ("command_code_model", |v| choose("chat", "command_code_model", v)),
+        Provider::ApiKey => return vec![],
+    };
+    let slot = Slot::Text("chat".into(), key.into());
+    let current = chat.cli_model();
+    let default_label = t!("Mặc định của công cụ", "Tool default");
+    let mut rows = vec![];
+    if s.editing.as_ref() == Some(&slot) {
+        rows.push(typing(cx, s, t!("Tên model", "Model name"), false));
+    } else {
+        let shown = if current.is_empty() { default_label } else { current };
+        let mut actions = vec![button(t!("Sửa", "Edit"), act(Do::Edit(Some(slot.clone()))))];
+        if chat.provider != Provider::Codex {
+            actions.push(button(t!("Chọn", "Choose"), act(Do::CliModelsLoad)));
+        }
+        rows.push(setting("Model", shown, row(actions).gap(6.0)));
+    }
+    if let Some(err) = s.cli_model_err {
+        rows.push(
+            line(vec![text(err, 13.0, 500).color(WARN)]).h(Len::Px(36.0)),
+        );
+    }
+    if s.cli_models_open {
+        if s.cli_models_loading {
+            rows.push(
+                line(vec![text(t!("Đang tải…", "Loading…"), 13.0, 500).color(MUTED)]).h(Len::Px(36.0)),
+            );
+        } else if let Some(err) = &s.cli_models_err {
+            rows.push(
+                line(vec![ellipsis(err, 13.0, 500).color(WARN)]).h(Len::Px(36.0)),
+            );
+        } else {
+            let search = Node::new(Kind::Input {
+                hint: t!("Lọc theo tên…", "Filter by name…").into(),
+                style: TextStyle::new(14.0, 500),
+                make: |t| act(Do::CliModelsQuery(t)),
+                live: Some(Live {
+                    value: s.cli_models_query.clone(),
+                    turn: s.turn,
+                    typed: |t| act(Do::CliModelsQuery(t)),
+                    nav: |_| None,
+                }),
+                secret: false,
+            })
+            .grow()
+            .key(Key::of("cli-models-search"), Motion::Slide);
+            rows.push(
+                line(vec![icon("f-search", 15.0).color(MUTED), search])
+                    .gap(8.0)
+                    .h(Len::Px(44.0)),
+            );
+            rows.push(setting(
+                default_label,
+                "",
+                button(t!("Chọn", "Choose"), pick("")),
+            ));
+            for &idx in &s.cli_models_hits {
+                let Some(name) = s.cli_models.get(idx) else { continue };
+                rows.push(setting(name, "", button(t!("Chọn", "Choose"), pick(name))));
+            }
+        }
+    }
+    rows
+}
+
 fn provider_row(cx: &Cx, chat: &pilune_core::config::ChatConfig) -> N {
     use pilune_core::config::Provider;
     let label = t!("Nguồn", "Provider");
@@ -3892,6 +3963,7 @@ fn ai(cx: &Cx, s: &Settings) -> Vec<N> {
         field(t!("Phím tắt", "Shortcuts"), &chat.shortcut, t!("Để trống để tắt", "Blank for off"), "shortcut"),
         provider_row(cx, chat),
     ];
+    rows.extend(cli_model_rows(cx, s, chat));
     if chat.provider == Provider::ApiKey {
         rows.push(setting(
             t!("Kiểu API", "API type"),
@@ -4522,6 +4594,47 @@ fn update_panels() {
             let laid = layout(&ink, &page, w, h);
             let path = std::path::Path::new(&dir).join(format!("{tab:?}-{name}.png"));
             save_png(&paint(&ink, &page, &laid, 1.), &path).unwrap();
+        }
+    }
+}
+
+#[test]
+fn ask_ai_model_row_layout() {
+    use pilune_core::config::Provider;
+    use pilune_ui::{Ink, layout, paint, save_png, sample_pic};
+
+    let ink = Ink::new().unwrap();
+    let out_dir = std::env::var_os("PILUNE_OUT");
+    for name in ["default", "chosen", "loading", "list", "error"] {
+        let mut app = pilune_core::sample::app(&|id| sample_pic(&ink, id));
+        app.config.chat.provider = Provider::Cursor;
+        let mut state = Settings::default();
+        match name {
+            "chosen" => app.config.chat.cursor_model = "composer-2.5".into(),
+            "loading" => {
+                state.cli_models_open = true;
+                state.cli_models_loading = true;
+            }
+            "list" => {
+                state.cli_models_open = true;
+                state.cli_models = (0..12).map(|i| format!("model-{i}")).collect();
+                state.cli_models_query = "model-1".into();
+                state.cli_models_hits = vec![1, 10];
+            }
+            "error" => {
+                state.cli_models_open = true;
+                state.cli_models_err = Some("fail".into());
+            }
+            _ => {}
+        }
+        let cx = Cx::new(&app, 0, &ink);
+        let page = ai(&cx, &state);
+        let block = page[1].clone().bg(cx.theme().deep);
+        let laid = layout(&ink, &block, W, 1200.);
+        assert!(laid.rect.w <= W + 1., "{name}");
+        if let Some(dir) = &out_dir {
+            let path = std::path::Path::new(dir).join(format!("ask-ai-model-{name}.png"));
+            save_png(&paint(&ink, &block, &laid, 1.), &path).unwrap();
         }
     }
 }

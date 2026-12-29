@@ -3282,6 +3282,9 @@ impl Shell {
                 let text = pilune_ui::win::clipboard_text(hwnd).unwrap_or_default();
                 self.queue.push(Item::Msg(Msg::Do(0, Action::Settings(settings::Do::ApplyShareCode(text)))));
             }
+            Effect::Settings(settings::Ask::ListCliModels(provider)) => {
+                pilune_platform::ask::list_cli_models(provider, self.emit.clone());
+            }
             Effect::Settings(what) => {
                 if let settings::Ask::Secret(owner, key, value) = &what
                     && matches!(owner.as_str(), settings::CALENDARS | settings::MAIL)

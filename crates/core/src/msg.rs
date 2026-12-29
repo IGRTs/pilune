@@ -163,6 +163,7 @@ pub enum Event {
     /// Tin từ công cụ chụp màn hình.
     Chat(crate::ask::Update),
     Snap(snap::SnapEvent),
+    Settings(crate::settings::Data),
 }
 
 /// Nơi đang mở. Mỗi lúc chỉ mở một nơi, trên một màn hình.

@@ -2,9 +2,10 @@
 use pilune_core::t;
 use crate::{http, quota, secrets, worker};
 use pilune_core::{
-    ask::{Request, Update},
+    ask::{self, Request, Update},
     config::{Api, ChatConfig, Provider},
     msg::{Emit, Event},
+    settings::Data,
 };
 use serde_json::{Value, json};
 use std::{
@@ -215,7 +216,7 @@ pub fn start(c: ChatConfig, req: Request, emit: Emit) -> Run {
         };
         let result = match c.provider {
             Provider::ApiKey => api(&c, &req, &mut feed),
-            _ => cli(c.provider, &req, &stop, &mut feed),
+            _ => cli(&c, &req, &stop, &mut feed),
         }
         .and_then(|_| feed(b"\n"));
         std::thread::sleep(TICK.saturating_sub(last.elapsed()));
@@ -297,13 +298,49 @@ fn chat_dir(source: Provider) -> Result<(PathBuf, bool)> {
     }
 }
 
+const LIST_TIMEOUT: Duration = Duration::from_secs(40);
+
+pub fn list_cli_models(source: Provider, emit: Emit) {
+    worker::aside(move || {
+        let result = match source {
+            Provider::ClaudeCode => Ok(ask::CLAUDE_CODE_MODELS.iter().map(|m| (*m).into()).collect()),
+            Provider::Codex | Provider::ApiKey => Err(t!("Không có danh sách model.", "No model list.").into()),
+            Provider::Cursor => run_list("cursor-agent", &["--list-models"], ask::parse_cursor_agent_models),
+            Provider::CommandCode => run_list("commandcode", &["--list-models"], ask::parse_commandcode_models),
+        };
+        emit(Event::Settings(Data::CliModels(source, result)));
+    });
+}
+
+fn run_list(
+    tool: &str,
+    args: &[&str],
+    parse: fn(&str) -> Vec<String>,
+) -> std::result::Result<Vec<String>, String> {
+    let path = quota::find(tool).ok_or_else(|| t!("Không tìm thấy chương trình AI đã chọn trên máy.", "Selected AI tool not found").to_string())?;
+    let out = crate::repos::run_hidden_output(&path, args, None, &[], LIST_TIMEOUT, None)
+        .filter(|o| o.code == Some(0))
+        .ok_or_else(|| t!("Không tải được danh sách model.", "Could not load models.").to_string())?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let models = parse(&text);
+    if models.is_empty() {
+        return Err(t!("Không tải được danh sách model.", "Could not load models.").into());
+    }
+    Ok(models)
+}
+
 fn cli(
-    source: Provider,
+    c: &ChatConfig,
     req: &Request,
     stop: &AtomicBool,
     feed: &mut impl FnMut(&[u8]) -> Result<()>,
 ) -> Result<()> {
-    let (tool, args): (&str, &[&str]) = match source {
+    let source = c.provider;
+    let model = c.cli_model().trim();
+    if !model.is_empty() {
+        ask::valid_cli_model_name(model)?;
+    }
+    let (tool, base): (&str, &[&str]) = match source {
         Provider::ClaudeCode => (
             "claude",
             &[
@@ -354,7 +391,6 @@ fn cli(
                 "multi_agent_v2",
                 "--disable",
                 "apps",
-                "-",
             ],
         ),
         Provider::Cursor => (
@@ -389,12 +425,28 @@ fn cli(
         ),
         Provider::ApiKey => return Err(failed()),
     };
+    let mut args: Vec<String> = base.iter().map(|s| (*s).into()).collect();
+    if !model.is_empty() {
+        match source {
+            Provider::Codex => {
+                args.push("-m".into());
+                args.push(model.into());
+            }
+            _ => {
+                args.push("--model".into());
+                args.push(model.into());
+            }
+        }
+    }
+    if source == Provider::Codex {
+        args.push("-".into());
+    }
     let path = quota::find(tool).ok_or(t!("Không tìm thấy chương trình AI đã chọn trên máy.", "Selected AI tool not found"))?;
     let (dir, remove_dir) = chat_dir(source)?;
     let result = (|| {
         let job = quota::job().ok_or(failed())?;
         let mut child = Command::new(path)
-            .args(args)
+            .args(&args)
             .current_dir(&dir)
             .env_remove("ANTHROPIC_API_KEY")
             .env_remove("OPENAI_API_KEY")
@@ -574,8 +626,15 @@ fn live_pair() {
     ] {
         let mut decoder = Decoder { source, ..Decoder::default() };
         let mut text = String::new();
+        let c = ChatConfig {
+            provider: source,
+            claude_model: "haiku".into(),
+            cursor_model: "composer-2.5".into(),
+            command_code_model: "deepseek/deepseek-v4-flash".into(),
+            ..ChatConfig::default()
+        };
         let r = cli(
-            source,
+            &c,
             &Request {
                 id: 1,
                 messages: vec![(true, "Reply only OK.".into())],
@@ -589,4 +648,15 @@ fn live_pair() {
         results.iter().all(|(_, r, ok)| r.is_ok() && *ok),
         "{results:?}"
     );
+}
+
+#[test]
+#[ignore = "Hỏi danh sách model của CLI đã cài"]
+fn live_models() {
+    let cursor = run_list("cursor-agent", &["--list-models"], ask::parse_cursor_agent_models);
+    let command = run_list("commandcode", &["--list-models"], ask::parse_commandcode_models);
+    for list in [cursor.unwrap(), command.unwrap()] {
+        assert!(list.len() > 20, "{list:?}");
+        assert!(list.iter().all(|m| ask::valid_cli_model_name(m).is_ok()), "{list:?}");
+    }
 }

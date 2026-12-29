@@ -648,6 +648,7 @@ Could not load ComCtl32 v6	ComCtl32 v6 yüklenemedi
 Could not load comctl32.dll v6: {e}	comctl32.dll v6 yüklenemedi: {e}
 Could not load data ({err})	Veri yüklenemedi ({err})
 Could not load news ({err})	Haberler yüklenemedi ({err})
+Could not load models.	Model listesi yüklenemedi.
 Could not load pins. Saving disabled	Sabitlenenler yüklenemedi. Kaydetme devre dışı
 Could not load rates ({err})	Kurlar yüklenemedi ({err})
 Could not lock settings for import: {e}	İçe aktarma için ayarlar kilitlenemedi: {e}
@@ -989,6 +990,7 @@ Files ignored by .gitignore will also be deleted.	.gitignore tarafından yok say
 Files unchecked	Dosyalar denetlenmedi
 Fill in “{}”	“{}” alanını doldur
 Filter {label}	Filtrele: {label}
+Filter by name…	Ada göre filtrele…
 Find a name or paste a path	Ad ara veya bir yol yapıştır
 Find a theme or author…	Tema veya yapımcı ara…
 Find an open or installed app	Açık veya yüklü bir uygulama bul
@@ -1516,6 +1518,7 @@ Mobile devices	Mobil cihazlar
 Mobile hotspot	Mobil etkin nokta
 Mode	Mod
 Model	
+Model name	Model adı
 Moderate	Orta
 Modified list	Değiştirilenler listesi
 Mon	Pzt
@@ -1660,6 +1663,7 @@ No icons left	Simge kalmadı
 No images	Görsel yok
 No images in folder	Klasörde görsel yok
 No lyrics found	Şarkı sözü bulunamadı
+No model list.	Model listesi yok.
 No matches	Eşleşme yok
 No matching connections	Eşleşen bağlantı yok
 No matching processes	Eşleşen işlem yok
@@ -2512,6 +2516,7 @@ Text size	Metin boyutu
 Text weight	Yazı kalınlığı
 Thailand	Tayland
 Thanks, I got the patch and will review it today	Teşekkürler, yamayı aldım ve bugün inceleyeceğim
+The model name is not valid.	Model adı geçerli değil.
 The Large Plane Trees	Büyük Çınar Ağaçları
 The PC shut down or restarted during this time.	Bilgisayar bu sürede kapandı veya yeniden başlatıldı.
 The administrator helper needs an update	Yönetici yardımcısının güncellenmesi gerekiyor
@@ -2574,6 +2579,7 @@ Too many duplicate names at destination	Hedefte çok fazla aynı adlı dosya var
 Too many name conflicts	Çok fazla ad çakışması
 Too many redirects	çok fazla yönlendirme
 Too many requests. Try again later	Çok fazla istek. Daha sonra tekrar dene
+Tool default	Araç varsayılanı
 Tools	Araçlar
 Top	Üst
 Top 5 {} at {time_s}{span_note}	{time_s} saatinde ilk 5 {}{span_note}

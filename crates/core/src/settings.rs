@@ -165,6 +165,14 @@ pub struct Settings {
     pub delete_page: bool,
     /// Ô vừa được thêm hoặc chọn từ pill thật, để pill giả lập cuộn tới đúng ô đó.
     pub pill_reveal: Option<(WidgetId, u32)>,
+    /// Danh sách model CLI trong trang Hỏi AI.
+    pub cli_models_open: bool,
+    pub cli_models_loading: bool,
+    pub cli_models: Vec<String>,
+    pub cli_models_hits: Vec<usize>,
+    pub cli_models_query: String,
+    pub cli_models_err: Option<String>,
+    pub cli_model_err: Option<&'static str>,
     /// Kho chủ đề (chỉ nạp vào RAM khi mở, đóng là thả ngay).
     pub catalog_open: bool,
     pub catalog: Option<Vec<CatalogEntry>>,
@@ -475,6 +483,17 @@ pub enum Do {
     PasteThemeCode,
     /// Áp dụng chuỗi mã chia sẻ (từ clipboard hoặc ô nhập).
     ApplyShareCode(String),
+    /// Mở danh sách model cho nguồn CLI hiện tại.
+    CliModelsLoad,
+    /// Lọc danh sách model đang mở.
+    CliModelsQuery(String),
+}
+
+/// Kết quả việc nền cho Cài đặt.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Data {
+    /// Kèm nguồn đã hỏi, để kết quả tới trễ không hiện cho nguồn khác.
+    CliModels(crate::config::Provider, Result<Vec<String>, String>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -509,6 +528,51 @@ pub enum Ask {
     PickColor(ThemeColorSlot),
     /// Đọc văn bản trên clipboard để dán mã chia sẻ chủ đề.
     PasteThemeCode,
+    /// Chạy `--list-models` (hoặc danh sách cố định) cho một nguồn CLI.
+    ListCliModels(crate::config::Provider),
+}
+
+fn close_cli_models(s: &mut Settings) {
+    s.cli_models_open = false;
+    s.cli_models_loading = false;
+    s.cli_models.clear();
+    s.cli_models_hits.clear();
+    s.cli_models_query.clear();
+    s.cli_models_err = None;
+}
+
+fn cli_models_hits(models: &[String], query: &str) -> Vec<usize> {
+    let q = query.trim().to_ascii_lowercase();
+    models
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| q.is_empty() || m.to_ascii_lowercase().contains(&q))
+        .map(|(i, _)| i)
+        .take(8)
+        .collect()
+}
+
+pub(crate) fn event(app: &mut App, data: Data) {
+    let now = app.config.chat.provider;
+    let Some(s) = &mut app.settings else { return };
+    match data {
+        Data::CliModels(source, _) if source != now || !s.cli_models_loading => {}
+        Data::CliModels(_, res) => {
+            s.cli_models_loading = false;
+            match res {
+                Ok(list) => {
+                    s.cli_models = list.into_iter().take(400).collect();
+                    s.cli_models_err = None;
+                    s.cli_models_hits = cli_models_hits(&s.cli_models, &s.cli_models_query);
+                }
+                Err(e) => {
+                    s.cli_models.clear();
+                    s.cli_models_hits.clear();
+                    s.cli_models_err = Some(e);
+                }
+            }
+        }
+    }
 }
 
 /// Mốc ở cuối bên trái (sát pill) và cuối bên phải, cho lúc bên đó không còn cụm nào.
@@ -652,6 +716,39 @@ impl App {
                         _ => {}
                     }
                 }
+                if section == "chat"
+                    && (key == "provider"
+                        || matches!(
+                            key.as_str(),
+                            "claude_model" | "codex_model" | "cursor_model" | "command_code_model"
+                        ))
+                    && let Some(s) = &mut self.settings
+                {
+                    s.cli_model_err = None;
+                    close_cli_models(s);
+                }
+                let value = if section == "chat"
+                    && matches!(
+                        key.as_str(),
+                        "claude_model" | "codex_model" | "cursor_model" | "command_code_model"
+                    )
+                    && let Value::Text(t) = value
+                {
+                    let t = t.trim().to_string();
+                    if !t.is_empty()
+                        && let Err(e) = crate::ask::valid_cli_model_name(&t)
+                    {
+                        if let Some(s) = &mut self.settings {
+                            s.cli_model_err = Some(e);
+                            s.editing = Some(Slot::Text(section, key));
+                            s.text = t;
+                        }
+                        return;
+                    }
+                    Value::Text(t)
+                } else {
+                    value
+                };
                 put(fx, &section, &key, value);
             }
             Do::Remove(section, key, item) => {
@@ -855,6 +952,7 @@ impl App {
                     }
                     Some(s) if s.material_menu => s.material_menu = false,
                     Some(s) if s.blank_menu.is_some() => s.blank_menu = None,
+                    Some(s) if s.cli_models_open => close_cli_models(s),
                     Some(s) if s.catalog_open => {
                         s.catalog_open = false;
                         s.catalog = None;
@@ -1004,6 +1102,37 @@ impl App {
                     s.blank_menu = None;
                     s.highlight = Some(row);
                     s.highlight_until = Some(self.now.saturating_add(1_200));
+                    s.turn = s.turn.wrapping_add(1);
+                }
+            }
+            Do::CliModelsLoad => {
+                use crate::config::Provider;
+                let Some(s) = &mut self.settings else { return };
+                let provider = self.config.chat.provider;
+                if matches!(provider, Provider::ApiKey | Provider::Codex) {
+                    return;
+                }
+                s.cli_models_open = true;
+                s.cli_models_query.clear();
+                s.cli_models_err = None;
+                s.cli_model_err = None;
+                s.cli_models_hits.clear();
+                s.turn = s.turn.wrapping_add(1);
+                if provider == Provider::ClaudeCode {
+                    s.cli_models_loading = false;
+                    s.cli_models =
+                        crate::ask::CLAUDE_CODE_MODELS.iter().map(|m| (*m).into()).collect();
+                    s.cli_models_hits = cli_models_hits(&s.cli_models, "");
+                } else {
+                    s.cli_models.clear();
+                    s.cli_models_loading = true;
+                    fx.push(Effect::Settings(Ask::ListCliModels(provider)));
+                }
+            }
+            Do::CliModelsQuery(q) => {
+                if let Some(s) = &mut self.settings {
+                    s.cli_models_query = q;
+                    s.cli_models_hits = cli_models_hits(&s.cli_models, &s.cli_models_query);
                     s.turn = s.turn.wrapping_add(1);
                 }
             }
@@ -1400,6 +1529,10 @@ impl App {
                     ("wallpaper", "folder") => c.wallpaper.folder.clone(),
                     ("chat", "shortcut") => c.chat.shortcut.clone(),
                     ("chat", "model") => c.chat.model.clone(),
+                    ("chat", "claude_model") => c.chat.claude_model.clone(),
+                    ("chat", "codex_model") => c.chat.codex_model.clone(),
+                    ("chat", "cursor_model") => c.chat.cursor_model.clone(),
+                    ("chat", "command_code_model") => c.chat.command_code_model.clone(),
                     ("chat", "address") => c.chat.address.clone(),
                     ("screenshot", "shortcut") => c.screenshot.shortcut.clone(),
                     ("screenshot", "folder") => c.screenshot.folder.clone(),

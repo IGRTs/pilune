@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Ask AI lets you pick the model of Claude Code, Codex, Cursor and Command Code.
 - Ask AI can use Cursor and Command Code. Pick one in Settings > AI and GitHub.
 
 ## 0.1.4 (2026-12-29)
