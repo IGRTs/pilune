@@ -7609,9 +7609,20 @@ mod tests {
 
     #[test]
     fn non_activating_window_preserves_foreground() {
+        use windows::Win32::System::StationsAndDesktops::{CreateDesktopW, SetThreadDesktop};
+        // SAFETY: A fresh test thread, never switching the input desktop.
+        unsafe {
+            let desk = CreateDesktopW(w!("PiluneTestForeground"), None, None, Default::default(), 0x1ff, None).unwrap();
+            SetThreadDesktop(desk).unwrap();
+        }
         let ui = Ui::new().unwrap();
-        // SAFETY: Đọc cửa sổ foreground hiện tại trước và sau khi mở cửa sổ takes_keys = false.
-        let fg_before = unsafe { GetForegroundWindow() };
+        // Give this desktop a known active window before showing the overlay.
+        let owner: Win<()> = Win::new(&ui, true, |_| {}).unwrap();
+        owner.visible(true);
+        owner.focus();
+        use windows::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
+        // SAFETY: Only inspect this thread's active window on the private desktop.
+        assert_eq!(unsafe { GetActiveWindow() }, owner.hwnd());
         let win: Win<()> = Win::new(&ui, false, |_| {}).unwrap();
         win.origin(40, 40, 1.0);
         win.set(vec![Frame {
@@ -7631,7 +7642,9 @@ mod tests {
         win.visible(true);
         // SAFETY: Đọc lại cửa sổ foreground sau khi hiện cửa sổ takes_keys = false.
         let fg_after = unsafe { GetForegroundWindow() };
-        assert_eq!(fg_before, fg_after, "cửa sổ takes_keys=false không được cướp tiêu điểm");
+        assert_ne!(fg_after, win.hwnd());
+        // SAFETY: A change of foreground on the user's desktop is unrelated.
+        assert_eq!(unsafe { GetActiveWindow() }, owner.hwnd());
         win.visible(false);
     }
 
