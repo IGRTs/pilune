@@ -78,7 +78,24 @@ fn tinted_glass(cx: &Cx, fill: Fill, album: Option<(Color, Color)>) -> Fill {
     let (top, deep) = album.unwrap_or((t.top, t.deep));
     let top_c = tone(top);
     let deep_c = tone(deep);
-    if album.is_some() {
+    if album.is_none() && t.surface.light {
+        // Even a black backdrop must leave enough light for secondary ink.
+        base_a = 0.72 + f32::from(tune.opacity.min(100)) * 0.0024;
+    } else if album.is_none() {
+        // Dark glass must still work on a white document. Leave the previous
+        // opacity untouched whenever both endpoints already meet the target.
+        let readable = |a: f32| [top_c, deep_c].into_iter().all(|c| {
+            pilune_core::look::bg_contrast_ok(pilune_core::look::blend_over(c.alpha(a), WHITE))
+        });
+        if !readable(base_a) {
+            let mut hi = 1.;
+            for _ in 0..8 {
+                let mid = (base_a + hi) * 0.5;
+                if readable(mid) { hi = mid; } else { base_a = mid; }
+            }
+            base_a = hi;
+        }
+    } else {
         // Bound every sRGB channel against white so the entire gradient, not just
         // its stops, stays dark enough for white text even on a bright desktop.
         let max_channel = |c: Color| c.r.max(c.g).max(c.b);
@@ -92,7 +109,7 @@ fn tinted_glass(cx: &Cx, fill: Fill, album: Option<(Color, Color)>) -> Fill {
             (210.0, deep_c.alpha(base_a)),
         ]),
         Fill::Fade(_) => Fill::Fade(vec![
-            (0.0, top_c.alpha((base_a + 0.04).min(0.95))),
+            (0.0, top_c.alpha((base_a + 0.04).min(1.0))),
             (1.0, deep_c.alpha(base_a)),
         ]),
         Fill::Color(_) | Fill::Pic(_) => Fill::Color(deep_c.alpha(base_a)),
@@ -120,6 +137,35 @@ fn scale_node_radii(n: &mut Node<Action>, l: &Laid, factor: f32) {
             scale_node_radii(c, cl, factor);
         }
     }
+}
+
+/// Only template images opt in. Never recolor multicolor tray icons or application artwork.
+fn dark_template(pic: &mut pilune_core::data::Pic) {
+    use pilune_core::data::{Bitmap, Pic};
+    use std::sync::{Arc, Weak};
+    type Cache = std::collections::VecDeque<(Weak<Bitmap>, Option<Pic>)>;
+    thread_local! { static CACHE: std::cell::RefCell<Cache> = const { std::cell::RefCell::new(Cache::new()) }; }
+    if pic.0.px.len() > 256 * 256 * 4 { return; }
+    CACHE.with_borrow_mut(|cache| {
+        if let Some((_, value)) = cache.iter().find(|(src, _)| src.as_ptr() == Arc::as_ptr(&pic.0)) {
+            if let Some(p) = value { *pic = p.clone(); }
+            return;
+        }
+        let template = pic.0.px.as_chunks::<4>().0.iter().all(|&[b,g,r,a]| {
+            a < 12 || (b.min(g).min(r) >= a.saturating_sub(12))
+        });
+        let result = template.then(|| {
+            let mut px = pic.0.px.clone();
+            for p in px.as_chunks_mut::<4>().0 {
+                let a = u16::from(p[3]);
+                for (dst, v) in p[..3].iter_mut().zip([37u16, 27, 21]) { *dst = (a * v / 255) as u8; }
+            }
+            Pic(Arc::new(Bitmap { w: pic.0.w, h: pic.0.h, px }))
+        });
+        if cache.len() >= 48 { cache.pop_front(); }
+        cache.push_back((Arc::downgrade(&pic.0), result.clone()));
+        if let Some(p) = result { *pic = p; }
+    });
 }
 
 /// Resolve semantic colors once, before the tree is shared by the painter and compositor.
@@ -152,12 +198,15 @@ pub(crate) fn light_content<A>(node: &mut Node<A>) {
     }
 
     fn resolve<A>(n: &mut Node<A>, inherited: Color) {
-        let mut fg = n.color.map_or(inherited, ink);
+        let mut fg = n.color.map_or(inherited, |c| {
+            if inherited == WHITE && c.alpha(1.) == WHITE { c } else { ink(c) }
+        });
+        if let Kind::Pic(p) = &mut n.kind && n.color.is_some() { dark_template(p); }
         if let Some(Fill::Color(c)) = &mut n.fill {
-            if c.a >= 0.9 && pilune_core::look::luminance(*c) < 0.16 {
-                fg = WHITE;
+            if c.a >= 0.65 {
+                fg = if pilune_core::look::luminance(*c) < 0.16 { WHITE } else { LIGHT_INK };
             }
-            *c = fill(*c);
+            *c = if matches!(n.kind, Kind::Space) && n.color == Some(*c) { ink(*c) } else { fill(*c) };
         }
         n.color = Some(fg);
         n.hover = n.hover.map(|c| if c.alpha(1.) == WHITE {
@@ -183,7 +232,11 @@ pub(crate) fn light_content<A>(node: &mut Node<A>) {
 }
 
 /// Áp hệ số bo góc chung và viền mảnh 1 px tại một điểm duy nhất khi dựng khung.
-fn decorate(cx: &Cx, mut f: Frame<Action>, allow_border: bool) -> Frame<Action> {
+fn decorate(cx: &Cx, f: Frame<Action>, allow_border: bool) -> Frame<Action> {
+    decorate_frame(cx, f, allow_border, cx.theme().surface.light)
+}
+
+fn decorate_frame(cx: &Cx, mut f: Frame<Action>, allow_border: bool, light: bool) -> Frame<Action> {
     let s = cx.theme().surface;
     let factor = s.corners.factor();
     if (factor - 1.0).abs() >= 0.001 {
@@ -201,7 +254,7 @@ fn decorate(cx: &Cx, mut f: Frame<Action>, allow_border: bool) -> Frame<Action> 
         .radius(edge_r);
         f.content = stack([f.content, border]).size(f.rect.w, f.rect.h);
     }
-    if s.light && !(f.id == Key::of("pill") && match open_place(cx) {
+    if light && !(f.id == Key::of("pill") && match open_place(cx) {
         Some(Place::Panel(Page::Home | Page::Lyrics)) => view::panel::full_art(cx),
         Some(Place::Start | Place::Chat | Place::Panel(_)) => false,
         _ => view::pill::album_colors(cx).is_some(),
@@ -376,7 +429,8 @@ pub fn bar(cx: &Cx, screen_w: f32) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>
         if cx.app.background_opacity() < 100 { bar_contrast(&mut content); }
         // Icon phóng to thò ra ngoài cụm, nên hàng icon có khung riêng nằm trên nền của cụm.
         let dock = (c == Cluster::Apps).then(|| {
-            let icons = std::mem::replace(&mut content, view::movable(cx, row([]), c.id()));
+            let mut icons = std::mem::replace(&mut content, view::movable(cx, row([]), c.id()));
+            if bar_dark_ink(cx, rect) { light_content(&mut icons); }
             let h = view::dock_height(cx);
             let y = if cx.below() { rect.y + rect.h - h } else { rect.y };
             let rect = RectF { y, h, ..rect };
@@ -516,7 +570,12 @@ fn side_bar(cx: &Cx) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>) {
 fn bar_contrast(node: &mut Node<Action>) {
     match &mut node.kind {
         Kind::Row(kids) | Kind::Col(kids) | Kind::Stack(kids) => kids.iter_mut().for_each(bar_contrast),
-        Kind::Text(..) | Kind::Icon(..) => node.outline = true,
+        Kind::Text(..) | Kind::Icon(..) => {
+            node.outline = true;
+            if let Some(c) = &mut node.color && c.alpha(1.) == WHITE && c.a >= 0.5 {
+                c.a = 1.;
+            }
+        }
         _ => {}
     }
 }
@@ -533,16 +592,42 @@ fn bar_background(cx: &Cx, mut frame: Frame<Action>) -> Frame<Action> {
     frame
 }
 
+/// Sample the cached wallpaper thumbnail at the cluster, never the desktop.
+fn bar_dark_ink(cx: &Cx, rect: RectF) -> bool {
+    let t = cx.theme();
+    let opacity = f32::from(cx.app.background_opacity()) / 100.;
+    if opacity >= 1. { return t.surface.light; }
+    let Some(pic) = &t.thumb else { return t.surface.light };
+    let (w, h) = (pic.0.w as usize, pic.0.h as usize);
+    if w == 0 || h == 0 || pic.0.px.len() / 4 < w * h { return t.surface.light; }
+    let y = if cx.below() { h - 1 } else { 0 };
+    let mut rgb = [0u32; 3];
+    for i in 0..12 {
+        let x = (rect.x + rect.w * (i as f32 + 0.5) / 12.) / cx.screen_w().max(1.);
+        let offset = (y * w + ((x * w as f32) as usize).min(w - 1)) * 4;
+        for (sum, channel) in rgb.iter_mut().zip(&pic.0.px[offset..]) { *sum += u32::from(*channel); }
+    }
+    let [b,g,r] = rgb.map(|v| (v / 12) as u8);
+    let wash = if !cx.glass() { 1. } else if t.surface.light {
+        0.72 + f32::from(t.surface.glass.opacity.min(100)) * 0.0024
+    } else { t.surface.glass.wash_alpha() };
+    let ground = pilune_core::look::blend_over(t.deep.alpha(opacity * wash), Color { r, g, b, a: 1. });
+    pilune_core::look::luminance(ground) > 0.19
+}
+
 fn cluster_frame(cx: &Cx, c: Cluster, rect: RectF, content: Node<Action>, fill: Fill, radius: f32) -> Frame<Action> {
     let slide = off_edge(cx, rect);
-    decorate(cx, bar_background(cx, Frame {
+    let f = bar_background(cx, Frame {
         fill,
         radius: [radius; 4],
         shadow: if cx.notch() { Shadow::None } else { bar_shadow(cx) },
         from: slide,
         into: slide,
         ..frame(cluster_key(c), rect, content)
-    }), !cx.notch())
+    });
+    let dark_ink = bar_dark_ink(cx, rect);
+
+    decorate_frame(cx, f, !cx.notch(), dark_ink)
 }
 
 /// Nếu cụm đổi bề rộng (ví dụ CPU lên 100%) thì cần tính lại cả hàng.

@@ -266,7 +266,7 @@ pub(crate) fn tray_image(t: &TrayIcon, max: f32) -> Node<Action> {
     };
     let (w, h) = (p.0.w as f32, p.0.h as f32);
     let s = (max / w).min(max / h).min(1.0);
-    pic(p, w * s, h * s)
+    pic(p, w * s, h * s).color(WHITE)
 }
 
 /// Icon mạng theo trạng thái và số vạch sóng Wi-Fi.

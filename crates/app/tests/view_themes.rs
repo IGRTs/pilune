@@ -70,8 +70,11 @@ fn paint_frame(ink: &Ink, f: &Frame<Action>, scale: f32) -> Bitmap {
 }
 
 fn render_parts(ink: &Ink, app: &mut App) -> (Bitmap, Bitmap, Bitmap, Bitmap, Bitmap, Bitmap, Bitmap) {
+    render_over(ink, app, sample_pic(ink, "backdrop"))
+}
+
+fn render_over(ink: &Ink, app: &mut App, bg_pic: pilune_core::data::Pic) -> (Bitmap, Bitmap, Bitmap, Bitmap, Bitmap, Bitmap, Bitmap) {
     let sw = 1920.0_f32;
-    let bg_pic = sample_pic(ink, "backdrop");
     let bg_node: Node<Action> = Node::new(Kind::Space).size(sw, 920.0).fill(Fill::Pic(bg_pic));
     let bg_laid = layout(ink, &bg_node, sw, 920.0);
     let mut sheet = paint(ink, &bg_node, &bg_laid, 1.0);
@@ -184,6 +187,87 @@ fn check_layout(ink: &Ink, f: &Frame<Action>, name: &str) {
             assert!(!s.contains('—'), "{name}: không dùng gạch ngang dài trong chữ người dùng: {s}");
         }
     });
+}
+
+#[test]
+fn transparent_bar_uses_the_wallpaper_even_with_fixed_brightness() {
+    use pilune_core::color::{LIGHT_INK, WHITE};
+    use pilune_core::data::Pic;
+    let ink = Ink::new().unwrap();
+    let mut app = make_rich_sample(&ink);
+    for opacity in [0, 15, 30] {
+        app.config.bar.background_opacity = opacity;
+        for (v, expected) in [(252, LIGHT_INK), (3, WHITE)] {
+            app.themes[0].thumb = Some(Pic(std::sync::Arc::new(Bitmap { w: 1, h: 1, px: vec![v,v,v,255] })));
+            let (bars, _) = frames::bar(&Cx::new(&app, 0, &ink), 1920.);
+            let mut count = 0;
+            for f in bars {
+                let laid = layout(&ink, &f.content, f.rect.w, f.rect.h);
+                walk(&f.content, &laid, &mut |n, _| {
+                    if matches!(n.kind, Kind::Text(..)) && n.outline && n.color.unwrap_or(WHITE) == expected {
+                        count += 1;
+                    }
+                });
+            }
+            assert!(count > 0, "{v} at {opacity}");
+        }
+    }
+}
+
+#[test]
+fn brightness_follows_windows_only_when_requested() {
+    use pilune_core::look::Brightness::{Dark, Light, System};
+    let ink = Ink::new().unwrap();
+    let mut app = make_rich_sample(&ink);
+    let original = app.themes[0].clone();
+    app.set_windows_light(true);
+    assert_eq!(app.themes[0], original);
+    for (mode, light) in [(System, true), (Light, true), (Dark, false)] {
+        app.on(100, Msg::Do(0, Action::Settings(Do::SetBrightness(mode))));
+        assert_eq!(app.themes[0].surface.light, light);
+        app.set_windows_light(false);
+        assert_eq!(app.themes[0].surface.light, mode == Light);
+        if mode != System && std::env::var_os("PILUNE_OUT").is_some() {
+            for mat in [Material::Wallpaper, Material::Solid, Material::FrostedGlass, Material::LiquidGlass] {
+                app.on(110, Msg::Do(0, Action::Settings(Do::SetMaterial(mat))));
+                if let Ok(dir) = std::env::var("PILUNE_GROUNDS") {
+                    for name in ["bright", "dark", "document"] {
+                        let pic = load(&Path::new(&dir).join(format!("{name}.png")), (1920, 920)).unwrap();
+                        app.themes[0].thumb = Some(pic.0.shrunk(320));
+                        save_out(&format!("sheet-{mode:?}-{mat:?}-{name}"), &render_over(&ink, &mut app, pic).0);
+                    }
+                } else {
+                    save_out(&format!("sheet-{mode:?}-{mat:?}"), &render_parts(&ink, &mut app).0);
+                }
+            }
+            app.on(120, Msg::Do(0, Action::Settings(Do::Open(Tab::Look))));
+            app.on(121, Msg::Do(0, Action::Settings(Do::Advanced)));
+            let f = frames::settings(&Cx::new(&app, 0, &ink), app.settings.as_ref().unwrap());
+            save_out(&format!("look-{mode:?}"), &paint_frame(&ink, &f, 1.0));
+            app.settings = None;
+            let mut switch = sample::switch(&|name| sample_pic(&ink, name));
+            switch.on(100, Msg::Do(0, Action::Settings(Do::SetBrightness(mode))));
+            let f = frames::switch(&Cx::new(&switch, 0, &ink), 1920.);
+            save_out(&format!("switch-{mode:?}"), &paint_frame(&ink, &f, 1.0));
+            let cx = Cx::new(&app, 0, &ink);
+            let f = frames::taskmgr(&cx, &pilune_core::taskmgr::TaskMgrState::default());
+            save_out(&format!("tasks-{mode:?}"), &paint_frame(&ink, &f, 1.0));
+            let anchor = RectF { x: 320., y: 0., w: 48., h: 32. };
+            if let Some(f) = frames::pop(&cx, &Place::Card(Card::Windows("ytm".into())), 1920., anchor) {
+                save_out(&format!("preview-{mode:?}"), &paint_frame(&ink, &f, 1.0));
+            }
+            app.config.pill.shape = pilune_core::config::Shape::Notch;
+            app.pill = pilune_core::app::Pill::Notice(app.notices[0].clone());
+            app.open = None;
+            let f = frames::pill(&Cx::new(&app, 0, &ink), 1920.).remove(0);
+            save_out(&format!("notice-{mode:?}"), &paint_frame(&ink, &f, 1.0));
+            app.config.pill.shape = pilune_core::config::Shape::Floating;
+            app.pill = pilune_core::app::Pill::Date;
+            if mode == Light {
+                app.on(125, Msg::Do(0, Action::Settings(Do::SetMaterial(Material::Wallpaper))));
+            }
+        }
+    }
 }
 
 #[test]

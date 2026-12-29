@@ -961,7 +961,7 @@ fn app_slot(cx: &Cx, entry: &AppEntry, window: Option<&pilune_core::data::AppWin
         };
         let mut ind = Node::new(Kind::Space)
             .size(iw, 2.5)
-            .bg(col)
+            .bg(col).color(col).color(col)
             .radius(1.25)
             .key(Key::at("app-ind", &slot_id), Motion::Stretch);
         if carried {
@@ -1276,14 +1276,14 @@ fn battery_widget(bat: Battery) -> Node<Action> {
     };
     let bar = Node::new(Kind::Space)
         .size(fill_w, 8.0)
-        .bg(fill_col)
+        .bg(fill_col).color(fill_col)
         .radius(2.0)
         .key(Key::of("bat-fill"), Motion::Value);
     let fill_layer = row([bar]).pad(2.7, 3.0, 0.0, 0.0);
 
     // Chiều cao chẵn 14 px để canh vào lưới pixel nguyên trên thanh 34/32 px, tránh mờ viền 1 px.
     // Rộng 31 px (thân 26 + đầu cực + 5 px chừa khoảng cách) để cộng gap 8 = 13 px khớp mockup.
-    stack([pic(battery_shell_pic(), 29.0, 14.0), fill_layer]).size(31.0, 14.0)
+    stack([pic(battery_shell_pic(), 29.0, 14.0).color(WHITE), fill_layer]).size(31.0, 14.0)
 }
 
 fn battery_shell_pic() -> &'static Pic {

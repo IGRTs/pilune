@@ -44,7 +44,7 @@ pub(super) fn glyph(cx: &Cx, g: &Glyph, size: f32) -> Node<Action> {
         Glyph::Icon(name) if name.starts_with("f-") => icon(name, size).color(cx.theme().accent_light),
         Glyph::Icon(name) if name.starts_with("m-") => icon(name, size).color(WHITE),
         Glyph::Icon(name) => icon(name, size),
-        Glyph::Pic(p) => pic(p, size, size).radius(size * 0.22),
+        Glyph::Pic(p) => pic(p, size, size).color(WHITE).radius(size * 0.22),
         Glyph::Swatch(c) => row([blank(Len::Px(size - 2.0), size - 2.0).bg(*c).radius(size * 0.5)]).size(size, size).center(),
     }
 }

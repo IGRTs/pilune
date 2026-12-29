@@ -1353,7 +1353,9 @@ fn theme_card(
     active: bool,
     card_w: f32,
 ) -> N {
-    let (top, deep, accent) = if is_wallpaper {
+    let (top, deep, accent) = if cx.theme().surface.light {
+        pilune_core::color::light_palette(top, deep, accent)
+    } else if is_wallpaper {
         (top, deep, accent)
     } else {
         let (t, _) = look::clamp_bg(top);

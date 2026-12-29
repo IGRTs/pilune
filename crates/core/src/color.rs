@@ -341,9 +341,7 @@ impl Theme {
         };
 
         if look.light {
-            let top = paper(raw_top, 0.964);
-            let deep = paper(raw_deep, 0.911);
-            let accent = light_accent(look.accent_override.or(look.accent).unwrap_or(self.accent));
+            let (top, deep, accent) = light_palette(raw_top, raw_deep, look.accent_override.or(look.accent).unwrap_or(self.accent));
             let photo = look.wallpaper_base && matches!(mat, Material::Wallpaper | Material::WallpaperVivid);
             out.top = top;
             out.deep = deep;
@@ -454,6 +452,10 @@ impl Theme {
 
 pub const LIGHT_INK: Color = Color::rgb(0x151b25);
 
+pub fn light_palette(top: Color, deep: Color, accent: Color) -> (Color, Color, Color) {
+    (paper(top, 0.964), paper(deep, 0.911), light_accent(accent))
+}
+
 fn paper(base: Color, level: f32) -> Color {
     let (h, s, _) = rgb_to_hsl(base.r, base.g, base.b);
     hsl_to_color(h, (s * 0.62).min(0.48), level)
@@ -536,6 +538,25 @@ pub(crate) fn hsl_to_color(h: f32, s: f32, l: f32) -> Color {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn all_surface_levels_keep_text_and_secondary_ink_readable() {
+        use crate::look::{blend_over, contrast_ratio, load_catalog, PRESETS};
+        let raw = theme(&Bitmap { w: 0, h: 0, px: vec![] }, None);
+        let presets = PRESETS.iter().map(|p| (p.top, p.deep, p.accent));
+        let store = load_catalog().into_iter().map(|e| (Some(e.top), Some(e.deep), Some(e.accent)));
+        for (top, deep, accent) in presets.chain(store) {
+            for light in [false, true] {
+                let ink = if light { LIGHT_INK } else { WHITE };
+                let t = raw.with(&Look { top, deep, accent, light, wallpaper_base: top.is_none(), ..Look::default() });
+                let s = t.surface;
+                for bg in [t.top, t.deep, s.bottom, s.window_bottom, s.menu, s.shot, s.notch, s.notch_strip] {
+                    assert!(contrast_ratio(ink, bg) >= 4.5, "{ink:?} on {bg:?}");
+                    assert!(contrast_ratio(blend_over(ink.alpha(0.7), bg), bg) >= 3.);
+                }
+            }
+        }
+    }
 
     #[test]
     fn the_notch_strip_keeps_white_text_readable_on_any_wallpaper() {

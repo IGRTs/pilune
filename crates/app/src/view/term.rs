@@ -1,6 +1,6 @@
 use pilune_core::t;
 use pilune_core::{
-    color::{BLACK, MUTED, Theme, WARN, WHITE},
+    color::{BLACK, Color, MUTED, Theme, WARN, WHITE},
     term::{Cmd, Question, State, Tabs},
 };
 use pilune_platform::term::{

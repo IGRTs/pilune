@@ -336,6 +336,17 @@ fn glass_block_for(build: u32, failed: bool) -> Option<GlassBlock> {
     if unsafe { GetSystemPowerStatus(&mut power) }.is_ok() && power.SystemStatusFlag == 1 {
         return Some(GlassBlock::Saver);
     }
+    use windows::Win32::UI::{
+        Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW},
+        WindowsAndMessaging::{SPI_GETHIGHCONTRAST, SystemParametersInfoW},
+    };
+    let mut contrast = HIGHCONTRASTW { cbSize: size_of::<HIGHCONTRASTW>() as u32, ..Default::default() };
+    // SAFETY: SPI_GETHIGHCONTRAST writes the sized structure supplied here.
+    if unsafe { SystemParametersInfoW(SPI_GETHIGHCONTRAST, contrast.cbSize, Some((&raw mut contrast).cast()), Default::default()) }.is_ok()
+        && contrast.dwFlags.contains(HCF_HIGHCONTRASTON)
+    {
+        return Some(GlassBlock::Transparency);
+    }
     let mut val = 1u32;
     let mut size = size_of::<u32>() as u32;
     // SAFETY: Đọc khoá DWORD `EnableTransparency` từ HKCU; không có khoá thì mặc định bật (1).
@@ -2603,6 +2614,7 @@ impl HoverOverlay {
 }
 
 struct FocusRingOverlay {
+    brush: windows::UI::Composition::CompositionColorBrush,
     visual: ShapeVisual,
     geom: CompositionRoundedRectangleGeometry,
 }
@@ -2624,7 +2636,7 @@ impl FocusRingOverlay {
         visual.SetOpacity(0.0)?;
         visual.Shapes()?.Append(&sprite)?;
         parent.Children()?.InsertAtTop(&visual)?;
-        Ok(Self { visual, geom })
+        Ok(Self { visual, geom, brush })
     }
 
     fn show(&self, rect: RectF, radius: f32, scale: f32) {
@@ -6151,6 +6163,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                     }
                     self.activate_input_target(&mut st, tr, None);
                 } else if let Some(fr) = &st.focus_ring {
+                    let _ = fr.brush.SetColor(to_ui_color(self.ui.ink_color().alpha(210. / 255.)));
                     fr.show(t.rect, t.radius, st.scale);
                 }
             }
