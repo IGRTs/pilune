@@ -58,7 +58,7 @@ use windows::Win32::System::Ole::{
 };
 use windows::Win32::System::SystemServices::{MK_LBUTTON, MK_RBUTTON, MODIFIERKEYS_FLAGS};
 use windows::Win32::UI::Shell::{
-    BHID_DataObject, DROPFILES, DragQueryFileW, HDROP, IShellItem, SHCreateItemFromParsingName,
+    BHID_DataObject, BHID_SFUIObject, DROPFILES, DragQueryFileW, HDROP, IShellItem, SHCreateItemFromParsingName,
     SHCreateStdEnumFmtEtc,
 };
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
@@ -127,11 +127,12 @@ const WM_APP_DROP: u32 = WM_APP + 2;
 const WM_APP_COVERS: u32 = WM_APP + 3;
 
 type DropHook = Rc<dyn Fn(FileDrop)>;
-type DragHook = Rc<dyn Fn(Option<(i32, i32)>)>;
+type DragHook = Rc<dyn Fn(Option<(i32, i32)>) -> Option<String>>;
 
 thread_local! {
     /// Các cửa sổ `Win` đang sống trên luồng này, để thả qua lại giữa thẻ và thanh.
     static HOSTS: RefCell<Vec<HWND>> = const { RefCell::new(Vec::new()) };
+    static APP_DRAGS: RefCell<HashMap<isize, AppDrag>> = RefCell::new(HashMap::new());
     static DRAG_HOOKS: RefCell<HashMap<isize, DragHook>> = RefCell::new(HashMap::new());
     static DROP_HOOKS: RefCell<HashMap<isize, DropHook>> = RefCell::new(HashMap::new());
 }
@@ -3350,6 +3351,7 @@ pub struct Win<A: Clone + PartialEq + 'static> {
 impl<A: Clone + PartialEq + 'static> Drop for Win<A> {
     fn drop(&mut self) {
         HOSTS.with_borrow_mut(|h| h.retain(|w| *w != self.inner.hwnd));
+        APP_DRAGS.with_borrow_mut(|m| m.remove(&(self.inner.hwnd.0 as isize)));
         DRAG_HOOKS.with_borrow_mut(|m| m.remove(&(self.inner.hwnd.0 as isize)));
         DROP_HOOKS.with_borrow_mut(|m| m.remove(&(self.inner.hwnd.0 as isize)));
         // Giải phóng toàn bộ mặt vẽ Composition trước khi đóng HWND.
@@ -3607,8 +3609,8 @@ impl<A: Clone + PartialEq + 'static> Win<A> {
         self.inner.hwnd
     }
 
-    /// Chỉ báo khi đổi đích kéo, không nhận nội dung thả trên thanh hoặc ô xem trước.
-    pub fn drag_hover(&self, enabled: bool, map: fn(Option<&A>) -> A) {
+    /// Report hover changes and resolve the app from the same button’s menu action.
+    pub fn drag_hover(&self, enabled: bool, map: fn(Option<&A>) -> A, app: fn(&A) -> Option<String>) {
         let key = self.inner.hwnd.0 as isize;
         DRAG_HOOKS.with_borrow_mut(|hooks| {
             if !enabled {
@@ -3619,14 +3621,15 @@ impl<A: Clone + PartialEq + 'static> Win<A> {
                 let weak = Rc::downgrade(&self.inner);
                 let last = RefCell::new(None);
                 Rc::new(move |pt| {
-                    let Some(inner) = weak.upgrade() else { return };
-                    let Ok(st) = inner.state.try_borrow() else { return };
+                    let inner = weak.upgrade()?;
+                    let st = inner.state.try_borrow().ok()?;
                     let hit = pt.and_then(|(x, y)| {
                         let x = (x - st.origin.0) as f32 / st.scale;
                         let y = (y - st.origin.1) as f32 / st.scale;
-                        inner.find_target_at(&st, x, y)?.1.gesture(Gesture::Click)
+                        Some(inner.find_target_at(&st, x, y)?.1)
                     });
-                    let action = map(hit);
+                    let action = map(hit.and_then(|t| t.gesture(Gesture::Click)));
+                    let id = hit.and_then(|t| t.gesture(Gesture::Right)).and_then(app);
                     drop(st);
                     if last.borrow().as_ref() != Some(&action) {
                         last.replace(Some(action.clone()));
@@ -3635,6 +3638,7 @@ impl<A: Clone + PartialEq + 'static> Win<A> {
                     if pt.is_none() {
                         last.replace(None);
                     }
+                    id
                 })
             });
         });
@@ -3665,7 +3669,6 @@ impl<A: Clone + PartialEq + 'static> Win<A> {
         let target: IDropTarget = FileDropTarget {
             hwnd: key,
             dragging_out: Arc::clone(&self.inner.dragging_out),
-            hovering: AtomicBool::new(false),
             accepted: AtomicBool::new(false),
         }
         .into();
@@ -7101,19 +7104,123 @@ fn read_hdrop(obj: &IDataObject) -> Option<Vec<String>> {
     paths
 }
 
+fn open_effect(effect: DROPEFFECT) -> DROPEFFECT {
+    effect & (DROPEFFECT_COPY | DROPEFFECT_LINK)
+}
+
+fn app_parsing_name(id: &str) -> Option<String> {
+    if id.is_empty() || id.contains('\0') { return None; }
+    let path = std::path::Path::new(id);
+    if path.is_absolute() && path.extension().is_some_and(|ext| {
+        ext.eq_ignore_ascii_case("exe") || ext.eq_ignore_ascii_case("lnk")
+    }) {
+        Some(id.to_owned())
+    } else if !id.contains(['/', '\\', ':']) && !matches!(id, "." | "..") {
+        Some(format!(r"shell:AppsFolder\{id}"))
+    } else {
+        None
+    }
+}
+
+fn app_drop_target(id: &str) -> Option<IDropTarget> {
+    let wide: Vec<_> = app_parsing_name(id)?.encode_utf16().chain([0]).collect();
+    // SAFETY: OLE is initialized on this thread and the parsing name is NUL terminated.
+    unsafe {
+        let item: IShellItem = SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None).ok()?;
+        use windows::Win32::System::SystemServices::SFGAO_FOLDER;
+        if item.GetAttributes(SFGAO_FOLDER).ok()?.contains(SFGAO_FOLDER) { return None; }
+        if id.to_ascii_lowercase().ends_with(".lnk") {
+            use windows::Win32::{
+                Storage::EnhancedStorage::PKEY_Link_TargetParsingPath,
+                System::Com::CoTaskMemFree,
+                UI::Shell::IShellItem2,
+            };
+            let link: IShellItem2 = item.cast().ok()?;
+            let raw = link.GetString(&PKEY_Link_TargetParsingPath).ok()?;
+            if raw.is_null() { return None; }
+            let target = raw.to_string();
+            CoTaskMemFree(Some(raw.0.cast()));
+            if !target.ok()?.to_ascii_lowercase().ends_with(".exe") { return None; }
+        }
+        item.BindToHandler(None, &BHID_SFUIObject).ok()
+    }
+}
+
+// Keep the original data object and a single Shell target for this hover.
+// Take the session out of the RefCell before calling COM, which can reenter us.
+struct AppDrag {
+    data: Option<IDataObject>,
+    hook: DragHook,
+    id: Option<String>,
+    target: Option<IDropTarget>,
+}
+
+impl AppDrag {
+    fn leave(&mut self) {
+        if let Some(target) = self.target.take() {
+            // SAFETY: Balance DragEnter on the same STA when no Drop was sent.
+            unsafe { let _ = target.DragLeave(); }
+        }
+    }
+
+    fn update(&mut self, keys: MODIFIERKEYS_FLAGS, pt: POINTL, effect: *mut DROPEFFECT, dropping: bool) {
+        let id = (self.hook)(Some((pt.x, pt.y)));
+        if effect.is_null() { return; }
+        // SAFETY: OLE supplies an in/out effect for the duration of this callback.
+        let allowed = open_effect(unsafe { *effect });
+        set_drop_effect(effect, DROPEFFECT_NONE);
+        let entering = self.id != id;
+        if entering {
+            self.leave();
+            self.id = id;
+            if dropping || self.data.is_none() { return; }
+            self.target = self.id.as_deref().and_then(app_drop_target);
+        }
+        let (Some(target), Some(data)) = (&self.target, &self.data) else { return };
+        let mut chosen = allowed;
+        // SAFETY: Both interfaces belong to this STA. Never offer MOVE, even with Shift.
+        let result = unsafe {
+            if entering {
+                target.DragEnter(data, keys, pt, &mut chosen)
+            } else {
+                target.DragOver(keys, pt, &mut chosen)
+            }
+        };
+        if result.is_err() {
+            if entering { self.target = None; }
+            return;
+        }
+        chosen &= allowed;
+        if dropping && chosen != DROPEFFECT_NONE {
+            let target = self.target.take().unwrap();
+            // SAFETY: Only the target that accepted the current point receives the original object.
+            if unsafe { target.Drop(data, keys, pt, &mut chosen) }.is_err() { return; }
+        }
+        set_drop_effect(effect, chosen & allowed);
+    }
+}
+
+impl Drop for AppDrag {
+    fn drop(&mut self) {
+        self.leave();
+        (self.hook)(None);
+    }
+}
+
 #[implement(IDropTarget)]
 struct FileDropTarget {
     hwnd: isize,
     dragging_out: Arc<AtomicBool>,
-    hovering: AtomicBool,
     accepted: AtomicBool,
 }
 
 impl FileDropTarget {
-    fn hover(&self, pt: Option<&POINTL>) -> bool {
-        let Some(f) = DRAG_HOOKS.with_borrow(|m| m.get(&self.hwnd).cloned()) else { return false };
-        f(pt.map(|p| (p.x, p.y)));
-        true
+    fn take_drag(&self) -> Option<AppDrag> {
+        APP_DRAGS.with_borrow_mut(|m| m.remove(&self.hwnd))
+    }
+
+    fn hover_hook(&self) -> Option<DragHook> {
+        DRAG_HOOKS.with_borrow(|m| m.get(&self.hwnd).cloned())
     }
 
     fn emit_drop(&self, ev: FileDrop) {
@@ -7132,9 +7239,11 @@ impl IDropTarget_Impl for FileDropTarget_Impl {
         _pt: &POINTL,
         pdweffect: *mut DROPEFFECT,
     ) -> windows::core::Result<()> {
-        if self.hover(Some(_pt)) {
-            self.hovering.store(true, Ordering::Release);
-            set_drop_effect(pdweffect, DROPEFFECT_NONE);
+        if let Some(hook) = self.hover_hook() {
+            let data = pdataobj.as_ref().filter(|obj| has_hdrop(obj)).cloned();
+            let mut drag = AppDrag { data, hook, id: None, target: None };
+            drag.update(_grfkeystate, *_pt, pdweffect, false);
+            APP_DRAGS.with_borrow_mut(|m| m.insert(self.hwnd, drag));
             return Ok(());
         }
         let ok = !self.dragging_out.load(Ordering::Acquire) && pdataobj.as_ref().is_some_and(has_hdrop);
@@ -7156,9 +7265,9 @@ impl IDropTarget_Impl for FileDropTarget_Impl {
         _pt: &POINTL,
         pdweffect: *mut DROPEFFECT,
     ) -> windows::core::Result<()> {
-        if self.hovering.load(Ordering::Acquire) {
-            self.hover(Some(_pt));
-            set_drop_effect(pdweffect, DROPEFFECT_NONE);
+        if let Some(mut drag) = self.take_drag() {
+            drag.update(_grfkeystate, *_pt, pdweffect, false);
+            APP_DRAGS.with_borrow_mut(|m| m.insert(self.hwnd, drag));
             return Ok(());
         }
         let effect = if self.accepted.load(Ordering::Acquire) && !self.dragging_out.load(Ordering::Acquire) {
@@ -7171,9 +7280,7 @@ impl IDropTarget_Impl for FileDropTarget_Impl {
     }
 
     fn DragLeave(&self) -> windows::core::Result<()> {
-        if self.hovering.swap(false, Ordering::AcqRel) {
-            self.hover(None);
-        }
+        drop(self.take_drag());
         if self.accepted.swap(false, Ordering::AcqRel) {
             self.emit_drop(FileDrop::Leave);
         }
@@ -7187,8 +7294,12 @@ impl IDropTarget_Impl for FileDropTarget_Impl {
         _pt: &POINTL,
         pdweffect: *mut DROPEFFECT,
     ) -> windows::core::Result<()> {
-        if self.hovering.swap(false, Ordering::AcqRel) {
-            self.hover(None);
+        if let Some(mut drag) = self.take_drag() {
+            drag.data = pdataobj.as_ref().filter(|obj| has_hdrop(obj)).cloned();
+            drag.update(_grfkeystate, *_pt, pdweffect, true);
+            return Ok(());
+        }
+        if self.hover_hook().is_some() {
             set_drop_effect(pdweffect, DROPEFFECT_NONE);
             return Ok(());
         }
@@ -10082,6 +10193,46 @@ mod tests {
             .layer_velocity(lk, Instant::now())
             .unwrap();
         assert!(v_after.x > 100.0, "đổi nội dung không được đặt vận tốc về 0: {}", v_after.x);
+    }
+
+    #[test]
+    fn app_drop_never_offers_move_or_binds_a_directory() {
+        use windows::Win32::System::Ole::DROPEFFECT_MOVE;
+        assert_eq!(open_effect(DROPEFFECT_MOVE), DROPEFFECT_NONE);
+        assert_eq!(open_effect(DROPEFFECT_MOVE | DROPEFFECT_LINK | DROPEFFECT_COPY), DROPEFFECT_LINK | DROPEFFECT_COPY);
+        assert_eq!(app_parsing_name(r"C:\Data"), None);
+        assert_eq!(app_parsing_name(r"C:\Data\file.txt"), None);
+        assert_eq!(app_parsing_name(r"C:\Tools\App.exe").as_deref(), Some(r"C:\Tools\App.exe"));
+        assert_eq!(app_parsing_name(r"C:\Tools\Editor.lnk").as_deref(), Some(r"C:\Tools\Editor.lnk"));
+        assert_eq!(app_parsing_name("Package!App").as_deref(), Some(r"shell:AppsFolder\Package!App"));
+    }
+
+    #[test]
+    fn app_drop_forwards_files_only_to_the_hovered_target() {
+        use windows::Win32::System::Ole::DROPEFFECT_MOVE;
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let log = events.clone();
+        DROP_HOOKS.with_borrow_mut(|m| m.insert(-1, Rc::new(move |ev| log.borrow_mut().push(ev))));
+        let paths = vec![r"C:\file one.txt".into(), r"C:\file two.txt".into()];
+        let pt = POINTL { x: 1, y: 1 };
+        let mut drag = AppDrag {
+            data: Some(hdrop_data_object(&paths)),
+            hook: Rc::new(|_| Some("editor".into())),
+            id: Some("editor".into()),
+            target: Some(FileDropTarget {
+                hwnd: -1, dragging_out: Arc::default(),
+                accepted: AtomicBool::new(true),
+            }.into()),
+        };
+        let mut effect = DROPEFFECT_MOVE;
+        drag.update(MK_LBUTTON, pt, &mut effect, false);
+        assert_eq!(effect, DROPEFFECT_NONE);
+        effect = DROPEFFECT_COPY | DROPEFFECT_MOVE;
+        drag.update(MK_LBUTTON, pt, &mut effect, true);
+        assert_eq!(effect, DROPEFFECT_COPY);
+        assert_eq!(*events.borrow(), [FileDrop::Drop(paths)]);
+        assert!(drag.target.is_none());
+        DROP_HOOKS.with_borrow_mut(|m| m.remove(&-1));
     }
 
     #[test]

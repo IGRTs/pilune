@@ -1717,7 +1717,10 @@ impl Shell {
                 bar.drag_room(320.0);
                 let queue = self.queue.clone();
                 let pill = Win::new(&self.ui, false, move |x| queue.push(item(x, Role::Pill(i), i)))?;
-                bar.drag_hover(true, drag_target);
+                bar.drag_hover(true, drag_target, |menu| match menu {
+                    Action::Open(Place::Menu(Menu::App(id))) => Some(id.clone()),
+                    _ => None,
+                });
                 if let Err(e) = bar.accept_files() {
                     self.files.log("drag-app", &e.to_string());
                 }
@@ -2309,7 +2312,7 @@ impl Shell {
                 |id, target, after, into_more, capacity| Action::OverflowDrop(pilune_core::msg::OverflowDrop { id, target, after, into_more, capacity }));
         }
         let info = &self.monitors[i].screen.info;
-        self.pop.drag_hover(matches!(open.place, Place::Card(Card::Windows(_))), drag_target);
+        self.pop.drag_hover(matches!(open.place, Place::Card(Card::Windows(_))), drag_target, |_| None);
         self.pop.origin(info.rect.x, info.rect.y, info.scale);
         let kept = self.pop_anchor.take().filter(|(p, _)| frames::same_spot(p, &open.place));
         let anchor = kept.map_or_else(|| self.anchor(i, &open.place), |(_, r)| r);
