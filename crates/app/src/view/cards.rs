@@ -1562,7 +1562,7 @@ pub fn menu(cx: &Cx, m: &Menu) -> Node<Action> {
             kids.push(toggle(
                 t!("Khoá vị trí tiện ích", "Lock widgets in place"),
                 locked,
-                set(settings::Do::Put("bar".into(), "locked".into(), Value::Bool(!locked))),
+                set(settings::Do::Put("bar".into(), "locked".into(), pilune_core::config::Value::Bool(!locked))),
             ));
             (kids, None)
         }
