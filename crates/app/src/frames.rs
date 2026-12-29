@@ -704,6 +704,15 @@ pub(crate) fn update_machine(cx: &Cx, screen_w: f32, bar: &pilune_ui::Win<Action
     if !cx.app.cluster_enabled(cx.monitor, c.id()) || cx.app.bar_tucked(cx.monitor) {
         return true;
     }
+    update_cluster(cx, screen_w, bar, cache, c)
+}
+
+pub(crate) fn update_clock(cx: &Cx, screen_w: f32, bar: &pilune_ui::Win<Action>, cache: &mut [Frame<Action>]) -> bool {
+    if cx.app.bar_tucked(cx.monitor) { return true; }
+    !cx.edge.vertical() && update_cluster(cx, screen_w, bar, cache, Cluster::Status)
+}
+
+fn update_cluster(cx: &Cx, screen_w: f32, bar: &pilune_ui::Win<Action>, cache: &mut [Frame<Action>], c: Cluster) -> bool {
     let Some(old) = cache.iter_mut().find(|f| f.id == cluster_key(c)) else { return false };
     let mut content = view::cluster(cx, c);
     if layout(cx.ink, &content, screen_w, old.rect.h).rect.w != old.rect.w {

@@ -270,7 +270,10 @@ fn minute(ui: &Rc<Ui>, music: bool) {
                 lines += 1;
                 last = line.into();
             }
-            if let Some(lyrics) = quiet.and_then(|q| q.lyric_only(&app, &effects))
+            if let Some((lyrics, clock)) = quiet.and_then(|q| q.changes(&app, &effects))
+                && (!clock || views.iter_mut().enumerate().all(|(i, v)| {
+                    frames::update_clock(&Cx::new(&app, i, ui.ink()), 1920., &v.bar.win, &mut v.bar.prev)
+                }))
                 && (sample.is_none()
                     || views.iter_mut().enumerate().all(|(i, v)| {
                         let _span = span("machine");

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Showing seconds on an idle horizontal bar now refreshes the status area without rebuilding the whole bar.
 - Light and liquid glass themes improve the contrast of calendar dates, widget labels and Alt+Tab previews.
 - Light sliders and switches use accent fills, white thumbs with a thin rim and pale empty tracks.
 - The media waveform stands out against dark album art in light mode.

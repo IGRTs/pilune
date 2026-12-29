@@ -1330,8 +1330,8 @@ impl Shell {
                     }
                 }
                 if !blur_changed && old_visibility == (self.app.bar_up, self.app.tucked, self.app.open.is_some())
-                    && let Some(lyrics) = quiet.and_then(|q| q.lyric_only(&self.app, &effects))
-                    && (old_sample == self.app.sample || self.refresh_sample())
+                    && let Some((lyrics, clock)) = quiet.and_then(|q| q.changes(&self.app, &effects))
+                    && self.refresh_clusters(clock, old_sample != self.app.sample)
                 {
                     if lyrics {
                         for i in 0..self.monitors.len() {
@@ -1940,13 +1940,16 @@ impl Shell {
         }
     }
 
-    fn refresh_sample(&mut self) -> bool {
+    fn refresh_clusters(&mut self, clock: bool, sample: bool) -> bool {
+        if !clock && !sample { return true; }
+        if self.app.bar_focus.is_some() { return false; }
         for i in 0..self.monitors.len() {
             if !self.bar_visible(i) { continue; }
             let w = self.logical_width(i);
             let m = &mut self.monitors[i];
             let cx = Cx::new(&self.app, i, self.ui.ink());
-            if !frames::update_machine(&cx, w, &m.bar, &mut m.bar_frames) { return false; }
+            if clock && !frames::update_clock(&cx, w, &m.bar, &mut m.bar_frames) { return false; }
+            if sample && !frames::update_machine(&cx, w, &m.bar, &mut m.bar_frames) { return false; }
         }
         true
     }
@@ -4424,14 +4427,14 @@ fn screens_changed(app: &mut App, new_ids: &[Option<usize>], effects: &mut Vec<E
     }
 }
 
-// Chỉ áp dụng cho Sample và Wake. Không đoán nguồn của Wake: nếu trùng
-// hạn khác (kể cả giây đồng hồ, hover và tự ẩn), dùng đường dựng đầy đủ.
+// Sample and Wake can share local updates for lyrics, clock seconds and machine stats.
+// A concurrent deadline such as hover or auto-hide still requires a full layout.
 struct QuietBatch {
     media: bool,
     waiting: bool,
     /// Pill đang rộng theo lời. Đổi thì cả thanh phải xếp lại.
     wide: bool,
-    deadlines: [Option<Ms>; 2],
+    deadlines: [Option<Ms>; 3],
 }
 
 impl QuietBatch {
@@ -4446,19 +4449,19 @@ impl QuietBatch {
             media: matches!(app.pill, Pill::Media(_)),
             waiting: app.waiting,
             wide: app.lyric_for_width().is_some(),
-            deadlines: app.wake_deadlines(app.now),
+            deadlines: app.render_deadlines(app.now),
         })
     }
 
-    fn lyric_only(self, app: &App, effects: &[Effect]) -> Option<bool> {
-        let [lyric, other] = self.deadlines;
+    fn changes(self, app: &App, effects: &[Effect]) -> Option<(bool, bool)> {
+        let [lyric, second, other] = self.deadlines;
         if !Self::idle(app) || self.media != matches!(app.pill, Pill::Media(_)) || self.waiting != app.waiting
             || self.wide != app.lyric_for_width().is_some()
             || other.is_some_and(|at| at <= app.now) || effects.iter().any(|e| !matches!(e, Effect::Wake(_)))
         {
             return None;
         }
-        Some(lyric.is_some_and(|at| at <= app.now))
+        Some((lyric.is_some_and(|at| at <= app.now), second.is_some_and(|at| at <= app.now)))
     }
 }
 
@@ -4473,7 +4476,7 @@ impl TitleBatch {
     }
 
     fn dirty(mut self, app: &App, effects: &[Effect]) -> bool {
-        if self.0.lyric_only(app, effects) != Some(false) { return true; }
+        if self.0.changes(app, effects) != Some((false, false)) { return true; }
         for (old, new) in self.1.iter_mut().zip(&app.apps) {
             for (a, b) in old.windows.iter_mut().zip(&new.windows) {
                 a.title.clone_from(&b.title);

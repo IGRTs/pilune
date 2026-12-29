@@ -1414,6 +1414,12 @@ impl App {
     /// Hạn đổi lời và hạn sớm nhất của mọi việc khác. Giao diện có thể
     /// cập nhật riêng pill khi chỉ hạn đầu tới, kể cả lúc nhận mẫu máy.
     pub fn wake_deadlines(&self, now: Ms) -> [Option<Ms>; 2] {
+        let [lyric, second, other] = self.render_deadlines(now);
+        [lyric, second.into_iter().chain(other).min()]
+    }
+
+    /// Separate the two deadlines that can update a single visual.
+    pub fn render_deadlines(&self, now: Ms) -> [Option<Ms>; 3] {
         let mut earliest: Option<Ms> = self.state.icon_deadline;
         let mut consider = |t: Ms| {
             earliest = Some(earliest.map_or(t, |e| e.min(t)));
@@ -1428,13 +1434,13 @@ impl App {
             }
         }
         if let Some(s) = &self.switch && s.show_at > now { consider(s.show_at); }
-        if self.config.clock.seconds && self.config.bar.shows("time") && !self.away && self.monitors.iter().enumerate().any(|(i, _)| {
+        let second = if self.config.clock.seconds && self.config.bar.shows("time") && !self.away && self.monitors.iter().enumerate().any(|(i, _)| {
             self.has_bar(i) && !self.bar_tucked(i)
                 && !self.fullscreen.get(i).copied().unwrap_or(false)
         }) {
             let elapsed = now.saturating_sub(self.clock_at);
-            consider(now.saturating_add(1000 - elapsed % 1000));
-        }
+            Some(now.saturating_add(1000 - elapsed % 1000))
+        } else { None };
         if let Some((_, at)) = self.state.hover_open {
             consider(at);
         }
@@ -1560,7 +1566,7 @@ impl App {
             consider(self.state.idle_quota_at);
         }
 
-        [self.lyric_wake(now), earliest]
+        [self.lyric_wake(now), second, earliest]
     }
 
     fn edit_plan(&mut self, mon: MonitorId, id: u32, fx: &mut Vec<Effect>) {
