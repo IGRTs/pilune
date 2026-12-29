@@ -56,6 +56,8 @@ pub enum Fill {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Gesture {
     Click,
+    Preview,
+    DefaultPreview,
     Middle,
     Right,
     Double,
@@ -367,7 +369,7 @@ pub struct Node<A> {
     /// Lớp phủ như menu: mọi thứ bên trong nhận chuột trước phần nằm dưới, dù phần đó sâu hơn trong cây.
     pub over: bool,
     /// Kéo nút này ra ngoài để thả file vào ứng dụng khác (`DoDragDrop`, `CF_HDROP`).
-    pub drag_file: Option<String>,
+    pub drag_file: Option<Vec<String>>,
     /// Phóng to cả lớp của nút này, như icon trên Dock. Cần có khoá.
     pub zoom: Option<Zoom>,
     pub sweep: Option<Box<Sweep>>,
@@ -670,8 +672,12 @@ impl<A> Node<A> {
         self
     }
     /// Kéo nút này ra ngoài cửa sổ để thả file vào ứng dụng khác (`DoDragDrop`, `CF_HDROP`).
-    pub fn drag_file(mut self, path: impl Into<String>) -> Self {
-        self.drag_file = Some(path.into());
+    pub fn drag_file(self, path: impl Into<String>) -> Self {
+        self.drag_files(vec![path.into()])
+    }
+
+    pub fn drag_files(mut self, paths: Vec<String>) -> Self {
+        self.drag_file = Some(paths);
         if self.carry.is_none() {
             self.carry = Some(u64::MAX);
         }

@@ -946,6 +946,15 @@ fn item(input: Input<Action>, role: Role, monitor: MonitorId) -> Item {
             };
             Item::Msg(Msg::Do(monitor, Action::TaskMgr(taskmgr::Do::RowClick { key, ctrl, shift })))
         }
+        Input::Do(Action::ShelfOpen(path)) => {
+            // SAFETY: Read modifiers while processing the row click.
+            let (ctrl, shift) = unsafe {
+                (GetAsyncKeyState(i32::from(VK_CONTROL.0)) < 0, GetAsyncKeyState(i32::from(VK_SHIFT.0)) < 0)
+            };
+            let action = if ctrl || shift { Action::ShelfSelect { path, ctrl, shift } }
+                else { Action::ShelfOpen(path) };
+            Item::Msg(Msg::Do(monitor, action))
+        }
         Input::Do(a) => Item::Msg(Msg::Do(monitor, a)),
         Input::Escape if role == Role::TaskMgr => Item::Msg(Msg::Do(0, Action::TaskMgr(taskmgr::Do::Escape))),
         Input::Close if role == Role::TaskMgr => Item::Msg(Msg::Do(0, Action::TaskMgr(taskmgr::Do::Close))),
@@ -3313,7 +3322,9 @@ impl Shell {
             Effect::ShelfAdd(paths) => self.src.shelf.add(paths),
             Effect::ShelfRemove(path) => self.src.shelf.remove(path),
             Effect::ShelfClear => self.src.shelf.clear(),
-            Effect::ShelfRefresh => self.src.shelf.refresh(),
+            Effect::ShelfRefresh => self.src.shelf.show(),
+            Effect::ShelfHidden => self.src.shelf.hide(),
+            Effect::PreviewFile(id, path) => self.src.shelf.preview(id, path),
             Effect::Layout(what) => {
                 let (arrange, emit) = (self.arrange.clone(), self.emit.clone());
                 let screens = self.app.monitors.iter().map(|m| (m.rect, m.scale)).collect();

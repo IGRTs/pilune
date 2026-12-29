@@ -474,7 +474,7 @@ fn is_safe_icon_filename(name: &str) -> bool {
     Path::new(name).file_name().and_then(|s| s.to_str()) == Some(name)
 }
 
-fn decode_wic_bytes(bytes: &[u8], max_px: u32) -> Option<Pic> {
+pub(crate) fn decode_wic_bytes(bytes: &[u8], max_px: u32) -> Option<Pic> {
     if bytes.is_empty() || max_px == 0 {
         return None;
     }
@@ -561,7 +561,7 @@ fn decode_wic_bytes(bytes: &[u8], max_px: u32) -> Option<Pic> {
     }
 }
 
-fn decode_wic_file(path: &Path, max_px: u32) -> Option<Pic> {
+pub(crate) fn decode_wic_file(path: &Path, max_px: u32) -> Option<Pic> {
     let meta = std::fs::metadata(path).ok()?;
     if !meta.is_file() || meta.len() == 0 || meta.len() > MAX_CUSTOM_FILE_BYTES {
         return None;

@@ -361,6 +361,7 @@ pub struct App {
     pub shelf_drag: bool,
     /// File đang mở menu chuột phải trên trang Kệ file.
     pub shelf_menu: Option<String>,
+    pub shelf_ui: crate::shelf::ShelfUi,
     /// Các file đang được trình duyệt tải về.
     pub downloads: Vec<ActiveDownload>,
     /// 20 ảnh chụp màn hình gần nhất (chỉ đọc từ ổ đĩa khi mở thẻ Ảnh chụp).
@@ -567,6 +568,7 @@ impl App {
             shelf: Vec::new(),
             shelf_drag: false,
             shelf_menu: None,
+            shelf_ui: Default::default(),
             downloads: Vec::new(),
             image: None,
             undo_shot: None,
@@ -1923,7 +1925,15 @@ impl App {
                     s.plugin_form.result = Some(result);
                 }
             }
-            Event::Shelf(list) => self.shelf = list,
+            Event::Shelf(list) => {
+                self.shelf = list;
+                self.prune_selection();
+            }
+            Event::FilePreview(id, body) => {
+                if self.shelf_ui.turn == id && let Some((_, preview)) = &mut self.shelf_ui.preview {
+                    *preview = body;
+                }
+            }
             Event::Spots(spots) => self.layout_read(now, spots, fx),
             Event::LyricsFailed(key) => self.lyrics.fail(key),
             Event::Lyrics(key, lyr) => self.lyrics.insert(key, lyr),
@@ -2492,6 +2502,7 @@ impl App {
                     self.set_open(Some(Open { monitor: mon, place, held: true }), fx);
                 }
             }
+            Action::Back if self.shelf_ui.preview.is_some() => self.shelf_ui.preview = None,
             Action::Back => {
                 self.state.hover_open = None;
                 self.state.hover_close = None;
@@ -2909,6 +2920,9 @@ impl App {
             Action::Settings(what) => self.settings_action(mon, what, fx),
             Action::ShelfDrag(_)
             | Action::ShelfDrop(_)
+            | Action::ShelfSelect { .. }
+            | Action::PreviewFile(_)
+            | Action::ClosePreview
             | Action::ShelfOpen(_)
             | Action::ShelfReveal(_)
             | Action::ShelfRemove(_)
@@ -3371,6 +3385,7 @@ impl App {
     }
 
     pub(crate) fn set_open(&mut self, next: Option<Open>, fx: &mut Vec<Effect>) {
+        self.shelf_ui.preview = None;
         if matches!(next, Some(Open { place: Place::Panel(Page::Notices), .. })) {
             self.state.pill_unseen.clear();
         }
@@ -3412,6 +3427,9 @@ impl App {
             fx.push(Effect::ShelfRefresh);
         }
         if was_shelf && !now_shelf {
+            fx.push(Effect::ShelfHidden);
+            self.shelf_ui.selected.clear();
+            self.shelf_ui.anchor = None;
             self.shelf_menu = None;
         }
 

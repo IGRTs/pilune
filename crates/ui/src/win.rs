@@ -4845,7 +4845,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                     )?;
                     node.drag_file.clone()
                 });
-                if let Some(path) = drag_file {
+                if let Some(paths) = drag_file {
                     self.cancel_tip(&mut st);
                     self.release_active_press(&mut st);
                     drop(st);
@@ -4853,7 +4853,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                     unsafe {
                         let _ = ReleaseCapture();
                     }
-                    self.drag_file_out(&path);
+                    self.drag_file_out(&paths);
                     return out;
                 }
                 // Bắt đầu kéo thả thật sự: tạo bóng đi theo chuột.
@@ -4997,7 +4997,8 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
         out
     }
 
-    fn drag_file_out(&self, path: &str) {
+    fn drag_file_out(&self, paths: &[String]) {
+        let Some(path) = paths.first() else { return };
         // File ở máy khác mà máy đó đang tắt thì hỏi có còn hay không cũng treo hàng chục giây.
         let remote = path.starts_with(r"\\");
         if (!remote && !std::path::Path::new(path).exists()) || ensure_ole().is_err() {
@@ -5011,7 +5012,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
         }
         self.dragging_out.store(true, Ordering::Release);
         let _guard = DragGuard(&self.dragging_out);
-        let data_obj = if remote { hdrop_data_object(&[path.to_string()]) } else { file_data_object(path) };
+        let data_obj = if remote || paths.len() > 1 { hdrop_data_object(paths) } else { file_data_object(path) };
         let source: IDropSource = FileDropSource.into();
         let mut effect = DROPEFFECT_NONE;
         // SAFETY: Luồng STA đã `OleInitialize`; chỉ cho phép chép và tạo liên kết, không cho chuyển đi.
@@ -5731,6 +5732,19 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
         // SAFETY: Chỉ đọc trạng thái phím của luồng này.
         let held = |k: VIRTUAL_KEY| unsafe { GetKeyState(i32::from(k.0)) } < 0;
         let alt = held(VK_MENU);
+        if vk == VK_SPACE.0 && !shift && !alt
+            && st.input_state.as_ref().is_none_or(|i| i.comp.is_empty() && (ctrl || i.text.is_empty()))
+            && let Some(frame) = st.frames.last()
+            && let Some(action) = st.kbd_focus.or(st.hovered_target)
+                .filter(|tr| tr.frame_id == frame.id)
+                .and_then(|tr| self.get_target(&st, tr))
+                .and_then(|t| t.gesture(Gesture::Preview))
+                .or_else(|| frame.hit.targets.iter().find_map(|t| t.gesture(Gesture::DefaultPreview)))
+                .cloned()
+        {
+            if let Some(inp) = st.input_state.as_mut() { inp.skip_char = Some(u16::from(b' ')); }
+            return vec![Input::Do(action)];
+        }
 
         if let Some(inp) = st.input_state.as_mut() {
             inp.skip_char = None;
@@ -8298,6 +8312,23 @@ mod tests {
     }
 
     #[test]
+    fn shelf_preview_space_preserves_search_spaces() {
+        let ui = Ui::new().unwrap();
+        let (win, _) = search_win(&ui, |_| None);
+        let action = Say::Nav(Nav::Space);
+        let page = col([search("", 0, |_| None),
+            text("file", 14., 500).on(Gesture::DefaultPreview, action.clone())]);
+        win.inner.apply_frames(vec![at_origin(page, 240., 80.)], false);
+        let space = |ctrl| win.inner.handle_key_down_inner(VK_SPACE.0, ctrl, false);
+        assert_eq!(space(false), [Input::Do(action.clone())]);
+        assert_eq!(win.inner.handle_char(32), None);
+        assert_eq!(win.inner.handle_char(97), typed("a"));
+        assert!(space(false).is_empty());
+        assert_eq!(win.inner.handle_char(32), typed("a "));
+        assert_eq!(space(true), [Input::Do(action)]);
+    }
+
+    #[test]
     fn live_input_reports_each_change_once() {
         let ui = Ui::new().unwrap();
         let (win, _) = search_win(&ui, |_| None);
@@ -9506,6 +9537,13 @@ mod tests {
         assert_eq!(eff_self, DROPEFFECT_NONE);
         assert!(events.borrow().is_empty());
         win.inner.dragging_out.store(false, Ordering::Release);
+    }
+
+    #[test]
+    fn shelf_group_hdrop_preserves_unicode_and_order() {
+        ensure_ole().unwrap();
+        let paths = vec![r"C:\Tài liệu\ảnh.png".to_owned(), r"D:\test file.txt".to_owned()];
+        assert_eq!(read_hdrop(&hdrop_data_object(&paths)).unwrap(), paths);
     }
 
     #[test]

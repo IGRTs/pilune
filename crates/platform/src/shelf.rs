@@ -26,6 +26,90 @@ use windows::core::{HSTRING, PCWSTR, w};
 
 use crate::icons::{ComGuard, encode_wide_nul, ensure_worker_com, from_hbitmap, from_hicon};
 use crate::worker::Worker;
+use crate::sort::scan;
+use pilune_core::shelf::Preview;
+use std::io::Read;
+
+fn pdf_cover(path: &str) -> Option<Pic> {
+    use windows::Data::Pdf::{PdfDocument, PdfPageRenderOptions};
+    use windows::Storage::{StorageFile, Streams::{DataReader, InMemoryRandomAccessStream}};
+    let file = StorageFile::GetFileFromPathAsync(&HSTRING::from(path)).ok()?.join().ok()?;
+    let doc = PdfDocument::LoadFromFileAsync(&file).ok()?.join().ok()?;
+    let page = doc.GetPage(0).ok()?;
+    let size = page.Size().ok()?;
+    let scale = 768. / size.Width.max(size.Height);
+    let options = PdfPageRenderOptions::new().ok()?;
+    options.SetDestinationWidth((size.Width * scale).clamp(1., 768.) as u32).ok()?;
+    options.SetDestinationHeight((size.Height * scale).clamp(1., 768.) as u32).ok()?;
+    let stream = InMemoryRandomAccessStream::new().ok()?;
+    page.RenderWithOptionsToStreamAsync(&stream, &options).ok()?.join().ok()?;
+    let len = u32::try_from(stream.Size().ok()?).ok()?;
+    if len == 0 || len > 4 * 1024 * 1024 { return None; }
+    let reader = DataReader::CreateDataReader(&stream.GetInputStreamAt(0).ok()?).ok()?;
+    if reader.LoadAsync(len).ok()?.join().ok()? != len { return None; }
+    let mut bytes = vec![0; len as usize];
+    reader.ReadBytes(&mut bytes).ok()?;
+    crate::icons::decode_wic_bytes(&bytes, 768)
+}
+
+fn preview(path: &str) -> Option<Preview> {
+    let file = Path::new(path);
+    scan::drive_watchable(file).ok()?;
+    let handle = scan::open_no_follow(file, 0, 7).ok()?;
+    let stat = scan::file_info(&handle).ok()?;
+    if stat.is_dir() || scan::is_reparse(stat.attrs) || scan::is_cloud_only(stat.attrs)
+        || !stat.final_path.eq_ignore_ascii_case(path) { return None; }
+    let ext = file.extension()?.to_str()?.to_ascii_lowercase();
+    match ext.as_str() {
+        "txt" | "md" | "log" | "json" | "toml" | "yaml" | "yml" | "csv" | "rs" | "js"
+        | "ts" | "tsx" | "jsx" | "py" | "go" | "java" | "c" | "cpp" | "h" | "cs" | "html"
+        | "css" | "xml" | "sql" | "sh" | "ps1" => {
+            let mut bytes = Vec::new();
+            fs::File::open(file).ok()?.take(8192).read_to_end(&mut bytes).ok()?;
+            if bytes.contains(&0) { return None; }
+            let text = String::from_utf8_lossy(&bytes);
+            Some(Preview::Text(text.trim_start_matches('\u{feff}').lines().take(80).collect::<Vec<_>>().join("\n")))
+        }
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "heic" | "bmp" | "tif" | "tiff"
+        | "pdf" | "mp4" | "webm" | "mov" | "avi" | "mkv" | "wmv" => {
+            ensure_worker_com();
+            if ext == "pdf" && stat.size <= 64 * 1024 * 1024 && let Some(pic) = pdf_cover(path) {
+                return Some(Preview::Image(pic));
+            }
+            if matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "heic" | "bmp" | "tif" | "tiff")
+                && let Some(pic) = crate::icons::decode_wic_file(file, 768) {
+                return Some(Preview::Image(pic));
+            }
+            let wide = encode_wide_nul(path);
+            // SAFETY: The worker owns COM and the returned bitmap until conversion.
+            let bitmap = unsafe {
+                let factory: IShellItemImageFactory = SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None).ok()?;
+                OwnedBitmap(factory.GetImage(SIZE { cx: 768, cy: 768 }, windows::Win32::UI::Shell::SIIGBF_THUMBNAILONLY).ok()?)
+            };
+            from_hbitmap(bitmap.0).map(Preview::Image)
+        }
+        _ => None,
+    }
+}
+
+// Metadata-only, fully shared handles let Windows resolve same-volume moves without scanning.
+fn track(path: &str) -> Option<Arc<fs::File>> {
+    let p = Path::new(path);
+    scan::drive_watchable(p).ok()?;
+    let file = scan::open_no_follow(p, 0, 7).ok()?;
+    let stat = scan::file_info(&file).ok()?;
+    if scan::is_reparse(stat.attrs) || scan::is_cloud_only(stat.attrs)
+        || !stat.final_path.eq_ignore_ascii_case(path) { return None; }
+    Some(Arc::new(file))
+}
+
+fn relocated(file: &fs::File, old: &str) -> Option<String> {
+    let stat = scan::file_info(file).ok()?;
+    let path = stat.final_path;
+    if path == old || path.to_ascii_lowercase().contains("\\$recycle.bin\\") { return None; }
+    let candidate = track(&path)?;
+    (scan::file_info_no_path(&candidate).ok()?.file_id == stat.file_id).then_some(path)
+}
 
 const ICON_PX: u32 = 48;
 
@@ -46,6 +130,8 @@ impl Drop for OwnedBitmap {
 struct Inner {
     paths: Vec<String>,
     icons: HashMap<String, Option<Pic>>,
+    tracked: HashMap<String, Arc<fs::File>>,
+    missing: Vec<String>,
     /// Tăng mỗi lần danh sách đổi, để bản đọc dở của danh sách cũ không ghi đè lên giao diện.
     turn: u64,
     writable: bool,
@@ -63,6 +149,7 @@ pub struct Shelf {
     emit: Emit,
     inner: Arc<Mutex<Inner>>,
     save_cv: Arc<Condvar>,
+    watch: Option<crate::worker::PollHandle>,
 }
 
 fn read_shelf(path: &Path, emit: &dyn Fn(Event)) -> io::Result<Vec<String>> {
@@ -90,6 +177,7 @@ impl Shelf {
                 ..Inner::default()
             })),
             save_cv: Arc::new(Condvar::new()),
+            watch: None,
         };
         if !writable { shelf.save(); }
         shelf.schedule_sync(false);
@@ -115,7 +203,10 @@ impl Shelf {
             if !remove_path(&mut st.paths, &path) {
                 return;
             }
-            st.icons.remove(&path.trim().to_lowercase());
+            let key = path.trim().to_lowercase();
+            st.icons.remove(&key);
+            st.tracked.retain(|p, _| p.to_lowercase() != key);
+            st.missing.retain(|p| p.to_lowercase() != key);
             st.dirty = true;
             st.turn += 1;
         }
@@ -128,6 +219,8 @@ impl Shelf {
             let mut st = self.inner.lock().unwrap();
             st.paths.clear();
             st.icons.clear();
+            st.tracked.clear();
+            st.missing.clear();
             st.dirty = true;
             st.turn += 1;
         }
@@ -163,6 +256,34 @@ impl Shelf {
         });
     }
 
+    pub fn preview(&self, id: u64, path: String) {
+        let emit = self.emit.clone();
+        self.worker.slow(move || emit(Event::FilePreview(id, preview(&path).unwrap_or(Preview::Unavailable))));
+    }
+
+    pub fn show(&mut self) {
+        self.refresh();
+        let inner = self.inner.clone();
+        let emit = self.emit.clone();
+        let store = self.store.clone();
+        let cv = self.save_cv.clone();
+        self.watch = Some(self.worker.every(1, move || {
+            let (handles, missing) = {
+                let st = inner.lock().unwrap();
+                (st.tracked.clone(), st.missing.clone())
+            };
+            if handles.iter().any(|(p, f)| !Path::new(p).exists() || scan::final_path_of(f).is_ok_and(|new| new != *p))
+                || missing.iter().any(|p| scan::drive_watchable(Path::new(p)).is_ok() && Path::new(p).exists()) {
+                sync_items(&inner, &emit, false);
+                flush_save(&inner, &cv, &store, &emit, false);
+            }
+        }));
+    }
+
+    pub fn hide(&mut self) {
+        self.watch = None;
+    }
+
     pub fn refresh(&self) {
         let st = self.inner.lock().unwrap();
         let reload = st.dirty || !st.writable;
@@ -176,7 +297,12 @@ impl Shelf {
     fn schedule_sync(&self, recheck_icons: bool) {
         let inner = self.inner.clone();
         let emit = self.emit.clone();
-        self.worker.run(move || sync_items(&inner, &emit, recheck_icons));
+        let store = self.store.clone();
+        let cv = self.save_cv.clone();
+        self.worker.run(move || {
+            sync_items(&inner, &emit, recheck_icons);
+            if inner.lock().unwrap().dirty { flush_save(&inner, &cv, &store, &emit, false); }
+        });
     }
 }
 
@@ -184,13 +310,18 @@ fn sync_items(inner: &Mutex<Inner>, emit: &Emit, recheck_icons: bool) {
     ensure_worker_com();
     let (turn, snapshot) = {
         let st = inner.lock().unwrap();
-        let known = |p: &String| if recheck_icons { None } else { st.icons.get(&p.to_lowercase()).cloned() };
-        (st.turn, st.paths.iter().map(|p| (p.clone(), known(p))).collect::<Vec<_>>())
+        let known = |p: &String| if recheck_icons { None } else { st.icons.get(&p.to_lowercase()).cloned().flatten() };
+        (st.turn, st.paths.iter().map(|p| (p.clone(), known(p), st.tracked.get(p).cloned())).collect::<Vec<_>>())
     };
 
     let mut updated_icons = Vec::new();
     let mut items = Vec::with_capacity(snapshot.len());
-    for (path, cached_icon) in snapshot {
+    let mut tracked = HashMap::new();
+    let mut seen = std::collections::HashSet::new();
+    for (old, cached_icon, handle) in snapshot {
+        let path = handle.as_deref().and_then(|file| relocated(file, &old)).unwrap_or_else(|| old.clone());
+        if !seen.insert(path.to_lowercase()) { continue; }
+        if let Some(file) = track(&path) { tracked.insert(path.clone(), file); }
         let (name, folder) = name_and_folder(&path);
         let (exists, size) = match fs::metadata(&path) {
             Ok(meta) => (true, meta.is_file().then_some(meta.len())),
@@ -199,8 +330,8 @@ fn sync_items(inner: &Mutex<Inner>, emit: &Emit, recheck_icons: bool) {
         let icon = if !exists {
             updated_icons.push((path.to_lowercase(), None));
             None
-        } else if let Some(cached) = cached_icon {
-            cached
+        } else if path == old && let Some(cached) = cached_icon {
+            Some(cached)
         } else {
             let loaded = file_icon_in_com(&path, ICON_PX);
             updated_icons.push((path.to_lowercase(), loaded.clone()));
@@ -211,6 +342,14 @@ fn sync_items(inner: &Mutex<Inner>, emit: &Emit, recheck_icons: bool) {
 
     {
         let mut st = inner.lock().unwrap();
+        if st.turn != turn { return; }
+        st.tracked = tracked;
+        st.missing = items.iter().filter(|item| !item.exists).map(|item| item.path.clone()).collect();
+        if st.paths.iter().ne(items.iter().map(|item| &item.path)) {
+            st.paths = items.iter().map(|item| item.path.clone()).collect();
+            st.turn += 1;
+            st.dirty = true;
+        }
         let keep: std::collections::HashSet<String> =
             st.paths.iter().map(|p| p.to_lowercase()).collect();
         for (k, v) in updated_icons {
@@ -219,9 +358,6 @@ fn sync_items(inner: &Mutex<Inner>, emit: &Emit, recheck_icons: bool) {
             }
         }
         st.icons.retain(|k, _| keep.contains(k));
-        if st.turn != turn {
-            return;
-        }
     }
     emit(Event::Shelf(items));
 }
@@ -519,6 +655,80 @@ mod tests {
         wait.recv_timeout(Duration::from_secs(5)).unwrap();
         let saved: Vec<String> = serde_json::from_slice(&fs::read(&store).unwrap()).unwrap();
         assert!(saved.is_empty());
+    }
+
+    #[test]
+    fn shelf_tracks_live_move_even_when_old_name_is_reused() {
+        let dir = TempDir::new();
+        let store = dir.0.join("shelf.json");
+        let src = dir.0.join("old.txt");
+        let dest = dir.0.join("moved").join("mới.txt");
+        fs::create_dir(dest.parent().unwrap()).unwrap();
+        fs::write(&src, "original").unwrap();
+        let worker = Worker::start();
+        let (tx, rx) = mpsc::channel();
+        let mut shelf = Shelf::start(&worker, store.clone(), Arc::new(move |e| { let _ = tx.send(e); }));
+        assert!(recv_shelf(&rx).is_empty());
+        shelf.add(vec![src.to_str().unwrap().into()]);
+        assert!(recv_shelf(&rx)[0].exists);
+        shelf.show();
+        assert!(recv_shelf(&rx)[0].exists);
+        fs::rename(&src, &dest).unwrap();
+        fs::write(&src, "replacement").unwrap();
+        let moved = recv_shelf(&rx);
+        assert_eq!(moved[0].path, dest.to_str().unwrap());
+        assert_eq!(moved[0].size, Some(8));
+        shelf.hide();
+        drop(shelf);
+        let saved: Vec<PathBuf> = serde_json::from_slice(&fs::read(store).unwrap()).unwrap();
+        assert_eq!(saved, [dest]);
+        assert_eq!(fs::read_to_string(src).unwrap(), "replacement");
+    }
+
+    #[test]
+    fn shelf_preview_renders_pdf_first_page() {
+        let dir = TempDir::new();
+        let path = dir.0.join("page.pdf");
+        let mut pdf = String::from("%PDF-1.4\n");
+        let mut offsets = String::new();
+        for (i, obj) in [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 600] /Resources << >> >>",
+        ].iter().enumerate() {
+            offsets.push_str(&format!("{:010} 00000 n \n", pdf.len()));
+            pdf.push_str(&format!("{} 0 obj\n{obj}\nendobj\n", i + 1));
+        }
+        let start = pdf.len();
+        pdf.push_str(&format!("xref\n0 4\n0000000000 65535 f \n{offsets}trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n"));
+        fs::write(&path, pdf).unwrap();
+        ensure_worker_com();
+        let image = pdf_cover(path.to_str().unwrap()).expect("PDF page");
+        assert_eq!((image.0.w, image.0.h), (384, 768));
+    }
+
+    #[test]
+    #[ignore = "requires a Windows MP4 thumbnail handler and repository media"]
+    fn shelf_preview_local_video() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap().join("docs").join("media").join("pilune.mp4");
+        assert!(matches!(preview(path.to_str().unwrap()), Some(Preview::Image(_))));
+    }
+
+    #[test]
+    fn shelf_preview_bounded_text_image_and_binary() {
+        ensure_worker_com();
+        let dir = TempDir::new();
+        let file = dir.0.join("code.rs");
+        fs::write(&file, "Việt Nam\n".repeat(2000)).unwrap();
+        let Some(Preview::Text(s)) = preview(file.to_str().unwrap()) else { panic!("text") };
+        assert_eq!(s.lines().count(), 80);
+        assert!(s.starts_with("Việt Nam"));
+        fs::write(&file, [0, 1, 2]).unwrap();
+        assert!(preview(file.to_str().unwrap()).is_none());
+        let image = dir.0.join("sample.png");
+        let png = crate::icons::encode_png_wic(&pilune_core::data::Bitmap { w: 2, h: 1, px: vec![255; 8] }).unwrap();
+        fs::write(&image, png).unwrap();
+        assert!(matches!(preview(image.to_str().unwrap()), Some(Preview::Image(_))));
     }
 
     #[test]

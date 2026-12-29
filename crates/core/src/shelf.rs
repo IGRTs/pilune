@@ -75,7 +75,44 @@ pub fn drop_feedback(count: usize) -> String {
     crate::tf!("Đã cất {count} file", "Stored {count} files")
 }
 
+#[derive(Clone, Debug)]
+pub enum Preview {
+    Loading,
+    Text(String),
+    Image(crate::data::Pic),
+    Unavailable,
+}
+
+#[derive(Default)]
+pub struct ShelfUi {
+    pub selected: HashSet<String>,
+    pub(crate) anchor: Option<String>,
+    pub(crate) turn: u64,
+    pub preview: Option<(String, Preview)>,
+}
+
 impl App {
+    pub(crate) fn prune_selection(&mut self) {
+        let valid = |p: &String| self.shelf.iter().any(|f| f.exists && &f.path == p);
+        self.shelf_ui.selected.retain(valid);
+        if self.shelf_ui.anchor.as_ref().is_some_and(|p| !valid(p)) {
+            self.shelf_ui.anchor = None;
+        }
+        if self.shelf_menu.as_ref().is_some_and(|p| !valid(p)) {
+            self.shelf_menu = None;
+        }
+    }
+
+    pub fn shelf_drag_paths(&self, path: &str) -> Vec<String> {
+        let mut paths = vec![path.to_owned()];
+        if self.shelf_ui.selected.contains(path) {
+            paths.extend(self.shelf.iter()
+                .filter(|f| f.exists && f.path != path && self.shelf_ui.selected.contains(&f.path))
+                .map(|f| f.path.clone()));
+        }
+        paths
+    }
+
     pub(crate) fn shelf_action(&mut self, now: u64, action: Action, fx: &mut Vec<Effect>) {
         match action {
             Action::ShelfDrag(on) => {
@@ -92,6 +129,27 @@ impl App {
                 fx.push(Effect::ShelfAdd(clean));
                 self.state.pill.show_said(now, drop_feedback(count), FEEDBACK_MS);
             }
+            Action::PreviewFile(path) => {
+                self.shelf_menu = None;
+                self.shelf_ui.turn = self.shelf_ui.turn.wrapping_add(1);
+                self.shelf_ui.preview = Some((path.clone(), Preview::Loading));
+                fx.push(Effect::PreviewFile(self.shelf_ui.turn, path));
+            }
+            Action::ClosePreview => self.shelf_ui.preview = None,
+            Action::ShelfSelect { path, ctrl, shift } => {
+                self.shelf_menu = None;
+                let index = |p: &String| self.shelf.iter().position(|f| f.exists && &f.path == p);
+                let Some(to) = index(&path) else { return };
+                let ui = &mut self.shelf_ui;
+                if !ctrl { ui.selected.clear(); }
+                if shift && let Some(from) = ui.anchor.as_ref().and_then(index) {
+                    ui.selected.extend(self.shelf[from.min(to)..=from.max(to)].iter()
+                        .filter(|f| f.exists).map(|f| f.path.clone()));
+                } else {
+                    if !ui.selected.insert(path.clone()) { ui.selected.remove(&path); }
+                    ui.anchor = Some(path);
+                }
+            }
             Action::ShelfOpen(path) => {
                 self.shelf_menu = None;
                 self.set_open(None, fx);
@@ -106,11 +164,13 @@ impl App {
                 self.shelf_menu = None;
                 let key = path.to_lowercase();
                 self.shelf.retain(|item| item.path.to_lowercase() != key);
+                self.prune_selection();
                 fx.push(Effect::ShelfRemove(path));
             }
             Action::ShelfClear => {
                 self.shelf_menu = None;
                 self.shelf.clear();
+                self.prune_selection();
                 fx.push(Effect::ShelfClear);
             }
             Action::ShelfMenu(path) => {
@@ -166,6 +226,42 @@ mod tests {
             name_and_folder(r"D:\notes.txt"),
             ("notes.txt".into(), r"D:\".into())
         );
+    }
+
+    #[test]
+    fn shelf_range_toggle_and_drag_preserve_order_and_skip_missing() {
+        let mut app = App::new(Config::default(), Saved::default());
+        app.shelf = ["a", "b", "c", "d", "e"].into_iter().map(|s| ShelfItem {
+            path: s.into(), name: s.into(), folder: String::new(), exists: s != "b", size: None, icon: None,
+        }).collect();
+        let select = |path: &str, ctrl, shift| Msg::Do(0, Action::ShelfSelect { path: path.into(), ctrl, shift });
+        app.on(1, select("d", true, false));
+        app.on(2, select("a", false, true));
+        assert_eq!(app.shelf_drag_paths("c"), ["c", "a", "d"]);
+        assert_eq!(app.shelf_drag_paths("e"), ["e"]);
+        app.on(3, select("a", true, false));
+        assert_eq!(app.shelf_drag_paths("d"), ["d", "c"]);
+        app.on(4, Msg::Do(0, Action::ShelfRemove("c".into())));
+        assert_eq!(app.shelf_drag_paths("d"), ["d"]);
+        app.on(5, Msg::Do(0, Action::ShelfClear));
+        assert!(app.shelf_ui.selected.is_empty());
+    }
+
+    #[test]
+    fn shelf_preview_ignores_late_results_and_escape_keeps_shelf_open() {
+        let mut app = App::new(Config::default(), Saved::default());
+        app.on(1, Msg::Do(0, Action::Open(Place::Panel(Page::Shelf))));
+        let open = app.open.clone();
+        for i in 1..=2 {
+            let fx = app.on(i + 1, Msg::Do(0, Action::PreviewFile("file.rs".into())));
+            assert!(fx.contains(&Effect::PreviewFile(i, "file.rs".into())));
+        }
+        app.on(4, Msg::Event(Event::FilePreview(1, Preview::Unavailable)));
+        assert!(matches!(app.shelf_ui.preview, Some((_, Preview::Loading))));
+        app.on(5, Msg::Do(0, Action::Back));
+        app.on(6, Msg::Event(Event::FilePreview(2, Preview::Text("late".into()))));
+        assert!(app.shelf_ui.preview.is_none());
+        assert_eq!(app.open, open);
     }
 
     #[test]

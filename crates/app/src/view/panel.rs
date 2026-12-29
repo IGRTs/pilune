@@ -2060,7 +2060,29 @@ fn tile_shelf(cx: &Cx) -> Node<Action> {
     )
 }
 
+pub(super) fn file_preview(cx: &Cx, width: f32, max_h: f32) -> Option<Node<Action>> {
+    use pilune_core::shelf::{Preview, name_and_folder};
+    let (path, preview) = cx.app.shelf_ui.preview.as_ref()?;
+    let close = row([icon("f-dismiss", 16.)]).size(32., 32.).center().radius(10.).hover(TILE)
+        .button(t!("Đóng", "Close"), Action::ClosePreview)
+        .on(Gesture::DefaultPreview, Action::ClosePreview);
+    let head = row([ellipsis(name_and_folder(path).0, 16., 600).grow(), close]).gap(10.).h(Len::Px(40.));
+    let h = (max_h - 92.).clamp(60., 410.);
+    let body = match preview {
+        Preview::Loading => text(t!("Đang tải…", "Loading…"), 14., 500).color(MUTED),
+        Preview::Unavailable => text(t!("Không có bản xem trước", "Preview unavailable"), 14., 500).color(MUTED),
+        Preview::Text(s) => Node::new(Kind::Text(s.clone(), TextStyle { font: pilune_ui::node::Font::Code, lines: 160, ..TextStyle::new(14., 400) })),
+        Preview::Image(p) => {
+            let scale = ((width - 40.) / p.0.w as f32).min(h / p.0.h as f32).min(1.);
+            row([pic(p, p.0.w as f32 * scale, p.0.h as f32 * scale)]).w(Len::Px(width - 40.)).h(Len::Px(h.min(160.).max(p.0.h as f32 * scale))).center()
+        }
+    };
+    let body = col([body]).max_h(h).scroll().key(Key::at("file-preview", path), Motion::Slide);
+    Some(col([head, body]).w(Len::Px(width)).pad(20., 16., 20., 22.).gap(12.))
+}
+
 fn page_shelf(cx: &Cx, max_h: f32) -> Node<Action> {
+    if let Some(view) = file_preview(cx, PANEL_W, max_h) { return view; }
     let list = &cx.app.shelf;
     let clear = (!list.is_empty()).then(|| {
         row([
@@ -2074,7 +2096,11 @@ fn page_shelf(cx: &Cx, max_h: f32) -> Node<Action> {
         .hover(WHITE.alpha(0.10))
         .button(t!("Bỏ hết", "Clear"), Action::ShelfClear)
     });
-    let header = sub_header_with(t!("Kệ file", "File shelf"), clear);
+    let count = cx.app.shelf_ui.selected.len();
+    let controls = clear.map(|button| if count == 0 { button } else {
+        row([text(tf!("Đã chọn {count}", "{count} selected"), 13., 600).color(cx.theme().accent), button]).gap(12.)
+    });
+    let header = sub_header_with(t!("Kệ file", "File shelf"), controls);
 
     if list.is_empty() {
         return sub_page(
@@ -2086,7 +2112,7 @@ fn page_shelf(cx: &Cx, max_h: f32) -> Node<Action> {
         );
     }
 
-    let mut items: Vec<Node<Action>> = list.iter().map(shelf_row).collect();
+    let mut items: Vec<Node<Action>> = list.iter().map(|item| shelf_row(cx, item)).collect();
     items.push(Node::new(Kind::Space).size(1.0, 12.0));
     let foot_style = TextStyle {
         font: Default::default(),
@@ -2098,7 +2124,7 @@ fn page_shelf(cx: &Cx, max_h: f32) -> Node<Action> {
     };
     items.push(
         Node::new(Kind::Text(
-            t!("Chỉ nhớ đường dẫn, không chép file. Kéo dòng ra ngoài để thả vào app khác", "Only paths are saved. Drag a row into another app to share the file").into(),
+            t!("Ctrl/Shift để chọn nhiều file và kéo cùng lúc. Nhấn phím cách để xem nhanh.", "Ctrl/Shift to select and drag multiple files. Press Space to preview.").into(),
             foot_style,
         ))
         .color(MUTED),
@@ -2120,16 +2146,18 @@ fn page_shelf(cx: &Cx, max_h: f32) -> Node<Action> {
         actions.push(entry("f-image",t!("Thu nhỏ ảnh","Resize image"),Action::Image(pilune_core::snap::Source::File(path.clone()))));
     }
     if file.size.is_some() {
+        actions.insert(1, entry("f-document", t!("Xem nhanh", "Preview"), Action::PreviewFile(path.clone())));
         actions.push(entry("f-layer",t!("Xếp theo luật", "Sort by rule"),Action::Sort(pilune_core::sort::Do::SortShelfFile(path.clone()))));
     }
     actions.push(entry("f-dismiss",t!("Bỏ khỏi kệ", "Remove"),Action::ShelfRemove(path.clone())));
     let menu = col(actions).pad(6.,6.,6.,6.).w(Len::Px(194.)).radius(12.).bg(cx.theme().surface.menu);
     let close = space().w(Len::Fill(1.)).h(Len::Fill(1.))
         .on(Gesture::Click,Action::ShelfMenu(None)).on(Gesture::Right,Action::ShelfMenu(None));
-    stack([page, close.over(), row([menu]).pad(122., 28., 0., 0.).over()]).w(Len::Px(PANEL_W))
+    stack([page, close.over(), row([menu]).pad(122., 16., 0., 16.)]).w(Len::Px(PANEL_W))
 }
 
-fn shelf_row(item: &ShelfItem) -> Node<Action> {
+fn shelf_row(cx: &Cx, item: &ShelfItem) -> Node<Action> {
+    let selected = cx.app.shelf_ui.selected.contains(&item.path);
     let inner = match &item.icon {
         Some(p) => pic(p, 26.0, 26.0),
         None => icon("f-document", 18.0).color(MUTED),
@@ -2170,7 +2198,8 @@ fn shelf_row(item: &ShelfItem) -> Node<Action> {
         main = main
             .button(&item.name, Action::ShelfOpen(item.path.clone()))
             .on(Gesture::Right, Action::ShelfMenu(Some(item.path.clone())))
-            .drag_file(item.path.clone());
+            .on(Gesture::Preview, Action::PreviewFile(item.path.clone()))
+            .drag_files(cx.app.shelf_drag_paths(&item.path));
     } else {
         main = main.opacity(0.45);
     }
@@ -2194,7 +2223,11 @@ fn shelf_row(item: &ShelfItem) -> Node<Action> {
         .button(t!("Bỏ khỏi kệ", "Remove"), Action::ShelfRemove(item.path.clone()))
         .tip(t!("Bỏ khỏi kệ", "Remove"));
 
+    if selected {
+        main = row([icon("f-checkmark-circle", 16.).color(cx.theme().accent), main]).gap(6.).grow();
+    }
     row([main, reveal, del])
+        .bg(if selected { cx.theme().accent.alpha(0.20) } else { WHITE.alpha(0.) })
         .h(Len::Px(52.0))
         .pad(10.0, 0.0, 8.0, 0.0)
         .gap(4.0)

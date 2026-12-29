@@ -146,6 +146,7 @@ pub enum Event {
     PluginChecked(widget::WidgetId, crate::data::Ms, std::collections::BTreeMap<String, String>, Result<String, String>),
     /// Danh sách file đang nằm trên Kệ file.
     Shelf(Vec<ShelfItem>),
+    FilePreview(u64, crate::shelf::Preview),
     /// Chỗ đứng của các cửa sổ, trả lời [`crate::layout::Ask::Read`].
     Spots(Vec<(WindowId, crate::layout::Spot)>),
     /// Kết quả tìm lời bài hát cho một bài.
@@ -594,6 +595,9 @@ pub enum Action {
     /// Vừa thả danh sách đường dẫn file lên pill.
     ShelfDrop(Vec<String>),
     ShelfOpen(String),
+    ShelfSelect { path: String, ctrl: bool, shift: bool },
+    PreviewFile(String),
+    ClosePreview,
     ShelfReveal(String),
     ShelfRemove(String),
     ShelfClear,
@@ -783,6 +787,8 @@ pub enum Effect {
     ShelfRemove(String),
     ShelfClear,
     ShelfRefresh,
+    ShelfHidden,
+    PreviewFile(u64, String),
     Layout(crate::layout::Ask),
     Chat(Option<crate::ask::Request>),
     Prompt,

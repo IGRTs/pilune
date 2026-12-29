@@ -46,6 +46,7 @@ pub fn start_width(cx: &Cx) -> f32 {
 pub fn start(cx: &Cx) -> Node<Action> {
     let s = &cx.app.start;
     let w = start_width(cx);
+    if let Some(view) = super::panel::file_preview(cx, w, LIST_H) { return view; }
     let motion = if s.view == View::All { Motion::PageForward } else { Motion::PageBack };
     let (name, body, foot) = if !s.found.is_empty() {
         ("start/found", found(cx), 14.0)
@@ -273,7 +274,7 @@ fn file_state(cx: &Cx, f: &FileHit) -> String {
 }
 
 fn file(cx: &Cx, f: &FileHit, hot: bool) -> Node<Action> {
-    row([icon(file_icon(f.kind), 20.0).color(MUTED), two_lines(&f.name, &file_state(cx, f))])
+    let row = row([icon(file_icon(f.kind), 20.0).color(MUTED), two_lines(&f.name, &file_state(cx, f))])
         .size(COLUMN, 46.0)
         .gap(12.0)
         .pad(12.0, 0.0, 12.0, 0.0)
@@ -281,6 +282,8 @@ fn file(cx: &Cx, f: &FileHit, hot: bool) -> Node<Action> {
         .bg(if hot { HOT } else { WHITE.alpha(0.0) })
         .hover(HOT)
         .button(&f.name, Action::FileOpen(f.path.clone()))
+        .on(Gesture::Preview, Action::PreviewFile(f.path.clone()));
+    if hot { row.on(Gesture::DefaultPreview, Action::PreviewFile(f.path.clone())) } else { row }
 }
 
 // ---- Tất cả ứng dụng ----
@@ -492,6 +495,8 @@ fn result(cx: &Cx, i: usize, f: &Found, w: f32) -> Node<Action> {
         .button(l.name, Action::StartRun(i))
         .on(Gesture::Enter, Action::StartPick(Some(i)));
     match f {
+        Found::File(file) if i == cx.app.start.picked.unwrap_or(0) && file.kind != FileKind::Folder =>
+            n.on(Gesture::DefaultPreview, Action::PreviewFile(file.path.clone())),
         Found::App(id) => n
             .key(Key::at("start-app", id), Motion::Slide)
             .on(Gesture::Right, Action::StartMenu(Some(id.clone()))),
@@ -634,6 +639,14 @@ fn detail_pane(cx: &Cx, picked: usize, f: &Found) -> Node<Action> {
                 key: Some(None),
                 action: Action::FileOpen(f.path.clone()),
             });
+            if f.kind != FileKind::Folder {
+                actions.push(DetailAction {
+                    icon: "f-document",
+                    label: t!("Xem nhanh", "Preview"),
+                    key: None,
+                    action: Action::PreviewFile(f.path.clone()),
+                });
+            }
             actions.push(DetailAction {
                 icon: "f-folder-open",
                 label: t!("Mở thư mục chứa", "Open folder"),

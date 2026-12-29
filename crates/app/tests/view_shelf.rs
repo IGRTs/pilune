@@ -170,6 +170,39 @@ fn shelf_page_home_tile_and_bar_widget_layout_cleanly() {
 }
 
 #[test]
+fn shelf_group_and_preview_layout() {
+    use pilune_core::shelf::Preview;
+    let ink = Ink::new().unwrap();
+    let mut app = base_app(&ink);
+    app.shelf = shelf_items(&ink);
+    app.shelf_ui.selected.extend(app.shelf.iter().take(2).map(|f| f.path.clone()));
+    let node = view::panel(&Cx::new(&app, 0, &ink), Page::Shelf);
+    let laid = look("shelf-group", &ink, &node, 500., 900.);
+    let mut groups = 0;
+    walk(&node, &laid, &mut |n, _| {
+        if n.drag_file.as_ref().is_some_and(|paths| paths.len() == 2) { groups += 1; }
+    });
+    assert_eq!(groups, 2);
+    app.shelf.truncate(1);
+    app.shelf_ui.selected.clear();
+    app.shelf_menu = Some(app.shelf[0].path.clone());
+    let menu = view::panel(&Cx::new(&app, 0, &ink), Page::Shelf);
+    look("shelf-menu", &ink, &menu, 500., 900.);
+    assert!(collect_text(&menu).contains("Xem nhanh"));
+    app.shelf_menu = None;
+    for (name, body) in [
+        ("shelf-preview", Preview::Text("fn main() { }\n".repeat(10))),
+        ("shelf-image", Preview::Image(app.shelf[0].icon.clone().unwrap())),
+        ("shelf-unavailable", Preview::Unavailable),
+    ] {
+        app.shelf_ui.preview = Some(("main.rs".into(), body));
+        let node = view::panel(&Cx::new(&app, 0, &ink), Page::Shelf);
+        look(name, &ink, &node, 500., 900.);
+        assert!(collect_text(&node).contains("main.rs"));
+    }
+}
+
+#[test]
 fn pill_file_drop_expands_gently_and_shows_prompt() {
     let ink = Ink::new().unwrap();
     let mut app = base_app(&ink);
