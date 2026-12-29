@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Ask AI can use Cursor and Command Code. Pick one in Settings > AI and GitHub.
+
 ## 0.1.4 (2026-12-29)
 
 - Pilune now hides the Windows taskbar on every display even when another app holds the screen edge, and retries after a slow login or update.

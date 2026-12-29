@@ -3829,6 +3829,40 @@ fn start(cx: &Cx, s: &Settings) -> Vec<N> {
 
 // ---- AI và GitHub ----
 
+fn provider_row(cx: &Cx, chat: &pilune_core::config::ChatConfig) -> N {
+    use pilune_core::config::Provider;
+    let label = t!("Nguồn", "Provider");
+    let options: &[(&str, bool, Action)] = &[
+        (
+            "Claude Code",
+            chat.provider == Provider::ClaudeCode,
+            choose("chat", "provider", "claude_code"),
+        ),
+        (
+            "Codex",
+            chat.provider == Provider::Codex,
+            choose("chat", "provider", "codex"),
+        ),
+        (
+            "Cursor",
+            chat.provider == Provider::Cursor,
+            choose("chat", "provider", "cursor"),
+        ),
+        (
+            "Command Code",
+            chat.provider == Provider::CommandCode,
+            choose("chat", "provider", "command_code"),
+        ),
+        (
+            t!("Khoá API", "API key"),
+            chat.provider == Provider::ApiKey,
+            choose("chat", "provider", "api_key"),
+        ),
+    ];
+    // Five choices leave no room for the label on the same line.
+    col([text(label, 14.0, 600), segments(cx, label, options)]).gap(8.0).pad(15.0, 9.0, 13.0, 9.0).w(Len::Px(W))
+}
+
 fn ai(cx: &Cx, s: &Settings) -> Vec<N> {
     let c = &cx.app.config;
     let mut out = vec![group(
@@ -3856,31 +3890,7 @@ fn ai(cx: &Cx, s: &Settings) -> Vec<N> {
             "enabled",
         ),
         field(t!("Phím tắt", "Shortcuts"), &chat.shortcut, t!("Để trống để tắt", "Blank for off"), "shortcut"),
-        setting(
-            t!("Nguồn", "Provider"),
-            "",
-            segments(
-                cx,
-                t!("Nguồn", "Provider"),
-                &[
-                    (
-                        "Claude Code",
-                        chat.provider == Provider::ClaudeCode,
-                        choose("chat", "provider", "claude_code"),
-                    ),
-                    (
-                        "Codex",
-                        chat.provider == Provider::Codex,
-                        choose("chat", "provider", "codex"),
-                    ),
-                    (
-                        t!("Khoá API", "API key"),
-                        chat.provider == Provider::ApiKey,
-                        choose("chat", "provider", "api_key"),
-                    ),
-                ],
-            ),
-        ),
+        provider_row(cx, chat),
     ];
     if chat.provider == Provider::ApiKey {
         rows.push(setting(
@@ -3922,6 +3932,12 @@ fn ai(cx: &Cx, s: &Settings) -> Vec<N> {
                 )
             });
         }
+    }
+    if chat.provider == Provider::Cursor {
+        rows.push(note(t!(
+            "Cursor tự lưu một bản cuộc trò chuyện trên máy này.",
+            "Cursor keeps its own copy of the chat on this PC.",
+        )));
     }
     rows.push(note(
         t!("Khi gửi, nguồn AI nhận cả cuộc trò chuyện. Đổi cấu hình trò chuyện sẽ xoá cuộc hiện tại.", "Sending shares the full chat with the AI provider. Changing chat settings clears it."),
@@ -4506,6 +4522,42 @@ fn update_panels() {
             let laid = layout(&ink, &page, w, h);
             let path = std::path::Path::new(&dir).join(format!("{tab:?}-{name}.png"));
             save_png(&paint(&ink, &page, &laid, 1.), &path).unwrap();
+        }
+    }
+}
+
+#[test]
+fn ask_ai_provider_row_fits() {
+    use pilune_core::config::Provider;
+    use pilune_ui::{Ink, layout, paint, save_png, sample_pic};
+
+    let ink = Ink::new().unwrap();
+    let out_dir = std::env::var_os("PILUNE_OUT");
+    let cases: &[(&str, Provider)] = &[
+        ("claude_code", Provider::ClaudeCode),
+        ("codex", Provider::Codex),
+        ("cursor", Provider::Cursor),
+        ("command_code", Provider::CommandCode),
+        ("api_key", Provider::ApiKey),
+    ];
+    fn max_right(n: &pilune_ui::Laid) -> f32 {
+        let here = n.rect.x + n.rect.w;
+        n.kids.iter().map(max_right).fold(here, f32::max)
+    }
+    for (name, provider) in cases {
+        let mut app = pilune_core::sample::app(&|id| sample_pic(&ink, id));
+        app.config.chat.provider = *provider;
+        let cx = Cx::new(&app, 0, &ink);
+        let page = ai(&cx, &Settings::default());
+        let ask = page[1].clone().bg(cx.theme().deep);
+        let laid = layout(&ink, &ask, W, 1200.);
+        let row = &laid.kids[1].kids[2];
+        assert!(max_right(row) <= W + 0.5, "{name}");
+        let (label, choices) = (row.kids[0].rect, row.kids[1].rect);
+        assert!(label.w > 20.0 && label.y + label.h <= choices.y, "{name}");
+        if let Some(dir) = &out_dir {
+            let path = std::path::Path::new(dir).join(format!("ask-ai-{name}.png"));
+            save_png(&paint(&ink, &ask, &laid, 1.), &path).unwrap();
         }
     }
 }

@@ -258,7 +258,7 @@ Every animation below is Pilune drawing its own interface. Almost everything can
 
 <img src="docs/media/chat.webp" width="100%" alt="Asking a question and reading the answer">
 
-- Alt+C opens a chat that uses Claude Code, Codex or an API key of your own.
+- Alt+C opens a chat that uses Claude Code, Codex, Cursor, Command Code or an API key of your own.
 - Shows Markdown, code and math. Chats stay in memory and disappear when Pilune exits.
 
 ### Widgets and plugins

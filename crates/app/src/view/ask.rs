@@ -152,6 +152,8 @@ pub fn panel(cx: &Cx) -> N {
     let name = match cx.app.config.chat.provider {
         Provider::ClaudeCode => "Claude Code",
         Provider::Codex => "Codex",
+        Provider::Cursor => "Cursor",
+        Provider::CommandCode => "Command Code",
         Provider::ApiKey => &cx.app.config.chat.model,
     };
     let title = row([

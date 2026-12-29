@@ -258,7 +258,7 @@ Mọi đoạn động dưới đây là giao diện do chính Pilune vẽ ra. G�
 
 <img src="docs/media/chat.webp" width="100%" alt="Đặt câu hỏi và đọc câu trả lời">
 
-- Alt+C mở khung trò chuyện dùng Claude Code, Codex hoặc khoá API của bạn.
+- Alt+C mở khung trò chuyện dùng Claude Code, Codex, Cursor, Command Code hoặc khoá API của bạn.
 - Hiện được Markdown, mã và công thức toán. Nội dung chỉ nằm trong bộ nhớ và mất khi thoát Pilune.
 
 ### Tiện ích và plugin

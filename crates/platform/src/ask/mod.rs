@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use std::{
     io::{Read, Write},
     os::windows::process::CommandExt,
+    path::PathBuf,
     process::{Command, Stdio},
     sync::{
         Arc,
@@ -58,18 +59,17 @@ struct Decoder {
     line: Vec<u8>,
     seen: bool,
     bytes: usize,
+    source: Provider,
 }
 impl Decoder {
     fn feed(&mut self, buf: &[u8], out: &mut impl FnMut(&str)) -> Result<()> {
         self.bytes += buf.len();
-        if self.bytes > LIMIT {
-            return Err(long());
-        }
         for part in buf.split_inclusive(|b| *b == b'\n') {
             self.line.extend_from_slice(part);
             if !part.ends_with(b"\n") {
                 continue;
             }
+            let line_len = self.line.len();
             let line = std::str::from_utf8(&self.line).map_err(|_| failed())?.trim();
             let data = line.strip_prefix("data:").unwrap_or(line).trim();
             if data.starts_with('{') {
@@ -81,23 +81,79 @@ impl Decoder {
                 {
                     return Err(reason(data));
                 }
-                let text = match kind {
-                    "stream_event" => &v["event"]["delta"]["text"],
-                    "content_block_delta" => &v["delta"]["text"],
-                    "item.completed" if v["item"]["type"] == "agent_message" => &v["item"]["text"],
-                    "result" if !self.seen => &v["result"],
-                    _ => &v["choices"][0]["delta"]["content"],
-                };
-                if let Some(t) = text.as_str().filter(|t| !t.is_empty()) {
+                let skip_bytes = self.ignore_limit_bytes(&v, kind);
+                if let Some(t) = self.text(&v, kind).filter(|t| !t.is_empty()) {
                     self.seen = true;
                     out(t)
+                }
+                if skip_bytes {
+                    self.bytes = self.bytes.saturating_sub(line_len);
                 }
             }
             self.line.clear();
         }
+        if self.bytes > LIMIT {
+            return Err(long());
+        }
         Ok(())
     }
+
+    fn ignore_limit_bytes(&self, v: &Value, kind: &str) -> bool {
+        self.source == Provider::CommandCode
+            && kind == "event"
+            && v["event"]["type"].as_str() == Some("message_update")
+    }
+
+    fn text<'a>(&self, v: &'a Value, kind: &str) -> Option<&'a str> {
+        match self.source {
+            Provider::Cursor => cursor_text(v, kind, self.seen),
+            Provider::CommandCode => command_text(v, kind, self.seen),
+            _ => default_text(v, kind, self.seen),
+        }
+    }
 }
+
+fn cursor_text<'a>(v: &'a Value, kind: &str, seen: bool) -> Option<&'a str> {
+    match kind {
+        "assistant" if v.get("timestamp_ms").is_some() && v.get("model_call_id").is_none() => v["message"]["content"]
+            .as_array()
+            .and_then(|items| {
+                items.iter().find_map(|c| {
+                    (c["type"].as_str() == Some("text")).then_some(()).and_then(|()| c["text"].as_str())
+                })
+            }),
+        "thinking" | "user" | "assistant" => None,
+        "result" if !seen => v["result"].as_str(),
+        _ => None,
+    }
+}
+
+fn command_text<'a>(v: &'a Value, kind: &str, seen: bool) -> Option<&'a str> {
+    match kind {
+        "event" => match v["event"]["type"].as_str()? {
+            "text_delta" => v["event"]["delta"].as_str(),
+            "thinking_delta" | "message_update" => None,
+            _ => None,
+        },
+        "result" if !seen => v["finalText"].as_str().or(v["result"].as_str()),
+        _ => None,
+    }
+}
+
+fn default_text<'a>(v: &'a Value, kind: &str, seen: bool) -> Option<&'a str> {
+    if kind == "assistant" {
+        return None;
+    }
+    let text = match kind {
+        "stream_event" => &v["event"]["delta"]["text"],
+        "content_block_delta" => &v["delta"]["text"],
+        "item.completed" if v["item"]["type"] == "agent_message" => &v["item"]["text"],
+        "result" if !seen => &v["result"],
+        _ => &v["choices"][0]["delta"]["content"],
+    };
+    text.as_str()
+}
+
 pub struct Run(Arc<AtomicBool>);
 impl Drop for Run {
     fn drop(&mut self) {
@@ -114,7 +170,7 @@ pub fn start(c: ChatConfig, req: Request, emit: Emit) -> Run {
         let mut pending = String::new();
         let mut last = Instant::now();
         let mut total = 0;
-        let mut decoder = Decoder::default();
+        let mut decoder = Decoder { source: c.provider, ..Decoder::default() };
         let send = |text, done, error| {
             emit(Event::Chat(Update {
                 id: req.id,
@@ -227,14 +283,28 @@ fn api(c: &ChatConfig, req: &Request, feed: &mut impl FnMut(&[u8]) -> Result<()>
     }
 }
 
+fn chat_dir(source: Provider) -> Result<(PathBuf, bool)> {
+    match source {
+        Provider::ClaudeCode | Provider::Codex => {
+            quota::empty_dir().map(|d| (d, true)).ok_or(failed())
+        }
+        Provider::Cursor | Provider::CommandCode => {
+            let dir = std::env::temp_dir().join("pilune-chat");
+            std::fs::create_dir_all(&dir).map_err(|_| failed())?;
+            Ok((dir, false))
+        }
+        Provider::ApiKey => Err(failed()),
+    }
+}
+
 fn cli(
     source: Provider,
     req: &Request,
     stop: &AtomicBool,
     feed: &mut impl FnMut(&[u8]) -> Result<()>,
 ) -> Result<()> {
-    let (tool, args): (&str, &[&str]) = if source == Provider::ClaudeCode {
-        (
+    let (tool, args): (&str, &[&str]) = match source {
+        Provider::ClaudeCode => (
             "claude",
             &[
                 "-p",
@@ -251,9 +321,8 @@ fn cli(
                 "--system-prompt",
                 "Answer only the last user message. No tools.",
             ],
-        )
-    } else {
-        (
+        ),
+        Provider::Codex => (
             "codex",
             &[
                 "exec",
@@ -287,10 +356,41 @@ fn cli(
                 "apps",
                 "-",
             ],
-        )
+        ),
+        Provider::Cursor => (
+            "cursor-agent",
+            &[
+                "-p",
+                "--mode",
+                "ask",
+                "--trust",
+                "--output-format",
+                "stream-json",
+                "--stream-partial-output",
+            ],
+        ),
+        Provider::CommandCode => (
+            "commandcode",
+            &[
+                "-p",
+                "--output-format",
+                "json",
+                "--no-session",
+                "--trust",
+                "--skip-onboarding",
+                "--no-auto-update",
+                "--safe-mode",
+                "--no-skills",
+                "--permission-mode",
+                "plan",
+                "--max-turns",
+                "1",
+            ],
+        ),
+        Provider::ApiKey => return Err(failed()),
     };
     let path = quota::find(tool).ok_or(t!("Không tìm thấy chương trình AI đã chọn trên máy.", "Selected AI tool not found"))?;
-    let dir = quota::empty_dir().ok_or(failed())?;
+    let (dir, remove_dir) = chat_dir(source)?;
     let result = (|| {
         let job = quota::job().ok_or(failed())?;
         let mut child = Command::new(path)
@@ -299,6 +399,7 @@ fn cli(
             .env_remove("ANTHROPIC_API_KEY")
             .env_remove("OPENAI_API_KEY")
             .env_remove("CODEX_API_KEY")
+            .env_remove("CURSOR_API_KEY")
             .creation_flags((CREATE_SUSPENDED | CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS).0)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -345,21 +446,43 @@ fn cli(
             }
         }
     })();
-    let _ = std::fs::remove_dir(&dir);
+    if remove_dir {
+        let _ = std::fs::remove_dir(&dir);
+    }
     result
 }
 
 #[test]
 fn chunks() {
-    for line in [
-        r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"text":"Việt"}}}"#,
-        r#"{"type":"item.completed","item":{"type":"agent_message","text":"Việt"}}"#,
-        r#"data: {"type":"content_block_delta","delta":{"text":"Việt"}}"#,
-        r#"data: {"choices":[{"delta":{"content":"Việt"}}]}"#,
+    for (source, line) in [
+        (
+            Provider::ClaudeCode,
+            r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"text":"Việt"}}}"#,
+        ),
+        (
+            Provider::ClaudeCode,
+            r#"{"type":"item.completed","item":{"type":"agent_message","text":"Việt"}}"#,
+        ),
+        (
+            Provider::ClaudeCode,
+            r#"data: {"type":"content_block_delta","delta":{"text":"Việt"}}"#,
+        ),
+        (
+            Provider::ClaudeCode,
+            r#"data: {"choices":[{"delta":{"content":"Việt"}}]}"#,
+        ),
+        (
+            Provider::Cursor,
+            r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Việt"}]},"timestamp_ms":1}"#,
+        ),
+        (
+            Provider::CommandCode,
+            r#"{"type":"event","event":{"type":"text_delta","delta":"Việt"}}"#,
+        ),
     ] {
         let data = format!("{line}\r\n");
         for i in 0..data.len() {
-            let mut d = Decoder::default();
+            let mut d = Decoder { source, ..Decoder::default() };
             let mut answer = String::new();
             for b in [&data.as_bytes()[..i], &data.as_bytes()[i..]] {
                 d.feed(b, &mut |t| answer.push_str(t)).unwrap();
@@ -370,11 +493,86 @@ fn chunks() {
 }
 
 #[test]
+fn cursor_and_command_code_noise() {
+    let cursor_repeat = r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Hi"}]}}"#;
+    let cursor_delta = r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Hi"}]},"timestamp_ms":1}"#;
+    let mut d = Decoder { source: Provider::Cursor, ..Decoder::default() };
+    let mut answer = String::new();
+    d.feed(format!("{cursor_delta}\n{cursor_repeat}\n").as_bytes(), &mut |t| answer.push_str(t))
+        .unwrap();
+    assert_eq!(answer, "Hi");
+    let mut extra = String::new();
+    d.feed(
+        b"{\"type\":\"thinking\",\"text\":\"x\"}\n{\"type\":\"user\",\"message\":{}}\n",
+        &mut |t| extra.push_str(t),
+    )
+    .unwrap();
+    assert!(extra.is_empty());
+
+    let update = format!(
+        "{}\n",
+        json!({"type":"event","event":{"type":"message_update","text":"long".repeat(100)}})
+    );
+    let mut d = Decoder {
+        source: Provider::CommandCode,
+        ..Decoder::default()
+    };
+    d.feed(update.as_bytes(), &mut |_| {}).unwrap();
+    assert!(d.bytes < LIMIT);
+
+    let ok = r#"{"type":"result","subtype":"success","finalText":"Done"}"#;
+    let mut d = Decoder {
+        source: Provider::CommandCode,
+        ..Decoder::default()
+    };
+    let mut only = String::new();
+    d.feed(format!("{ok}\n").as_bytes(), &mut |t| only.push_str(t)).unwrap();
+    assert_eq!(only, "Done");
+
+    let mut d = Decoder {
+        source: Provider::CommandCode,
+        ..Decoder::default()
+    };
+    let mut with_delta = String::new();
+    d.feed(
+        format!("{}\n{ok}\n", json!({"type":"event","event":{"type":"text_delta","delta":"Hi"}})).as_bytes(),
+        &mut |t| with_delta.push_str(t),
+    )
+    .unwrap();
+    assert_eq!(with_delta, "Hi");
+}
+
+#[test]
+fn command_code_limit_and_endless_line() {
+    let mut d = Decoder {
+        source: Provider::CommandCode,
+        ..Decoder::default()
+    };
+    let chunk = json!({"type":"event","event":{"type":"message_update","text":"x".repeat(LIMIT / 4)}});
+    let blob = format!("{chunk}\n").repeat(5);
+    assert!(blob.len() > LIMIT);
+    assert!(d.feed(blob.as_bytes(), &mut |_| {}).is_ok());
+
+    let mut d = Decoder {
+        source: Provider::CommandCode,
+        ..Decoder::default()
+    };
+    d.line = vec![b'{'];
+    d.bytes = LIMIT;
+    assert!(d.feed(b"x", &mut |_| {}).is_err());
+}
+
+#[test]
 #[ignore = "Gửi một câu ngắn cho mỗi CLI đã đăng nhập"]
 fn live_pair() {
     let mut results = vec![];
-    for source in [Provider::ClaudeCode, Provider::Codex] {
-        let mut decoder = Decoder::default();
+    for source in [
+        Provider::ClaudeCode,
+        Provider::Codex,
+        Provider::Cursor,
+        Provider::CommandCode,
+    ] {
+        let mut decoder = Decoder { source, ..Decoder::default() };
         let mut text = String::new();
         let r = cli(
             source,

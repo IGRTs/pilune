@@ -1346,6 +1346,8 @@ pub enum Provider {
     #[default]
     ClaudeCode,
     Codex,
+    Cursor,
+    CommandCode,
     ApiKey,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
@@ -1643,7 +1645,7 @@ ctrl_shift_esc = true
 volume = true
 
 [chat]
-# Off by default. An empty shortcut turns it off. Provider: \"claude_code\", \"codex\" or \"api_key\".
+# Off by default. An empty shortcut turns it off. Provider: \"claude_code\", \"codex\", \"cursor\", \"command_code\" or \"api_key\".
 enabled = false
 shortcut = \"Alt+C\"
 provider = \"claude_code\"
@@ -2549,6 +2551,18 @@ tiles = ["music", "weather", "agent", "project", "quota", "timer", "focus", "tod
         assert_eq!(mine.bar.left, ["project", "machine"]);
         assert_eq!(mine.bar.right, ["apps", "github"]);
         assert_eq!(mine.pill.tiles, ["quota"]);
+    }
+
+    #[test]
+    fn chat_provider_cursor_and_command_code() {
+        assert_eq!(
+            parse("[chat]\nprovider = \"cursor\"\n").unwrap().chat.provider,
+            Provider::Cursor,
+        );
+        assert_eq!(
+            parse("[chat]\nprovider = \"command_code\"\n").unwrap().chat.provider,
+            Provider::CommandCode,
+        );
     }
 
     #[test]
