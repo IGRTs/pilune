@@ -135,11 +135,12 @@ fn hot_from(n: u8) -> Option<Hot> {
         32..=40 => Hot::Number((n - 32).into()),
         41..=49 => Hot::NewWindow((n - 41).into()),
         50..=58 => Hot::Jump((n - 50).into()),
+        59..=67 => Hot::AppMenu((n - 59).into()),
         _ => *HOT.get(n as usize)?,
     })
 }
 fn hot_code(h: Hot) -> Option<u8> {
-    (0..=58).find(|&n| hot_from(n) == Some(h))
+    (0..=67).find(|&n| hot_from(n) == Some(h))
 }
 
 fn encode(w: Want) -> [u8; 18] {

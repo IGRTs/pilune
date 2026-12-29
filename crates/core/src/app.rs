@@ -2900,6 +2900,14 @@ impl App {
                 self.set_open((!shown).then_some(Open { monitor: mon, place, held: true }), fx);
                 self.direct = page;
             }
+            Action::Hot(Hot::AppMenu(n)) => {
+                let menu = match self.slots_on(mon).get(n) {
+                    Some(BarItem::App(a) | BarItem::Window(a, _)) => Menu::App(a.id.clone()),
+                    Some(BarItem::Group { index, .. }) => Menu::Group(*index),
+                    None => return,
+                };
+                self.on_action(now, mon, Action::Open(Place::Menu(menu)), fx);
+            }
             Action::Hot(Hot::NewWindow(n)) => {
                 match self.bar_slots().get(n) {
                     Some(BarItem::App(a) | BarItem::Window(a, _)) => {
@@ -6576,6 +6584,21 @@ mod tests {
             let fx = app.on(1, Msg::Do(0, Action::BarAdmin(target)));
             assert_eq!(fx, [Effect::AppVerb("one".into(), Verb::Admin)]);
         }
+    }
+
+    #[test]
+    fn bar_alt_number_uses_the_visible_slot() {
+        let mut app = mk_app();
+        app.config.bar.apps_per_screen = true;
+        let mut here = mk_win(22, false);
+        here.monitor = 1;
+        app.on(0, Msg::Event(Event::Apps(vec![
+            mk_entry("other", vec![mk_win(11, false)]),
+            mk_entry("here", vec![here]),
+        ])));
+        assert!(app.on(1, Msg::Do(1, Action::Hot(Hot::AppMenu(1)))).is_empty());
+        app.on(2, Msg::Do(1, Action::Hot(Hot::AppMenu(0))));
+        assert_eq!(app_menu_id(&app.open), Some("here"));
     }
 
     #[test]

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Win+Alt+1 through 9 opens the menu for the corresponding app or group on the current screen.
 - Ctrl+Shift-click a supported app icon to run as administrator through Windows. Cancelling UAC ends the request.
 - Ctrl-click an app icon to cycle through its windows without minimizing the active one.
 - Shift-click an app icon to open another window, even when middle-click closes windows.

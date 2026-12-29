@@ -315,7 +315,7 @@ fn return_on_failure(hot: Hot) -> bool {
     matches!(
         hot,
         Hot::VolumeUp | Hot::VolumeDown | Hot::VolumeMute | Hot::Clips | Hot::Notices | Hot::Search
-            | Hot::Quick | Hot::TaskManager | Hot::Tray | Hot::Control | Hot::Number(_) | Hot::NewWindow(_)
+            | Hot::Quick | Hot::TaskManager | Hot::Tray | Hot::Control | Hot::Number(_) | Hot::NewWindow(_) | Hot::AppMenu(_)
             | Hot::Terminal | Hot::Snap | Hot::Chat
     )
 }
@@ -505,6 +505,12 @@ impl Machine {
                 _ => None,
             };
             return hot.map_or(PASS, |hot| Out { mask: Mask::Key, ..block(hot) });
+        }
+        if mods == (Mods { win: true, alt: true, ..Mods::default() })
+            && self.want.numbers
+            && let Some(n) = digit(vk)
+        {
+            return Out { mask: Mask::Key, ..block(Hot::AppMenu(n)) };
         }
         if mods == (Mods { win: true, shift: true, ..Mods::default() })
             && self.want.numbers
@@ -1486,6 +1492,20 @@ mod tests {
     }
 
     #[test]
+    fn bar_alt_number_requires_enabled_numbers() {
+        let mut b = Board::new(ALL);
+        b.down(VK_LWIN);
+        b.down(VK_LMENU);
+        assert_eq!(b.down(ONE), Out { mask: Mask::Key, ..block(Hot::AppMenu(0)) });
+        assert_eq!(b.down(ONE), BLOCK);
+        assert_eq!(b.up(ONE), BLOCK);
+        let mut off = Board::new(Want { numbers: false, ..ALL });
+        off.down(VK_LWIN);
+        off.down(VK_LMENU);
+        assert_eq!(off.down(ONE), PASS);
+    }
+
+    #[test]
     fn win_number_still_works_and_is_not_a_tap() {
         for n in 0..9 {
             let vk = VIRTUAL_KEY(0x31 + n);
@@ -1518,12 +1538,10 @@ mod tests {
             b.up(VK_LWIN);
             b.idle();
         }
-        for vk in [VK_LCONTROL, VK_LMENU] {
-            let mut b = Board::new(ALL);
-            b.down(VK_LWIN);
-            b.down(vk);
-            assert_eq!(b.down(ONE), PASS);
-        }
+        let mut b = Board::new(ALL);
+        b.down(VK_LWIN);
+        b.down(VK_LCONTROL);
+        assert_eq!(b.down(ONE), PASS);
         assert_eq!(Board::new(ALL).down(ONE), PASS);
     }
 
