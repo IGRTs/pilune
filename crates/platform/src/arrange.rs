@@ -192,8 +192,16 @@ fn unzoom(h: HWND) {
         return;
     }
     show(h, SW_SHOWNOACTIVATE);
-    for _ in 0..30 {
+    for remaining in (1..=30).rev() {
         if !special(h) {
+            // The restored style is visible before the owner finishes WM_WINDOWPOSCHANGED.
+            // Wait for its message handler before comparing Win32 and DWM frame bounds.
+            use windows::Win32::UI::WindowsAndMessaging::{SendMessageTimeoutW, SMTO_ABORTIFHUNG, WM_NULL};
+            // SAFETY: No payload, bounded wait on the arranging worker only.
+            unsafe {
+                let _ = SendMessageTimeoutW(h, WM_NULL, Default::default(), Default::default(),
+                    SMTO_ABORTIFHUNG, remaining * 10, None);
+            }
             return;
         }
         std::thread::sleep(Duration::from_millis(10));
