@@ -1,6 +1,25 @@
 use super::*;
 
 #[test]
+fn native_antigravity_after_t3_is_unavailable() {
+    for output in [None, Some(""), Some("connect ECONNREFUSED")] {
+        for first in [Why::Idle, Why::CardOpened] {
+            let quotas = Quotas::start(&Worker::start(), true, vec![], vec![], Arc::new(|_| {}));
+            let mut state = quotas.state.lock().unwrap();
+            let mut reads = Vec::new();
+            let mut record = |tool, _: &str, _: &[Quota]| {
+                reads.push(tool);
+                vec![]
+            };
+            state.refresh_tools_with(first, || output.map(String::from), &mut record);
+            state.refresh_tools_with(Why::CardOpened, || panic!("T3 cooldown"), &mut record);
+            assert_eq!(reads, TOOLS);
+        }
+    }
+}
+
+
+#[test]
 fn t3_accounts_and_cooldown() {
     assert!(t3_offline("connect ECONNREFUSED"));
     assert!(!t3_offline("invalid response"));
@@ -27,7 +46,7 @@ fn t3_accounts_and_cooldown() {
         Arc::new(move |ev| tx.send(ev).unwrap()),
     );
     let mut state = quotas.state.lock().unwrap();
-    state.t3_last = Some(Instant::now());
+    state.t3_last = Some((Instant::now(), true));
     state.refresh_tools(Why::CardOpened);
     assert!(rx.try_recv().is_err());
     state.distribute(Ok(vec![

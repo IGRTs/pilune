@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Opening Quota falls back to the Antigravity CLI when T3 Code is missing or offline.
 - Store windows skipped by desktop enumeration stay on the bar and in Alt+Tab when suspended.
 
 ## 0.1.6 (2026-12-30)

@@ -435,7 +435,7 @@ struct State {
     known: Vec<Quota>,
     emit: Emit,
     last: std::collections::HashMap<Tool, Instant>,
-    t3_last: Option<Instant>,
+    t3_last: Option<(Instant, bool)>,
 }
 
 impl Quotas {
@@ -543,41 +543,42 @@ impl State {
     }
 
     fn refresh_tools(&mut self, why: Why) {
+        self.refresh_tools_with(
+            why,
+            || find("t3").and_then(|path| invoke(&path, &["usage", "limits"], "")),
+            |tool, name, known| native(tool, find(name).as_deref(), known, now()),
+        );
+    }
+
+    fn refresh_tools_with(
+        &mut self,
+        why: Why,
+        read_t3: impl FnOnce() -> Option<String>,
+        mut read_native: impl FnMut(Tool, &str, &[Quota]) -> Vec<Quota>,
+    ) {
         if self.use_t3 {
             let time = now();
-            if self.t3_last.map_or_else(
-                || {
-                    self.known.iter().any(|q| {
-                        q.source == QuotaSource::T3Code
-                            && (0..300).contains(&time.saturating_sub(q.read_at))
-                    })
-                },
-                |t| t.elapsed().as_secs() < 300,
-            ) {
-                return;
-            }
-            self.t3_last = Some(Instant::now());
-            if let Some(path) = find("t3") {
-                match invoke(&path, &["usage", "limits"], "") {
-                    Some(s) if t3_offline(&s) => (),
-                    Some(s) => return self.distribute(quota::t3(&s, now())),
-                    None => return self.distribute(Err(QuotaState::Unreadable)),
+            // A failed probe cools down T3 only. The card can still request agy
+            // after a background refresh, which never runs agy itself.
+            match self.t3_last {
+                Some((at, available)) if at.elapsed().as_secs() < 300 => {
+                    if available {
+                        return;
+                    }
+                }
+                None if self.known.iter().any(|q| {
+                    q.source == QuotaSource::T3Code && (0..300).contains(&time.saturating_sub(q.read_at))
+                }) => return,
+                _ => {
+                    let output = read_t3().filter(|s| !t3_offline(s));
+                    self.t3_last = Some((Instant::now(), output.is_some()));
+                    if let Some(s) = output {
+                        return self.distribute(quota::t3(&s, now()));
+                    }
                 }
             }
-            self.send(
-                Tool::Antigravity,
-                failed(
-                    Tool::Antigravity,
-                    &self.known,
-                    QuotaState::Stale,
-                    QuotaSource::T3Code,
-                ),
-            );
         }
         for (tool, name) in TOOLS.into_iter().zip(["claude", "codex", "agy"]) {
-            if self.use_t3 && tool == Tool::Antigravity {
-                continue;
-            }
             if !self.due(tool, why) {
                 continue;
             }
@@ -585,7 +586,10 @@ impl State {
                 return;
             }
             self.last.insert(tool, Instant::now());
-            let rows = native(tool, find(name).as_deref(), &self.known, now());
+            let mut rows = read_native(tool, name, &self.known);
+            if self.use_t3 && tool == Tool::Antigravity && rows.is_empty() {
+                rows = failed(tool, &self.known, QuotaState::Stale, QuotaSource::T3Code);
+            }
             self.send(tool, rows);
         }
     }
