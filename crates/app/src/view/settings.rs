@@ -114,14 +114,19 @@ pub fn settings(cx: &Cx, s: &Settings) -> N {
         }
     };
     let main: Vec<N> = if !searching && matches!(s.tab, Tab::Tiles | Tab::Sort) {
-        let height = win_h - HEAD_H - 48.;
+        let show_related = win_h >= 520. && !s.tab.page().related.is_empty();
+        let height = win_h - HEAD_H - if show_related { 48. } else { 0. };
         let editor = if s.tab == Tab::Tiles { pill_editor(cx, s, height) } else { super::sort::settings_page(cx, s, height) };
-        let mut links = vec![title(t!("Cài đặt liên quan", "Related settings"))];
-        for &id in s.tab.page().related {
-            let target = spec(id);
-            links.push(button(target.tab.name(), act(Do::Jump { tab: target.tab, row: (target.title)().into() })).tip(target.tab.path()));
+        let mut out = vec![editor.key(Key::at("settings-page", page), motion)];
+        if show_related {
+            let mut links = vec![title(t!("Cài đặt liên quan", "Related settings"))];
+            for &id in s.tab.page().related {
+                let target = spec(id);
+                links.push(button(target.tab.name(), act(Do::Jump { tab: target.tab, row: (target.title)().into() })).tip(target.tab.path()));
+            }
+            out.push(row(links).gap(10.).align(Align::Center).pad(PAD, 0., PAD, 0.).h(Len::Px(48.)));
         }
-        vec![editor.key(Key::at("settings-page", page), motion), row(links).gap(10.).align(Align::Center).pad(PAD, 0., PAD, 0.).h(Len::Px(48.))]
+        out
     } else if !searching && s.tab == Tab::Look && s.catalog_open {
         vec![theme_catalog_page(cx, s, win_h - HEAD_H).key(Key::at("settings-page", page), motion)]
     } else {
@@ -155,7 +160,7 @@ pub fn settings(cx: &Cx, s: &Settings) -> N {
             rows.push(group(t!("Cài đặt liên quan", "Related settings"), related(s.tab)));
         }
         // Lớp riêng từng nhóm để Composition chỉ vẽ trước một khung nhìn khi cuộn.
-        if !searching && matches!(s.tab, Tab::Bar | Tab::Look | Tab::Walls) {
+        if !searching {
             let prefix = format!("settings-group/{page}/{}", s.advanced);
             for (i, row) in rows.iter_mut().enumerate() {
                 if row.key.is_none() {
@@ -203,12 +208,11 @@ fn side(s: &Settings, win_h: f32) -> N {
     use settings::nav::Category;
     const TITLE_H: f32 = 48.;
     const FIND_H: f32 = 44.;
+    const ROW_H: f32 = 31.;
     let searching = !s.find.trim().is_empty();
     let current = s.tab.page().category;
-    let count = Category::ALL.len() + if current == Category::Overview { 0 } else { current.pages().count() };
-    let room = win_h - TITLE_H - FIND_H - 6.;
-    let h = (room / count as f32).clamp(29., 38.);
-    let mut tabs = Vec::with_capacity(count);
+    let room = (win_h - TITLE_H - FIND_H - 6.).max(ROW_H);
+    let mut tabs = Vec::with_capacity(17);
     let mut add = |label: &str, image, tab, nested: bool, active: bool| {
         let weight = if nested && !active { 500 } else { 600 };
         let item = if nested {
@@ -217,15 +221,16 @@ fn side(s: &Settings, win_h: f32) -> N {
             row([icon(image, 15.), ellipsis(label, 12.5, weight).grow()])
         }
             .gap(8.).pad(if nested { 19. } else { 5. }, 0., 4., 0.)
-            .size(SIDE_W - 24., h).radius(9.).hover(HOVER)
+            .size(SIDE_W - 24., ROW_H).radius(9.).hover(HOVER)
             .button(label, act(Do::Open(tab)));
-        tabs.push(if active && !searching { item.bg(WHITE.alpha(0.13)).key(Key::of("active-page"),Motion::Jump) } else { item });
+        tabs.push(if active && !searching { item.bg(WHITE.alpha(0.13)).key(Key::of("active-page"), Motion::Jump) } else { item });
     };
     for category in Category::ALL {
         let first = category.first();
-        let expanded = category == current && category != Category::Overview;
+        let single = category.pages().nth(1).is_none();
+        let expanded = category == current && !single;
         let image = first.page().icon;
-        add(category.name(), image, first, false, category == Category::Overview && category == current);
+        add(category.name(), image, first, false, single && category == current);
         if expanded {
             for tab in category.pages() {
                 add(tab.name(), tab.page().icon, tab, true, tab == s.tab);
@@ -251,10 +256,15 @@ fn side(s: &Settings, win_h: f32) -> N {
         .pad(10.0, 0.0, 10.0, 0.0)
         .bg(BLACK.alpha(0.35))
         .radius(10.0);
-    let nav = if h * count as f32 > room {
-        col(tabs).h(Len::Px(room)).scroll().key(Key::of("settings-side"),Motion::Jump)
-            .reveal(Key::of("active-page"),s.turn,false)
-    } else { col(tabs) };
+    let nav = if ROW_H * tabs.len() as f32 > room {
+        col(tabs)
+            .h(Len::Px(room))
+            .scroll()
+            .key(Key::of("settings-side"), Motion::Jump)
+            .reveal(Key::of("active-page"), s.turn.wrapping_mul(64) + s.tab as u32, false)
+    } else {
+        col(tabs)
+    };
     col([
         row([text(t!("Cài đặt", "Settings"), 16.0, 600)]).h(Len::Px(TITLE_H)).pad(11.0, 0.0, 0.0, 0.0),
         row([find_box]).h(Len::Px(FIND_H)).align(Align::Start),
@@ -292,12 +302,13 @@ fn head(cx: &Cx, s: &Settings, changed: bool) -> N {
     };
     if s.find.trim().is_empty() && s.tab != Tab::Hello {
         let category = s.tab.page().category;
+        let single = category.name() == s.tab.name();
         let crumb = |label: &str, tab, size| {
-            row([text(label, size, 600)]).pad(3., 0., 3., 0.).h(Len::Px(28.)).radius(6.).hover(HOVER).button(label, act(Do::Open(tab)))
+            row([text(label, size, 600)]).pad(6., 0., 6., 0.).h(Len::Px(28.)).radius(6.).hover(HOVER).button(label, act(Do::Open(tab)))
         };
         let arrow = || icon("f-chevron-right", 12.).color(MUTED);
-        let mut parts = vec![crumb(category.name(), category.first(), 13.)];
-        if category.name() != s.tab.name() {
+        let mut parts = vec![crumb(category.name(), category.first(), if single { 14. } else { 13. })];
+        if !single {
             parts.extend([arrow(), crumb(s.tab.name(), s.tab, 14.)]);
         }
         let detail = s.catalog_open || s.plugin.is_some();
@@ -471,11 +482,11 @@ fn mark_changes(nodes: &mut [N], changes: &[pilune_core::config::page::Field], a
 
 fn advanced(s: &Settings, rows: &mut Vec<N>, extra: impl FnOnce() -> Vec<N>) {
     let name = t!("Nâng cao", "Advanced");
-    rows.push(row([icon(if s.advanced { "f-chevron-down" } else { "f-chevron-right" }, 14.), text(name, 14., 600)])
+    let bar = row([icon(if s.advanced { "f-chevron-down" } else { "f-chevron-right" }, 14.), text(name, 14., 600)])
         .gap(10.).pad(14., 0., 14., 0.).size(W, 40.).radius(10.).bg(CHIP).hover(CHIP_HOVER)
-        .button(name, act(Do::Advanced)));
+        .button(name, act(Do::Advanced));
+    rows.push(col([bar]).pad(0., 0., 0., if s.advanced { 16. } else { 20. }));
     if s.advanced {
-        rows.push(blank(Len::Px(1.), 16.));
         rows.extend(extra());
     }
 }
@@ -502,10 +513,16 @@ fn body(cx: &Cx, s: &Settings) -> Vec<N> {
         Tab::Memory => memory(cx, s),
         Tab::Sort => vec![],
         Tab::Language => vec![group("", vec![language(cx)])],
-        Tab::Displays => vec![
-            monitor_options(cx, s)
-                .unwrap_or_else(|| note(t!("Hãy nối thêm màn hình để chỉnh mục này.", "Connect another display to change these settings."))),
-        ],
+        Tab::Displays => vec![monitor_options(cx, s).unwrap_or_else(|| {
+            let msg = t!(
+                "Các tuỳ chọn cho nhiều màn hình sẽ hiện khi bạn nối thêm màn hình.",
+                "Options for multiple displays appear when you connect another screen."
+            );
+            let body = Node::new(Kind::Text(msg.into(), TextStyle { lines: 2, line: 1.4, ..TextStyle::new(13.5, 500) }))
+                .color(MUTED)
+                .grow();
+            group(t!("Nhiều màn hình", "Multiple displays"), vec![line(vec![body]).h(Len::Px(46.0))])
+        })],
         Tab::Switch => switch_group(cx, s),
         Tab::Status => status(cx, s),
         Tab::Glass => glass(cx, s),
@@ -1152,14 +1169,28 @@ fn bar(cx: &Cx, s: &Settings) -> Vec<N> {
             out.push(blank(Len::Px(1.), 12.));
         }
         let plus = row([icon("f-plug-connected", 15.0), text(t!("Xem thêm plugin", "More plugins"), 13.0, 600)]).gap(8.0);
-        out.push(plus.h(Len::Px(34.0)).pad(13.0, 0.0, 13.0, 0.0).align(Align::Center).radius(10.0).bg(CHIP).hover(HOVER).button(t!("Xem thêm plugin", "More plugins"), act(Do::Open(Tab::Plugins))));
+        out.push(
+            col([plus
+                .h(Len::Px(34.0))
+                .pad(13.0, 0.0, 13.0, 0.0)
+                .align(Align::Center)
+                .radius(10.0)
+                .bg(CHIP)
+                .hover(HOVER)
+                .button(t!("Xem thêm plugin", "More plugins"), act(Do::Open(Tab::Plugins)))])
+            .pad(0.0, 0.0, 0.0, 20.0),
+        );
         return out;
     }
     let plugins = cx.app.widgets.plugins.iter().filter(|p| settings::fits(&s.query, &p.name, &p.about).is_some());
     let mut found: Vec<N> = settings::search(&s.query).into_iter().map(|i| tile(cx, side, i.id, i.name, i.about)).collect();
     found.extend(plugins.map(|p| tile(cx, side, p.id, &p.name, &p.about)));
     out.push(blank(Len::Px(1.0), 8.0));
-    out.push(if found.is_empty() { note(t!("Không có tiện ích nào như vậy.", "No widgets found.")) } else { tiles(found) });
+    out.push(if found.is_empty() {
+        note(t!("Không có tiện ích nào như vậy.", "No widgets found.")).pad(4.0, 0.0, 4.0, 20.0)
+    } else {
+        tiles(found)
+    });
     out
 }
 
@@ -1909,7 +1940,8 @@ fn text_motion(cx: &Cx, s: &Settings) -> Vec<N> {
         note(t!(
             "Hiệu ứng động theo cài đặt của Windows: Trợ năng, Hiệu ứng hình ảnh, Hiệu ứng hoạt hình.",
             "Follows Windows Settings > Accessibility > Visual effects > Animation effects."
-        )),
+        ))
+        .pad(4.0, 0.0, 4.0, 20.0),
     ]
 }
 
@@ -3735,7 +3767,8 @@ fn start(cx: &Cx, s: &Settings) -> Vec<N> {
             note(t!(
                 "Để trống thì Pilune tự tìm dự án từ lịch sử của VS Code và T3 Code.",
                 "Leave blank to find projects from VS Code and T3 Code history."
-            )),
+            ))
+            .pad(4.0, 0.0, 4.0, 20.0),
         ]
     });
     out
@@ -4157,11 +4190,7 @@ fn mail_page(cx: &Cx, s: &Settings) -> Vec<N> {
     if s.mail.step != MailStep::List {
         return mail::wizard(cx, s);
     }
-vec![
-        mail::accounts(cx, s),
-        note(mail::privacy_note()),
-]
-
+    vec![mail::accounts(cx, s), note(mail::privacy_note()).pad(4.0, 0.0, 4.0, 20.0)]
 }
 fn weather(cx: &Cx, s: &Settings) -> Vec<N> {
     let c = &cx.app.config;
@@ -4344,8 +4373,8 @@ fn privacy(cx: &Cx) -> Vec<N> {
         note(t!(
             "Pilune không có thống kê sử dụng và không gửi gì về cho người làm ra nó. Dưới đây là mọi nơi đang được hỏi, theo đúng những gì bạn đang bật.",
             "Pilune collects no usage statistics and sends nothing to its developers. These are all destinations for your current settings."
-        )),
-        blank(Len::Px(1.0), 14.0),
+        ))
+        .pad(4.0, 0.0, 4.0, 20.0),
         group((spec(186).title)(), rows.iter().map(|(a, b)| line(vec![words(a, b)]).h(Len::Px(52.0))).collect()),
         group(
             t!("Lịch sử tác vụ", "Task history"),
@@ -4370,7 +4399,7 @@ fn privacy(cx: &Cx) -> Vec<N> {
                 ),
             ],
         ),
-        note(pilune_core::widget::mail::read_only_note()),
+        note(pilune_core::widget::mail::read_only_note()).pad(4.0, 0.0, 4.0, 20.0),
         group(
             t!("Dữ liệu lưu trên máy", "Local data"),
             vec![setting(
@@ -4385,7 +4414,8 @@ fn privacy(cx: &Cx) -> Vec<N> {
         note(t!(
             "Thông báo, mã đăng nhập, kho tạm, tiêu đề thư và những gì gõ vào Đồ nghề chỉ nằm trong RAM. Khoá API, địa chỉ lịch và mật khẩu ứng dụng thư nằm trong Credential Manager của Windows.",
             "Notifications, sign-in codes, clipboard, mail subjects and Tools input stay in RAM. Windows Credential Manager stores API keys, calendar URLs and mail app passwords."
-        )),
+        ))
+        .pad(4.0, 0.0, 4.0, 20.0),
     ]
 }
 fn backup(cx: &Cx, s: &Settings) -> Vec<N> {

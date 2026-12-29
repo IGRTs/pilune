@@ -40,7 +40,7 @@ fn keyboard(tab: Tab, node: &Node<Action>, laid: &Laid) {
     let mut cursor = hit::next_tab(&tree, None, false);
     let mut prev = None;
     for category in Category::ALL {
-        let open = category == tab.page().category && category != Category::Overview;
+        let open = category == tab.page().category && category.pages().nth(1).is_some();
         for page in std::iter::once(category.first()).chain(category.pages().filter(|_| open)) {
             if prev.is_none() && tree.targets[cursor.unwrap()].is_input {
                 cursor = hit::next_tab(&tree, cursor, false);
