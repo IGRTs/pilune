@@ -492,6 +492,7 @@ pub enum Action {
     Dismiss,
 
     BarNew(BarTarget),
+    BarCycle(BarTarget),
     AppClick(String),
     /// Bấm giữa, hoặc "Cửa sổ mới".
     AppTask(String, String),

@@ -946,8 +946,10 @@ fn bar_input(input: Input<Action>) -> Input<Action> {
     use pilune_core::msg::BarTarget;
     let Input::Do(action @ (Action::AppClick(_) | Action::WindowClick(_))) = input else { return input };
     // SAFETY: Read the modifiers for this click before queuing the action.
-    let shift = unsafe { GetKeyState(i32::from(VK_SHIFT.0)) < 0 };
-    if !shift {
+    let (ctrl, shift) = unsafe {
+        (GetKeyState(i32::from(VK_CONTROL.0)) < 0, GetKeyState(i32::from(VK_SHIFT.0)) < 0)
+    };
+    if !ctrl && !shift {
         return Input::Do(action);
     }
     let target = match action {
@@ -955,7 +957,7 @@ fn bar_input(input: Input<Action>) -> Input<Action> {
         Action::WindowClick(id) => BarTarget::Window(id),
         _ => unreachable!(),
     };
-    Input::Do(Action::BarNew(target))
+    Input::Do(if shift { Action::BarNew(target) } else { Action::BarCycle(target) })
 }
 
 fn drag_target(click: Option<&Action>) -> Action {

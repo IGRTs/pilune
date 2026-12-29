@@ -2618,6 +2618,15 @@ impl App {
                 self.state.hover_close = None;
                 self.set_open(None, fx);
             }
+            Action::BarCycle(target) => {
+                let Some(entry) = self.bar_target(&target).cloned() else { return };
+                self.set_open(None, fx);
+                match entry.windows.as_slice() {
+                    [] => fx.push(Effect::Launch(entry.id)),
+                    [w] => fx.push(Effect::Activate(w.id)),
+                    windows => fx.push(Effect::Activate(self.cycle_app_window(&entry.id, windows))),
+                }
+            }
             Action::BarNew(target) => {
                 let Some(entry) = self.bar_target(&target) else { return };
                 self.on_action(now, mon, Action::AppNew(entry.id.clone()), fx);
@@ -6535,6 +6544,23 @@ mod tests {
             assert_eq!(fx, [Effect::Launch("one".into())]);
         }
         assert!(app.on(2, Msg::Do(0, Action::BarNew(BarTarget::Window(99)))).is_empty());
+    }
+
+    #[test]
+    fn bar_ctrl_click_cycles_without_minimizing() {
+        use crate::msg::BarTarget;
+        let mut app = mk_app();
+        app.on(0, Msg::Event(Event::Apps(vec![
+            mk_entry("multi", vec![mk_win(11, true), mk_win(22, false), mk_win(33, false)]),
+            mk_entry("one", vec![mk_win(44, true)]),
+            mk_entry("closed", vec![]),
+        ])));
+        let click = |target| Msg::Do(0, Action::BarCycle(target));
+        assert_eq!(app.on(1, click(BarTarget::Window(11))), [Effect::Activate(22)]);
+        assert_eq!(app.on(2, click(BarTarget::App("multi".into()))), [Effect::Activate(33)]);
+        assert_eq!(app.on(3, click(BarTarget::Window(22))), [Effect::Activate(11)]);
+        assert_eq!(app.on(4, click(BarTarget::Window(44))), [Effect::Activate(44)]);
+        assert_eq!(app.on(5, click(BarTarget::App("closed".into()))), [Effect::Launch("closed".into())]);
     }
 
     #[test]

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Ctrl-click an app icon to cycle through its windows without minimizing the active one.
 - Shift-click an app icon to open another window, even when middle-click closes windows.
 - Turn on Jalali dates in Calendar settings to see Solar Hijri dates on the clock and alongside Gregorian calendar days.
 - Opening Quota falls back to the Antigravity CLI when T3 Code is missing or offline.
