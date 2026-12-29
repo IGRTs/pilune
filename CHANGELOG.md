@@ -21,6 +21,7 @@
 - Turning a volume knob handled by keyboard software no longer shows the Windows volume bar next to the one from Pilune.
 - Pilune is available in Turkish.
 - App icons are sharp at 125% scaling, on high-DPI displays and in Alt+Tab.
+- The Wi-Fi tile opens its page when Windows is connected but the state of the Wi-Fi switch cannot be read.
 - AI usage can include Cursor and Command Code. Both are off until you turn them on in Settings > AI and GitHub, because Pilune then reads the sign-in file of that app.
 
 ## 0.1.3 (2026-12-28)
