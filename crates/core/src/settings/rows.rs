@@ -207,36 +207,30 @@ pub static ROWS: &[Row] = &[
 ] ;
 pub fn row(id: usize) -> &'static Row { &ROWS[id-1] }
 
-#[cfg(test)]
-pub const QUERIES: &[(&str,usize)] = &[
-("doi ngon ngu",175),
-("tu an thanh",4),
-("kinh mo",58),
-("trong suot",3),
-("tai tho",36),
-("chu to",65),
-("tat thong bao zalo",76),
-("am lich",127),
-("chup man hinh",107),
-("dat lai tu dau",193),
-("tiếng anh",175),
-("khởi động cùng windows",176),
-("hai thanh taskbar",177),
-("màn hình phụ",181),
-("phần trăm pin",31),
-("tắt lời bài hát",45),
-("thêm gmail",134),
-("lịch google",132),
-("chặn facebook",77),
-("hạn mức cursor",157),
-("command code",158),
-("frosted glass",58),
-("stop icons growing",16),
-("alt tab preview",90),
-("disable win key in game",97),
-("print screen",108),
-("clipboard history",42),
-("sort downloads folder",151),
-("second monitor",181),
-("backup settings",190),
-];
+pub fn search(query: &str) -> Vec<&'static Row> {
+    let q = crate::search::bare(query.trim());
+    let variants=crate::search::ways(query.trim());
+    if q.is_empty() { return Vec::new(); }
+    let mut hits = Vec::new();
+    for entry in ROWS {
+        let title = (entry.title)();
+        let mut score = None;
+        for (i, term) in entry.terms.iter().copied().chain([title]).enumerate() {
+            let bare=crate::search::bare(term);
+            if bare == q {
+                score = Some(if i < 2 { f32::MAX } else { f32::MAX / 2. });
+                break;
+            }
+            for variant in &variants {
+                let v = crate::search::matches(&bare,"",variant);
+                if v <= 0. { continue; }
+                score = Some(score.map_or(v, |prev: f32| prev.max(v)));
+            }
+        }
+        if let Some(value) = score {
+            hits.push((value,entry));
+        }
+    }
+    hits.sort_by(|a,b| b.0.total_cmp(&a.0));
+    hits.into_iter().map(|(_,entry)|entry).collect()
+}

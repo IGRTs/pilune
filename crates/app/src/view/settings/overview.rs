@@ -1,65 +1,39 @@
 use super::*;
 
-fn hello_tool_name(t: Tool) -> &'static str {
-    match t {
-        Tool::Claude => "Claude Code",
-        Tool::Codex => "Codex",
-        Tool::Antigravity => "Antigravity",
-        Tool::Cursor => "Cursor",
-        Tool::CommandCode => "Command Code",
-        Tool::OpenCode => "OpenCode",
-        Tool::Other => t!("Công cụ khác", "Other tools"),
-    }
-}
-
 pub(super) fn hello(cx: &Cx, s: &Settings) -> Vec<N> {
     let app = cx.app;
     let c = &app.config;
     let shape = |name, v: BarShape, key| (name, c.pill.shape == v, choose("pill", "shape", key));
 
-    let mut tools: Vec<Tool> = vec![];
-    for q in &app.quotas {
-        if !tools.contains(&q.tool) {
-            tools.push(q.tool);
-        }
-    }
-    let ai_sub = if tools.is_empty() {
-        t!("Chưa thấy công cụ AI nào trên máy", "No AI tools found").to_string()
-    } else {
-        let names: Vec<&str> = tools.iter().map(|&t| hello_tool_name(t)).collect();
-        tf!("Đã thấy {}", "{} found", names.join(", "))
+    use pilune_core::config::{AutoHide,Language};
+    let option = |name, key, value| (name,c.appearance.language == value,choose("appearance","language",key));
+    let edge = |name, value, key| (name,c.bar.position == value,choose("bar","position",key));
+    let hide = |name, value, key| (name,c.bar.auto_hide == value,choose("bar","auto_hide",key));
+    let size = |name, value, key| (name,c.appearance.size == value,choose("appearance","size",key));
+    let tile = |id, label: &str, control: N| {
+        let r = spec(id);
+        let jump = row([ellipsis(label,13.,600).grow(),icon("f-chevron-right",13.)])
+            .size((W-GAP)*0.5-20.,28.).radius(6.).hover(HOVER)
+            .button(label,act(Do::Jump{tab:r.tab,row:(r.title)().into()})).tip(r.tab.path());
+        col([jump,control]).size((W-GAP)*0.5,78.).pad(10.,5.,10.,8.).radius(12.).bg(TILE)
     };
-    let ai_right = if tools.is_empty() {
-        button(t!("AI và GitHub", "AI and GitHub"), act(Do::Open(Tab::Ai)))
-    } else {
-        row(tools.iter().map(|&t| tool_logo(t, 18.0)).collect::<Vec<_>>()).gap(8.0)
+    let compact = |label,options: &[(&str,bool,Action)]| {
+        let n=options.len() as f32;
+        row(options.iter().map(|(name,on,action)|
+            row([text(*name,12.,500)]).size(288./n,30.).center().radius(7.)
+            .bg(WHITE.alpha(if *on {0.21} else {0.05})).hover(HOVER)
+            .button(format!("{label} {name}"),action.clone())).collect::<Vec<_>>())
     };
-
-    let mut quick = vec![
-        bar_position(cx),
-        setting(
-            t!("Dáng của pill", "Pill shape"),
-            t!("Notch dính liền mép màn hình như MacBook", "Attach the notch to the screen edge like a MacBook"),
-            segments(cx, t!("Dáng", "Shape"), &[shape(t!("Nổi", "Floating"), BarShape::Floating, "floating"), shape("Notch", BarShape::Notch, "notch")]),
-        ),
-        setting(
-            t!("Chạy cùng Windows", "Start with Windows"),
-            "",
-            onoff(cx, t!("Chạy cùng Windows", "Start with Windows"), app.autostart, Action::Autostart(!app.autostart)),
-        ),
+    let quick = vec![
+        tile(175,Tab::Language.name(),compact(Tab::Language.name(),&[option("Windows","auto",Language::Auto),option("Tiếng Việt","vi",Language::Vi),option("English","en",Language::En)])),
+        tile(1,(spec(1).title)(),segments(cx,(spec(1).title)(),&[edge(t!("Ở trên","Top"),Edge::Top,"top"),edge(t!("Ở dưới","Bottom"),Edge::Bottom,"bottom")])),
+        tile(4,(spec(4).title)(),compact((spec(4).title)(),&[hide(t!("Không","Off"),AutoHide::Never,"never"),hide(t!("Luôn","Always"),AutoHide::Always,"always"),hide(t!("Phóng to","Maximized"),AutoHide::Maximized,"maximized"),hide(t!("Chạm thanh","Overlap"),AutoHide::Touching,"touching")])),
+        tile(36,(spec(36).title)(),segments(cx,"Pill",&[shape(t!("Nổi","Floating"),BarShape::Floating,"floating"),shape("Notch",BarShape::Notch,"notch")])),
+        tile(49,t!("Chủ đề","Theme"),button(look::preset(&c.appearance.theme).map_or(Tab::Look.name(),|p|p.name),act(Do::Open(Tab::Look)))),
+        tile(65,(spec(65).title)(),compact((spec(65).title)(),&[size(t!("Nhỏ","Small"),UiSize::Small,"small"),size(t!("Vừa","Medium"),UiSize::Medium,"medium"),size(t!("Lớn","Large"),UiSize::Large,"large"),size(t!("Rất lớn","Extra large"),UiSize::ExtraLarge,"extra_large")])),
+        tile(176,(spec(176).title)(),onoff(cx,(spec(176).title)(),app.autostart,Action::Autostart(!app.autostart))),
+        tile(135,(spec(135).title)(),button(if c.weather.place.is_empty(){t!("Chọn","Choose")}else{&c.weather.place},act(Do::Open(Tab::Weather)))),
     ];
-    quick.extend(weather_rows(cx, s));
-    quick.push(setting(t!("Công cụ AI", "AI tools"), &ai_sub, ai_right));
-
-    let tips = [
-        (t!("Trỏ vào pill", "Hover over the pill"), t!("Mở bảng chính với nhạc, hẹn giờ, lịch và thông báo", "Open the panel for music, timers, calendar and alerts")),
-        (t!("Phím Win", "Win key"), t!("Mở Start để tìm app, dự án và file", "Open Start to find apps, projects and files")),
-        ("Alt+Tab", t!("Chuyển nhanh cửa sổ, có hình xem trước và gõ để lọc", "Switch windows with previews and type to filter")),
-        (t!("Bấm phải vào pill", "Right-click the pill"), t!("Chỉnh pill và notch, mở Cài đặt hoặc hiện taskbar của Windows", "Edit the pill and notch, open settings or show the Windows taskbar")),
-    ]
-    .map(|(title, sub)| line(vec![words(title, sub)]).h(Len::Px(48.0)))
-    .into();
-
     let done = row([text(t!("Xong", "Done"), 14.0, 600).color(BLACK)])
         .h(Len::Px(36.0))
         .pad(24.0, 0.0, 24.0, 0.0)
@@ -69,7 +43,7 @@ pub(super) fn hello(cx: &Cx, s: &Settings) -> Vec<N> {
         .radius(10.0)
         .button(t!("Xong", "Done"), act(Do::Close));
 
-    let mut status = vec![update_row(app)];
+    let mut status = Vec::new(); if matches!(app.update,Update::Ready(_)) {status.push(update_row(app));}
     if app.taskbar_shown {
         status.push(setting(
             t!("Taskbar Windows đang hiện", "Windows taskbar is visible"),
@@ -77,21 +51,10 @@ pub(super) fn hello(cx: &Cx, s: &Settings) -> Vec<N> {
             button(t!("Ẩn đi", "Hide it"), Action::ShowTaskbar),
         ));
     }
-    let mut out = vec![
-        screen_map(cx),
-        group("", status),
-        group(t!("Hay dùng", "Most used"), quick),
-        title(t!("Bạn muốn chỉnh gì?", "What do you want to change?")).pad(4.0, 0.0, 0.0, 8.0),
-        tiles(vec![
-            goal("k-clock-alarm", t!("Dáng pill hoặc notch", "Pill or notch shape"), t!("Nổi, dính mép, vị trí", "Floating, attached, position"), Do::Open(Tab::Pill)),
-            goal("k-puzzle-piece", t!("Thêm, bớt tiện ích", "Add or remove widgets"), t!("Kéo thả trên thanh", "Drag them on the bar"), Do::Widgets),
-            goal("k-apps-list", t!("Kích cỡ và tự ẩn thanh", "Bar size and hiding"), t!("Chiều cao, trên hoặc dưới", "Height, top or bottom"), Do::Open(Tab::Bar)),
-            goal("k-paint-brush", t!("Màu, chủ đề, cỡ chữ", "Colors, theme, text size"), t!("Cả ngôn ngữ và chuyển động", "Language and motion too"), Do::Open(Tab::Look)),
-            goal("f-alert", t!("Thông báo trên pill", "Alerts on the pill"), t!("Thời gian hiện, chặn app", "Duration, muted apps"), Do::Open(Tab::Alerts)),
-            goal("i-windows11", t!("Phím tắt", "Shortcuts"), t!("Phím Win, Alt+Tab, chụp ảnh", "Win key, Alt+Tab, screenshots"), Do::Open(Tab::Start)),
-        ]),
-        group(t!("Bốn thao tác hay dùng", "Four quick actions"), tips),
-    ];
+    let mut out = vec![screen_map(cx)];
+    if !status.is_empty() { out.push(group("",status)); }
+    out.push(title(t!("Hay chỉnh nhất","Most asked")).pad(4.,0.,0.,8.));
+    out.push(tiles(quick));
     let recent: Vec<_> = app.recent_settings.iter().filter(|change| change.recorded()).map(|change| {
         let state = Settings { tab: change.tab, advanced: true, ..Settings::default() };
         let nodes = body(cx, &state);
@@ -99,25 +62,12 @@ pub(super) fn hello(cx: &Cx, s: &Settings) -> Vec<N> {
         setting(label, &change.tab.path(), button(t!("Hoàn tác", "Undo"), act(Do::UndoChange(change.clone()))))
     }).collect();
     if !recent.is_empty() {
-        out.insert(1, group(t!("Vừa thay đổi", "Recently changed"), recent));
+        out.push(group(t!("Vừa thay đổi", "Recently changed"), recent));
     }
     if s.hello {
         out.push(row([done]).w(Len::Px(W)).justify(Align::End));
     }
     out
-}
-
-/// Một việc hay chỉnh ở trang Tổng quan, bấm là tới đúng chỗ.
-fn goal(image: &'static str, name: &str, sub: &str, to: Do) -> N {
-    row([icon(image, 22.0), words(name, sub), icon("f-chevron-right", 14.0).color(MUTED)])
-        .gap(12.0)
-        .align(Align::Center)
-        .size((W - GAP) * 0.5, 58.0)
-        .pad(14.0, 0.0, 12.0, 0.0)
-        .radius(14.0)
-        .bg(TILE)
-        .hover(HOVER)
-        .button(name, act(to))
 }
 
 /// Màn hình thu nhỏ theo đúng cấu hình đang dùng: bấm vào phần nào thì tới trang chỉnh phần đó.
@@ -191,9 +141,9 @@ pub(super) fn miniature(cx: &Cx, area: settings::nav::Area) -> N {
     let accent = cx.theme().accent;
     let part = |target, w| blank(Len::Px(w), 5.).radius(2.)
         .bg(if area == target || (area == Bar && target != Pill) { accent } else { WHITE.alpha(0.45) });
-    let ends = row([part(Start, 5.), part(Apps, 10.), space(), part(Widgets, 10.), part(Clock, 5.)])
+    let ends = row([part(Start, 5.), part(Apps, 10.), space(), part(Bar, 10.), part(Clock, 5.)])
         .gap(2.).size(66., 11.).pad(3., 0., 3., 0.).bg(BLACK.alpha(0.65));
-    let middle = blank(Len::Px(66.), 38.).bg(if matches!(area, Screen | Desktop) {
+    let middle = blank(Len::Px(66.), 38.).bg(if matches!(area, Screen | Desktop | Panel | Windows) {
         accent.alpha(0.55)
     } else { BLACK.alpha(0.25) });
     screen(cx, 66., 38., middle, ends, row([part(Pill, 17.)]).pad(0.,3.,0.,3.))

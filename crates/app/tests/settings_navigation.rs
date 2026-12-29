@@ -104,9 +104,18 @@ fn settings_navigation() {
     app.settings = None;
     for (lang, english) in [("vi", false), ("en", true)] {
         lang::set_english(english);
-        for (height, scale) in [(1080, 1.), (660, 1.5)] {
+        let dark = app.themes[0].clone();
+        for (variant, scale) in [("dark",1.0),("light",1.0),("compact",660./900.)] {
+            let height = 1080;
+            app.themes[0]=dark.clone();
+            if variant=="light" {
+                let mut cfg=app.config.clone();
+                cfg.appearance.background_top="#e0ebff".into();
+                cfg.appearance.background_bottom="#d8dfea".into();
+                app.themes[0]=dark.with(&pilune_core::look::Look::resolve(&cfg,&[]));
+            }
             app.monitors[0].rect.h = height;
-            app.monitors[0].scale = scale;
+            app.monitors[0].scale = 1.;
             let cx = Cx::new(&app, 0, &ink);
             let (w, h) = settings::window_size(&cx);
             for tab in Tab::ALL_WITH_HELLO {
@@ -117,10 +126,10 @@ fn settings_navigation() {
                 let node = settings::settings(&cx, &state);
                 let laid = layout(&ink, &node, w, h);
                 assert_eq!((laid.rect.w, laid.rect.h), (w, h));
-                if let Some(dir) = &output {
+                if let Some(dir) = &output && !english {
                     save_png(
                         &paint(&ink, &node, &laid, scale),
-                        &dir.join(format!("{lang}-{tab:?}-{height}.png")),
+                        &dir.join(format!("{lang}-{variant}-{tab:?}.png")),
                     )
                     .unwrap();
                 }

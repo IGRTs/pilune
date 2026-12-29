@@ -1320,7 +1320,7 @@ impl App {
     pub(crate) fn pill_preview_open(&self) -> bool {
         !self.away
             && self.settings.as_ref().is_some_and(|s| {
-                s.tab == crate::settings::Tab::Pill && s.arrange && s.find.trim().is_empty()
+                matches!(s.tab,crate::settings::Tab::Tiles | crate::settings::Tab::Pill) && s.arrange && s.find.trim().is_empty()
             })
     }
 

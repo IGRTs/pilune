@@ -742,6 +742,14 @@ impl App {
             }
             Do::Arrange(on) => {
                 if let Some(s) = &mut self.settings {
+                    s.tab = match (s.tab,on) {
+                        (Tab::Pill,true) => Tab::Tiles,
+                        (Tab::Tiles,false) => Tab::Pill,
+                        (Tab::Bar,true) => Tab::Widgets,
+                        (Tab::Widgets,false) => Tab::Bar,
+                        (tab,_) => tab,
+                    };
+                    s.page_undo = None;
                     s.back = !on && s.arrange;
                     s.arrange = on;
                     s.pill_reveal = None;
@@ -1005,10 +1013,10 @@ impl App {
                 }
             }
             Do::Reset(choice) => {
-                if let Some(s)=&mut self.settings && s.tab==Tab::Privacy {s.reset=choice;}
+                if let Some(s)=&mut self.settings && s.tab==Tab::Backup {s.reset=choice;}
             }
             Do::ConfirmReset => {
-                if let Some(s)=&mut self.settings && s.tab==Tab::Privacy && let Some(keys)=s.reset.take(){
+                if let Some(s)=&mut self.settings && s.tab==Tab::Backup && let Some(keys)=s.reset.take(){
                     fx.push(Effect::Settings(Ask::Reset(keys)));
                 }
             }
@@ -1773,7 +1781,7 @@ mod tests {
     #[test]
     fn reset_requires_separate_confirmation(){
         let mut a=app();
-        run(&mut a,Do::Open(Tab::Privacy));
+        run(&mut a,Do::Open(Tab::Backup));
         assert!(run(&mut a,Do::ConfirmReset).is_empty());
         for keys in [false,true]{
             run(&mut a,Do::Reset(Some(keys)));
@@ -2069,7 +2077,7 @@ mod tests {
 
         run(&mut app, Do::Widgets);
         let s = app.settings.as_ref().unwrap();
-        assert!(s.tab == Tab::Bar && s.arrange);
+        assert!(s.tab == Tab::Widgets && s.arrange);
     }
 
     #[test]
@@ -2265,7 +2273,7 @@ mod tests {
         // Do::Tiles mở "Sắp xếp ô", chọn ô và đánh dấu cuộn tới nó.
         run(&mut app, Do::Tiles(Some("todos")));
         let s = app.settings.as_ref().unwrap();
-        assert_eq!(s.tab, Tab::Pill);
+        assert_eq!(s.tab, Tab::Tiles);
         assert!(s.arrange);
         assert_eq!(s.picked, Some("todos"));
         assert_eq!(s.pill_reveal.map(|(id, _)| id), Some("todos"));

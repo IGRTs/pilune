@@ -7,24 +7,24 @@ fn common_queries_land_on_the_right_control() {
     let ink = Ink::new().unwrap();
     let app = pilune_core::sample::app(&|name| sample_pic(&ink, name));
     let cx = Cx::new(&app, 0, &ink);
-    for (query, name) in [("alt tab", "Chuyển cửa sổ"), ("xem trước", "Kiểu Alt+Tab"), ("preview", "Kiểu Alt+Tab"), ("cỡ", "Cỡ Alt+Tab"), ("size", "Cỡ Alt+Tab")] {
-        assert!(search_index_hits(&cx, query).contains(&(Tab::Start, name.to_owned())), "{query}");
+    for (query, name) in [("alt tab", "Dùng bảng chuyển cửa sổ Alt+Tab của Pilune"), ("xem trước", "Kiểu Alt+Tab"), ("preview", "Kiểu Alt+Tab"), ("cỡ", "Cỡ Alt+Tab"), ("size", "Cỡ Alt+Tab")] {
+        assert!(search_index_hits(&cx, query).contains(&(Tab::Switch, name.to_owned())), "{query}");
     }
     for (query, tab, name) in [
-        ("ngon ngu", Tab::Look, "Ngôn ngữ"),
-        ("language", Tab::Look, "Ngôn ngữ"),
+        ("ngon ngu", Tab::Language, "Ngôn ngữ"),
+        ("language", Tab::Language, "Ngôn ngữ"),
         ("hide bar", Tab::Bar, "Tự ẩn thanh"),
-        ("mute app", Tab::Alerts, "Chặn ứng dụng"),
-        ("bigger text", Tab::Look, "Cỡ giao diện"),
-        ("lich google", Tab::Clock, "Nối thêm lịch"),
-        ("chan app", Tab::Alerts, "Chặn ứng dụng"),
-        ("dat lai tu dau", Tab::Privacy, "Đặt lại từ đầu"),
-        ("to chu", Tab::Look, "Cỡ giao diện"),
+        ("mute app", Tab::Alerts, "Ứng dụng không hiện thông báo"),
+        ("bigger text", Tab::Text, "Cỡ chữ và giao diện"),
+        ("lich google", Tab::Calendar, "Nối lịch Google, Outlook hoặc iCal"),
+        ("chan app", Tab::Alerts, "Ứng dụng không hiện thông báo"),
+        ("dat lai tu dau", Tab::Backup, "Đặt lại từ đầu"),
+        ("to chu", Tab::Text, "Cỡ chữ và giao diện"),
         ("ẩn thanh", Tab::Bar, "Tự ẩn thanh"),
-        ("notch", Tab::Pill, "Dáng của pill"),
-        ("chỉnh notch", Tab::Pill, "Dáng của pill"),
-        ("tai thỏ", Tab::Pill, "Dáng của pill"),
-        ("tat nhac", Tab::Music, "Lời bài hát"),
+        ("notch", Tab::Pill, "Dáng Pill / Notch"),
+        ("chỉnh notch", Tab::Pill, "Dáng Pill / Notch"),
+        ("tai thỏ", Tab::Pill, "Dáng Pill / Notch"),
+        ("tat nhac", Tab::Music, "Hiện lời bài hát chạy theo nhạc"),
         ("thong bao", Tab::Alerts, "Chỉ hiện thông báo trên pill"),
     ] {
         assert_eq!(

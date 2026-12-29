@@ -1311,7 +1311,7 @@ impl Shell {
         }
         let msg = match msg {
             Msg::Do(m, Action::PillClick) if matches!(&self.app.pill, Pill::Said(s) if s == admin_hint() || s == admin_update()) =>
-                Msg::Do(m, Action::Settings(settings::Do::Open(settings::Tab::Start))),
+                Msg::Do(m, Action::Settings(settings::Do::Open(settings::Tab::Startup))),
             Msg::Do(m, Action::PillClick) if matches!((&self.app.pill, &self.app.update), (Pill::Said(s), Update::Ready(v)) if *s == ready_notice(v)) =>
                 Msg::Do(m, Action::Settings(settings::Do::Open(settings::Tab::About))),
             msg => msg,
@@ -2269,7 +2269,7 @@ impl Shell {
     }
 
     fn render_settings(&mut self) {
-        if self.app.settings.as_ref().is_some_and(|s| s.tab == settings::Tab::Start)
+        if self.app.settings.as_ref().is_some_and(|s| s.tab == settings::Tab::Terminal)
             && self.app.terminal_shells.is_none()
         {
             self.app.terminal_shells = Some(Vec::new());
