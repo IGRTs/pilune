@@ -277,6 +277,9 @@ mod tests {
             // SAFETY: Cửa sổ của luồng này, tự huỷ khi luồng kết thúc.
             unsafe {
                 SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+                use windows::Win32::System::StationsAndDesktops::{CreateDesktopW, SetThreadDesktop};
+                let desktop = CreateDesktopW(w!("PiluneArrangeGridOnly017"), None, None, Default::default(), 0x1ff, None).unwrap();
+                SetThreadDesktop(desktop).unwrap();
                 let make = |i: i32| {
                     let ex = WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT;
                     let at = 200 + i * 60;

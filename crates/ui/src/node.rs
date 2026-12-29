@@ -596,12 +596,12 @@ impl<A> Node<A> {
         self.scroll = true;
         self
     }
-    /// Nút bấm: nhận cú bấm trái, có tên, lún nhẹ khi nhấn.
     pub fn control(mut self, control: Control) -> Self {
         self.control = control;
         self
     }
 
+    /// Nút bấm: nhận cú bấm trái, có tên, lún nhẹ khi nhấn.
     pub fn button(mut self, label: impl Into<String>, a: A) -> Self {
         self.label = Some(label.into());
         self.press = 0.96;
