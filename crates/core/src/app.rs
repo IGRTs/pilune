@@ -2627,6 +2627,10 @@ impl App {
                     windows => fx.push(Effect::Activate(self.cycle_app_window(&entry.id, windows))),
                 }
             }
+            Action::BarAdmin(target) => {
+                let Some(entry) = self.bar_target(&target) else { return };
+                self.on_action(now, mon, Action::AppVerb(entry.id.clone(), crate::msg::Verb::Admin), fx);
+            }
             Action::BarNew(target) => {
                 let Some(entry) = self.bar_target(&target) else { return };
                 self.on_action(now, mon, Action::AppNew(entry.id.clone()), fx);
@@ -6561,6 +6565,17 @@ mod tests {
         assert_eq!(app.on(3, click(BarTarget::Window(22))), [Effect::Activate(11)]);
         assert_eq!(app.on(4, click(BarTarget::Window(44))), [Effect::Activate(44)]);
         assert_eq!(app.on(5, click(BarTarget::App("closed".into()))), [Effect::Launch("closed".into())]);
+    }
+
+    #[test]
+    fn bar_ctrl_shift_click_requests_only_admin() {
+        use crate::msg::{BarTarget, Verb};
+        let mut app = mk_app();
+        app.on(0, Msg::Event(Event::Apps(vec![mk_entry("one", vec![mk_win(11, true)])])));
+        for target in [BarTarget::App("one".into()), BarTarget::Window(11)] {
+            let fx = app.on(1, Msg::Do(0, Action::BarAdmin(target)));
+            assert_eq!(fx, [Effect::AppVerb("one".into(), Verb::Admin)]);
+        }
     }
 
     #[test]

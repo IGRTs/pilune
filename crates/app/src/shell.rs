@@ -943,21 +943,44 @@ fn hot_keys(queue: &Arc<Queue>, config: &Config, hidden: bool, health: &UiHealth
 }
 
 fn bar_input(input: Input<Action>) -> Input<Action> {
-    use pilune_core::msg::BarTarget;
     let Input::Do(action @ (Action::AppClick(_) | Action::WindowClick(_))) = input else { return input };
     // SAFETY: Read the modifiers for this click before queuing the action.
     let (ctrl, shift) = unsafe {
         (GetKeyState(i32::from(VK_CONTROL.0)) < 0, GetKeyState(i32::from(VK_SHIFT.0)) < 0)
     };
+    Input::Do(bar_click(action, ctrl, shift))
+}
+
+fn bar_click(action: Action, ctrl: bool, shift: bool) -> Action {
+    use pilune_core::msg::BarTarget;
     if !ctrl && !shift {
-        return Input::Do(action);
+        return action;
     }
     let target = match action {
         Action::AppClick(id) => BarTarget::App(id),
         Action::WindowClick(id) => BarTarget::Window(id),
-        _ => unreachable!(),
+        _ => return action,
     };
-    Input::Do(if shift { Action::BarNew(target) } else { Action::BarCycle(target) })
+    if ctrl && shift {
+        Action::BarAdmin(target)
+    } else if shift {
+        Action::BarNew(target)
+    } else {
+        Action::BarCycle(target)
+    }
+}
+
+#[test]
+fn bar_click_modifiers_only_apply_to_launchers() {
+    use pilune_core::msg::BarTarget;
+    let click = |ctrl, shift| bar_click(Action::WindowClick(7), ctrl, shift);
+    assert_eq!(click(false, false), Action::WindowClick(7));
+    assert_eq!(click(true, false), Action::BarCycle(BarTarget::Window(7)));
+    assert_eq!(click(false, true), Action::BarNew(BarTarget::Window(7)));
+    assert_eq!(click(true, true), Action::BarAdmin(BarTarget::Window(7)));
+    let app = Action::AppClick("test".into());
+    assert_eq!(bar_click(app, true, true), Action::BarAdmin(BarTarget::App("test".into())));
+    assert_eq!(bar_click(Action::StartButton, true, true), Action::StartButton);
 }
 
 fn drag_target(click: Option<&Action>) -> Action {
