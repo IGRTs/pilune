@@ -66,7 +66,7 @@ fn original_literal_config_keys_remain_in_the_settings_view() {
         news sources
         chat api enabled provider
     ";
-    let source: String = include_str!("../src/view/settings.rs")
+    let source: String = concat!(include_str!("../src/view/settings.rs"), include_str!("../src/view/settings/overview.rs"))
         .replace(".into()", "")
         .split_whitespace()
         .collect();

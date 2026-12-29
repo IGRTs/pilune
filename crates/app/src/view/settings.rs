@@ -39,6 +39,7 @@ macro_rules! t {
 }
 
 mod mail;
+mod overview;
 use pilune_core::settings::mail::Step as MailStep;
 
 /// Cỡ cửa sổ mặc định, chưa nhân tỉ lệ hiển thị.
@@ -125,7 +126,9 @@ pub fn settings(cx: &Cx, s: &Settings) -> N {
     } else if !searching && s.tab == Tab::Look && s.catalog_open {
         vec![theme_catalog_page(cx, s, win_h - HEAD_H).key(Key::at("settings-page", page), motion)]
     } else if !searching && s.tab == Tab::Sort {
-        vec![super::sort::settings_page(cx, s, win_h - HEAD_H).key(Key::at("settings-page", page), motion)]
+        let link = related(s.tab);
+        vec![super::sort::settings_page(cx, s, win_h - HEAD_H - 54.).key(Key::at("settings-page", page), motion),
+            col(link).pad(PAD, 0., PAD, 0.)]
     } else {
         // Mô hình của thanh đứng yên ở trên, nên thêm bớt gì trong kho bên dưới cũng thấy ngay.
         let (model, model_h) = match s.tab {
@@ -151,6 +154,9 @@ pub fn settings(cx: &Cx, s: &Settings) -> N {
             _ => (None, 0.0),
         };
         let mut rows = if searching { search_results(cx, &s.find) } else { body(cx, s) };
+        if !searching && s.plugin.is_none() && s.mail.step == MailStep::List && !s.tab.page().related.is_empty() {
+            rows.push(group(t!("Cài đặt liên quan", "Related settings"), related(s.tab)));
+        }
         if !changes.is_empty() {
             mark_changes(&mut rows, &changes, theme.accent);
         }
@@ -191,6 +197,15 @@ pub fn settings(cx: &Cx, s: &Settings) -> N {
         .fill(Fill::Down(vec![(0.0, theme.top), (300.0, theme.surface.window_bottom)]))
 }
 
+fn related(tab: Tab) -> Vec<N> {
+    tab.page().related.iter().map(|&to| {
+        let name = (to.page().anchor)().expect("related setting needs a row");
+        line(vec![icon(to.page().icon, 17.), words(name, &to.path()), icon("f-chevron-right", 14.)])
+            .h(Len::Px(54.)).radius(10.).hover(HOVER)
+            .button(name, act(Do::Jump { tab: to, row: name.into() }))
+    }).collect()
+}
+
 fn link(tab: Tab) -> N {
     row([icon(tab.page().icon, 18.), words(tab.name(), tab.about()), icon("f-chevron-right", 15.)])
         .gap(12.).align(Align::Center).size(W, 54.).pad(14., 0., 14., 0.).radius(12.).bg(TILE).hover(HOVER)
@@ -198,38 +213,34 @@ fn link(tab: Tab) -> N {
 }
 
 fn side(s: &Settings, win_h: f32) -> N {
-    const H: f32 = 35.0;
-    const TITLE_H: f32 = 48.0;
-    const FIND_H: f32 = 44.0;
+    use settings::nav::Category;
+    const TITLE_H: f32 = 48.;
+    const FIND_H: f32 = 44.;
     let searching = !s.find.trim().is_empty();
-    let sections = [
-        ("", &[Tab::Hello][..]),
-        (t!("Giao diện", "Appearance"), &[Tab::Bar, Tab::Pill, Tab::Look, Tab::Walls][..]),
-        (t!("Hằng ngày", "Everyday"), &[Tab::Apps, Tab::Music, Tab::Alerts, Tab::Clock, Tab::Start][..]),
-        (t!("Hệ thống", "System"), &[Tab::Memory, Tab::Privacy, Tab::About][..]),
-    ];
-    let mut tabs = Vec::new();
-    let mut need_h = 0.;
-    let mut top = 0.;
-    for (label, pages) in sections {
-        if !label.is_empty() {
-            tabs.push(row([title(label)]).pad(11., 0., 0., 0.).h(Len::Px(26.)));
-            need_h += 26.;
-        }
-        for &t in pages {
-            let active = !searching && t == s.tab.page().parent.unwrap_or(s.tab);
-            if active {
-                top = need_h;
+    let current = s.tab.page().category;
+    let count = Category::ALL.len() + if current == Category::Overview { 0 } else { current.pages().count() };
+    let h = ((win_h - TITLE_H - FIND_H - 6.) / count as f32).min(39.);
+    let mut tabs = Vec::with_capacity(count);
+    let mut add = |label: &str, image, tab, nested: bool, active: bool| {
+        let weight = if nested && !active { 500 } else { 600 };
+        let item = row([icon(image, if nested { 16. } else { 18. }), ellipsis(label, 13.5, weight).grow()])
+            .gap(8.).pad(if nested { 25. } else { 10. }, 0., 4., 0.)
+            .size(SIDE_W - 24., h).radius(9.).hover(HOVER)
+            .button(label, act(Do::Open(tab)));
+        tabs.push(if active && !searching { item.bg(WHITE.alpha(0.13)) } else { item });
+    };
+    for category in Category::ALL {
+        let first = category.first();
+        let expanded = category == current && category != Category::Overview;
+        let image = if category == Category::Overview { first.page().icon }
+            else if expanded { "f-chevron-down" } else { "f-chevron-right" };
+        add(category.name(), image, first, false, category == Category::Overview && category == current);
+        if expanded {
+            for tab in category.pages() {
+                add(tab.name(), tab.page().icon, tab, true, tab == s.tab);
             }
-            tabs.push(row([icon(t.page().icon, 19.), text(t.name(), 14., if active { 600 } else { 500 })])
-                .gap(10.).pad(11., 0., 8., 0.).size(SIDE_W - 24., H)
-                .radius(10.).hover(HOVER).button(t.name(), act(Do::Open(t))));
-            need_h += H;
         }
     }
-    let mark = blank(Len::Px(SIDE_W - 24.), H)
-        .bg(WHITE.alpha(if searching { 0. } else { 0.13 }))
-        .radius(10.).key(Key::of("settings-tab"), Motion::Stretch);
     let find_input = Node::new(Kind::Input {
         hint: t!("Tìm cài đặt", "Find settings").into(),
         style: TextStyle::new(13.5, 500),
@@ -249,14 +260,7 @@ fn side(s: &Settings, win_h: f32) -> N {
         .pad(10.0, 0.0, 10.0, 0.0)
         .bg(BLACK.alpha(0.35))
         .radius(10.0);
-    let tabs_h = (win_h - TITLE_H - FIND_H - 6.).max(H);
-    let nav = stack([row([mark]).pad(0.0, top, 0.0, 0.0), col(tabs)]);
-    let nav = if need_h > tabs_h {
-        col([nav]).w(Len::Px(SIDE_W - 24.0)).h(Len::Px(tabs_h)).scroll().key(Key::of("settings-side"), Motion::Slide)
-            .reveal(Key::of("settings-tab"), s.turn, false)
-    } else {
-        col([nav, blank(Len::Px(1.0), (tabs_h - need_h).max(4.0))])
-    };
+    let nav = col(tabs);
     col([
         row([text(t!("Cài đặt", "Settings"), 16.0, 600)]).h(Len::Px(TITLE_H)).pad(11.0, 0.0, 0.0, 0.0),
         row([find_box]).h(Len::Px(FIND_H)).align(Align::Start),
@@ -292,11 +296,21 @@ fn head(cx: &Cx, s: &Settings, changed: bool) -> N {
             }
         }
     };
-    let mut title = vec![ellipsis(name, 20.0, 600)];
-    if s.find.trim().is_empty() && !s.catalog_open && s.plugin.is_none() {
-        title.push(ellipsis(s.tab.about(), 13.0, 500).color(MUTED));
+    if s.find.trim().is_empty() && !s.catalog_open && s.plugin.is_none() && s.tab != Tab::Hello {
+        let category = s.tab.page().category;
+        let crumb = |label: &str, tab, size| row([text(label, size, 600)])
+            .h(Len::Px(28.)).radius(6.).hover(HOVER).button(label, act(Do::Open(tab)));
+        let path = row([crumb(category.name(), category.first(), 14.), icon("f-chevron-right", 12.).color(MUTED),
+            crumb(&name, s.tab, 16.)]).gap(5.);
+        kids.push(overview::miniature(cx, s.tab.page().area));
+        kids.push(col([path, ellipsis(s.tab.about(), 12., 500).color(MUTED).tip(s.tab.about())]).grow());
+    } else {
+        let mut title = vec![ellipsis(name, 20., 600)];
+        if s.find.trim().is_empty() && s.tab == Tab::Hello {
+            title.push(ellipsis(s.tab.about(), 13., 500).color(MUTED));
+        }
+        kids.push(col(title).grow());
     }
-    kids.push(col(title).grow());
     if s.find.trim().is_empty() && matches!(s.tab, Tab::Bar | Tab::Pill) {
         let arrange = if s.tab == Tab::Bar { t!("Tiện ích", "Widgets") } else { t!("Sắp xếp ô", "Arrange tiles") };
         kids.push(segments(
@@ -312,7 +326,7 @@ fn head(cx: &Cx, s: &Settings, changed: bool) -> N {
         if s.page_undo.is_some() {
             kids.push(button(t!("Hoàn tác", "Undo reset"), act(Do::UndoPage)));
         } else if changed {
-            kids.push(button(t!("Đặt lại mục này", "Reset this page"), act(Do::ResetPage))
+            kids.push(button(if matches!(s.tab, Tab::Bar | Tab::Pill) { t!("Đặt lại", "Reset") } else { t!("Đặt lại mục này", "Reset this page") }, act(Do::ResetPage))
                 .tip(t!("Chỉ đặt lại tuỳ chọn trên trang này. Có thể hoàn tác trước khi rời trang.", "Reset this page’s preferences. Undo before leaving this page.")));
         }
     }
@@ -369,7 +383,7 @@ fn collect_rows(tab: Tab, nodes: &[N], group_name: &str, out: &mut Vec<SettingHi
     for n in nodes {
         if let Some((name, sub)) = row_title(n) {
             // Rows of extra languages have no title of their own.
-            if !name.is_empty() && !out.iter().any(|h| h.tab == tab && h.name == name) {
+            if !name.trim().is_empty() && !out.iter().any(|h| h.tab == tab && h.name == name) {
                 // Dòng phím tắt thì tìm được cả theo tổ hợp phím.
                 let keys = match &n.kind {
                     Kind::Row(kids) => kids.iter().find(|k| k.on.is_empty() && k.label.is_some()).and_then(|k| k.label.clone()),
@@ -475,14 +489,14 @@ fn search_results(cx: &Cx, query: &str) -> Vec<N> {
     let rows: Vec<N> = hits
         .into_iter()
         .map(|h| {
-            let page_tag = row([text(h.tab.name(), 12.0, 600).color(MUTED)])
+            let page_tag = row([text(h.tab.path(), 12.0, 600).color(MUTED)])
                 .h(Len::Px(26.0))
                 .pad(10.0, 0.0, 10.0, 0.0)
                 .center()
                 .radius(8.0)
                 .bg(WHITE.alpha(0.08));
             let height = if h.sub.is_empty() { 44.0 } else { 54.0 };
-            let label = format!("{} ({})", h.name, h.tab.name());
+            let label = format!("{} ({})", h.name, h.tab.path());
             line(vec![words(&h.name, &h.sub), page_tag])
                 .h(Len::Px(height))
                 .radius(11.0)
@@ -563,7 +577,7 @@ fn advanced(s: &Settings, rows: &mut Vec<N>, extra: impl FnOnce() -> Vec<N>) {
 
 fn body(cx: &Cx, s: &Settings) -> Vec<N> {
     match s.tab {
-        Tab::Hello => hello(cx, s),
+        Tab::Hello => overview::hello(cx, s),
         Tab::Bar if s.arrange => bar(cx, s),
         Tab::Bar => bar_style(cx, s),
         Tab::Look => look(cx, s),
@@ -852,21 +866,8 @@ fn cluster_icon(cx: &Cx, id: &str, size: f32) -> N {
     super::widget::badge(cx, id, size)
 }
 
-// ---- Bắt đầu ----
+/// Ô nơi xem thời tiết, dùng chung cho trang Tổng quan và trang Lịch và thời tiết.
 
-fn hello_tool_name(t: Tool) -> &'static str {
-    match t {
-        Tool::Claude => "Claude Code",
-        Tool::Codex => "Codex",
-        Tool::Antigravity => "Antigravity",
-        Tool::Cursor => "Cursor",
-        Tool::CommandCode => "Command Code",
-        Tool::OpenCode => "OpenCode",
-        Tool::Other => t!("Công cụ khác", "Other tools"),
-    }
-}
-
-/// Ô nơi xem thời tiết, dùng chung cho trang Bắt đầu và trang Lịch và thời tiết.
 fn weather_rows(cx: &Cx, s: &Settings) -> Vec<N> {
     let c = &cx.app.config;
     let st = &cx.app.widgets.online;
@@ -917,168 +918,6 @@ fn weather_rows(cx: &Cx, s: &Settings) -> Vec<N> {
         rows.push(line(vec![text(t!("Không tìm thấy nơi nào khớp.", "No places found."), 13.0, 500).color(MUTED)]).h(Len::Px(36.0)));
     }
     rows
-}
-
-fn hello(cx: &Cx, s: &Settings) -> Vec<N> {
-    let app = cx.app;
-    let c = &app.config;
-    let edge = |name, e: Edge, key| (name, c.bar.position == e, choose("bar", "position", key));
-    let shape = |name, v: BarShape, key| (name, c.pill.shape == v, choose("pill", "shape", key));
-
-    let mut tools: Vec<Tool> = vec![];
-    for q in &app.quotas {
-        if !tools.contains(&q.tool) {
-            tools.push(q.tool);
-        }
-    }
-    let ai_sub = if tools.is_empty() {
-        t!("Chưa thấy công cụ AI nào trên máy", "No AI tools found").to_string()
-    } else {
-        let names: Vec<&str> = tools.iter().map(|&t| hello_tool_name(t)).collect();
-        tf!("Đã thấy {}", "{} found", names.join(", "))
-    };
-    let ai_right = if tools.is_empty() {
-        button(t!("AI và GitHub", "AI and GitHub"), act(Do::Open(Tab::Ai)))
-    } else {
-        row(tools.iter().map(|&t| tool_logo(t, 18.0)).collect::<Vec<_>>()).gap(8.0)
-    };
-
-    let mut quick = vec![
-        setting(
-            t!("Vị trí thanh", "Bar position"),
-            "",
-            segments(cx, t!("Vị trí", "Position"), &[edge(t!("Trên", "Top"), Edge::Top, "top"), edge(t!("Dưới", "Bottom"), Edge::Bottom, "bottom")]),
-        ),
-        setting(
-            t!("Dáng của pill", "Pill shape"),
-            t!("Notch dính liền mép màn hình như MacBook", "Attach the notch to the screen edge like a MacBook"),
-            segments(cx, t!("Dáng", "Shape"), &[shape(t!("Nổi", "Floating"), BarShape::Floating, "floating"), shape("Notch", BarShape::Notch, "notch")]),
-        ),
-        setting(
-            t!("Chạy cùng Windows", "Start with Windows"),
-            "",
-            onoff(cx, t!("Chạy cùng Windows", "Start with Windows"), app.autostart, Action::Autostart(!app.autostart)),
-        ),
-    ];
-    quick.extend(weather_rows(cx, s));
-    quick.push(setting(t!("Công cụ AI", "AI tools"), &ai_sub, ai_right));
-
-    let tips = [
-        (t!("Trỏ vào pill", "Hover over the pill"), t!("Mở bảng chính với nhạc, hẹn giờ, lịch và thông báo", "Open the panel for music, timers, calendar and alerts")),
-        (t!("Phím Win", "Win key"), t!("Mở Start để tìm app, dự án và file", "Open Start to find apps, projects and files")),
-        ("Alt+Tab", t!("Chuyển nhanh cửa sổ, có hình xem trước và gõ để lọc", "Switch windows with previews and type to filter")),
-        (t!("Bấm phải vào pill", "Right-click the pill"), t!("Chỉnh pill và notch, mở Cài đặt hoặc hiện taskbar của Windows", "Edit the pill and notch, open settings or show the Windows taskbar")),
-    ]
-    .map(|(title, sub)| line(vec![words(title, sub)]).h(Len::Px(48.0)))
-    .into();
-
-    let done = row([text(t!("Xong", "Done"), 14.0, 600).color(BLACK)])
-        .h(Len::Px(36.0))
-        .pad(24.0, 0.0, 24.0, 0.0)
-        .center()
-        .bg(cx.theme().accent)
-        .hover(WHITE.alpha(0.15))
-        .radius(10.0)
-        .button(t!("Xong", "Done"), act(Do::Close));
-
-    let mut status = vec![update_row(app)];
-    if app.taskbar_shown {
-        status.push(setting(
-            t!("Taskbar Windows đang hiện", "Windows taskbar is visible"),
-            t!("Khi thoát Pilune, taskbar sẽ hiện lại", "It will return when you exit Pilune"),
-            button(t!("Ẩn đi", "Hide it"), Action::ShowTaskbar),
-        ));
-    }
-    let mut out = vec![
-        screen_map(cx),
-        group("", status),
-        title(t!("Bạn muốn chỉnh gì?", "What do you want to change?")).pad(4.0, 0.0, 0.0, 8.0),
-        tiles(vec![
-            goal("k-clock-alarm", t!("Dáng pill hoặc notch", "Pill or notch shape"), t!("Nổi, dính mép, vị trí", "Floating, attached, position"), Do::Open(Tab::Pill)),
-            goal("k-puzzle-piece", t!("Thêm, bớt tiện ích", "Add or remove widgets"), t!("Kéo thả trên thanh", "Drag them on the bar"), Do::Widgets),
-            goal("k-apps-list", t!("Kích cỡ và tự ẩn thanh", "Bar size and hiding"), t!("Chiều cao, trên hoặc dưới", "Height, top or bottom"), Do::Open(Tab::Bar)),
-            goal("k-paint-brush", t!("Màu, chủ đề, cỡ chữ", "Colors, theme, text size"), t!("Cả ngôn ngữ và chuyển động", "Language and motion too"), Do::Open(Tab::Look)),
-            goal("f-alert", t!("Thông báo trên pill", "Alerts on the pill"), t!("Thời gian hiện, chặn app", "Duration, muted apps"), Do::Open(Tab::Alerts)),
-            goal("i-windows11", t!("Phím tắt", "Shortcuts"), t!("Phím Win, Alt+Tab, chụp ảnh", "Win key, Alt+Tab, screenshots"), Do::Open(Tab::Start)),
-        ]),
-        group(t!("Chỉnh nhanh", "Quick settings"), quick),
-        group(t!("Bốn thao tác hay dùng", "Four quick actions"), tips),
-    ];
-    if s.hello {
-        out.push(row([done]).w(Len::Px(W)).justify(Align::End));
-    }
-    out
-}
-
-/// Một việc hay chỉnh ở trang Tổng quan, bấm là tới đúng chỗ.
-fn goal(image: &'static str, name: &str, sub: &str, to: Do) -> N {
-    row([icon(image, 22.0), words(name, sub), icon("f-chevron-right", 14.0).color(MUTED)])
-        .gap(12.0)
-        .align(Align::Center)
-        .size((W - GAP) * 0.5, 58.0)
-        .pad(14.0, 0.0, 12.0, 0.0)
-        .radius(14.0)
-        .bg(TILE)
-        .hover(HOVER)
-        .button(name, act(to))
-}
-
-/// Màn hình thu nhỏ theo đúng cấu hình đang dùng: bấm vào phần nào thì tới trang chỉnh phần đó.
-fn screen_map(cx: &Cx) -> N {
-    const H: f32 = 172.0;
-    const BAR: f32 = 36.0;
-    let theme = cx.theme();
-    let pill_cx = cx.for_pill();
-    let floating = cx.app.config.pill.shape == BarShape::Floating;
-    let at = |n: N, below: bool| row([n]).size(W, H).justify(Align::Center).align(if below { Align::End } else { Align::Start });
-    let part = |image: &'static str, label: &str, tip: &str, to: Do| {
-        row([icon(image, 16.0), text(label, 13.0, 600)])
-            .gap(7.0)
-            .center()
-            .h(Len::Px(BAR))
-            .pad(12.0, 0.0, 12.0, 0.0)
-            .radius(BAR * 0.5)
-            .hover(CHIP_HOVER)
-            .button(tip, act(to))
-    };
-    let island = |kids: Vec<N>| {
-        let n = row(kids).h(Len::Px(BAR)).radius(BAR * 0.5);
-        if floating { n.fill(Fill::Fade(vec![(0.0, theme.top), (1.0, theme.deep)])) } else { n }
-    };
-    let wall = match &theme.backdrop {
-        Some(p) => Fill::Pic(p.clone()),
-        None => Fill::Down(vec![(0.0, theme.top), (H, theme.deep)]),
-    };
-    let left = island(vec![
-        part("i-windows11", "Start", t!("Chỉnh Start và phím tắt", "Edit Start and shortcuts"), Do::Open(Tab::Start)),
-        part("k-apps", t!("Ứng dụng", "Apps"), t!("Chỉnh ứng dụng trên thanh", "Edit apps on the bar"), Do::Open(Tab::Apps)),
-    ]);
-    let right = island(vec![
-        part("k-puzzle-piece", t!("Tiện ích", "Widgets"), t!("Chỉnh tiện ích trên thanh", "Edit widgets on the bar"), Do::Widgets),
-        part("k-calendar", t!("Giờ", "Clock"), t!("Chỉnh đồng hồ và lịch", "Edit the clock and calendar"), Do::Open(Tab::Clock)),
-    ]);
-    let edge = if floating { 10.0 } else { 0.0 };
-    let ends = row([left, space(), right]).align(Align::Center).size(W, BAR + edge * 2.0).pad(edge, 0.0, edge, 0.0);
-    let ends = if floating {
-        ends
-    } else {
-        ends.fill(match &theme.strip {
-            Some(p) => Fill::Pic(p[usize::from(cx.below())].clone()),
-            None => Fill::Color(BLACK.alpha(0.55)),
-        })
-    };
-    let name = if floating { "Pill" } else { "Notch" };
-    let pill = part("k-clock-alarm", name, t!("Chỉnh pill và notch", "Edit the pill and notch"), Do::Open(Tab::Pill)).w(Len::Px(116.0));
-    let pill = if floating {
-        row([pill.bg(theme.deep)]).pad(0.0, edge, 0.0, edge)
-    } else {
-        let square = if pill_cx.below() { Align::End } else { Align::Start };
-        let cap = row([blank(Len::Px(116.0), 14.0).bg(BLACK)]).size(116.0, BAR).align(square);
-        stack([cap, pill.bg(BLACK).radius(13.0)])
-    };
-    let middle = row([part("k-image", t!("Hình nền", "Wallpaper"), t!("Đổi hình nền", "Change the wallpaper"), Do::Open(Tab::Walls)).bg(BLACK.alpha(0.45))]).size(W, H).center();
-    let map = stack([blank(Len::Px(W), H).fill(wall), middle, at(ends, cx.below()), at(pill, pill_cx.below())]);
-    col([map.size(W, H).radius(16.0)]).pad(0.0, 0.0, 0.0, 18.0)
 }
 
 // ---- Thanh ----
@@ -2302,7 +2141,6 @@ fn bar_style(cx: &Cx, s: &Settings) -> Vec<N> {
                 ),
             ],
         ),
-        group(t!("Chỉnh thêm", "More options"), [Tab::Apps, Tab::Clock, Tab::Look].map(|tab| link(tab).bg(WHITE.alpha(0.))).into()),
     ]
 }
 
@@ -2962,7 +2800,6 @@ fn pill(cx: &Cx) -> Vec<N> {
                 ),
             ],
         ),
-        group(t!("Chỉnh thêm", "More options"), [Tab::Look, Tab::Music, Tab::Alerts].map(|tab| link(tab).bg(WHITE.alpha(0.))).into()),
     ]
 }
 
@@ -4502,5 +4339,30 @@ fn taskbar_overview() {
             save_png(&paint(&ink, &page, &layout(&ink, &page, w, h), 1.), &path).unwrap();
         }
         assert_eq!(offers_hide(&page), shown);
+    }
+}
+
+#[test]
+fn navigation_and_search_targets_exist() {
+    let ink = pilune_ui::Ink::new().unwrap();
+    let app = pilune_core::sample::app(&|s| pilune_ui::sample_pic(&ink, s));
+    let cx = Cx::new(&app, 0, &ink);
+    let index = build_index(&cx);
+    let pages: Vec<_> = settings::nav::Category::ALL.into_iter().flat_map(|c| c.pages()).collect();
+    assert_eq!(pages.len(), Tab::ALL_WITH_HELLO.len());
+    for tab in Tab::ALL_WITH_HELLO {
+        assert_eq!(pages.iter().filter(|&&t| t == tab).count(), 1);
+        let state = Settings { tab, advanced: true, ..Default::default() };
+        let mut rows = body(&cx, &state);
+        assert!(tab == Tab::Sort || !rows.is_empty());
+        for hit in index.iter().filter(|h| h.tab == tab) {
+            assert!(!hit.name.trim().is_empty());
+            assert!(hit.name == tab.name() || apply_highlight(&mut rows, &hit.name, WHITE), "{tab:?} {}", hit.name);
+        }
+        for &to in tab.page().related {
+            assert_ne!(tab, to);
+            let title = (to.page().anchor)().unwrap();
+            assert!(index.iter().any(|h| h.tab == to && h.name == title), "{tab:?} -> {to:?} {title}");
+        }
     }
 }
