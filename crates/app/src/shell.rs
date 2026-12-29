@@ -1901,6 +1901,7 @@ impl Shell {
         }
         // Giữ bộ phát cũ tới sau `render_pill` để mọi lớp Composition tách khỏi brush trước khi đóng.
         let _retired_art = self.sync_art_player();
+        if self.app.shelf_ui.preview.is_none() { self.src.shelf.cancel_preview(); }
         self.video.sync(&self.app.shelf_ui, &self.worker, &self.queue);
         for i in 0..self.monitors.len() {
             let on = self.bar_visible(i);
@@ -3337,7 +3338,10 @@ impl Shell {
             Effect::ShelfClear => self.src.shelf.clear(),
             Effect::ShelfRefresh => self.src.shelf.show(),
             Effect::ShelfHidden => self.src.shelf.hide(),
-            Effect::PreviewFile(id, path) => self.src.shelf.preview(id, path),
+            Effect::PreviewFile(id, path) => {
+                let ui = &self.app.shelf_ui;
+                if ui.turn == id && ui.preview.is_some() { self.src.shelf.preview(id, path); }
+            }
             Effect::Layout(what) => {
                 let (arrange, emit) = (self.arrange.clone(), self.emit.clone());
                 let screens = self.app.monitors.iter().map(|m| (m.rect, m.scale)).collect();

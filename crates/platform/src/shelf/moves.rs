@@ -233,7 +233,7 @@ impl Shelf {
                 worker.run(move || {
                     let Some(inner) = weak.upgrade() else { return };
                     inner.lock().unwrap().move_pending = false;
-                    sync_items(&inner, &emit, false);
+                    sync_items(&inner, &emit);
                     if inner.lock().unwrap().dirty {
                         flush_save(&inner, &cv, &store, &emit, false);
                     }

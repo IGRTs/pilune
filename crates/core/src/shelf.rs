@@ -93,6 +93,23 @@ pub struct ShelfUi {
     pub preview: Option<(String, Preview)>,
 }
 
+/// Each row shares the selection. Build the ordered Windows payload only when dragging.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DragFiles {
+    pub path: String,
+    pub group: Option<std::sync::Arc<[String]>>,
+}
+
+impl DragFiles {
+    pub fn paths(&self) -> Vec<String> {
+        let mut paths = vec![self.path.clone()];
+        if let Some(group) = &self.group {
+            paths.extend(group.iter().filter(|p| *p != &self.path).cloned());
+        }
+        paths
+    }
+}
+
 impl ShelfUi {
     fn load(&mut self, path: String, fx: &mut Vec<Effect>) {
         self.turn = self.turn.wrapping_add(1);
@@ -141,14 +158,10 @@ impl App {
         }
     }
 
-    pub fn shelf_drag_paths(&self, path: &str) -> Vec<String> {
-        let mut paths = vec![path.to_owned()];
-        if self.shelf_ui.selected.contains(path) {
-            paths.extend(self.shelf.iter()
-                .filter(|f| f.exists && f.path != path && self.shelf_ui.selected.contains(&f.path))
-                .map(|f| f.path.clone()));
-        }
-        paths
+    pub fn shelf_drag_group(&self) -> std::sync::Arc<[String]> {
+        self.shelf.iter()
+            .filter(|f| f.exists && self.shelf_ui.selected.contains(&f.path))
+            .map(|f| f.path.clone()).collect()
     }
 
     pub(crate) fn shelf_action(&mut self, now: u64, action: Action, fx: &mut Vec<Effect>) {
@@ -276,16 +289,19 @@ mod tests {
             path: s.into(), name: s.into(), folder: String::new(), exists: s != "b", size: None, icon: None,
         }).collect();
         let select = |path: &str, ctrl, shift| Msg::Do(0, Action::ShelfSelect { path: path.into(), ctrl, shift });
+        let drag = |app: &App, path: &str| DragFiles {
+            path: path.into(), group: app.shelf_ui.selected.contains(path).then(|| app.shelf_drag_group()),
+        }.paths();
         app.on(1, select("d", true, false));
         app.on(2, select("a", false, true));
-        assert_eq!(app.shelf_drag_paths("c"), ["c", "a", "d"]);
-        assert_eq!(app.shelf_drag_paths("e"), ["e"]);
+        assert_eq!(drag(&app, "c"), ["c", "a", "d"]);
+        assert_eq!(drag(&app, "e"), ["e"]);
         app.on(3, select("a", true, false));
-        assert_eq!(app.shelf_drag_paths("d"), ["d", "c"]);
+        assert_eq!(drag(&app, "d"), ["d", "c"]);
         app.on(4, Msg::Do(0, Action::ShelfRemove("c".into())));
-        assert_eq!(app.shelf_drag_paths("d"), ["d"]);
+        assert_eq!(drag(&app, "d"), ["d"]);
         app.on(5, Msg::Do(0, Action::ShelfSelectAll));
-        assert_eq!(app.shelf_drag_paths("d"), ["d", "a", "e"]);
+        assert_eq!(drag(&app, "d"), ["d", "a", "e"]);
         app.on(6, Msg::Do(0, Action::Back));
         assert!(app.shelf_ui.selected.is_empty());
         app.on(7, select("a", true, false));

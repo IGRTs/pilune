@@ -178,11 +178,16 @@ fn shelf_group_and_preview_layout() {
     app.shelf_ui.selected.extend(app.shelf.iter().take(2).map(|f| f.path.clone()));
     let node = view::panel(&Cx::new(&app, 0, &ink), Page::Shelf);
     let laid = look("shelf-group", &ink, &node, 500., 900.);
-    let mut groups = 0;
+    let mut groups = Vec::new();
     walk(&node, &laid, &mut |n, _| {
-        if n.drag_file.as_ref().is_some_and(|paths| paths.len() == 2) { groups += 1; }
+        if let Some(drag) = &n.drag_file && let Some(group) = &drag.group {
+            assert_eq!(drag.paths()[0], drag.path);
+            groups.push(group.clone());
+        }
     });
-    assert_eq!(groups, 2);
+    assert_eq!(groups.len(), 2);
+    assert_eq!(groups[0].len(), 2);
+    assert!(std::sync::Arc::ptr_eq(&groups[0], &groups[1]));
     app.shelf.truncate(1);
     app.shelf_ui.selected.clear();
     app.shelf_menu = Some(app.shelf[0].path.clone());
@@ -521,4 +526,83 @@ fn shelf_shell_move_across_drives() {
     fs::remove_dir_all(&to).unwrap();
     assert!(found);
     assert_eq!(saved, [dest.to_str().unwrap()]);
+}
+
+#[test]
+#[ignore = "local Windows timing; run with --ignored --nocapture"]
+fn shelf_full_capacity_timing() {
+    use pilune_platform::{shelf::Shelf, worker::Worker};
+    use std::{fs, sync::{Arc, mpsc}, time::{Duration, Instant}};
+    let dir = std::env::temp_dir().join(format!("pilune-timing-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let paths = (0..pilune_core::shelf::MAX_ITEMS).map(|i| {
+        let p = dir.join(format!("báo cáo-{i}.txt"));
+        fs::write(&p, [42u8; 4096]).unwrap();
+        p.to_str().unwrap().to_owned()
+    }).collect();
+    let worker = Worker::start();
+    let (send, recv) = mpsc::channel();
+    let shelf = Shelf::start(&worker, dir.join("shelf.json"), Arc::new(move |e| { let _ = send.send(e); }));
+    let next = || match recv.recv_timeout(Duration::from_secs(10)).unwrap() {
+        Event::Shelf(items, _) => items,
+        _ => panic!("unexpected event"),
+    };
+    assert!(next().is_empty());
+    shelf.add(paths);
+    let ink = Ink::new().unwrap();
+    let mut app = base_app(&ink);
+    app.shelf = next();
+    assert_eq!(app.shelf.len(), 50);
+    app.on(1, Msg::Do(0, Action::ShelfSelectAll));
+    assert_eq!(app.shelf_ui.selected.len(), 50);
+    let mut refresh = Vec::new();
+    let mut build = Vec::new();
+    for _ in 0..21 {
+        let begin = Instant::now();
+        shelf.refresh();
+        app.shelf = next();
+        refresh.push(begin.elapsed());
+        let cx = Cx::new(&app, 0, &ink);
+        let begin = Instant::now();
+        for _ in 0..10 { std::hint::black_box(view::panel(&cx, Page::Shelf)); }
+        build.push(begin.elapsed() / 10);
+    }
+    refresh.sort();
+    build.sort();
+    println!("50 files, median refresh {:?}, build selected panel {:?}", refresh[10], build[10]);
+    drop(shelf);
+    drop(worker);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn shelf_detects_replacement_with_identical_size_and_timestamp() {
+    use pilune_platform::{shelf::Shelf, worker::Worker};
+    use std::{fs, sync::{Arc, mpsc}, time::Duration};
+    let dir = std::env::temp_dir().join(format!("pilune-replace-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join("test.txt");
+    let other = dir.join("new.txt");
+    fs::write(&path, "old").unwrap();
+    fs::write(&other, "new").unwrap();
+    fs::File::options().write(true).open(&other).unwrap()
+        .set_modified(fs::metadata(&path).unwrap().modified().unwrap()).unwrap();
+    let worker = Worker::start();
+    let (send, recv) = mpsc::channel();
+    let mut shelf = Shelf::start(&worker, dir.join("shelf.json"), Arc::new(move |e| { let _ = send.send(e); }));
+    let next = || recv.recv_timeout(Duration::from_secs(5)).unwrap();
+    let _ = next();
+    let name = path.to_str().unwrap().to_owned();
+    shelf.add(vec![name.clone()]);
+    let _ = next();
+    shelf.show();
+    let _ = next();
+    fs::rename(&other, &path).unwrap();
+    let Event::Shelf(items, changes) = next() else { panic!() };
+    shelf.hide();
+    drop(shelf);
+    drop(worker);
+    fs::remove_dir_all(dir).unwrap();
+    assert!(items[0].exists);
+    assert_eq!(changes, [(name.clone(), name)]);
 }

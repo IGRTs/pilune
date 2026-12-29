@@ -2123,7 +2123,8 @@ fn page_shelf(cx: &Cx, max_h: f32) -> Node<Action> {
         );
     }
 
-    let mut items: Vec<Node<Action>> = list.iter().map(|item| shelf_row(cx, item)).collect();
+    let group = cx.app.shelf_drag_group();
+    let mut items: Vec<Node<Action>> = list.iter().map(|item| shelf_row(cx, item, &group)).collect();
     items.push(Node::new(Kind::Space).size(1.0, 12.0));
     let foot_style = TextStyle {
         font: Default::default(),
@@ -2167,7 +2168,7 @@ fn page_shelf(cx: &Cx, max_h: f32) -> Node<Action> {
     stack([page, close.over(), row([menu]).pad(122., 16., 0., 16.)]).w(Len::Px(PANEL_W))
 }
 
-fn shelf_row(cx: &Cx, item: &ShelfItem) -> Node<Action> {
+fn shelf_row(cx: &Cx, item: &ShelfItem, group: &std::sync::Arc<[String]>) -> Node<Action> {
     let selected = cx.app.shelf_ui.selected.contains(&item.path);
     let inner = match &item.icon {
         Some(p) => pic(p, 26.0, 26.0),
@@ -2215,7 +2216,10 @@ fn shelf_row(cx: &Cx, item: &ShelfItem) -> Node<Action> {
             .on(Gesture::Right, Action::ShelfMenu(Some(item.path.clone())))
             .on(Gesture::Preview, Action::PreviewFile(item.path.clone()))
             .on(Gesture::SelectAll, Action::ShelfSelectAll)
-            .drag_files(cx.app.shelf_drag_paths(&item.path));
+            .drag_files(pilune_core::shelf::DragFiles {
+                path: item.path.clone(),
+                group: selected.then(|| group.clone()),
+            });
     } else {
         main = main.opacity(0.45);
     }

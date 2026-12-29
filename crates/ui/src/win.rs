@@ -4853,7 +4853,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                     unsafe {
                         let _ = ReleaseCapture();
                     }
-                    self.drag_file_out(&paths);
+                    self.drag_file_out(&paths.paths());
                     return out;
                 }
                 // Bắt đầu kéo thả thật sự: tạo bóng đi theo chuột.

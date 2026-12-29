@@ -370,7 +370,7 @@ pub struct Node<A> {
     /// Lớp phủ như menu: mọi thứ bên trong nhận chuột trước phần nằm dưới, dù phần đó sâu hơn trong cây.
     pub over: bool,
     /// Kéo nút này ra ngoài để thả file vào ứng dụng khác (`DoDragDrop`, `CF_HDROP`).
-    pub drag_file: Option<Vec<String>>,
+    pub drag_file: Option<pilune_core::shelf::DragFiles>,
     /// Phóng to cả lớp của nút này, như icon trên Dock. Cần có khoá.
     pub zoom: Option<Zoom>,
     pub sweep: Option<Box<Sweep>>,
@@ -674,10 +674,10 @@ impl<A> Node<A> {
     }
     /// Kéo nút này ra ngoài cửa sổ để thả file vào ứng dụng khác (`DoDragDrop`, `CF_HDROP`).
     pub fn drag_file(self, path: impl Into<String>) -> Self {
-        self.drag_files(vec![path.into()])
+        self.drag_files(pilune_core::shelf::DragFiles { path: path.into(), group: None })
     }
 
-    pub fn drag_files(mut self, paths: Vec<String>) -> Self {
+    pub fn drag_files(mut self, paths: pilune_core::shelf::DragFiles) -> Self {
         self.drag_file = Some(paths);
         if self.carry.is_none() {
             self.carry = Some(u64::MAX);

@@ -35,7 +35,7 @@ impl Drop for Video {
 
 #[derive(Default)]
 pub(super) struct PreviewPlayer {
-    id: Option<u64>,
+    id: Option<Arc<u64>>,
     video: Option<Video>,
 }
 
@@ -46,13 +46,19 @@ impl PreviewPlayer {
             return;
         };
         let id = ui.turn;
-        if self.id != Some(id) {
+        if self.id.as_deref() != Some(&id) {
             self.video = None;
-            self.id = Some(id);
+            let request = Arc::downgrade(self.id.insert(Arc::new(id)));
             let q = Arc::downgrade(queue);
             let path = path.clone();
             worker.slow(move || {
+                if request.upgrade().is_none() {
+                    return;
+                }
                 let src = source(&path).ok();
+                if request.upgrade().is_none() {
+                    return;
+                }
                 if let Some(q) = q.upgrade() {
                     q.push(Item::VideoSource(id, src));
                 }
@@ -80,7 +86,7 @@ impl PreviewPlayer {
         comp: &Compositor,
         signal: impl Fn(bool) + Send + Sync + 'static,
     ) {
-        if self.id != Some(id) {
+        if self.id.as_deref() != Some(&id) {
             return;
         }
         let Some(src) = src else { return };
@@ -116,7 +122,7 @@ impl PreviewPlayer {
     }
 
     pub(super) fn ready(&mut self, id: u64, ok: bool) {
-        if self.id != Some(id) {
+        if self.id.as_deref() != Some(&id) {
             return;
         }
         if !ok {
@@ -148,15 +154,32 @@ mod tests {
             .join("docs")
             .join("media")
             .join("pilune.mp4");
-        let mut player = PreviewPlayer {
-            id: Some(1),
-            video: None,
+        let mut player = PreviewPlayer::default();
+        let worker = Worker::start();
+        let queue = Arc::new(Queue::default());
+        let mut state = ShelfUi::default();
+        state.preview = Some((path.to_str().unwrap().to_string(), Preview::Video(None)));
+        let (release, wait) = mpsc::channel();
+        worker.slow(move || {
+            let _ = wait.recv_timeout(Duration::from_secs(5));
+        });
+        for id in 1..=10 {
+            state.turn = id;
+            player.sync(&state, &worker, &queue);
+        }
+        release.send(()).unwrap();
+        let (done, completed) = mpsc::channel();
+        worker.slow(move || {
+            let _ = done.send(());
+        });
+        completed.recv_timeout(Duration::from_secs(10)).unwrap();
+        let mut items = queue.take();
+        assert_eq!(items.len(), 1);
+        let Item::VideoSource(10, Some(src)) = items.pop().unwrap() else {
+            panic!("missing video")
         };
         let (tx, rx) = mpsc::channel();
-        let src = std::thread::spawn(move || source(path.to_str().unwrap()).unwrap())
-            .join()
-            .unwrap();
-        player.open(1, Some(src), ui.compositor(), move |ok| {
+        player.open(10, Some(src), ui.compositor(), move |ok| {
             let _ = tx.send(ok);
         });
         assert!(player.video.is_some());
@@ -182,7 +205,8 @@ mod tests {
             }
             std::thread::sleep(Duration::from_millis(10));
         }
-        player.ready(1, true);
+        player.ready(10, true);
+        player.ready(9, false);
         assert!(player.surface().unwrap().brush.is_some());
         let v = player.video.as_ref().unwrap();
         assert!(v.player.IsMuted().unwrap());
@@ -192,11 +216,6 @@ mod tests {
         let start = pos();
         std::thread::sleep(Duration::from_millis(750));
         assert!(pos() > start);
-        let worker = Worker::start();
-        let queue = Arc::new(Queue::default());
-        let mut state = ShelfUi::default();
-        state.turn = 1;
-        state.preview = Some(("test".into(), Preview::Video(None)));
         state.paused = true;
         player.sync(&state, &worker, &queue);
         std::thread::sleep(Duration::from_millis(200));

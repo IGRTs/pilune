@@ -112,6 +112,7 @@ fn preview(path: &str) -> Option<Preview> {
 #[derive(Clone)]
 struct Tracked {
     file: Arc<fs::File>,
+    id: pilune_core::sort::FileId,
     modified: u64,
     size: u64,
 }
@@ -128,7 +129,7 @@ fn track(path: &str) -> Option<Tracked> {
     let stat = scan::file_info(&file).ok()?;
     if scan::is_reparse(stat.attrs) || scan::is_cloud_only(stat.attrs)
         || !stat.final_path.eq_ignore_ascii_case(path) { return None; }
-    Some(Tracked { file: Arc::new(file), modified: stamp(&stat), size: stat.size })
+    Some(Tracked { file: Arc::new(file), id: stat.file_id, modified: stamp(&stat), size: stat.size })
 }
 
 fn relocated(file: &fs::File, old: &str) -> Option<String> {
@@ -183,6 +184,7 @@ pub struct Shelf {
     inner: Arc<Mutex<Inner>>,
     save_cv: Arc<Condvar>,
     watch: Option<crate::worker::PollHandle>,
+    preview_token: Option<Arc<()>>,
 }
 
 fn read_shelf(path: &Path, emit: &dyn Fn(Event)) -> io::Result<Vec<String>> {
@@ -211,9 +213,10 @@ impl Shelf {
             })),
             save_cv: Arc::new(Condvar::new()),
             watch: None,
+            preview_token: None,
         };
         if !writable { shelf.save(); }
-        shelf.schedule_sync(false);
+        shelf.schedule_sync();
         shelf
     }
 
@@ -227,7 +230,7 @@ impl Shelf {
             st.turn += 1;
         }
         self.save();
-        self.schedule_sync(false);
+        self.schedule_sync();
     }
 
     pub fn remove(&self, path: String) {
@@ -245,7 +248,7 @@ impl Shelf {
             st.turn += 1;
         }
         self.save();
-        self.schedule_sync(false);
+        self.schedule_sync();
     }
 
     pub fn clear(&self) {
@@ -292,9 +295,19 @@ impl Shelf {
         });
     }
 
-    pub fn preview(&self, id: u64, path: String) {
+    pub fn cancel_preview(&mut self) {
+        self.preview_token = None;
+    }
+
+    pub fn preview(&mut self, id: u64, path: String) {
+        // A newer request or closing the panel invalidates queued and in-flight work.
+        let token = Arc::downgrade(self.preview_token.insert(Arc::new(())));
         let emit = self.emit.clone();
-        self.worker.slow(move || emit(Event::FilePreview(id, preview(&path).unwrap_or(Preview::Unavailable))));
+        self.worker.slow(move || {
+            if token.upgrade().is_none() { return; }
+            let body = preview(&path).unwrap_or(Preview::Unavailable);
+            if token.upgrade().is_some() { emit(Event::FilePreview(id, body)); }
+        });
     }
 
     pub fn show(&mut self) {
@@ -312,7 +325,7 @@ impl Shelf {
             if handles.iter().any(|(p, f)| moves::deleting(f) || !Path::new(p).exists() || scan::file_info(&f.file).is_ok_and(|s|
                 s.final_path != *p || s.size != f.size || stamp(&s) != f.modified))
                 || missing.iter().any(|p| scan::drive_watchable(Path::new(p)).is_ok() && Path::new(p).exists()) {
-                sync_items(&inner, &emit, false);
+                sync_items(&inner, &emit);
                 flush_save(&inner, &cv, &store, &emit, false);
             }
         }));
@@ -329,26 +342,26 @@ impl Shelf {
         if reload {
             self.save();
         }
-        self.schedule_sync(true);
+        self.schedule_sync();
     }
 
-    fn schedule_sync(&self, recheck_icons: bool) {
+    fn schedule_sync(&self) {
         let inner = self.inner.clone();
         let emit = self.emit.clone();
         let store = self.store.clone();
         let cv = self.save_cv.clone();
         self.worker.run(move || {
-            sync_items(&inner, &emit, recheck_icons);
+            sync_items(&inner, &emit);
             if inner.lock().unwrap().dirty { flush_save(&inner, &cv, &store, &emit, false); }
         });
     }
 }
 
-fn sync_items(inner: &Mutex<Inner>, emit: &Emit, recheck_icons: bool) {
+fn sync_items(inner: &Mutex<Inner>, emit: &Emit) {
     ensure_worker_com();
     let (turn, snapshot, candidates, mut previous) = {
         let st = inner.lock().unwrap();
-        let known = |p: &String| if recheck_icons { None } else { st.icons.get(&p.to_lowercase()).cloned().flatten() };
+        let known = |p: &String| st.icons.get(&p.to_lowercase()).cloned().flatten();
         (st.turn, st.paths.iter().map(|p| (p.clone(), known(p), st.tracked.get(p).cloned())).collect::<Vec<_>>(), st.candidates.clone(), st.signatures.clone())
     };
 
@@ -366,8 +379,11 @@ fn sync_items(inner: &Mutex<Inner>, emit: &Emit, recheck_icons: bool) {
             .unwrap_or_else(|| old.clone());
         if path != old { changes.push((old.clone(), path.clone())); }
         if !seen.insert(path.to_lowercase()) { continue; }
-        if let Some(file) = track(&path) {
-            let unchanged = handle.as_ref().is_some_and(|f| file.modified == f.modified && file.size == f.size);
+        let current = track(&path);
+        // Atomic saves can preserve both length and timestamp while replacing the file.
+        let unchanged = handle.as_ref().zip(current.as_ref()).is_some_and(|(a, b)|
+            a.id == b.id && a.modified == b.modified && a.size == b.size);
+        if let Some(file) = current {
             let sig = if unchanged { signature.map(|(sig, _)| sig) } else { moves::signature(&path, &file) };
             if let Some(sig) = sig { signatures.insert(path.clone(), (sig, None)); }
             if path == old && handle.is_some() && !unchanged {
@@ -386,7 +402,7 @@ fn sync_items(inner: &Mutex<Inner>, emit: &Emit, recheck_icons: bool) {
         let icon = if !exists {
             updated_icons.push((path.to_lowercase(), None));
             None
-        } else if path == old && let Some(cached) = cached_icon {
+        } else if unchanged && path == old && let Some(cached) = cached_icon {
             Some(cached)
         } else {
             let loaded = file_icon_in_com(&path, ICON_PX);
@@ -468,7 +484,7 @@ fn flush_save(inner: &Mutex<Inner>, save_cv: &Condvar, store: &Path, emit: &Emit
         let mut st = inner.lock().unwrap();
         if retry_read && st.writable && !closing {
             drop(st);
-            sync_items(inner, emit, false);
+            sync_items(inner, emit);
             st = inner.lock().unwrap();
         }
         st.saving = false;
@@ -740,6 +756,31 @@ mod tests {
         let saved: Vec<PathBuf> = serde_json::from_slice(&fs::read(store).unwrap()).unwrap();
         assert_eq!(saved, [dest]);
         assert_eq!(fs::read_to_string(src).unwrap(), "replacement");
+    }
+
+    #[test]
+    fn shelf_rapid_preview_skips_superseded_and_closed_requests() {
+        let dir = TempDir::new();
+        let worker = Worker::start();
+        let (tx, rx) = mpsc::channel();
+        let mut shelf = Shelf::start(&worker, dir.0.join("shelf.json"), Arc::new(move |e| { let _ = tx.send(e); }));
+        assert!(recv_shelf(&rx).is_empty());
+        let file = dir.0.join("sample.txt");
+        fs::write(&file, "latest").unwrap();
+        for close in [false, true] {
+            let (release, blocked) = mpsc::channel();
+            worker.slow(move || { let _ = blocked.recv_timeout(Duration::from_secs(5)); });
+            for id in 1..=50 { shelf.preview(id, file.to_string_lossy().into_owned()); }
+            if close { shelf.cancel_preview(); }
+            let (done, wait) = mpsc::channel();
+            worker.slow(move || { let _ = done.send(()); });
+            release.send(()).unwrap();
+            wait.recv_timeout(Duration::from_secs(5)).unwrap();
+            if !close {
+                assert!(matches!(rx.try_recv(), Ok(Event::FilePreview(50, Preview::Text(t))) if t == "latest"));
+            }
+            assert!(rx.try_recv().is_err());
+        }
     }
 
     #[test]
