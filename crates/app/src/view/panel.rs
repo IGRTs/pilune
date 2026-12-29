@@ -714,7 +714,7 @@ pub(super) fn home_header(cx: &Cx) -> Node<Action> {
     };
     let left = col([
         Node::new(Kind::Text(greet, greet_style)).color(WHITE),
-        ellipsis(fmt::date(c), 14.0, 500).color(MUTED),
+        ellipsis(cx.app.full_date(), 14.0, 500).color(MUTED),
     ])
     .gap(2.0)
     .grow();

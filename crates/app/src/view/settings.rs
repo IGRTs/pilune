@@ -4462,6 +4462,9 @@ fn calendar(cx: &Cx, s: &Settings) -> Vec<N> {
         .collect();
     let week_start = |name, v: WeekStart, key| (name, c.calendar.week_start == v, choose("calendar", "week_start", key));
     let mut rows = vec![
+        toggle(cx, (spec(208).title)(),
+            t!("Hiện lịch Ba Tư trên đồng hồ và thay ngày âm trong lịch tháng", "Show Persian dates on the clock and instead of lunar dates in the calendar"),
+            c.calendar.jalali, "calendar", "jalali"),
         toggle(cx, t!("Ngày âm lịch", "Lunar date"), "", c.calendar.lunar, "calendar", "lunar"),
         setting(
             (spec(128).title)(),
@@ -5224,7 +5227,7 @@ fn navigation_and_search_targets_exist() {
     let ink = pilune_ui::Ink::new().unwrap();
     let app = pilune_core::sample::app(&|s| pilune_ui::sample_pic(&ink, s));
     let cx = Cx::new(&app, 0, &ink);
-    assert_eq!(ROWS.len(), 207);
+    assert_eq!(ROWS.len(), 208);
     const QUERIES: &[(&str, usize)] = &[
         ("doi ngon ngu", 175),
         ("tu an thanh", 4),
@@ -5234,6 +5237,7 @@ fn navigation_and_search_targets_exist() {
         ("chu to", 65),
         ("tat thong bao zalo", 76),
         ("am lich", 127),
+        ("Persian", 208),
         ("chup man hinh", 107),
         ("dat lai tu dau", 193),
         ("tiếng anh", 175),

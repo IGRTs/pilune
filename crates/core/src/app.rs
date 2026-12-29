@@ -1365,9 +1365,28 @@ impl App {
         time
     }
 
+    fn jalali_date(&self) -> Option<crate::widget::jalali::Jalali> {
+        let c = self.clock;
+        (self.config.calendar.jalali && c.year != 0 && c.month != 0 && c.day != 0)
+            .then(|| crate::widget::jalali::Jalali::from_solar(c.year, c.month, c.day))
+    }
+
+    pub fn full_date(&self) -> String {
+        self.jalali_date().map_or_else(|| crate::fmt::date(&self.clock), |date| date.label())
+    }
+
+    pub fn compact_date(&self) -> String {
+        let (d, m) = self.jalali_date().map_or((self.clock.day, self.clock.month), |date| (date.day, date.month));
+        format!("{d:02}/{m:02}")
+    }
+
     pub fn bar_date(&self) -> String {
         use crate::config::DateStyle;
-        let c = self.clock;
+        let mut c = self.clock;
+        let jalali = self.jalali_date();
+        if let Some(date) = jalali {
+            (c.year, c.month, c.day) = (date.year, date.month, date.day);
+        }
         let cfg = &self.config.clock;
         let day = crate::config::WeekStart::Monday.names()[usize::from(c.weekday % 7)];
         if !cfg.pattern.trim().is_empty() {
@@ -1377,7 +1396,10 @@ impl App {
         }
         let date = match cfg.date {
             DateStyle::Numeric => crate::tf!("{}/{}", "{1}/{0}", c.day, c.month),
-            DateStyle::Text => crate::t!(format!("{} thg {}", c.day, c.month), format!("{} {}", crate::fmt::month(c.month), c.day)),
+            DateStyle::Text => match jalali {
+                Some(date) => crate::tf!("{} {}", "{} {}", date.day, date.name()),
+                None => crate::t!(format!("{} thg {}", c.day, c.month), format!("{} {}", crate::fmt::month(c.month), c.day)),
+            },
             DateStyle::Year => crate::tf!("{}/{}/{}", "{1}/{0}/{2}", c.day, c.month, c.year),
         };
         if cfg.weekday { crate::tf!("{day} {date}", "{day}, {date}") } else { date }

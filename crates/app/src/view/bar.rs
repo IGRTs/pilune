@@ -1171,8 +1171,7 @@ fn cluster_status(cx: &Cx) -> Node<Action> {
             rows.push(part(col(time).align(Align::Center).tip(clock), "time"));
         }
         if bar.shows("date") {
-            let c = cx.app.clock;
-            rows.push(part(text(format!("{:02}/{:02}", c.day, c.month), 10., 550).color(color).tip(cx.app.bar_date()), "date"));
+            rows.push(part(text(cx.app.compact_date(), 10., 550).color(color).tip(cx.app.bar_date()), "date"));
         }
         if rows.is_empty() { rows.push(icon("f-settings", 17.)); }
         let room = (cx.screen_h() - 2. * side_step(cx) - 72.).max(28.);

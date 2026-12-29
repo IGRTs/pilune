@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Turn on Jalali dates in Calendar settings to see Solar Hijri dates on the clock and alongside Gregorian calendar days.
 - Opening Quota falls back to the Antigravity CLI when T3 Code is missing or offline.
 - Store windows skipped by desktop enumeration stay on the bar and in Alt+Tab when suspended.
 

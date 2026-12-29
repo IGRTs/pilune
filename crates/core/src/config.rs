@@ -632,6 +632,8 @@ pub struct CalendarConfig {
     pub chime: bool,
     /// Hiện ngày âm lịch.
     pub lunar: bool,
+    /// Use Solar Hijri dates on the clock and in the calendar's secondary row.
+    pub jalali: bool,
     /// Ngày đầu tuần: `"thu_hai"` hoặc `"chu_nhat"`.
     pub week_start: WeekStart,
     /// Tên các lịch đã nối. Địa chỉ của chúng là bí mật nên nằm trong Credential Manager.
@@ -640,7 +642,7 @@ pub struct CalendarConfig {
 
 impl Default for CalendarConfig {
     fn default() -> Self {
-        Self { early_reminder:5, final_reminder:1, chime:true, lunar: true, week_start: WeekStart::Monday, sources: vec![] }
+        Self { early_reminder:5, final_reminder:1, chime:true, lunar: true, jalali: false, week_start: WeekStart::Monday, sources: vec![] }
     }
 }
 
@@ -1628,6 +1630,8 @@ pattern = \"\"
 [calendar]
 # Vietnamese lunar dates in the Calendar card.
 lunar = true
+# Show Solar Hijri dates on the clock and instead of lunar dates in the calendar.
+jalali = false
 # \"monday\" or \"sunday\".
 week_start = \"monday\"
 
