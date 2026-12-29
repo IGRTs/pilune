@@ -999,7 +999,7 @@ impl App {
         let m = self.media.as_ref()?;
         let key = lyrics::track_key(m)?;
         let pos = lyrics::media_position(m, self.now);
-        self.lyrics.get(&key)?.as_ref()?.line_at(pos)
+        self.lyrics.get(&key)?.as_ref()?.line_at_script(pos, self.config.music.lyrics_script)
     }
 
     /// Bài đang phát có lời, kể cả lúc đang dạo nhạc. Video thì không tính.
@@ -1013,10 +1013,11 @@ impl App {
     /// Câu quyết định bề rộng pill lúc đang có lời, xem [`LyricsState::typical_long_line`]. Đoạn dạo dài thì `None`.
     pub fn lyric_for_width(&self) -> Option<&str> {
         let m = self.media.as_ref().filter(|_| self.config.music.lyrics)?;
-        if self.lyrics.get(&lyrics::track_key(m)?)?.as_ref()?.rests_at(lyrics::media_position(m, self.now)) {
+        let song = self.lyrics.get(&lyrics::track_key(m)?)?.as_ref()?;
+        if song.rests_at(lyrics::media_position(m, self.now)) {
             return None;
         }
-        self.lyrics.typical_long_line(m)
+        song.typical_text(self.config.music.lyrics_script)
     }
 
     /// Có được phép hiện bìa album động hay không (cấu hình, pin, giảm chuyển động, toàn màn hình).
@@ -1164,8 +1165,7 @@ impl App {
         match action {
             Scroll(step) => {
                 let pos = lyrics::media_position(m, self.now);
-                let active = lyr.lines.partition_point(|l| l.at <= pos).saturating_sub(1);
-                let from = self.lyrics.preview.unwrap_or(if lyr.plain { 0 } else { active });
+                let from = self.lyrics.preview.unwrap_or_else(|| lyr.active_rows(pos).start);
                 let to = from.saturating_add_signed(-(step as isize)).min(lyr.lines.len().saturating_sub(1));
                 self.lyrics.resume = (!lyr.plain).then(|| self.now.saturating_add(4500));
                 self.lyrics.preview = Some(to);

@@ -84,7 +84,7 @@ Every animation below is Pilune drawing its own interface. Almost everything can
 
 - Cover, title, progress and controls for any app that reports to Windows media controls, including browsers.
 - Colors taken from the cover, and an animated waveform.
-- Synced lyrics from LRCLIB that light up word by word, on the pill or as a full page. When a song has only line timing, word timing is estimated.
+- Synced lyrics from Better Lyrics with LRCLIB fallback that light up word by word, on the pill or as a full page. When a song has only line timing, word timing is estimated.
 - Drag to scroll the lyrics, follow again, copy a line or the whole song.
 - Optional animated covers from Apple Music, with three quality levels and a local cache.
 - Playing music keeps the pill when a video starts elsewhere.

@@ -3174,6 +3174,9 @@ fn music(cx: &Cx, s: &Settings) -> Vec<N> {
     let background =
         |label: &'static str, mode, key: &str| (label, c.music.album_background == mode, put("music", "album_background", Value::Text(key.into())));
     use pilune_core::config::AlbumBackground::{AroundTile, Off, WholePanel};
+    use pilune_core::config::LyricsScript::{Both, Original, Romanized};
+    let script =
+        |label: &'static str, mode, key: &str| (label, c.music.lyrics_script == mode, put("music", "lyrics_script", Value::Text(key.into())));
     let quality =
         |label: &'static str, q: CoverQuality| (label, c.music.cover_quality == q, put("music", "cover_quality", Value::Text(q.key().into())));
     let mut out = vec![group(
@@ -3182,10 +3185,23 @@ fn music(cx: &Cx, s: &Settings) -> Vec<N> {
             toggle(
                 cx,
                 (spec(45).title)(),
-                t!("Hiện lời theo nhạc trên pill. Tìm lời qua LRCLIB.", "Show synced lyrics on the pill using LRCLIB."),
+                t!("Hiện lời theo nhạc trên pill. Tìm lời qua Better Lyrics và LRCLIB.", "Show synced lyrics on the pill using Better Lyrics and LRCLIB."),
                 c.music.lyrics,
                 "music",
                 "lyrics",
+            ),
+            setting(
+                (spec(210).title)(),
+                t!("Dùng phiên âm khi có", "Uses romanization when available"),
+                segments(
+                    cx,
+                    (spec(210).title)(),
+                    &[
+                        script(t!("Gốc", "Original"), Original, "original"),
+                        script(t!("Phiên âm", "Romanized"), Romanized, "romanized"),
+                        script(t!("Cả hai", "Both"), Both, "both"),
+                    ],
+                ),
             ),
             toggle(
                 cx,
@@ -4664,7 +4680,7 @@ fn privacy(cx: &Cx) -> Vec<N> {
             "Claude Code, Codex, Antigravity or T3 Code queries its provider"
         ),
     );
-    add(c.music.lyrics, t!("Lời bài hát", "Lyrics"), t!("lrclib.net: tên bài, ca sĩ và độ dài", "lrclib.net receives title, artist and length"));
+    add(c.music.lyrics, t!("Lời bài hát", "Lyrics"), t!("Better Lyrics nhận tên bài, ca sĩ, thời lượng và album. LRCLIB không nhận album.", "Better Lyrics receives title, artist, length and album. LRCLIB receives the first three on fallback."));
     add(
         c.music.motion_cover,
         t!("Bìa album động", "Animated art"),
@@ -5229,7 +5245,7 @@ fn navigation_and_search_targets_exist() {
     let ink = pilune_ui::Ink::new().unwrap();
     let app = pilune_core::sample::app(&|s| pilune_ui::sample_pic(&ink, s));
     let cx = Cx::new(&app, 0, &ink);
-    assert_eq!(ROWS.len(), 209);
+    assert_eq!(ROWS.len(), 210);
     const QUERIES: &[(&str, usize)] = &[
         ("doi ngon ngu", 175),
         ("tu an thanh", 4),

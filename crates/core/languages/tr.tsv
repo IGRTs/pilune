@@ -359,7 +359,7 @@ Cannot open the inbox. Check that IMAP is enabled.	Gelen kutusu açılamıyor. I
 Cannot pack JSON key	JSON anahtarı paketlenemiyor
 Cannot process image. Limit 24 MP, 48 MB	Görsel işlenemiyor. Sınır 24 MP, 48 MB
 Cannot reach Google sign-in	Google oturum açma sunucusuna ulaşılamıyor
-Cannot reach LRCLIB	LRCLIB'e ulaşılamıyor
+Could not load lyrics	Şarkı sözleri yüklenemedi
 Cannot reach ipwho.is	ipwho.is adresine ulaşılamıyor
 Cannot reach pilune-clean	pilune-clean'e ulaşılamıyor
 Cannot read JSON key	JSON anahtarı okunamıyor
@@ -2383,7 +2383,7 @@ Show on bar	Çubukta göster
 Show on other displays	Diğer ekranlarda göster
 Show password	Parolayı göster
 Show pill	Pill'i göster
-Show synced lyrics on the pill using LRCLIB.	LRCLIB ile eşzamanlı şarkı sözlerini Pill'de göster.
+Show synced lyrics on the pill using Better Lyrics and LRCLIB.	Better Lyrics ve LRCLIB ile eşzamanlı şarkı sözlerini Pill'de göster.
 Show {name} on bar	{name}: çubukta göster
 Showers	Sağanak
 Showing current time. Enter Unix time or a date and time.	Şu anki saat gösteriliyor. Unix zamanı veya tarih-saat gir.
@@ -3085,7 +3085,7 @@ login.tsx, web-app
 longer	uzun
 lost connection to mail server	posta sunucusuyla bağlantı kesildi
 low	düşük
-lrclib.net receives title, artist and length	lrclib.net başlık, sanatçı ve süreyi alır
+Better Lyrics receives title, artist, length and album. LRCLIB receives the first three on fallback.	Better Lyrics başlık, sanatçı, süre ve albümü alır. Yedek hizmet LRCLIB ilk üçünü alır.
 lunar {1}/{0}	ay takvimi {0}/{1}
 lunar {1}/{0} (leap)	ay takvimi {0}/{1} (artık)
 mail server busy	posta sunucusu meşgul

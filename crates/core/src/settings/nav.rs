@@ -191,7 +191,7 @@ impl Tab {
             about: || crate::t!("Bật lời bài hát chạy theo nhạc, bìa album động và nền theo nhạc", "Turn on synced lyrics, animated cover art and album background"),
             parent: None, related: &[40, 43, 189],
             @fields
-            music { album_background, cover_quality, lyrics, motion_cover }
+            music { album_background, cover_quality, lyrics, lyrics_script, motion_cover }
         },
         Look {
             category: Category::Appearance, area: Area::Screen, icon: "k-paint-brush",
