@@ -57,7 +57,11 @@ AA fail	AA kaldı
 AA large	AA büyük
 AA pass	AA geçti
 ABM_NEW failed	ABM_NEW başarısız
+AI and coding	AI ve kodlama
+AI provider	AI sağlayıcısı
 AI usage	AI kullanımı
+AI usage and agents	AI kullanımı ve ajanlar
+API endpoint URL	API uç noktası adresi
 API key	API anahtarı
 API type	API türü
 AQI and pollutants	AQI ve kirleticiler
@@ -70,6 +74,7 @@ Account {}	Hesap {}
 Accounts	Hesaplar
 Acre	Akre
 Activation	Etkinleştirme
+Active network connections	Etkin ağ bağlantıları
 Active time	Etkin süre
 Adapter	Bağdaştırıcı
 Add	Ekle
@@ -99,11 +104,14 @@ Add widget	Bileşen ekle
 Add {name} to bar	Çubuğa ekle: {name}
 Add {name} to pill	Pill'e ekle: {name}
 Add {}	{} ekle
+Add, remove and arrange widget clusters on the bar	Çubuktaki bileşen gruplarını ekle, kaldır ve düzenle
 Add: dentist at 15:00, or a task	Ekle: 15:00 dişçi veya bir görev
 Added to calendar	Takvime eklendi
 Adding to Start	Başlat'a ekleniyor
+Adjust app icon size, hover zoom, window grouping and previews	Uygulama simge boyutunu, büyüteci, pencere gruplamayı ve önizlemeleri ayarla
 Adjust corners. Circles and pills stay rounded	Köşeleri ayarla. Daireler ve Pill yuvarlak kalır
 Adjust frosted glass	Buzlu camı ayarla
+Adjust text and UI size, font weight and animation feel	Metin ve arayüz boyutunu, yazı kalınlığını ve animasyon hissini ayarla
 Admin	Yönetici
 Admin scan failed	Yönetici taraması başarısız
 Administrator	Yönetici
@@ -114,6 +122,7 @@ Administrator tab	Yönetici sekmesi
 Administrator tab cancelled	Yönetici sekmesi iptal edildi
 Advanced	Gelişmiş
 Advanced network settings	Gelişmiş ağ ayarları
+Agent done or needs approval	Ajan bittiğinde veya onay beklediğinde
 Agent status settings	Ajan durumu ayarları
 Agents	Ajanlar
 Air quality	Hava kalitesi
@@ -149,6 +158,7 @@ And {} more	Ve {} tane daha
 Angle	Açı
 Animated art	Hareketli kapak
 Animated art cache	Hareketli kapak önbelleği
+Animated art quality	Hareketli kapak kalitesi
 Animated cover cache cleared	Hareketli kapak önbelleği temizlendi
 Another bar holds the taskbar space	Görev çubuğu alanını başka bir çubuk tutuyor
 Another taskbar guard is running	Başka bir görev çubuğu koruyucusu çalışıyor
@@ -166,11 +176,16 @@ Apple Account	Apple Hesabı
 Apple artwork size	Apple kapak boyutu
 Apply	Uygula
 Apps	Uygulamalar
+Apps blocked during focus	Odak sırasında engellenen uygulamalar
+Apps hidden from Start	Başlat'tan gizlenen uygulamalar
+Apps hidden from bar	Çubuktan gizlenen uygulamalar
 Apps may lag when reopened	Uygulamalar yeniden açılırken yavaşlayabilir
+Apps on the bar	Çubuktaki uygulamalar
 Archives	Arşivler
 Area	Alan
 Areas	Alanlar
 Arkville landscape	Arkville manzarası
+Arrange panel tiles	Panel karolarını düzenle
 Arrange tiles	Karoları düzenle
 Arrange windows	Pencereleri düzenle
 Arrange windows and restore saved layouts	Pencereleri düzenle ve kayıtlı düzenleri geri yükle
@@ -179,6 +194,7 @@ Art	Sanat
 As of {at}	{at} itibarıyla
 As of {}	{} itibarıyla
 Ask AI	AI'ya sor
+Ask AI shortcut	AI'ya sor kısayolu
 Ask AI: {q}	AI'ya sor: {q}
 Ask a question…	Bir soru sor…
 Asks GitHub once a day	Günde bir kez GitHub'ı kontrol eder
@@ -210,10 +226,12 @@ Back to work	İşe dön
 Background	Arka plan
 Background app memory	Arka plan uygulama belleği
 Background: {}	Arka plan: {}
+Backup and reset	Yedekleme ve sıfırlama
 Balanced	Dengeli
 Band	Bant
 Bar	Çubuk
 Bar apps	Çubuk uygulamaları
+Bar apps (Win+1…9)	Çubuk uygulamaları (Win+1…9)
 Bar background opacity	Çubuk arka plan opaklığı
 Bar clock	Çubuk saati
 Bar full. Remove some items or move {who} closer to the pill.	Çubuk dolu. Bazı öğeleri kaldır veya şunu Pill'e yaklaştır: {who}.
@@ -225,6 +243,7 @@ Bar mouse actions	Çubuk fare eylemleri
 Bar on display {}	{}. ekrandaki çubuk
 Bar position	Çubuk konumu
 Bar settings	Çubuk ayarları
+Bar widgets	Çubuk bileşenleri
 Base clock	Temel hız
 Base64 length must be divisible by 4	Base64 uzunluğu 4'e bölünebilmelidir
 Bases	Tabanlar
@@ -240,6 +259,7 @@ Bend and blur with the GPU (coming soon).	GPU ile kır ve bulanıklaştır (yak�
 Binary (2)	İkili (2)
 Blank for off	Kapatmak için boş bırak
 Block Win alone in fullscreen apps	Tam ekran uygulamalarda tek başına Win tuşunu engelle
+Block distracting websites and apps during focus and track PC time	Odak sırasında dikkat dağıtan site ve uygulamaları engelle, PC süresini izle
 Block during focus	Odak sırasında engelle
 Blocked by Windows	Windows engelledi
 Blue	Mavi
@@ -277,6 +297,7 @@ Cache, temp files, old builds	Önbellek, geçici dosyalar, eski derlemeler
 Cached	Önbellek
 Calculator	Hesap makinesi
 Calendar	Takvim
+Calendar and reminders	Takvim ve hatırlatıcılar
 Calendar event	Takvim etkinliği
 Calendar server error	takvim sunucusu hatası
 Calendar {i}	Takvim {i}
@@ -403,6 +424,7 @@ Change operator	Operatörü değiştir
 Change the wallpaper	Duvar kağıdını değiştir
 Change wallpaper on each display	Her ekranda duvar kağıdını değiştir
 Changed from default	Varsayılandan değiştirildi
+Changed from default: {}	Varsayılandan değiştirilen: {}
 Changing all displays	Tüm ekranlar değiştiriliyor
 Changing display {}	Ekran {} değiştiriliyor
 Changing…	Değiştiriliyor…
@@ -419,6 +441,7 @@ Check amount. VND has no decimal places.	Tutarı kontrol et. VND ondalık basama
 Check and add	Kontrol et ve ekle
 Check and save	Kontrol et ve kaydet
 Check for updates	Güncellemeleri denetle
+Check for updates, copy bug report details and view open source credits	Güncellemeleri denetle, hata raporu bilgilerini kopyala ve açık kaynak lisanslarını gör
 Check if your sites are up	Sitelerinin ayakta olup olmadığını denetle
 Check name and note. Never enter card numbers.	Adı ve notu kontrol et. Asla kart numarası girme.
 Check public IP	Genel IP'yi kontrol et
@@ -446,6 +469,7 @@ Checking your mailbox…	Posta kutun kontrol ediliyor…
 Checking…	Kontrol ediliyor…
 China	Çin
 Choose	Seç
+Choose AI quota sources and get notified when coding agents finish	AI kullanım kaynaklarını seç ve kodlama ajanları bitirdiğinde bildirim al
 Choose Outlook to sign in with Microsoft.	Microsoft ile oturum açmak için Outlook'u seç.
 Choose a city once for weather, air quality and sunrise	Hava durumu, hava kalitesi ve gün doğumu için bir kez şehir seç
 Choose a file, or pick from the gallery below	Bir dosya seç veya aşağıdaki galeriden belirle
@@ -455,13 +479,21 @@ Choose a location for weather, air and sun data.	Hava durumu, hava kalitesi ve g
 Choose a mail service	Bir posta servisi seç
 Choose apps and websites to block in Settings → Apps.	Engellenecek uygulama ve siteleri Ayarlar → Uygulamalar'dan seç.
 Choose areas	Alanları seç
+Choose capture tool, Print Screen behavior, shortcut and save folder	Yakalama aracını, Print Screen davranışını, kısayolu ve kayıt klasörünü seç
+Choose corner status icons and restore hidden tray icons	Köşedeki durum simgelerini seç ve gizlenen tepsi simgelerini geri getir
 Choose file	Dosya seç
+Choose floating Pill or Notch, position, how the panel opens and clipboard	Yüzen Pill veya Notch görünümünü, konumu, panel açılışını ve panoyu seç
+Choose frosted glass material, adjust blur, corner roundness and outline	Buzlu cam malzemesini seç, bulanıklığı, köşe yuvarlaklığını ve kenarlığı ayarla
 Choose how to stay awake	Uyanık tutma yöntemini seç
 Choose target folder	Hedef klasör seç
+Choose the display language for Pilune	Pilune için görüntüleme dilini seç
 Choose the lowest spending limit	En düşük harcama limitini seç
 Choose the same account to reconnect.	Yeniden bağlanmak için aynı hesabı seç.
 Choose what to show here	Burada ne gösterileceğini seç
+Choose where Pilune saves downloaded files and external downloaders	Pilune ile indirilen dosyaların klasörünü ve harici indiriciyi seç
+Choose which displays show the bar, widgets, open apps and notifications	Çubuğun, bileşenlerin, açık uygulamaların ve bildirimlerin görüneceği ekranları seç
 Choose your Google key file	Google anahtar dosyanı seç
+Choose your weather city and manage RSS or Atom news feeds	Hava durumu şehrini seç ve RSS veya Atom haber akışlarını yönet
 Chunked reply too large	parçalı yanıt çok büyük
 City	Şehir
 City or country, e.g. Paris, Germany	Şehir veya ülke, örn. Paris, Almanya
@@ -473,6 +505,7 @@ Claude tokens since {hh}:{mm:02}	{hh}:{mm:02} itibarıyla Claude jetonları
 Claude tokens today	Bugünkü Claude jetonları
 Clean now	Şimdi temizle
 Clean up PC	PC'yi temizle
+Clean up PC and RAM	PC ve RAM temizliği
 Clean {}	{} temizle
 Cleaning	Temizleniyor
 Cleaning {}	{} temizleniyor
@@ -494,8 +527,11 @@ Click to redraw	Yeniden çizmek için tıkla
 Click to replay	Tekrar oynatmak için tıkla
 Click to set up	Kurmak için tıkla
 Clipboard	Pano
+Clipboard (Win+V)	Pano (Win+V)
+Clipboard history	Pano geçmişi
 Clipboard off. Enable under Pill	Pano kapalı. Pill sekmesinden aç
 Clock	Saat
+Clock and world time	Saat ve dünya saati
 Close	Kapat
 Close all windows	Tüm pencereleri kapat
 Close details	Ayrıntıları kapat
@@ -534,13 +570,19 @@ Complete {}	Tamamla: {}
 Compute	İşlem
 Computer	Bilgisayar
 Computer Management	Bilgisayar Yönetimi
+Computer cluster stats	Bilgisayar grubu verileri
+Config file	Yapılandırma dosyası
+Configure shortcut, shell, font and height for the drop-down Terminal	Açılır Terminal için kısayolu, kabuğu, yazı tipini ve yüksekliği ayarla
 Confirm delete	Silmeyi onayla
 Confirm delete {}	{} silmeyi onayla
 Confirm end	Sonlandırmayı onayla
 Confirm reset	Sıfırlamayı onayla
 Confirm stop on port {}	{} portunu durdurmayı onayla
 Connect	Bağlan
+Connect GitHub, monitor server URLs, add quick commands and dev ports	GitHub'ı bağla, sunucu adreslerini izle, hızlı komutlar ve geliştirici portları ekle
+Connect and manage email accounts to check unread mail from the bar	Okunmamış postaları çubuktan görmek için e-posta hesaplarını bağla ve yönet
 Connect via device or Settings	Cihazdan veya Ayarlar'dan bağlan
+Connect web, store, finance and custom plugins to the bar or panel	Web, mağaza, finans ve özel eklentileri çubuğa veya panele bağla
 Connected	Bağlı
 Connected to hyperdownload.	hyperdownload'a bağlandı.
 Connected to {name}	{name} ağına bağlandı
@@ -558,6 +600,7 @@ Content-Length and Content-Range differ	Content-Length ve Content-Range uyuşmuy
 Continue in your browser…	Tarayıcıda devam et…
 Contrast	Kontrast
 Control Panel	Denetim Masası
+Control how alerts appear on the Pill, duration and muted apps	Uyarıların Pill üzerinde nasıl görüneceğini, süresini ve sessize alınan uygulamaları yönet
 Controller	Oyun kumandası
 Convert bases 2, 8, 10 and 16. Supports 0b, 0o, 0x.	2, 8, 10 ve 16 tabanlarını dönüştür. 0b, 0o, 0x destekler.
 Convert currencies including VND	VND dahil para birimlerini dönüştür
@@ -684,11 +727,15 @@ Current	Mevcut
 Current branch and uncommitted files	Mevcut dal ve işlenmemiş dosyalar
 Cursor usage	Cursor kullanımı
 Custom accent	Özel vurgu rengi
+Custom app icons	Özel uygulama simgeleri
 Custom background	Özel arka plan
 Custom commands	Özel komutlar
 Custom date	Özel tarih
 Custom minutes	Özel dakika
+Custom search URL	Özel arama adresi
+Custom search engines	Özel arama motorları
 Customize pill	Pill'i özelleştir
+Customize style, size and display scope of the Alt+Tab window switcher	Alt+Tab pencere değiştiricisinin görünümünü, boyutunu ve ekran kapsamını özelleştir
 Cycles	Döngü
 Czechia	Çekya
 Daily quote	Günün sözü
@@ -778,8 +825,10 @@ Dismiss	Kapat
 Dismiss: {title}	Kapat: {title}
 Dismissed	Kapatıldı
 Display	Ekran
+Display map	Ekran düzeni
 Display unavailable	Ekran kullanılamıyor
 Display {}	Ekran {}
+Displays	Ekranlar
 Do both devices show this code?	Her iki cihazda da bu kod görünüyor mu?
 Do nothing	Hiçbir şey yapma
 Docker: 2 containers running	Docker: 2 konteyner çalışıyor
@@ -854,9 +903,11 @@ Empty image	boş görsel
 Empty settings file	Boş ayarlar dosyası
 Empty target filename	Boş hedef dosya adı
 Emptying…	Boşaltılıyor…
+Enable Ask AI chat	AI'ya sor sohbetini aç
 Enable agent status	Ajan durumunu aç
 Enable history in Settings → Privacy to track CPU, RAM, disk and GPU.	CPU, RAM, disk ve GPU takibi için Ayarlar → Gizlilik'ten geçmişi aç.
 Enable lyrics	Şarkı sözlerini aç
+Enable quick Ask AI chat, set its shortcut and pick a provider	Hızlı AI'ya sor sohbetini aç, kısayolunu belirle ve sağlayıcı seç
 Enable startup	Başlangıçta aç
 Enable tracking in Settings, Apps	İzlemeyi Ayarlar, Uygulamalar'dan aç
 Enable transparency effects for frosted glass	Buzlu cam için saydamlık efektlerini aç
@@ -924,11 +975,13 @@ Exit	Çıkış
 Exit Pilune	Pilune'den çık
 Expired · {dt}	Süresi doldu · {dt}
 Expires {dt}	Bitiş: {dt}
+Export or import settings for another PC, open config.toml or reset all	Başka bir PC için ayarları dışa veya içe aktar, config.toml dosyasını aç veya sıfırla
 Export settings	Ayarları dışa aktar
 Extend	Uzat
 External only	Yalnızca harici
 Extra PKCS#8 data	fazla PKCS#8 verisi
 Extra RSA key data	fazla RSA anahtar verisi
+Extra coding apps	Ek kodlama uygulamaları
 Extra large	Çok büyük
 Eye breaks	Göz molası
 Fahrenheit	Fahrenhayt
@@ -983,6 +1036,7 @@ Fixed disk	Sabit disk
 Float away from edge	Kenardan ayrı yüzen
 Floating	Yüzer
 Focus	Odak
+Focus and screen time	Odak ve ekran süresi
 Focus for 25 min	25 dk odaklan
 Focus for {n} min	{n} dk odaklan
 Focus history	Odak geçmişi
@@ -995,6 +1049,7 @@ Folder missing	Klasör eksik
 Folder must be on a local drive	Klasör yerel bir sürücüde olmalıdır
 Folder {name}	Klasör: {name}
 Folder · {}	Klasör · {}
+Folders to sort	Sıralanacak klasörler
 Folk verse	Halk deyişi
 Follow	Takip et
 Follows Windows Settings > Accessibility > Visual effects > Animation effects.	Windows Ayarlar > Erişilebilirlik > Görsel efektler > Animasyon efektleri ayarını izler.
@@ -1008,6 +1063,7 @@ Forget	Unut
 Forget this device? You’ll need to pair again.	Bu cihaz unutulsun mu? Tekrar eşleştirmen gerekecek.
 Forgetting device…	Cihaz unutuluyor…
 Format JSON	JSON biçimlendir
+Format the bar clock and date, and add cities to the world clock	Çubuk saat ve tarih biçimini ayarla, dünya saatine şehirler ekle
 France	Fransa
 Free	Boş
 Free space and read/write speeds	Boş alan ve okuma/yazma hızları
@@ -1042,9 +1098,14 @@ Get notified when selected tools finish or need approval.	Seçili araçlar işin
 Get text	Metni al
 Getting ready	Hazırlanıyor
 Git branches are kept.	Git dalları korunur.
+GitHub integration	GitHub bağlantısı
 GitHub rate limit. Try again at {time}	GitHub istek sınırı. {time} saatinde tekrar dene
 GitHub returned HTTP {status}	GitHub HTTP {status} döndürdü
 GitHub returned HTTP {}	GitHub HTTP {} döndürdü
+GitHub, servers and dev tools	GitHub, sunucu ve araçlar
+Glass and borders	Cam ve kenarlıklar
+Glass blur	Cam bulanıklığı
+Glass color intensity	Cam renk yoğunluğu
 Glass settings must be within 0–100	Cam ayarları 0–100 aralığında olmalıdır
 Glass tint	Cam tonu
 Gold	Altın
@@ -1089,6 +1150,7 @@ Heavy snow showers	Yoğun kar sağanağı
 Hectare	Hektar
 Hex (16)	Onaltılı (16)
 Hidden icons	Gizli simgeler
+Hidden icons arrow	Gizli simgeler oku
 Hidden tray icons	Gizli tepsi simgeleri
 Hidden until Pilune exits	Pilune kapanana kadar gizli
 Hide	Gizle
@@ -1285,6 +1347,7 @@ Key path is not a file	anahtar yolu bir dosya değil
 Key required	Anahtar gerekli
 Keyboard	Klavye
 Keyboard hints	Klavye ipuçları
+Keyboard shortcuts	Klavye kısayolları
 Kilogram	
 Kilometer	Kilometre
 Kilometers/hour	Kilometre/saat
@@ -1387,6 +1450,7 @@ Magnet and .torrent links require hyperdownload to be running	Magnet ve .torrent
 Magnifier	Büyüteç
 Magnify icons on hover	Üzerine gelince simgeleri büyüt
 Mail	Posta
+Mail accounts	Posta hesapları
 Mail server	Posta sunucusu
 Mail server error	posta sunucusu hatası
 Mail services for your accounts	hesapların için posta servisleri
@@ -1400,6 +1464,7 @@ Main worktree	Ana worktree
 Make rule from file	Bu dosyadan kural oluştur
 Manage keys	Anahtarları yönet
 Manage known networks	Bilinen ağları yönet
+Manage pages and arrange widget tiles inside the main panel	Ana paneldeki sayfaları yönet ve bileşen karolarını düzenle
 Manage renewals and reminders	Yenileme ve hatırlatıcıları yönet
 Mark all read	Tümünü okundu işaretle
 Mark read	Okundu olarak işaretle
@@ -1492,10 +1557,12 @@ More plugins	Daha fazla eklenti
 More power settings	Daha fazla güç ayarı
 Morning after a sea storm	Deniz fırtınasından sonraki sabah
 Morocco	Fas
+Most asked	Sık kullanılanlar
 Most used	En çok kullanılan
 Most used today	Bugün en çok kullanılan
 Mostly clear	Az bulutlu
 Motion	Hareket
+Motion speed	Hareket hızı
 Motion style	Hareket stili
 Mount Starr King, Yosemite	Starr King Dağı, Yosemite
 Mountain stream	Dağ deresi
@@ -1691,6 +1758,8 @@ Nothing copied	Kopyalanan bir şey yok
 Nothing to clean	Temizlenecek bir şey yok
 Nothing to undo	Geri alınacak bir şey yok
 Notifications	Bildirimler
+Notifications (Win+N)	Bildirimler (Win+N)
+Notifications and focus	Bildirimler ve odak
 Notifications on the pill only	Bildirimleri yalnızca Pill'de göster
 Notifications, sign-in codes, clipboard, mail subjects and Tools input stay in RAM. Windows Credential Manager stores API keys, calendar URLs and mail app passwords.	Bildirimler, giriş kodları, pano, posta konuları ve Araçlar girdileri RAM'de kalır. Windows Kimlik Bilgisi Yöneticisi API anahtarlarını, takvim URL'lerini ve posta uygulama parolalarını saklar.
 Now	Şimdi
@@ -1762,6 +1831,7 @@ Open task manager	Görev Yöneticisi'ni aç
 Open tasks	Açık görevler
 Open teleprompter	Prompter'ı aç
 Open terminal	Terminali aç
+Open terminal from Start and Projects in	Başlat ve Projeler'den terminali şurada aç
 Open terminal:	Terminali aç:
 Open to view	Görmek için aç
 Open waiting tab	Bekleyen sekmeyi aç
@@ -1772,6 +1842,7 @@ Opened {}, got {}	{} açıldı, {} geldi
 Opening Pilune	Pilune açılıyor
 Opens as soon as you sign in	Oturum açar açılmaz başlar
 Optional features	İsteğe bağlı özellikler
+Options for multiple displays appear when you connect another screen.	Çoklu ekran seçenekleri başka bir ekran bağladığında görünür.
 Orange	Turuncu
 Original	Orijinal
 Original name taken. No overwrite	Orijinal ad alınmış. Üzerine yazılmadı
@@ -1807,7 +1878,9 @@ Pair with this device?	Bu cihazla eşleştirilsin mi?
 Pairing failed. Check the code and try again.	Eşleştirme başarısız. Kodu kontrol edip tekrar dene.
 Pairing…	Eşleştiriliyor…
 Panel	
+Panel pages	Panel sayfaları
 Panel stayed open after leaving pill	Pill'den ayrıldıktan sonra panel açık kaldı
+Panel tiles	Panel karoları
 Parallel downloads, pause and resume with hyperdownload	hyperdownload ile paralel indirme, duraklatma ve sürdürme
 Parent	Üst işlem
 Parent folder missing	üst klasör eksik
@@ -1861,14 +1934,18 @@ Phone	Telefon
 Photos	Fotoğraflar
 Phrase	İfade
 Pick a screen color and copy its code	Ekrandan renk seç ve kodunu kopyala
+Pick a theme, accent color, match active apps and save custom themes	Tema ve vurgu rengi seç, etkin uygulamaya uyarla ve özel temalar kaydet
 Pick color	Renk seç
 Pick date	Tarih seç
 Pick folder	Klasör seç
+Pick folders and set rules to automatically organize files	Klasörleri seç ve dosyaları otomatik düzenlemek için kurallar belirle
 Pick screen accent	Ekrandan vurgu rengi seç
 Pick screen color	Ekrandan renk seç
 Pick {name} on screen	Ekrandan {name} seç
 Pictures	Resimler
+Pill / Notch shape	Pill / Notch şekli
 Pill alert duration	Pill uyarı süresi
+Pill and panel	Pill ve panel
 Pill on opposite edge	Karşı kenardaki Pill
 Pill position	Pill konumu
 Pilune backs up the config and adds one line. Turn off to remove it	Pilune yapılandırmayı yedekler ve bir satır ekler. Kaldırmak için kapat
@@ -1900,16 +1977,22 @@ Pinned	Sabitlenenler
 Pinned and open apps	Sabitli ve açık uygulamalar
 Pinned apps only	Yalnızca sabitli uygulamalar
 Pins changed in another session	Sabitlenenler başka bir oturumda değişti
+Place the bar top or bottom, adjust size, auto-hide and mouse actions	Çubuğu üste veya alta yerleştir, boyutu, otomatik gizlemeyi ve fare eylemlerini ayarla
 Play	Oynat
 Please shorten your question	Lütfen sorunu kısalt
 Plug in or disable battery saver to restore frosted glass	Buzlu camı geri getirmek için şarja tak veya pil tasarrufunu kapat
 Plugin changed. Reopen this page	Eklenti değişti. Bu sayfayı yeniden aç
+Plugin list	Eklenti listesi
+Plugin placement	Eklenti konumu
 Plugin removed	Eklenti kaldırıldı
 Plugin settings	Eklenti ayarları
+Plugins and services	Eklentiler ve servisler
+Plugins folder	Eklenti klasörü
 Pointer display	İmleç ekranı
 Poland	Polonya
 Portugal	Portekiz
 Position	Konum
+Position and hiding	Konum ve gizleme
 Position and size	Konum ve boyut
 Power	Güç
 Power & battery	Güç ve pil
@@ -1918,6 +2001,7 @@ Power mode unavailable	Güç modu kullanılamıyor
 Power plans	Güç planları
 Power saver	Güç tasarrufu
 PowerShell not found	PowerShell bulunamadı
+Preset themes	Hazır temalar
 Presets	Hazır kurallar
 Press Delete again or confirm to end this process?	Bu işlem sonlandırılsın mı? Tekrar Delete'e bas veya onayla.
 Press again	Tekrar bas
@@ -1940,6 +2024,7 @@ Print Screen opens Pilune	Print Screen Pilune'yi açar
 Printers & scanners	Yazıcılar ve tarayıcılar
 Priority	Öncelik
 Privacy	Gizlilik
+Privacy and data	Gizlilik ve veriler
 Private RAM	Özel RAM
 Process access denied	işlem erişimi reddedildi
 Process changed or is critical	işlem değişti veya kritik sistem işlemi
@@ -1952,6 +2037,7 @@ Profile unknown	bilinmeyen profil
 Programs and Features	Programlar ve Özellikler
 Project folder missing	proje klasörü eksik
 Project folders	Proje klasörleri
+Project quick commands	Proje hızlı komutları
 Project report.docx	Proje raporu.docx
 Project, {}	Proje, {}
 Projecting to this PC	Bu bilgisayara gösterme
@@ -1962,10 +2048,14 @@ Public IP	Genel IP
 Public address	Genel adres
 Pure black	Tam siyah
 Purple	Mor
+Quick access to common settings, screen map and recent changes	Sık kullanılan ayarlara hızlı erişim, ekran haritası ve son değişiklikler
+Quick settings	Hızlı ayarlar
+Quick settings (Win+A)	Hızlı ayarlar (Win+A)
 Quick taps still switch	Hızlı basışlar yine geçiş yapar
 Quick terminal	Hızlı terminal
 Quiet	Sessiz
 Quit {name}	{name} uygulamasından çık
+Quota cluster tools	Kullanım grubu araçları
 Rain	Yağmurlu
 Rain chance	Yağmur olasılığı
 Rain chance · peak {max_rain}%	Yağmur olasılığı · en yüksek %{max_rain}
@@ -2100,6 +2190,7 @@ Retrying	Yeniden deneniyor
 Return apps to main row	Uygulamaları ana satıra döndür
 Return library books	Kütüphane kitaplarını iade et
 Reunification Day	Birleşme Günü
+Review active network connections and clear local history or caches	Etkin ağ bağlantılarını incele, yerel geçmişi veya önbelleği temizle
 Right corner	Sağ köşe
 Right corner shows desktop	Sağ köşe masaüstünü gösterir
 Right-click an app on the bar to pin or unpin it.	Sabitlemek veya kaldırmak için çubuktaki uygulamaya sağ tıkla.
@@ -2116,6 +2207,7 @@ Row {} · {}	Satır {} · {}
 Rule \"{}\"	\"{}\" kuralı
 Rule disabled	Kural devre dışı
 Rule name	Kural adı
+Rule presets	Hazır kurallar
 Rules	Kurallar
 Run	Çalıştır
 Run as administrator	Yönetici olarak çalıştır
@@ -2152,6 +2244,7 @@ Saves after a successful check	Başarılı kontrolden sonra kaydedilir
 Scan	Tara
 Scan for junk files	Gereksiz dosyaları tara
 Scan junk	Gereksizleri tara
+Scan junk files, auto-clean high RAM usage and exclude folders or apps	Gereksiz dosyaları tara, yüksek RAM kullanımını otomatik temizle ve istisnaları seç
 Scan stopped	Tarama durduruldu
 Scan unavailable. Check Settings.	Tarama kullanılamıyor. Ayarlar'ı kontrol et.
 Scanning folder…	Klasör taranıyor…
@@ -2163,12 +2256,14 @@ Schroon Mountain after a storm	Fırtınadan sonra Schroon Dağı
 Screen time	Ekran süresi
 Screenshot	Ekran görüntüsü
 Screenshot renamed	Ekran görüntüsü yeniden adlandırıldı
+Screenshot shortcut	Ekran görüntüsü kısayolu
 Screenshots	Ekran görüntüleri
 Screenshots, desktop, on-screen keyboard and more	Ekran görüntüsü, masaüstü, ekran klavyesi ve fazlası
 Scroll a script below the camera	Kameranın altında metin kaydır
 Scroll for volume	Tekerlekle ses ayarla
 Scroll over a playing app for its volume. Ctrl for brightness, Shift for 1% steps.	Ses çalan uygulamanın üzerinde onun sesini ayarla. Parlaklık için Ctrl, %1 adım için Shift.
 Search	Ara
+Search (Win+S)	Arama (Win+S)
 Search clipboard	Panoda ara
 Search engines	Arama motorları
 Search failed: {err}	Arama başarısız: {err}
@@ -2209,6 +2304,7 @@ Sensitive groups	Hassas gruplar
 Sent	Gönderilen
 Sent since boot	Açılıştan beri gönderilen
 Separate for more lyric space	Şarkı sözü için daha geniş ayrı alan
+Separate icon for each window	Her pencere için ayrı simge
 Separate pill	Ayrı Pill
 Server busy. Try again in a few minutes.	Sunucu meşgul. Birkaç dakika içinde tekrar dene.
 Server file keeps changing	Sunucu dosyası sürekli değişiyor
@@ -2220,6 +2316,7 @@ Services	Hizmetler
 Session expired. Sign in again	Oturum süresi doldu. Tekrar oturum aç
 Session expired. Sign in again.	Oturum süresi doldu. Tekrar oturum aç.
 Set	Batım
+Set a local picture or pick from the wallpaper gallery per display	Her ekran için bilgisayardan bir görsel veya duvar kağıdı galerisinden seçim yap
 Set a timer	Zamanlayıcı kur
 Set default	Varsayılan yap
 Set location	Konum belirle
@@ -2241,6 +2338,7 @@ Setup required	Kurulum gerekli
 Setup temp files	Geçici kurulum dosyaları
 Shader cache	Gölgelendirici önbelleği
 Shadow	Gölge
+Shape and opening	Şekil ve açılış
 Share	Paylaş
 Share theme	Temayı paylaş
 Share · JPEG 1280	Paylaş · JPEG 1280
@@ -2267,7 +2365,9 @@ Show desktop	Masaüstünü göster
 Show fewer	Daha az göster
 Show in pill	Pill'de göster
 Show instructions	Talimatları göster
+Show lunar dates, meeting reminders, external calendars and renewals	Ay takvimini, toplantı hatırlatıcılarını, harici takvimleri ve abonelikleri göster
 Show new alerts for	Yeni uyarı gösterim süresi
+Show notifications on display	Bildirimlerin görüneceği ekran
 Show on bar	Çubukta göster
 Show on other displays	Diğer ekranlarda göster
 Show password	Parolayı göster
@@ -2286,6 +2386,7 @@ Sign in	Oturum aç
 Sign in again	Tekrar oturum aç
 Sign in again or check your API key	Tekrar oturum aç veya API anahtarını kontrol et
 Sign in again.	Tekrar oturum aç.
+Sign in and check	Giriş yap ve kontrol et
 Sign in to GitHub	GitHub'da oturum aç
 Sign in to see PRs and CI.	PR ve CI durumunu görmek için oturum aç.
 Sign in to {}	{} hesabında oturum aç
@@ -2313,6 +2414,7 @@ Size and text	Boyut ve metin
 Size must be nonnegative	Boyut negatif olamaz
 Size out of range: {text}	Boyut aralık dışında: {text}
 Skip both areas that may cause lag	Gecikme yapabilecek iki alanı atla
+Skip file patterns	Atlanacak dosya kalıpları
 Skip this file	Bu dosyayı atla
 Skipped NTFS stream {stream_name} to avoid data loss	Veri kaybını önlemek için {stream_name} NTFS akışı atlandı
 Skipped by earlier rules:	Önceki kurallar tarafından atlandı:
@@ -2345,6 +2447,7 @@ Sort lines	Satırları sırala
 Sort {run_id} missing	{run_id} sıralaması bulunamadı
 Sorted {count} files to {dest} · Undo	{count} dosya {dest} konumuna sıralandı · Geri al
 Sorted {count} files · Undo	{count} dosya sıralandı · Geri al
+Sorting rules	Sıralama kuralları
 Sound	Ses
 Sound (Control Panel)	Ses (Denetim Masası)
 Source	Kaynak
@@ -2366,10 +2469,14 @@ Stand up for a bit	Biraz ayağa kalk
 Standby	Beklemede
 Start	Başlat
 Start a session	Oturum başlat
+Start and search	Başlat ve arama
 Start now	Şimdi başlat
 Start with Windows	Windows ile başlat
+Start with Windows, hide or restore Windows taskbar, admin rights and exit	Windows ile başlat, Windows görev çubuğunu gizle veya geri getir, yönetici izinleri ve çıkış
+Start, windows and keys	Başlat, pencere ve tuşlar
 Started at	Başlangıç
 Startup	Başlangıç
+Startup and Windows	Başlangıç ve Windows
 Startup apps	Başlangıç uygulamaları
 Startup entry changed. Refresh the list	Başlangıç kaydı değişti. Listeyi yenile
 Startup folder	Başlangıç klasörü
@@ -2377,6 +2484,7 @@ Startup folder (machine)	Başlangıç klasörü (makine)
 Stash not verified	Stash doğrulanmadı
 State file changed	Durum dosyası değişti
 Status	Durum
+Status and tray	Durum ve tepsi
 Status icons	Durum simgeleri
 Stay awake	Uyanık tut
 Steam game	Steam oyunu
@@ -2397,6 +2505,7 @@ Stored {count} files	{count} dosya rafa alındı
 Strip accents	Aksanları kaldır
 Submit the project report	Proje raporunu teslim et
 Subnet mask	Alt ağ maskesi
+Subscription renewals	Abonelik yenilemeleri
 Subscriptions	Abonelikler
 Sulfur dioxide (SO₂)	Kükürt dioksit (SO₂)
 Sun	Paz
@@ -2408,6 +2517,7 @@ Swap {from} ↔ {to}	Değiştir: {from} ↔ {to}
 Sweden	İsveç
 Switch keyboard	Klavye değiştir
 Switzerland	İsviçre
+Synced lyrics on the pill	Pill üzerinde eşzamanlı şarkı sözleri
 System	Sistem
 System (Idle)	Sistem (Boşta)
 System Configuration	Sistem Yapılandırması
@@ -2415,10 +2525,14 @@ System Information	Sistem Bilgisi
 System Properties	Sistem Özellikleri
 System details and error codes. Nothing is sent.	Sistem bilgileri ve hata kodları. Hiçbir veri gönderilmez.
 System tools and power	Sistem araçları ve güç
+System tools menu	Sistem araçları menüsü
+System tools menu (Win+X)	Sistem araçları menüsü (Win+X)
 System tray	Sistem tepsisi
+System tray (Win+B)	Sistem tepsisi (Win+B)
 TOML error on line {line}: {}	Satır {line} TOML hatası: {}
 Taiwan	Tayvan
 Target	Hedef
+Target display	Hedef ekran
 Target folder renamed or replaced	Hedef klasör yeniden adlandırıldı veya değiştirildi
 Target redirected	Hedef yönlendirildi
 Task Scheduler	Görev Zamanlayıcı
@@ -2426,6 +2540,7 @@ Task added	Görev eklendi
 Task history	Görev geçmişi
 Task history cleared	Görev geçmişi temizlendi
 Task manager	Görev Yöneticisi
+Task manager (Ctrl+Shift+Esc)	Görev yöneticisi (Ctrl+Shift+Esc)
 TaskDialogIndirect failed: {e}	TaskDialogIndirect başarısız: {e}
 TaskDialogIndirect missing from comctl32.dll	comctl32.dll içinde TaskDialogIndirect eksik
 Taskbar	Görev Çubuğu
@@ -2443,6 +2558,8 @@ Terminal waiting	Terminal bekliyor
 Tet, day 2	Tet, 2. gün
 Tet, day 3	Tet, 3. gün
 Text	Metin
+Text and UI size	Metin ve arayüz boyutu
+Text and motion	Metin ve hareket
 Text size	Metin boyutu
 Text weight	Yazı kalınlığı
 Thailand	Tayland
@@ -2456,6 +2573,7 @@ The great plane trees	Büyük çınar ağaçları
 The helper is outdated or did not start	Yardımcı güncel değil veya başlatılamadı
 The release has no usable installer	Sürümde kullanılabilir yükleyici yok
 Theme	Tema
+Theme and colors	Tema ve renkler
 Theme code too long (128 characters max)	Tema kodu çok uzun (en fazla 128 karakter)
 Theme color intensity on glass	Cam üzerindeki tema rengi yoğunluğu
 Theme gallery	Tema galerisi
@@ -2483,6 +2601,7 @@ Time since startup	Açılıştan beri geçen süre
 Time spent coding today	Bugün kod yazarak geçirilen süre
 Time spent in each app today	Bugün her uygulamada geçirilen süre
 Time wait	Zaman aşımı beklemesi
+Time, mail and weather	Saat, posta ve hava
 Timed out waiting for Pilune to stop	Pilune'nin durması beklenirken zaman aşımı
 Timed out waiting for the taskbar guard	Görev çubuğu koruyucusu beklenirken zaman aşımı
 Timed out. Check your connection and retry	Zaman aşımına uğradı. Bağlantını kontrol edip tekrar dene
@@ -2496,6 +2615,7 @@ Today	Bugün
 Today · {today}	Bugün · {today}
 Today, {m}/{d}	Bugün, {d}/{m}
 Toggle details (Enter)	Ayrıntıları aç/kapat (Enter)
+Toggle global shortcuts for Pilune panels and block Win key in games	Pilune panelleri için genel kısayolları aç veya kapat, oyunlarda Win tuşunu engelle
 Toggle startup with Windows	Windows ile başlatmayı aç/kapat
 Toggle {}	{} aç/kapat
 Tomorrow	Yarın
@@ -2543,6 +2663,7 @@ Turn	Tam tur
 Turn on 2-Step Verification for Google.	Google için 2 Adımlı Doğrulama'yı aç.
 Turn on Bluetooth	Bluetooth'u aç
 Turn on Wi-Fi	Wi-Fi'ı aç
+Turn on synced lyrics, animated cover art and album background	Eşzamanlı şarkı sözlerini, hareketli albüm kapağını ve albüm arka planını aç
 Turn on to reconnect	Yeniden bağlanmak için aç
 Turn on two-factor authentication for Apple.	Apple için iki faktörlü kimlik doğrulamayı aç.
 Two columns	İki sütun
@@ -2632,6 +2753,7 @@ Update now	Şimdi güncelle
 Updated	Güncellendi
 Updated to Pilune {CURRENT}	Pilune {CURRENT} sürümüne güncellendi
 Updated {date_tag}	Güncellendi: {date_tag}
+Updates and about	Güncelleme ve hakkında
 Updating	Güncelleniyor
 Upgrade leftovers	Yükseltme artıkları
 Upgrade logs	Yükseltme günlükleri
@@ -2645,6 +2767,8 @@ Use .png, .ico, .exe or .lnk	.png, .ico, .exe veya .lnk kullan
 Use 0b, 0o, 0x or decimal	0b, 0o, 0x veya ondalık kullan
 Use API key	API anahtarı kullan
 Use PEM PKCS#8 for private_key	private_key için PEM PKCS#8 kullan
+Use Pilune Alt+Tab window switcher	Pilune Alt+Tab pencere değiştiricisini kullan
+Use Pilune Start, pick a default web search engine and project folders	Pilune Başlat'ı kullan, varsayılan web arama motorunu ve proje klasörlerini seç
 Use a `[[folder.rule]]` table list	`[[folder.rule]]` tablo listesi kullan
 Use a `[[folder]]` table list	`[[folder]]` tablo listesi kullan
 Use a subtle tint from each wallpaper with low CPU use.	Düşük CPU kullanımıyla her duvar kağıdından yumuşak bir renk tonu al.
@@ -2704,6 +2828,7 @@ WaitForSingleObject failed	WaitForSingleObject başarısız
 Waiting for browser approval	Tarayıcı onayı bekleniyor
 Waiting for system clock	Sistem saati bekleniyor
 Wallpaper	Duvar kağıdı
+Wallpaper gallery	Duvar kağıdı galerisi
 Waning crescent	Son hilal
 Waning gibbous	Şişkin ay (küçülen)
 Watch stopped: {e}	İzleme durduruldu: {e}
@@ -2713,7 +2838,10 @@ Waxing crescent	Hilal
 Waxing gibbous	Şişkin ay (büyüyen)
 Wear	Aşınma
 Weather	Hava durumu
+Weather and news	Hava durumu ve haberler
+Weather city	Hava durumu şehri
 Weather unavailable	Hava durumu kullanılamıyor
+Websites blocked during focus	Odak sırasında engellenen siteler
 Wed	Çar
 Wednesday	Çarşamba
 Week	Hafta
@@ -2723,6 +2851,7 @@ Week {}%	Hafta %{}
 Weekday	Haftanın günü
 Weight	Ağırlık
 What would you like to ask?	Ne sormak istersin?
+When an app is fullscreen	Bir uygulama tam ekranken
 When off, query Claude Code, Codex and Antigravity directly	Kapalıyken Claude Code, Codex ve Antigravity doğrudan sorgulanır
 Wi-Fi	
 Wi-Fi is off	Wi-Fi kapalı
@@ -2731,14 +2860,17 @@ Wi-Fi settings	Wi-Fi ayarları
 Widget gallery	Bileşen galerisi
 Widget unavailable	Bileşen kullanılamıyor
 Widgets	Bileşenler
+Widgets shown on selected display	Seçili ekranda gösterilen bileşenler
 Width 1280	Genişlik 1280
 Width 1920	Genişlik 1920
 Wilderness twilight	Yaban alacakaranlığı
 Win and a letter	Win ve bir harf
+Win key opens Pilune Start	Win tuşu Pilune Başlat'ı açsın
 Wind {}	Rüzgar {}
 Windmill landscape	Yel değirmenli manzara
 Window layouts	Pencere düzenleri
 Window previews	Pencere önizlemeleri
+Window switcher (Alt+Tab)	Pencere seçici (Alt+Tab)
 Windows Defender Firewall	Windows Defender Güvenlik Duvarı
 Windows Features	Windows Özellikleri
 Windows Pictures	Windows Resimler
@@ -2934,6 +3066,7 @@ limit reached, resets in {reset}	limite ulaşıldı, {reset} sonra sıfırlanır
 line {line}: {}	satır {line}: {}
 linked calendars ([calendar].sources)	bağlı takvimler ([calendar].sources)
 loading	yükleniyor
+local app paths ([apps], [start])	yerel uygulama yolları ([apps], [start])
 local paths in plugin settings ([plugin])	eklenti ayarlarındaki yerel yollar ([plugin])
 login rejected	oturum açma reddedildi
 login.tsx and 2 other files	login.tsx ve 2 diğer dosya
@@ -3212,6 +3345,7 @@ yields to the active timer	etkin zamanlayıcıya yer verir
 {} volume	{} ses düzeyi
 {} windows	{} pencere
 {} {m}/{d}	{} {d}/{m}
+{} · Previously: {}	{} · Önceki: {}
 {} · stale	{} · eski
 {} · {}	{} · {}
 {}% battery left	%{} pil kaldı
