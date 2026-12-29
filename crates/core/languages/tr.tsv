@@ -117,7 +117,7 @@ Added to calendar	Takvime eklendi
 Adding to Start	Başlat'a ekleniyor
 Adjust app icon size, hover zoom, window grouping and previews	Uygulama simge boyutunu, büyüteci, pencere gruplamayı ve önizlemeleri ayarla
 Adjust corners. Circles and pills stay rounded	Köşeleri ayarla. Daireler ve Pill yuvarlak kalır
-Adjust frosted glass	Buzlu camı ayarla
+Adjust glass	Camı ayarla
 Adjust text and UI size, font weight and animation feel	Metin ve arayüz boyutunu, yazı kalınlığını ve animasyon hissini ayarla
 Admin	Yönetici
 Admin scan failed	Yönetici taraması başarısız
@@ -263,7 +263,7 @@ Battery saver is on	Pil tasarrufu açık
 Belgium	Belçika
 Below normal	Normalin altı
 Below size limit	Boyut sınırının altında
-Bend and blur with the GPU (coming soon).	GPU ile kır ve bulanıklaştır (yakında).
+Light blur with a softly lit glass edge.	Hafif bulanıklık ve yumuşak ışıklı cam kenarı.
 Binary (2)	İkili (2)
 Blank for off	Kapatmak için boş bırak
 Block Win alone in fullscreen apps	Tam ekran uygulamalarda tek başına Win tuşunu engelle
@@ -749,7 +749,7 @@ Czechia	Çekya
 Daily quote	Günün sözü
 Damaged data saved as {name}	Hasarlı veri {name} olarak kaydedildi
 Dark mode for apps	Uygulamalar için koyu mod
-Darken the background for readable white text	Beyaz metnin okunabilmesi için arka planı karart
+Adjust the tint to keep text readable	Metni okunaklı tutmak için renk yoğunluğunu ayarlayın
 Darkened for contrast	Kontrast için karartıldı
 Data exceeds Content-Length	Veri Content-Length değerini aşıyor
 Date	Tarih

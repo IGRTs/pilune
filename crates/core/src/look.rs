@@ -85,7 +85,7 @@ impl Material {
             Self::WallpaperVivid => crate::t!("Lấy tông màu từ hình nền với sắc độ đậm và rõ hơn.", "Use richer colors from the wallpaper."),
             Self::FrostedGlass => crate::t!("Làm mờ trực tiếp những gì ở phía sau thanh, bảng, thẻ và Start.", "Blur the background of the bar, panels, cards and Start."),
             Self::Solid => crate::t!("Giữ đúng màu của chủ đề, không pha hình nền và nhẹ nhất.", "Use the theme color. Lowest resource use."),
-            Self::LiquidGlass => crate::t!("Bẻ cong và làm mờ nền phía sau bằng GPU (sắp ra mắt).", "Bend and blur with the GPU (coming soon)."),
+            Self::LiquidGlass => crate::t!("Nền mờ nhẹ với viền sáng như mép kính.", "Light blur with a softly lit glass edge."),
         }
     }
 

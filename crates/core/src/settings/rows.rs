@@ -65,7 +65,7 @@ pub static ROWS: &[Row] = &[
     Row { tab: Tab::Look, title: || crate::t!("Màu nền đã chỉnh riêng", "Custom background"), terms: &["Màu nền đã chỉnh riêng", "Custom background"], advanced: true }, // 56
     Row { tab: Tab::Look, title: || crate::t!("Chia sẻ chủ đề", "Share theme"), terms: &["Chia sẻ chủ đề", "Share theme"], advanced: true }, // 57
     Row { tab: Tab::Glass, title: || crate::t!("Chất liệu nền", "Background"), terms: &["Chất liệu nền", "Background", "kính mờ", "kính", "frosted glass"], advanced: false }, // 58
-    Row { tab: Tab::Glass, title: || crate::t!("Tuỳ chỉnh kính mờ", "Adjust frosted glass"), terms: &["Tuỳ chỉnh kính mờ", "Adjust frosted glass"], advanced: false }, // 59
+    Row { tab: Tab::Glass, title: || crate::t!("Tuỳ chỉnh kính", "Adjust glass"), terms: &["Tuỳ chỉnh kính", "Adjust glass"], advanced: false }, // 59
     Row { tab: Tab::Glass, title: || crate::t!("Độ nhòe kính mờ", "Glass blur"), terms: &["Độ nhòe kính mờ", "Glass blur", "Độ mờ", "Blur"], advanced: false }, // 60
     Row { tab: Tab::Glass, title: || crate::t!("Độ phủ màu kính", "Glass tint"), terms: &["Độ phủ màu kính", "Glass tint"], advanced: false }, // 61
     Row { tab: Tab::Glass, title: || crate::t!("Độ rực màu trên kính", "Glass color intensity"), terms: &["Độ rực màu trên kính", "Glass color intensity", "Độ đậm màu", "Tint"], advanced: false }, // 62

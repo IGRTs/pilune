@@ -1723,7 +1723,7 @@ fn material_group(cx: &Cx, s: &Settings) -> N {
             line(vec![
                 row([icon("f-sparkle", 16.0).color(accent)]).size(22.0, 22.0).center(),
                 words(
-                    t!("Tuỳ chỉnh kính mờ", "Adjust frosted glass"),
+                    t!("Tuỳ chỉnh kính", "Adjust glass"),
                     t!("Thay đổi hiển thị ngay trên thanh, bảng, thẻ và Start", "Preview live on the bar, panels, cards and Start"),
                 ),
                 button(t!("Về mặc định", "Reset"), act(Do::ResetGlass)),
@@ -1737,7 +1737,7 @@ fn material_group(cx: &Cx, s: &Settings) -> N {
         ));
         rows.push(setting(
             t!("Độ phủ màu kính", "Glass tint"),
-            t!("Độ đậm lớp nền tối giúp chữ trắng luôn đọc rõ", "Darken the background for readable white text"),
+            t!("Độ đậm của màu nền giúp chữ dễ đọc", "Adjust the tint to keep text readable"),
             glass_slider(t!("Độ phủ màu", "Opacity"), g.glass_tint, 1, accent),
         ));
         rows.push(setting(

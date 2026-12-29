@@ -1515,6 +1515,7 @@ right = []
 language = \"auto\"
 # \"wallpaper\", \"pure_black\", a built-in theme, \"store:<id>\" or \"custom:<id>\".
 theme = \"wallpaper\"
+brightness = \"dark\" # dark, light, system
 # \"wallpaper\", \"wallpaper_vivid\", \"frosted_glass\", \"liquid_glass\" or \"solid\".
 material = \"wallpaper\"
 # Top and bottom background colors (#RRGGBB). Empty follows the theme.
@@ -1524,7 +1525,7 @@ background_bottom = \"\"
 corners = \"medium\"
 # A 1 px line around floating panels.
 thin_border = false
-# Frosted glass, 0 to 100: blur, tint and color strength.
+# Glass, 0 to 100: blur, tint and color strength.
 glass_blur = 60
 glass_tint = 65
 glass_saturation = 50
@@ -2494,7 +2495,7 @@ height = 38
         assert_eq!(custom.appearance.material, Material::FrostedGlass);
         assert!(DEFAULT.contains("theme = \"wallpaper\""));
 
-        // Chất liệu Kính lỏng (chừa cho việc 27) đọc được mà không lỗi.
+        // Chất liệu Kính lỏng đọc được mà không lỗi.
         let liquid = parse("[appearance]\nmaterial = \"liquid_glass\"\ncorners = \"square\"\nthin_border = true\n").unwrap();
         assert_eq!(liquid.appearance.material, Material::LiquidGlass);
         assert_eq!(liquid.appearance.corners, Corners::Square);
