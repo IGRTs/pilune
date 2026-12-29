@@ -8,6 +8,7 @@
 - The right-click menu of an app shows the tasks from its Windows Jump List, such as New window.
 - The pill and the notch take the color of the cover while music plays. Ordinary videos keep the normal color.
 - Music played in a browser can show a sharp square cover, and lyrics follow playback more closely.
+- The Windows taskbar of a second display no longer stays visible now and then after Windows shows it again.
 - The icon spacing slider shows the gap you really get with small icons.
 - Experimental support for Windows 10 22H2, with solid backgrounds instead of glass. It has not been tested on a real Windows 10 PC yet.
 - Pilune keeps following window changes after the mouse stops moving.

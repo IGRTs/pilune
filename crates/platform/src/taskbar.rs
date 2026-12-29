@@ -47,7 +47,7 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EVENT_OBJECT_SHOW, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND,
     EnumWindows, GetClassNameW, GetShellWindow, GetWindowRect, GetWindowThreadProcessId, HWND_BROADCAST,
-    IsWindowVisible, MSG, MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, PostMessageW, PostThreadMessageW, QS_ALLINPUT,
+    IsWindowVisible, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, PostMessageW, PostThreadMessageW, QS_ALLINPUT,
     RegisterClassW, RegisterWindowMessageW, SPI_SETWORKAREA, SW_HIDE, SW_SHOWNA, SWP_NOACTIVATE,
     SWP_HIDEWINDOW, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SendNotifyMessageW, SetWindowPos,
     ShowWindow, SystemParametersInfoW, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_CLOSE,
@@ -1191,7 +1191,7 @@ pub fn keep_places() {
     let mut held: Vec<(u32, Held)> = vec![];
     loop {
         // SAFETY: Không chờ handle nào, chỉ ngủ tới khi luồng này có tin.
-        unsafe { MsgWaitForMultipleObjects(None, false, INFINITE, QS_ALLINPUT) };
+        unsafe { MsgWaitForMultipleObjectsEx(None, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE) };
         if !pump_messages() {
             return;
         }
@@ -1795,9 +1795,11 @@ fn run_hidden_thread(
         for at in [RECHECK.get(), hide_at].into_iter().flatten() {
             limit = limit.min(at.saturating_duration_since(Instant::now()).as_millis().max(1) as u32);
         }
+        // Hiding one tray waits for Explorer, and a show event of the other tray can arrive meanwhile. It is then
+        // no longer new input, so without INPUTAVAILABLE this wait would sleep on it and leave that tray visible.
         // SAFETY: Mọi handle trong wait_handles đều đang mở và sống suốt lời gọi chờ.
         let wait =
-            unsafe { MsgWaitForMultipleObjects(Some(&wait_handles), false, limit, QS_ALLINPUT) };
+            unsafe { MsgWaitForMultipleObjectsEx(Some(&wait_handles), limit, QS_ALLINPUT, MWMO_INPUTAVAILABLE) };
         if wait == WAIT_FAILED {
             break ExitMode::LocalDrop;
         }
