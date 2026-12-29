@@ -134,6 +134,18 @@ impl Change {
         })
     }
 
+    pub fn previous_label(&self) -> String {
+        let Some(Some(item)) = self.previous.get() else {
+            return crate::t!("Mặc định", "Default").into();
+        };
+        if let Some(on) = item.as_bool() {
+            return if on { crate::t!("Bật", "On") } else { crate::t!("Tắt", "Off") }.into();
+        }
+        if let Some(n) = item.as_integer() { return n.to_string(); }
+        if let Some(n) = item.as_float() { return n.to_string(); }
+        item.as_str().unwrap_or(crate::t!("Mặc định", "Default")).into()
+    }
+
     pub fn recorded(&self) -> bool {
         self.previous.get().is_some()
     }

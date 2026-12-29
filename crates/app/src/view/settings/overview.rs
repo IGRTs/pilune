@@ -5,34 +5,88 @@ pub(super) fn hello(cx: &Cx, s: &Settings) -> Vec<N> {
     let c = &app.config;
     let shape = |name, v: BarShape, key| (name, c.pill.shape == v, choose("pill", "shape", key));
 
-    use pilune_core::config::{AutoHide,Language};
-    let option = |name, key, value| (name,c.appearance.language == value,choose("appearance","language",key));
-    let edge = |name, value, key| (name,c.bar.position == value,choose("bar","position",key));
-    let hide = |name, value, key| (name,c.bar.auto_hide == value,choose("bar","auto_hide",key));
-    let size = |name, value, key| (name,c.appearance.size == value,choose("appearance","size",key));
+    use pilune_core::config::{AutoHide, Language};
+    let option = |name, key, value| (name, c.appearance.language == value, choose("appearance", "language", key));
+    let edge = |name, value, key| (name, c.bar.position == value, choose("bar", "position", key));
+    let hide = |name, value, key| (name, c.bar.auto_hide == value, choose("bar", "auto_hide", key));
+    let size = |name, value, key| (name, c.appearance.size == value, choose("appearance", "size", key));
     let tile = |id, label: &str, control: N| {
         let r = spec(id);
-        let jump = row([ellipsis(label,13.,600).grow(),icon("f-chevron-right",13.)])
-            .size((W-GAP)*0.5-20.,28.).radius(6.).hover(HOVER)
-            .button(label,act(Do::Jump{tab:r.tab,row:(r.title)().into()})).tip(r.tab.path());
-        col([jump,control]).size((W-GAP)*0.5,78.).pad(10.,5.,10.,8.).radius(12.).bg(TILE)
+        let jump = row([ellipsis(label, 13., 600).grow(), icon("f-chevron-right", 13.)])
+            .size((W - GAP) * 0.5 - 20., 28.)
+            .radius(6.)
+            .hover(HOVER)
+            .button(label, act(Do::Jump { tab: r.tab, row: (r.title)().into() }))
+            .tip(r.tab.path());
+        col([jump, control]).size((W - GAP) * 0.5, 78.).pad(10., 5., 10., 8.).radius(12.).bg(TILE)
     };
-    let compact = |label,options: &[(&str,bool,Action)]| {
-        let n=options.len() as f32;
-        row(options.iter().map(|(name,on,action)|
-            row([text(*name,12.,500)]).size(288./n,30.).center().radius(7.)
-            .bg(WHITE.alpha(if *on {0.21} else {0.05})).hover(HOVER)
-            .button(format!("{label} {name}"),action.clone())).collect::<Vec<_>>())
+    let compact = |label, options: &[(&str, bool, Action)]| {
+        let n = options.len() as f32;
+        row(options
+            .iter()
+            .map(|(name, on, action)| {
+                row([text(*name, 12., 500)])
+                    .size(288. / n, 30.)
+                    .center()
+                    .radius(7.)
+                    .bg(WHITE.alpha(if *on { 0.21 } else { 0.05 }))
+                    .hover(HOVER)
+                    .button(format!("{label} {name}"), action.clone())
+            })
+            .collect::<Vec<_>>())
     };
     let quick = vec![
-        tile(175,Tab::Language.name(),compact(Tab::Language.name(),&[option("Windows","auto",Language::Auto),option("Tiếng Việt","vi",Language::Vi),option("English","en",Language::En)])),
-        tile(1,(spec(1).title)(),segments(cx,(spec(1).title)(),&[edge(t!("Ở trên","Top"),Edge::Top,"top"),edge(t!("Ở dưới","Bottom"),Edge::Bottom,"bottom")])),
-        tile(4,(spec(4).title)(),compact((spec(4).title)(),&[hide(t!("Không","Off"),AutoHide::Never,"never"),hide(t!("Luôn","Always"),AutoHide::Always,"always"),hide(t!("Phóng to","Maximized"),AutoHide::Maximized,"maximized"),hide(t!("Chạm thanh","Overlap"),AutoHide::Touching,"touching")])),
-        tile(36,(spec(36).title)(),segments(cx,"Pill",&[shape(t!("Nổi","Floating"),BarShape::Floating,"floating"),shape("Notch",BarShape::Notch,"notch")])),
-        tile(49,t!("Chủ đề","Theme"),button(look::preset(&c.appearance.theme).map_or(Tab::Look.name(),|p|p.name),act(Do::Open(Tab::Look)))),
-        tile(65,(spec(65).title)(),compact((spec(65).title)(),&[size(t!("Nhỏ","Small"),UiSize::Small,"small"),size(t!("Vừa","Medium"),UiSize::Medium,"medium"),size(t!("Lớn","Large"),UiSize::Large,"large"),size(t!("Rất lớn","Extra large"),UiSize::ExtraLarge,"extra_large")])),
-        tile(176,(spec(176).title)(),onoff(cx,(spec(176).title)(),app.autostart,Action::Autostart(!app.autostart))),
-        tile(135,(spec(135).title)(),button(if c.weather.place.is_empty(){t!("Chọn","Choose")}else{&c.weather.place},act(Do::Open(Tab::Weather)))),
+        tile(
+            175,
+            Tab::Language.name(),
+            compact(
+                Tab::Language.name(),
+                &[option("Windows", "auto", Language::Auto), option("Tiếng Việt", "vi", Language::Vi), option("English", "en", Language::En)],
+            ),
+        ),
+        tile(
+            1,
+            (spec(1).title)(),
+            segments(cx, (spec(1).title)(), &[edge(t!("Ở trên", "Top"), Edge::Top, "top"), edge(t!("Ở dưới", "Bottom"), Edge::Bottom, "bottom")]),
+        ),
+        tile(
+            4,
+            (spec(4).title)(),
+            compact(
+                (spec(4).title)(),
+                &[
+                    hide(t!("Không", "Off"), AutoHide::Never, "never"),
+                    hide(t!("Luôn", "Always"), AutoHide::Always, "always"),
+                    hide(t!("Phóng to", "Maximized"), AutoHide::Maximized, "maximized"),
+                    hide(t!("Chạm thanh", "Overlap"), AutoHide::Touching, "touching"),
+                ],
+            ),
+        ),
+        tile(
+            36,
+            (spec(36).title)(),
+            segments(cx, "Pill", &[shape(t!("Nổi", "Floating"), BarShape::Floating, "floating"), shape("Notch", BarShape::Notch, "notch")]),
+        ),
+        tile(49, t!("Chủ đề", "Theme"), button(look::preset(&c.appearance.theme).map_or(Tab::Look.name(), |p| p.name), act(Do::Open(Tab::Look)))),
+        tile(
+            65,
+            (spec(65).title)(),
+            compact(
+                (spec(65).title)(),
+                &[
+                    size(t!("Nhỏ", "Small"), UiSize::Small, "small"),
+                    size(t!("Vừa", "Medium"), UiSize::Medium, "medium"),
+                    size(t!("Lớn", "Large"), UiSize::Large, "large"),
+                    size(t!("Rất lớn", "Extra large"), UiSize::ExtraLarge, "extra_large"),
+                ],
+            ),
+        ),
+        tile(176, (spec(176).title)(), onoff(cx, (spec(176).title)(), app.autostart, Action::Autostart(!app.autostart))),
+        tile(
+            135,
+            (spec(135).title)(),
+            button(if c.weather.place.is_empty() { t!("Chọn", "Choose") } else { &c.weather.place }, act(Do::Open(Tab::Weather))),
+        ),
     ];
     let done = row([text(t!("Xong", "Done"), 14.0, 600).color(BLACK)])
         .h(Len::Px(36.0))
@@ -43,7 +97,10 @@ pub(super) fn hello(cx: &Cx, s: &Settings) -> Vec<N> {
         .radius(10.0)
         .button(t!("Xong", "Done"), act(Do::Close));
 
-    let mut status = Vec::new(); if matches!(app.update,Update::Ready(_)) {status.push(update_row(app));}
+    let mut status = Vec::new();
+    if matches!(app.update, Update::Ready(_)) {
+        status.push(update_row(app));
+    }
     if app.taskbar_shown {
         status.push(setting(
             t!("Taskbar Windows đang hiện", "Windows taskbar is visible"),
@@ -52,17 +109,35 @@ pub(super) fn hello(cx: &Cx, s: &Settings) -> Vec<N> {
         ));
     }
     let mut out = vec![screen_map(cx)];
-    if !status.is_empty() { out.push(group("",status)); }
-    out.push(title(t!("Hay chỉnh nhất","Most asked")).pad(4.,0.,0.,8.));
+    if !status.is_empty() {
+        out.push(group("", status));
+    }
+    out.push(title(t!("Hay chỉnh nhất", "Most asked")).pad(4., 0., 0., 8.));
     out.push(tiles(quick));
-    let recent: Vec<_> = app.recent_settings.iter().filter(|change| change.recorded()).map(|change| {
-        let state = Settings { tab: change.tab, advanced: true, ..Settings::default() };
-        let nodes = body(cx, &state);
-        let label = recent_title(&nodes, change.field).unwrap_or(change.tab.name());
-        setting(label, &change.tab.path(), button(t!("Hoàn tác", "Undo"), act(Do::UndoChange(change.clone()))))
-    }).collect();
+    let recent: Vec<_> = app
+        .recent_settings
+        .iter()
+        .filter(|change| change.recorded())
+        .map(|change| {
+            let state = Settings { tab: change.tab, advanced: true, ..Settings::default() };
+            let nodes = body(cx, &state);
+            let label = recent_title(&nodes, change.field).unwrap_or(change.tab.name());
+            let jump = row([icon("f-chevron-right", 14.)])
+                .size(32., 32.)
+                .center()
+                .radius(8.)
+                .hover(HOVER)
+                .button(change.tab.path(), act(Do::Jump { tab: change.tab, row: label.into() }));
+            let detail = tf!("{} · Trước đó: {}", "{} · Previously: {}", change.tab.path(), change.previous_label());
+            setting(label, &detail, row([button(t!("Hoàn tác", "Undo"), act(Do::UndoChange(change.clone()))), jump]).gap(6.))
+        })
+        .collect();
     if !recent.is_empty() {
         out.push(group(t!("Vừa thay đổi", "Recently changed"), recent));
+    }
+    let count: usize = Tab::ALL.iter().map(|&tab| pilune_core::config::page::changed(tab, c).len()).sum();
+    if count > 0 {
+        out.push(note(&tf!("Đã đổi so với mặc định: {}", "Changed from default: {}", count)));
     }
     if s.hello {
         out.push(row([done]).w(Len::Px(W)).justify(Align::End));
@@ -118,11 +193,13 @@ fn screen_map(cx: &Cx) -> N {
         let cap = row([blank(Len::Px(116.0), 14.0).bg(BLACK)]).size(116.0, BAR).align(square);
         stack([cap, pill.bg(BLACK).radius(13.0)])
     };
-    let middle = row([part("k-image", t!("Hình nền", "Wallpaper"), t!("Đổi hình nền", "Change the wallpaper"), Do::Open(Tab::Walls)).bg(BLACK.alpha(0.45))]).size(W, H).center();
+    let middle =
+        row([part("k-image", t!("Hình nền", "Wallpaper"), t!("Đổi hình nền", "Change the wallpaper"), Do::Open(Tab::Walls)).bg(BLACK.alpha(0.45))])
+            .size(W, H)
+            .center();
     let map = screen(cx, W, H, middle, ends, pill);
     col([map.size(W, H).radius(16.0)]).pad(0.0, 0.0, 0.0, 18.0)
 }
-
 
 // Both views use the actual wallpaper and the independent bar and pill edges.
 fn screen(cx: &Cx, w: f32, h: f32, middle: N, ends: N, pill: N) -> N {
@@ -131,28 +208,35 @@ fn screen(cx: &Cx, w: f32, h: f32, middle: N, ends: N, pill: N) -> N {
         Some(p) => Fill::Pic(p.clone()),
         None => Fill::Down(vec![(0., theme.top), (h, theme.deep)]),
     };
-    let at = |n: N, below| row([n]).size(w,h).justify(Align::Center)
-        .align(if below { Align::End } else { Align::Start });
+    let at = |n: N, below| row([n]).size(w, h).justify(Align::Center).align(if below { Align::End } else { Align::Start });
     stack([blank(Len::Px(w), h).fill(wall), middle, at(ends, cx.below()), at(pill, cx.for_pill().below())])
 }
 
 pub(super) fn miniature(cx: &Cx, area: settings::nav::Area) -> N {
     use settings::nav::Area::*;
     let accent = cx.theme().accent;
-    let part = |target, w| blank(Len::Px(w), 5.).radius(2.)
-        .bg(if area == target || (area == Bar && target != Pill) { accent } else { WHITE.alpha(0.45) });
+    let part =
+        |target, w| blank(Len::Px(w), 5.).radius(2.).bg(if area == target || (area == Bar && target != Pill) { accent } else { WHITE.alpha(0.45) });
     let ends = row([part(Start, 5.), part(Apps, 10.), space(), part(Bar, 10.), part(Clock, 5.)])
-        .gap(2.).size(66., 11.).pad(3., 0., 3., 0.).bg(BLACK.alpha(0.65));
-    let middle = blank(Len::Px(66.), 38.).bg(if matches!(area, Screen | Desktop | Panel | Windows) {
-        accent.alpha(0.55)
-    } else { BLACK.alpha(0.25) });
-    screen(cx, 66., 38., middle, ends, row([part(Pill, 17.)]).pad(0.,3.,0.,3.))
-        .size(66.,38.).radius(5.)
+        .gap(2.)
+        .size(66., 11.)
+        .pad(3., 0., 3., 0.)
+        .bg(BLACK.alpha(0.65));
+    let middle = if matches!(area, Panel | Windows) {
+        let window = blank(Len::Px(if area == Panel { 24. } else { 44. }), 18.).radius(3.).bg(accent.alpha(0.85));
+        row([window]).size(66., 38.).center()
+    } else {
+        blank(Len::Px(66.), 38.).bg(if matches!(area, Screen | Desktop) { accent.alpha(0.55) } else { BLACK.alpha(0.25) })
+    };
+    screen(cx, 66., 38., middle, ends, row([part(Pill, 17.)]).pad(0., 3., 0., 3.)).size(66., 38.).radius(5.)
 }
 
 fn recent_title(nodes: &[N], field: pilune_core::config::page::Field) -> Option<&str> {
     nodes.iter().find_map(|node| {
-        if let Some((name, _)) = row_title(node) && !name.is_empty() && changed(node, &[field]) {
+        if let Some((name, _)) = row_title(node)
+            && !name.is_empty()
+            && changed(node, &[field])
+        {
             return Some(name);
         }
         match &node.kind {

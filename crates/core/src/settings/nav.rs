@@ -3,26 +3,50 @@ use super::Tab;
 use crate::config::{Config, page::Field};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Category { Overview, Bar, Panel, Appearance, Notifications, Windows, Time, Files, Ai, Plugins, System }
+pub enum Category {
+    Overview,
+    Bar,
+    Panel,
+    Appearance,
+    Notifications,
+    Windows,
+    Time,
+    Files,
+    Ai,
+    Plugins,
+    System,
+}
 impl Category {
- pub const ALL:[Self;11]=[Self::Overview, Self::Bar, Self::Panel, Self::Appearance, Self::Notifications, Self::Windows, Self::Time, Self::Files, Self::Ai, Self::Plugins, Self::System];
- pub fn name(self)->&'static str{ match self {
- Self::Overview => crate::t!("Tổng quan", "Overview"),
- Self::Bar => crate::t!("Thanh", "Bar"),
- Self::Panel => crate::t!("Pill và bảng chính", "Pill and panel"),
- Self::Appearance => crate::t!("Giao diện", "Appearance"),
- Self::Notifications => crate::t!("Thông báo và tập trung", "Notifications and focus"),
- Self::Windows => crate::t!("Start, cửa sổ và phím", "Start, windows and keys"),
- Self::Time => crate::t!("Lịch, giờ và thư", "Time, mail and weather"),
- Self::Files => crate::t!("Tệp và dọn máy", "Files and cleanup"),
- Self::Ai => crate::t!("AI và lập trình", "AI and coding"),
- Self::Plugins => crate::t!("Plugin và dịch vụ", "Plugins and services"),
- Self::System => crate::t!("Hệ thống", "System"),
-} }
+    pub const ALL: [Self; 11] = [
+        Self::Overview,
+        Self::Bar,
+        Self::Panel,
+        Self::Appearance,
+        Self::Notifications,
+        Self::Windows,
+        Self::Time,
+        Self::Files,
+        Self::Ai,
+        Self::Plugins,
+        Self::System,
+    ];
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Overview => crate::t!("Tổng quan", "Overview"),
+            Self::Bar => crate::t!("Thanh", "Bar"),
+            Self::Panel => crate::t!("Pill và bảng chính", "Pill and panel"),
+            Self::Appearance => crate::t!("Giao diện", "Appearance"),
+            Self::Notifications => crate::t!("Thông báo và tập trung", "Notifications and focus"),
+            Self::Windows => crate::t!("Start, cửa sổ và phím", "Start, windows and keys"),
+            Self::Time => crate::t!("Lịch, giờ và thư", "Time, mail and weather"),
+            Self::Files => crate::t!("Tệp và dọn máy", "Files and cleanup"),
+            Self::Ai => crate::t!("AI và lập trình", "AI and coding"),
+            Self::Plugins => crate::t!("Plugin và dịch vụ", "Plugins and services"),
+            Self::System => crate::t!("Hệ thống", "System"),
+        }
+    }
     pub fn pages(self) -> impl Iterator<Item = Tab> {
-        Tab::ALL_WITH_HELLO
-            .into_iter()
-            .filter(move |tab| tab.page().category == self)
+        Tab::ALL_WITH_HELLO.into_iter().filter(move |tab| tab.page().category == self)
     }
 
     pub fn first(self) -> Tab {
@@ -38,7 +62,9 @@ pub enum Area {
     Start,
     Apps,
     Clock,
-    Panel, Windows, None,
+    Panel,
+    Windows,
+    None,
     Desktop,
 }
 
@@ -92,11 +118,7 @@ impl Tab {
     }
 
     pub fn path(self) -> String {
-        if self == Self::Hello {
-            self.name().into()
-        } else {
-            format!("{} › {}", self.page().category.name(), self.name())
-        }
+        if self == Self::Hello { self.name().into() } else { format!("{} › {}", self.page().category.name(), self.name()) }
     }
 
     pages! {

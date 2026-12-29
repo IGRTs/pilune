@@ -1288,9 +1288,11 @@ mod tests {
     fn reset_preserves_previous_config(){
         let dir=Temp::new();
         let (f,_,_,_rx)=dir.open();
-        let old="[calendar]\nlunar=false\n";
+        let old="[appearance]\nlanguage=\"en\"\n[calendar]\nlunar=false\n";
         fs::write(f.config_path(),old).unwrap();
-        assert!(f.resetter()().unwrap().calendar.lunar);
+        let reset=f.resetter()().unwrap();
+        assert!(reset.calendar.lunar);
+        assert_eq!(reset.appearance.language,config::Language::En);
         assert_eq!(fs::read_to_string(f.config_path().with_file_name("config.before-import.toml")).unwrap(),old);
     }
 

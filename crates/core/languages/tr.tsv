@@ -57,9 +57,6 @@ AA fail	AA kaldı
 AA large	AA büyük
 AA pass	AA geçti
 ABM_NEW failed	ABM_NEW başarısız
-AI and GitHub	AI ve GitHub
-AI assistants, GitHub and quick commands	AI asistanları, GitHub ve hızlı komutlar
-AI tools	AI araçları
 AI usage	AI kullanımı
 API key	API anahtarı
 API type	API türü
@@ -92,14 +89,12 @@ Add feed	Akış ekle
 Add folder	Klasör ekle
 Add mailbox	Posta kutusu ekle
 Add or forget Wi-Fi networks	Wi-Fi ağları ekle veya unut
-Add or remove widgets	Bileşen ekle veya kaldır
 Add pill tile	Pill karosu ekle
 Add plugin	Eklenti ekle
 Add program	Program ekle
 Add server	Sunucu ekle
 Add task	Görev ekle
 Add the sign-in page	Giriş sayfasını ekle
-Add website	Web sitesi ekle
 Add widget	Bileşen ekle
 Add {name} to bar	Çubuğa ekle: {name}
 Add {name} to pill	Pill'e ekle: {name}
@@ -119,15 +114,12 @@ Administrator tab	Yönetici sekmesi
 Administrator tab cancelled	Yönetici sekmesi iptal edildi
 Advanced	Gelişmiş
 Advanced network settings	Gelişmiş ağ ayarları
-Agent done or needs approval	Ajan bitirdiğinde veya onay istediğinde
 Agent status settings	Ajan durumu ayarları
 Agents	Ajanlar
 Air quality	Hava kalitesi
 Airplane	Uçak modu
 Airplane mode	Uçak modu
 Album background	Albüm arka planı
-Alerts on the pill	Pill uyarıları
-Alerts on the pill, muted apps and downloads	Pill uyarıları, susturulan uygulamalar ve indirmeler
 Alex	Deniz
 All	Tümü
 All apps	Tüm uygulamalar
@@ -164,7 +156,6 @@ Any type	Herhangi bir tür
 App data is not recorded during sleep.	Uyku sırasında uygulama verisi kaydedilmez.
 App error reports	Uygulama hata raporları
 App icon size	Uygulama simge boyutu
-App icons on the bar and focus time	Çubuktaki uygulama simgeleri ve odak süresi
 App name, e.g. Figma	Uygulama adı, örn. Figma
 App name, e.g. Zalo	Uygulama adı, örn. Zalo
 App names and CPU, RAM, disk and GPU stats per minute, local for up to 30 days	Uygulama adları ile dakikalık CPU, RAM, disk ve GPU verileri, yerelde en fazla 30 gün
@@ -195,7 +186,6 @@ Asleep	Uykuda
 Asleep at {time_s} ({})	{time_s} saatinde uykuda ({})
 Asleep at {tip_time}	{tip_time} saatinde uykuda
 Attach like a MacBook	MacBook gibi kenara yaslı
-Attach the notch to the screen edge like a MacBook	Çentiği MacBook gibi ekran kenarına yasla
 Audio devices unavailable	Ses aygıtları kullanılamıyor
 Australia	Avustralya
 Austria	Avusturya
@@ -235,7 +225,6 @@ Bar mouse actions	Çubuk fare eylemleri
 Bar on display {}	{}. ekrandaki çubuk
 Bar position	Çubuk konumu
 Bar settings	Çubuk ayarları
-Bar size and hiding	Çubuk boyutu ve gizleme
 Base clock	Temel hız
 Base64 length must be divisible by 4	Base64 uzunluğu 4'e bölünebilmelidir
 Bases	Tabanlar
@@ -258,7 +247,6 @@ Bluetooth & devices	Bluetooth ve cihazlar
 Bluetooth is off	Bluetooth kapalı
 Bluetooth settings	Bluetooth ayarları
 Blur	Bulanıklık
-Blur behind the bar, pill, panels, cards and Start	Çubuk, Pill, paneller, kartlar ve Başlat'ın arkasını bulanıklaştır
 Blur the background of the bar, panels, cards and Start.	Çubuk, paneller, kartlar ve Başlat'ın arka planını bulanıklaştır.
 Blur the image behind the glass	Camın arkasındaki görüntüyü bulanıklaştır
 Body too large	gövde çok büyük
@@ -413,7 +401,6 @@ Change icon	Simgeyi değiştir
 Change location	Konumu değiştir
 Change operator	Operatörü değiştir
 Change the wallpaper	Duvar kağıdını değiştir
-Change the wallpaper of each display	Her ekranın duvar kağıdını değiştir
 Change wallpaper on each display	Her ekranda duvar kağıdını değiştir
 Changed from default	Varsayılandan değiştirildi
 Changing all displays	Tüm ekranlar değiştiriliyor
@@ -486,7 +473,6 @@ Claude tokens since {hh}:{mm:02}	{hh}:{mm:02} itibarıyla Claude jetonları
 Claude tokens today	Bugünkü Claude jetonları
 Clean now	Şimdi temizle
 Clean up PC	PC'yi temizle
-Clean up the PC and RAM, sort files	PC ve RAM temizliği, dosya sıralama
 Clean {}	{} temizle
 Cleaning	Temizleniyor
 Cleaning {}	{} temizleniyor
@@ -503,7 +489,6 @@ Click a display to change only it, click again for all	Yalnızca bir ekranı de�
 Click a note to copy it	Kopyalamak için bir nota tıkla
 Click a row to copy. For IDs only. Never use as secrets.	Kopyalamak için satıra tıkla. Yalnızca kimlik içindir, gizli anahtar olarak kullanma.
 Click above, then pick a color on your screen.	Yukarıya tıkla, ardından ekrandan bir renk seç.
-Click the part you want to change	Değiştirmek istediğin bölüme tıkla
 Click to copy	Kopyalamak için tıkla
 Click to redraw	Yeniden çizmek için tıkla
 Click to replay	Tekrar oynatmak için tıkla
@@ -511,7 +496,6 @@ Click to set up	Kurmak için tıkla
 Clipboard	Pano
 Clipboard off. Enable under Pill	Pano kapalı. Pill sekmesinden aç
 Clock	Saat
-Clock, calendar, reminders and weather location	Saat, takvim, hatırlatıcılar ve hava durumu konumu
 Close	Kapat
 Close all windows	Tüm pencereleri kapat
 Close details	Ayrıntıları kapat
@@ -536,7 +520,6 @@ Color filters	Renk filtreleri
 Color picker	Renk seçici
 Color {}	Renk {}
 Colors	Renkler
-Colors, theme, text size	Renkler, tema, metin boyutu
 Column {}	Sütun {}
 Combine duplicate pages	Yinelenen sayfaları birleştir
 Command	Komut
@@ -545,21 +528,18 @@ Command failed	komut başarısız
 Command line	Komut satırı
 Command plugin needs its own folder	komut eklentisi kendi klasöründe olmalıdır
 Command timed out	komut zaman aşımına uğradı
-Commands	Komutlar
 Commands appear in Quick actions. {project} is the open project folder.	Komutlar Hızlı işlemlerde görünür. {project} açık proje klasörüdür.
 Committed	Tamamlanan
 Complete {}	Tamamla: {}
 Compute	İşlem
 Computer	Bilgisayar
 Computer Management	Bilgisayar Yönetimi
-Config file	Yapılandırma dosyası
 Confirm delete	Silmeyi onayla
 Confirm delete {}	{} silmeyi onayla
 Confirm end	Sonlandırmayı onayla
 Confirm reset	Sıfırlamayı onayla
 Confirm stop on port {}	{} portunu durdurmayı onayla
 Connect	Bağlan
-Connect other services to the bar and pill	Diğer servisleri çubuğa ve Pill'e bağla
 Connect via device or Settings	Cihazdan veya Ayarlar'dan bağlan
 Connected	Bağlı
 Connected to hyperdownload.	hyperdownload'a bağlandı.
@@ -707,9 +687,7 @@ Custom accent	Özel vurgu rengi
 Custom background	Özel arka plan
 Custom commands	Özel komutlar
 Custom date	Özel tarih
-Custom icons	Özel simgeler
 Custom minutes	Özel dakika
-Custom shortcut	Özel kısayol
 Customize pill	Pill'i özelleştir
 Cycles	Döngü
 Czechia	Çekya
@@ -722,7 +700,6 @@ Data exceeds Content-Length	Veri Content-Length değerini aşıyor
 Date	Tarih
 Date & time	Tarih ve saat
 Date and time	Tarih ve saat
-Date and weather	Tarih ve hava
 Date format	Tarih biçimi
 Day	Gün
 Day {}	{}. gün
@@ -829,7 +806,6 @@ Downloads in the background, installs next time Pilune opens	Arka planda indiril
 Downloads on pill	Pill'de indirmeler
 Draft question	Taslak soru
 Drag icons here to hide	Gizlemek için simgeleri buraya sürükle
-Drag them on the bar	Çubukta sürükle
 Drag to a page number to move a tile, or outside to remove it.	Taşımak için bir sayfa numarasına, kaldırmak için dışarı sürükle.
 Drag to move, drag out to remove. You can also drag on the bar.	Taşımak için sürükle, kaldırmak için dışarı çek. Çubukta da sürükleyebilirsin.
 Drag to select	Seçmek için sürükle
@@ -845,7 +821,6 @@ Drop files on the pill to keep them here	Burada tutmak için dosyaları Pill'e b
 Drop here	Buraya bırak
 Drop on shelf	Rafa bırak
 Duplicate	Yinele
-Duration, muted apps	Süre, susturulan uygulamalar
 Dynamic Lighting	Dinamik Aydınlatma
 E · Efficiency	E · Verimlilik
 E.g. #1a202c (blank for theme color)	Örn. #1a202c (tema rengi için boş bırak)
@@ -865,7 +840,6 @@ Edit apps on the bar	Çubuktaki uygulamaları düzenle
 Edit pill and notch	Pill ve çentiği düzenle
 Edit the clock and calendar	Saat ve takvimi düzenle
 Edit the pill and notch	Pill ve çentiği düzenle
-Edit the pill and notch, open settings or show the Windows taskbar	Pill ve çentiği düzenle, ayarları aç veya Windows görev çubuğunu göster
 Edit widgets on the bar	Çubuktaki bileşenleri düzenle
 Edited {} · {size}	Düzenlendi: {} · {size}
 Egypt	Mısır
@@ -938,7 +912,6 @@ Established	Kurulu
 Ethernet	
 Event Viewer	Olay Görüntüleyicisi
 Every … months	Her … ayda bir
-Everyday	Günlük
 Everything stays as it is	Her şey olduğu gibi kalır
 Exam 15/6 or Tet 1/1 lunar	Sınav 15/6 veya 1/1 ay takvimi
 Exchange rates	Döviz kurları
@@ -963,7 +936,6 @@ Failed	Başarısız
 Failed. Check the branch name and Git status.	Başarısız. Dal adını ve Git durumunu kontrol et.
 Fast	Hızlı
 Fastest	En hızlı
-Feeds	Akışlar
 Feels like	Hissedilen
 Field `{field}` must be a string list	`{field}` alanı bir metin listesi olmalıdır
 File age	Dosya yaşı
@@ -1010,7 +982,6 @@ Fix the expired session	Süresi dolan oturumu düzelt
 Fixed disk	Sabit disk
 Float away from edge	Kenardan ayrı yüzen
 Floating	Yüzer
-Floating, attached, position	Yüzer, yaslı, konum
 Focus	Odak
 Focus for 25 min	25 dk odaklan
 Focus for {n} min	{n} dk odaklan
@@ -1037,7 +1008,6 @@ Forget	Unut
 Forget this device? You’ll need to pair again.	Bu cihaz unutulsun mu? Tekrar eşleştirmen gerekecek.
 Forgetting device…	Cihaz unutuluyor…
 Format JSON	JSON biçimlendir
-Four quick actions	Dört hızlı işlem
 France	Fransa
 Free	Boş
 Free space and read/write speeds	Boş alan ve okuma/yazma hızları
@@ -1058,9 +1028,7 @@ Full HTTPS URL including path	Yol dahil tam HTTPS URL
 Full moon	Dolunay
 Full path	Tam yol
 Fullscreen	Tam ekran
-Fullscreen apps	Tam ekran uygulamalar
 FxSound: on	FxSound: açık
-Gallery	Galeri
 Game Bar	
 Game Mode	Oyun Modu
 Gardener's house at Antibes	Antibes'te bahçıvan evi
@@ -1119,10 +1087,7 @@ Heavy showers	Şiddetli sağanak
 Heavy snow	Yoğun kar
 Heavy snow showers	Yoğun kar sağanağı
 Hectare	Hektar
-Height	Yükseklik
-Height, top or bottom	Yükseklik, üst veya alt
 Hex (16)	Onaltılı (16)
-Hidden apps	Gizli uygulamalar
 Hidden icons	Gizli simgeler
 Hidden tray icons	Gizli tepsi simgeleri
 Hidden until Pilune exits	Pilune kapanana kadar gizli
@@ -1158,7 +1123,6 @@ Hour	Saat
 Hourly	Saatlik
 Hover	Üzerine gelme
 Hover over a running app	Çalışan uygulamanın üzerine gel
-Hover over the pill	Pill üzerine gel
 Hovering did not open panel	Üzerine gelmek paneli açmadı
 Hovering over the pill took focus	Pill üzerine gelmek odağı aldı
 How much of the day, month and year has passed	Günün, ayın ve yılın ne kadarı geçti
@@ -1321,7 +1285,6 @@ Key path is not a file	anahtar yolu bir dosya değil
 Key required	Anahtar gerekli
 Keyboard	Klavye
 Keyboard hints	Klavye ipuçları
-Keys and windows	Tuşlar ve pencereler
 Kilogram	
 Kilometer	Kilometre
 Kilometers/hour	Kilometre/saat
@@ -1333,7 +1296,6 @@ Labour Day	İşçi Bayramı
 Landscape with hay wagon	Saman arabalı manzara
 Language	Dil
 Language & region	Dil ve bölge
-Language and motion too	Dil ve hareket de dahil
 Lap	Tur
 Lap {}	Tur {}
 Laptop only	Yalnızca dizüstü
@@ -1417,7 +1379,6 @@ Lunar New Year’s Eve	Ay Yılbaşı Arifesi
 Lunar date	Ay takvimi
 Lunar dates and events from Google or Outlook	Ay takvimi ve Google veya Outlook etkinlikleri
 Lyrics	Şarkı sözleri
-Lyrics and album art on the pill	Pill'de şarkı sözleri ve albüm kapağı
 Lyrics are off	Şarkı sözleri kapalı
 MCP fallback must use the same host	MCP yedek adresi aynı sunucuyu kullanmalı
 MCP tool not allowed to read	MCP aracının okuma izni yok
@@ -1540,7 +1501,6 @@ Mount Starr King, Yosemite	Starr King Dağı, Yosemite
 Mountain stream	Dağ deresi
 Mouse	Fare
 Move files into folders by rule	Dosyaları kurala göre klasörlere taşı
-Move files into the right folders	Dosyaları doğru klasörlere taşı
 Move left	Sola taşı
 Move right	Sağa taşı
 Move to Recycle Bin cancelled	Geri Dönüşüm Kutusu'na taşıma iptal edildi
@@ -1583,7 +1543,6 @@ Netherlands	Hollanda
 Network	Ağ
 Network & internet	Ağ ve internet
 Network Connections	Ağ Bağlantıları
-Network activity	Ağ etkinliği
 Network error	Ağ hatası
 Network path check timed out	Ağ yolu kontrolü zaman aşımına uğradı
 Network response time	Ağ yanıt süresi
@@ -1774,7 +1733,6 @@ Open GitHub	GitHub'ı aç
 Open PRs	Açık PR'ler
 Open Start	Başlat'ı aç
 Open Start ready to type, also with Win+Q	Başlat'ı yazmaya hazır aç, Win+Q ile de
-Open Start to find apps, projects and files	Uygulama, proje ve dosya bulmak için Başlat'ı aç
 Open Windows Task Manager	Windows Görev Yöneticisi'ni aç
 Open Yahoo Account Security.	Yahoo Hesap Güvenliği sayfasını aç.
 Open all	Tümünü aç
@@ -1792,7 +1750,6 @@ Open journal {run_id} missing	Açık günlük {run_id} bulunamadı
 Open location of {}	{} konumunu aç
 Open location settings	Konum ayarlarını aç
 Open or empty the recycle bin	Geri Dönüşüm Kutusu'nu aç veya boşalt
-Open or installed apps	Açık veya yüklü uygulamalar
 Open page	Sayfayı aç
 Open panel	Paneli aç
 Open panel on	Paneli açma şekli
@@ -1806,7 +1763,6 @@ Open tasks	Açık görevler
 Open teleprompter	Prompter'ı aç
 Open terminal	Terminali aç
 Open terminal:	Terminali aç:
-Open the panel for music, timers, calendar and alerts	Müzik, zamanlayıcı, takvim ve uyarılar için paneli aç
 Open to view	Görmek için aç
 Open waiting tab	Bekleyen sekmeyi aç
 Open {name}	Aç: {name}
@@ -1824,7 +1780,6 @@ Other devices	Diğer cihazlar
 Other display	Diğer ekran
 Other networks	Diğer ağlar
 Other projects	Diğer projeler
-Other search URL	Diğer arama URL'si
 Other tools	Diğer araçlar
 Other users	Diğer kullanıcılar
 Outline	Kenarlık
@@ -1846,7 +1801,6 @@ PIN
 PNG encoder rejected 32bppBGRA	PNG kodlayıcı 32bppBGRA biçimini reddetti
 PNG too large	PNG çok büyük
 Page name	Sayfa adı
-Page section	Sayfa bölümü
 Page {}	Sayfa {}
 Pair	Eşleştir
 Pair with this device?	Bu cihazla eşleştirilsin mi?
@@ -1916,11 +1870,8 @@ Pick {name} on screen	Ekrandan {name} seç
 Pictures	Resimler
 Pill	
 Pill alert duration	Pill uyarı süresi
-Pill and notch	Pill ve çentik
 Pill on opposite edge	Karşı kenardaki Pill
-Pill or notch shape	Pill veya çentik şekli
 Pill position	Pill konumu
-Pill shape	Pill şekli
 Pilune backs up the config and adds one line. Turn off to remove it	Pilune yapılandırmayı yedekler ve bir satır ekler. Kaldırmak için kapat
 Pilune checks access before connecting.	Pilune bağlanmadan önce erişimi kontrol eder.
 Pilune codes must start with pilune-1:	Pilune kodları pilune-1: ile başlamalıdır
@@ -1956,13 +1907,11 @@ Plug in or disable battery saver to restore frosted glass	Buzlu camı geri getir
 Plugin changed. Reopen this page	Eklenti değişti. Bu sayfayı yeniden aç
 Plugin removed	Eklenti kaldırıldı
 Plugin settings	Eklenti ayarları
-Plugins	Eklentiler
 Pointer display	İmleç ekranı
 Poland	Polonya
 Portugal	Portekiz
 Position	Konum
 Position and size	Konum ve boyut
-Position, size, hiding and widgets	Konum, boyut, gizleme ve bileşenler
 Power	Güç
 Power & battery	Güç ve pil
 Power Options	Güç Seçenekleri
@@ -1992,7 +1941,6 @@ Print Screen opens Pilune	Print Screen Pilune'yi açar
 Printers & scanners	Yazıcılar ve tarayıcılar
 Priority	Öncelik
 Privacy	Gizlilik
-Privacy and reset	Gizlilik ve sıfırlama
 Private RAM	Özel RAM
 Process access denied	işlem erişimi reddedildi
 Process changed or is critical	işlem değişti veya kritik sistem işlemi
@@ -2009,16 +1957,12 @@ Project report.docx	Proje raporu.docx
 Project, {}	Proje, {}
 Projecting to this PC	Bu bilgisayara gösterme
 Projects	Projeler
-Projects and Start	Projeler ve Başlat
 Protocol	Protokol
-Provider	Sağlayıcı
 Proxy	Ara sunucu
 Public IP	Genel IP
 Public address	Genel adres
 Pure black	Tam siyah
 Purple	Mor
-Quality	Kalite
-Quick menu	Hızlı menü
 Quick taps still switch	Hızlı basışlar yine geçiş yapar
 Quick terminal	Hızlı terminal
 Quiet	Sessiz
@@ -2160,7 +2104,6 @@ Reunification Day	Birleşme Günü
 Right corner	Sağ köşe
 Right corner shows desktop	Sağ köşe masaüstünü gösterir
 Right-click an app on the bar to pin or unpin it.	Sabitlemek veya kaldırmak için çubuktaki uygulamaya sağ tıkla.
-Right-click the pill	Pill'e sağ tıkla
 Rime fog	Kırağılı sis
 Rise	Doğum
 Riverside castle	Nehir kıyısında kale
@@ -2268,7 +2211,6 @@ Sent	Gönderilen
 Sent since boot	Açılıştan beri gönderilen
 Separate for more lyric space	Şarkı sözü için daha geniş ayrı alan
 Separate pill	Ayrı Pill
-Separate windows	Pencereleri ayır
 Server busy. Try again in a few minutes.	Sunucu meşgul. Birkaç dakika içinde tekrar dene.
 Server file keeps changing	Sunucu dosyası sürekli değişiyor
 Server not responding. Check your connection and retry.	Sunucu yanıt vermiyor. Bağlantını kontrol edip tekrar dene.
@@ -2300,8 +2242,6 @@ Setup required	Kurulum gerekli
 Setup temp files	Geçici kurulum dosyaları
 Shader cache	Gölgelendirici önbelleği
 Shadow	Gölge
-Shape	Şekil
-Shape, position and panel tiles	Şekil, konum ve panel karoları
 Share	Paylaş
 Share theme	Temayı paylaş
 Share · JPEG 1280	Paylaş · JPEG 1280
@@ -2313,7 +2253,6 @@ Shift+Enter for a new line	Yeni satır için Shift+Enter
 Short of Content-Length ({offset}/{exp})	Content-Length değerinden eksik ({offset}/{exp})
 Short or invalid RSA key	kısa veya geçersiz RSA anahtarı
 Shortcuts	Kısayollar
-Shortcuts and Start	Kısayollar ve Başlat
 Shortcuts in elevated games, closing elevated apps, deep RAM cleanup. Windows asks once	Yönetici oyunlarında kısayollar, yönetici uygulamalarını kapatma, derin RAM temizliği. Windows bir kez sorar
 Show AM or PM	ÖÖ veya ÖS göster
 Show Apple Music animations in the music tile	Müzik karosunda Apple Music animasyonlarını göster
@@ -2457,7 +2396,6 @@ Store apps	Mağaza uygulamaları
 Store up to 200 MB locally. Remember missing artwork for 7 days	Yerelde en fazla 200 MB sakla. Eksik kapakları 7 gün hatırla
 Stored {count} files	{count} dosya rafa alındı
 Strip accents	Aksanları kaldır
-Style	Stil
 Submit the project report	Proje raporunu teslim et
 Subnet mask	Alt ağ maskesi
 Subscriptions	Abonelikler
@@ -2470,8 +2408,6 @@ Sunset on the Oise	Oise üzerinde gün batımı
 Swap {from} ↔ {to}	Değiştir: {from} ↔ {to}
 Sweden	İsveç
 Switch keyboard	Klavye değiştir
-Switch windows	Pencere değiştir
-Switch windows with previews and type to filter	Önizlemelerle pencereler arası geç, yazarak filtrele
 Switzerland	İsviçre
 System	Sistem
 System (Idle)	Sistem (Boşta)
@@ -2521,12 +2457,10 @@ The great plane trees	Büyük çınar ağaçları
 The helper is outdated or did not start	Yardımcı güncel değil veya başlatılamadı
 The release has no usable installer	Sürümde kullanılabilir yükleyici yok
 Theme	Tema
-Theme and text	Tema ve metin
 Theme code too long (128 characters max)	Tema kodu çok uzun (en fazla 128 karakter)
 Theme color intensity on glass	Cam üzerindeki tema rengi yoğunluğu
 Theme gallery	Tema galerisi
 Theme name	Tema adı
-Theme, colors, text size, language and motion	Tema, renkler, metin boyutu, dil ve hareket
 Themes	Temalar
 Then hide the pill	Ardından Pill'i gizle
 Thick	Kalın
@@ -2556,7 +2490,6 @@ Timed out. Check your connection and retry	Zaman aşımına uğradı. Bağlantı
 Timed out. Try pairing again.	Zaman aşımına uğradı. Tekrar eşleştirmeyi dene.
 Timer	Zamanlayıcı
 Time’s up	Süre doldu
-Tint	Renk tonu
 Title	Başlık
 Titles under previews	Önizlemelerin altında başlık
 To-do	Yapılacaklar
@@ -2625,10 +2558,8 @@ Type {}	Tür: {}
 Typical	Tipik
 Typing	Yazma
 Typing · Enter done · Esc cancel	Yazılıyor · Enter bitti · Esc iptal
-UI size	Arayüz boyutu
 UK	Birleşik Krallık
 UNC network paths are unsupported	UNC ağ yolları desteklenmiyor
-URL	
 URL saved in Windows	URL Windows'a kaydedildi
 US cup	ABD su bardağı
 US gallon	ABD galonu
@@ -2751,7 +2682,6 @@ Validate, back up to config.before-import.toml and apply immediately	Doğrula, c
 Version {old} to {}	Sürüm {old} → {}
 Version {version} is ready to install	Sürüm {version} kuruluma hazır
 Version {}	Sürüm {}
-Version, updates, backup and bug reports	Sürüm, güncellemeler, yedekleme ve hata raporları
 Very unhealthy	Çok sağlıksız
 Video playback	Video kayıttan yürütme
 Vietnam	
@@ -2784,7 +2714,6 @@ Waxing crescent	Hilal
 Waxing gibbous	Şişkin ay (büyüyen)
 Wear	Aşınma
 Weather	Hava durumu
-Weather location	Hava durumu konumu
 Weather unavailable	Hava durumu kullanılamıyor
 Wed	Çar
 Wednesday	Çarşamba
@@ -2794,8 +2723,6 @@ Week {used}%	Hafta %{used}
 Week {}%	Hafta %{}
 Weekday	Haftanın günü
 Weight	Ağırlık
-What Pilune sends online, and reset	Pilune'nin ağ etkinliği ve sıfırlama
-What do you want to change?	Neyi değiştirmek istersin?
 What would you like to ask?	Ne sormak istersin?
 When off, query Claude Code, Codex and Antigravity directly	Kapalıyken Claude Code, Codex ve Antigravity doğrudan sorgulanır
 Wi-Fi	
@@ -2809,9 +2736,6 @@ Width 1280	Genişlik 1280
 Width 1920	Genişlik 1920
 Wilderness twilight	Yaban alacakaranlığı
 Win and a letter	Win ve bir harf
-Win key	Win tuşu
-Win key, Alt+Tab, screenshots	Win tuşu, Alt+Tab, ekran görüntüsü
-Win key, Alt+Tab, terminal and screenshots	Win tuşu, Alt+Tab, terminal ve ekran görüntüsü
 Wind {}	Rüzgar {}
 Windmill landscape	Yel değirmenli manzara
 Window layouts	Pencere düzenleri
@@ -3011,7 +2935,6 @@ limit reached, resets in {reset}	limite ulaşıldı, {reset} sonra sıfırlanır
 line {line}: {}	satır {line}: {}
 linked calendars ([calendar].sources)	bağlı takvimler ([calendar].sources)
 loading	yükleniyor
-local app paths ([apps], [start])	yerel uygulama yolları ([apps], [start])
 local paths in plugin settings ([plugin])	eklenti ayarlarındaki yerel yollar ([plugin])
 login rejected	oturum açma reddedildi
 login.tsx and 2 other files	login.tsx ve 2 diğer dosya
@@ -3256,7 +3179,6 @@ yields to the active timer	etkin zamanlayıcıya yer verir
 {} files	{} dosya
 {} files match in {}	{1} içinde {0} dosya eşleşti
 {} finished	{} tamamlandı
-{} found	{} bulundu
 {} free	{} boş
 {} free: {} · selected: {}	{} boş: {} · seçili: {}
 {} has {pop_frames} frames	{} için {pop_frames} kare var

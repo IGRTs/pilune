@@ -64,7 +64,7 @@ pub static ROWS: &[Row] = &[
     Row { tab: Tab::Look, title: || crate::t!("Màu nền dưới", "Bottom color"), terms: &["Màu nền dưới", "Bottom color"], advanced: true }, // 55
     Row { tab: Tab::Look, title: || crate::t!("Màu nền đã chỉnh riêng", "Custom background"), terms: &["Màu nền đã chỉnh riêng", "Custom background"], advanced: true }, // 56
     Row { tab: Tab::Look, title: || crate::t!("Chia sẻ chủ đề", "Share theme"), terms: &["Chia sẻ chủ đề", "Share theme"], advanced: true }, // 57
-    Row { tab: Tab::Glass, title: || crate::t!("Chất liệu nền", "Background"), terms: &["Chất liệu nền", "Background", "kính mờ", "kinh mo", "frosted glass"], advanced: false }, // 58
+    Row { tab: Tab::Glass, title: || crate::t!("Chất liệu nền", "Background"), terms: &["Chất liệu nền", "Background", "kính mờ", "kính", "frosted glass"], advanced: false }, // 58
     Row { tab: Tab::Glass, title: || crate::t!("Tuỳ chỉnh kính mờ", "Adjust frosted glass"), terms: &["Tuỳ chỉnh kính mờ", "Adjust frosted glass"], advanced: false }, // 59
     Row { tab: Tab::Glass, title: || crate::t!("Độ nhòe kính mờ", "Glass blur"), terms: &["Độ nhòe kính mờ", "Glass blur", "Độ mờ", "Blur"], advanced: false }, // 60
     Row { tab: Tab::Glass, title: || crate::t!("Độ phủ màu kính", "Glass tint"), terms: &["Độ phủ màu kính", "Glass tint"], advanced: false }, // 61
@@ -204,7 +204,7 @@ pub static ROWS: &[Row] = &[
     Row { tab: Tab::About, title: || crate::t!("Tự cập nhật", "Update automatically"), terms: &["Tự cập nhật", "Update automatically"], advanced: false }, // 195
     Row { tab: Tab::About, title: || crate::t!("Báo lỗi (Chép thông tin báo lỗi)", "Bug report (Copy bug report details)"), terms: &["Báo lỗi (Chép thông tin báo lỗi)", "Bug report (Copy bug report details)"], advanced: false }, // 196
     Row { tab: Tab::About, title: || crate::t!("Pilune & Mã nguồn mở đã dùng", "Pilune & Open source credits"), terms: &["Pilune & Mã nguồn mở đã dùng", "Pilune & Open source credits"], advanced: false }, // 197
-] ;
+];
 pub fn row(id: usize) -> &'static Row { &ROWS[id-1] }
 
 pub fn search(query: &str) -> Vec<&'static Row> {

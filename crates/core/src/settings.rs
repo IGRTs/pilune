@@ -972,7 +972,14 @@ impl App {
                     s.catalog_open = false;
                     s.reset = None;
                     s.tab = tab;
-                    s.advanced = true;
+                    s.advanced = rows::ROWS.iter().any(|entry| entry.tab == tab && (entry.title)() == row && entry.advanced);
+                    if tab == Tab::Walls && row == (rows::row(72).title)() { s.wall = WallTab::Mine; }
+                    s.picked = if tab == Tab::Widgets && row == (rows::row(25).title)() {
+                        Some("machine")
+                    } else if tab == Tab::Widgets && row == (rows::row(26).title)() {
+                        Some("quota")
+                    } else { None };
+                    s.mail = Default::default();
                     s.arrange = matches!(tab, Tab::Tiles | Tab::Widgets);
                     s.pill_reveal = None;
                     s.find.clear();
