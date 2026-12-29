@@ -621,7 +621,7 @@ mod tests {
         for _ in 0..4 {
             let start = std::time::Instant::now();
             let lut = scrgb_to_srgb(2.5);
-            for (row, out) in src.chunks_exact(3840 * 8).zip(dst.chunks_exact_mut(3840 * 4)) {
+            for (row, out) in src.as_chunks::<{ 3840 * 8 }>().0.iter().zip(dst.as_chunks_mut::<{ 3840 * 4 }>().0) {
                 convert_row(row, out, Some(&lut));
             }
             std::hint::black_box(&dst);

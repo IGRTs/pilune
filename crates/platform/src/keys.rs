@@ -991,7 +991,7 @@ unsafe extern "system" fn record_key(code: i32, w: WPARAM, l: LPARAM) -> LRESULT
         let foreground = unsafe { GetForegroundWindow() };
         let down = matches!(w.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
         let vk = VIRTUAL_KEY(key.vkCode as u16);
-        // Before the first down, the asynchronous state still reflects the previous event.
+        // SAFETY: Read only the current event's virtual key before Windows updates its state.
         // Leave repeats from keys held before recording to their original owner.
         let repeat = down && unsafe { GetAsyncKeyState(i32::from(vk.0)) } < 0;
         if !key.flags.contains(LLKHF_INJECTED)
