@@ -3417,3 +3417,35 @@ Claude Code permissions	Claude Code izinleri
 The working folder does not limit access.	Çalışma klasörü erişimi sınırlamaz.
 Choose an existing local folder without links.	Bağlantı içermeyen mevcut bir yerel klasör seçin.
 Use the native Claude Code executable for tools.	Araçlar için yerel Claude Code uygulamasını kullanın.
+Could not read the MCP file.	MCP dosyası okunamadı.
+Add value	Değer ekle
+Already added	Zaten eklendi
+Delete profile	Profili sil
+Import from another tool	Başka bir araçtan içe aktar
+MCP is missing a required value. Check your settings.	MCP için gerekli bir değer eksik. Ayarları kontrol edin.
+MCP is not ready. Check your settings.	MCP hazır değil. Ayarları kontrol edin.
+Name cannot be used	Ad kullanılamıyor
+Name is already taken	Ad zaten alınmış
+New profile	Yeni profil
+Profile name	Profil adı
+Reading…	Okunuyor…
+Value	Değer
+Value is missing	Değer eksik
+Remove?	Kaldırılsın mı?
+Server name	Sunucu adı
+The AI can call every tool of these servers without asking.	Yapay zeka bu sunucuların her aracını tekrar sormadan çağırabilir.
+Value entered	Değer girildi
+Could not save the key in Credential Manager.	Anahtar Credential Manager'a kaydedilemedi.
+Letters, digits, - and _	Harf, rakam, - ve _
+No MCP servers found.	MCP sunucusu bulunamadı.
+No value yet	Henüz değer yok
+Settings are not valid	Ayarlar geçerli değil
+Turned off	Kapalı
+Uses variables, add it by hand	Değişken kullanıyor, elle ekleyin
+Use an HTTPS URL without keys.	Anahtar içermeyen bir HTTPS adresi kullanın.
+HTTPS URL	HTTPS adresi
+Header name	Başlık adı
+Turn off Run commands to use servers with keys.	Anahtarlı sunucuları kullanmak için Komut çalıştır seçeneğini kapatın.
+Turn off MCP	MCP’yi kapat
+MCP server profile	MCP sunucu profili
+Use a public URL. Enter keys only as header values.	Herkese açık bir adres kullanın. Anahtarları yalnızca başlık değeri olarak girin.

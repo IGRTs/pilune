@@ -1440,6 +1440,7 @@ pub struct ChatConfig {
     pub model: String,
     pub claude_model: String,
     pub codex_model: String,
+    pub mcp_profile: String,
     pub read_files: bool,
     pub use_web: bool,
     pub edit_files: bool,
@@ -1466,6 +1467,7 @@ impl Default for ChatConfig {
             model: String::new(),
             claude_model: String::new(),
             codex_model: String::new(),
+            mcp_profile: String::new(),
             read_files: false,
             use_web: false,
             edit_files: false,
@@ -1762,6 +1764,7 @@ model = \"\"
 # Empty uses the tool default.
 claude_model = \"\"
 codex_model = \"\"
+mcp_profile = \"\"
 # Optional Claude Code tools. The folder is a starting point, not a sandbox.
 read_files = false
 use_web = false
@@ -2690,6 +2693,7 @@ tiles = ["music", "weather", "agent", "project", "quota", "timer", "focus", "tod
         assert_eq!(c.chat.cli_model(), "o3");
         let old = parse("[chat]").unwrap().chat;
         assert_eq!(old.cli_model(), "");
+        assert!(old.mcp_profile.is_empty());
         assert!(!old.read_files && !old.edit_files && !old.use_web && !old.run_commands);
         assert_eq!(page::changed(crate::settings::Tab::Chat, &c).len(), 3);
     }

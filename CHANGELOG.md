@@ -4,6 +4,7 @@
 
 - Choose light or dark colors, or follow Windows. Liquid glass adds a softly lit rim and a lighter blur. Transparent bars adjust text and status marks to the wallpaper.
 
+- Ask AI can connect Claude Code to an optional profile of HTTPS MCP servers. Header values stay in Windows Credential Manager.
 - Icons on a see-through bar are drawn as they are, without the hard black edge. Text and glyphs get a soft shadow so they stay readable.
 - The light under the pointer fades from one button to the next, and every button of Control Center lights up and gives way when pressed.
 - Buttons on the bar, pill, tiles, Start, calendar, notifications, mail, shelf, menus, Alt+Tab and Settings now respond more consistently to hovering and pressing.

@@ -1,14 +1,17 @@
 //! Pin every directory component while the child runs. Never delete by name.
 use super::Result;
-use crate::{dl::state::{delete_by_handle, file_id_of}, quota};
+use crate::{
+    dl::state::{delete_by_handle, file_id_of},
+    quota,
+};
 use std::{
     fs::File,
     os::windows::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
 };
 use windows::Win32::Storage::FileSystem::{
-    DELETE, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS,
-    FILE_FLAG_OPEN_REPARSE_POINT, FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    DELETE, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+    FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE,
 };
 
 pub(super) struct Directory {
@@ -18,16 +21,27 @@ pub(super) struct Directory {
 }
 
 fn invalid() -> &'static str {
-    pilune_core::t!("Chọn thư mục có sẵn trên máy, không qua liên kết.", "Choose an existing local folder without links.")
+    pilune_core::t!(
+        "Chọn thư mục có sẵn trên máy, không qua liên kết.",
+        "Choose an existing local folder without links."
+    )
 }
 
 fn open_dir(path: &Path, delete: bool) -> Result<File> {
     let file = File::options()
         // An attributes-only handle does not participate in Windows sharing checks.
-        .access_mode(FILE_READ_ATTRIBUTES.0 | if delete { DELETE.0 } else { FILE_LIST_DIRECTORY.0 })
+        .access_mode(
+            FILE_READ_ATTRIBUTES.0
+                | if delete {
+                    DELETE.0
+                } else {
+                    FILE_LIST_DIRECTORY.0
+                },
+        )
         .share_mode(FILE_SHARE_READ.0 | FILE_SHARE_WRITE.0)
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0 | FILE_FLAG_OPEN_REPARSE_POINT.0)
-        .open(path).map_err(|_| invalid())?;
+        .open(path)
+        .map_err(|_| invalid())?;
     let meta = file.metadata().map_err(|_| invalid())?;
     if !meta.is_dir() || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
         return Err(invalid());
@@ -38,11 +52,19 @@ fn open_dir(path: &Path, delete: bool) -> Result<File> {
 impl Directory {
     pub fn open(folder: &str) -> Result<Self> {
         let temporary = folder.is_empty();
-        let path = if temporary { quota::empty_dir().ok_or(invalid())? } else { PathBuf::from(folder) };
+        let path = if temporary {
+            quota::empty_dir().ok_or(invalid())?
+        } else {
+            PathBuf::from(folder)
+        };
         let raw = path.to_str().ok_or(invalid())?;
         let b = raw.as_bytes();
-        if b.len() < 3 || !b[0].is_ascii_alphabetic() || b[1] != b':' || !matches!(b[2], b'\\' | b'/')
-            || raw[3..].contains(':') || raw.split(['/', '\\']).any(|p| p.ends_with(['.', ' ']))
+        if b.len() < 3
+            || !b[0].is_ascii_alphabetic()
+            || b[1] != b':'
+            || !matches!(b[2], b'\\' | b'/')
+            || raw[3..].contains(':')
+            || raw.split(['/', '\\']).any(|p| p.ends_with(['.', ' ']))
         {
             return Err(invalid());
         }
@@ -54,7 +76,11 @@ impl Directory {
                 locks.push(open_dir(&part, false)?);
             }
         }
-        Ok(Self { path, locks, temporary })
+        Ok(Self {
+            path,
+            locks,
+            temporary,
+        })
     }
 }
 

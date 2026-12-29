@@ -251,6 +251,10 @@ impl Files {
         folder(&FOLDERID_LocalAppData)
     }
 
+    pub(crate) fn config_dir() -> PathBuf {
+        folder(&FOLDERID_RoamingAppData)
+    }
+
     pub fn open(emit: Emit) -> (Self, Config, Saved) {
         Self::open_in(
             emit,

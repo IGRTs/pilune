@@ -38,7 +38,7 @@ fn reason(raw: &str) -> &'static str {
         .any(|t| s.contains(t))
     {
         quota_error()
-    } else if ["auth", "login", "log in", "sign in", "401", "403"]
+    } else if ["auth", "login", "log in", "logged out", "not logged", "sign in", "401", "403"]
         .iter()
         .any(|t| s.contains(t))
     {
@@ -227,11 +227,13 @@ fn api(c: &ChatConfig, req: &Request, feed: &mut impl FnMut(&[u8]) -> Result<()>
     }
 }
 
+mod mcp;
 mod workspace;
+pub use mcp::run_settings as run_mcp_settings;
 
-fn claude_permissions(c: &ChatConfig) -> Vec<String> {
+fn claude_permissions(c: &ChatConfig, servers: &[String]) -> Vec<String> {
     let mut allow = Vec::new();
-    let mut deny = vec!["mcp__*"];
+    let mut deny = if servers.is_empty() { vec!["mcp__*"] } else { vec![] };
     for (enabled, tools) in [
         (c.read_files, &["Read", "Grep", "Glob"][..]),
         (c.use_web, &["WebFetch", "WebSearch"]),
@@ -244,12 +246,23 @@ fn claude_permissions(c: &ChatConfig) -> Vec<String> {
     let mut args = vec![
         "--permission-mode".into(), "dontAsk".into(),
         "--tools".into(), allow.join(","),
-        "--disallowedTools".into(), deny.join(","),
     ];
-    if !allow.is_empty() {
-        args.extend(["--allowedTools".into(), allow.join(",")]);
+    if !deny.is_empty() {
+        args.extend(["--disallowedTools".into(), deny.join(",")]);
+    }
+    let mut grants: Vec<String> = allow.into_iter().map(String::from).collect();
+    grants.extend(servers.iter().map(|name| format!("mcp__{name}__*")));
+    if !grants.is_empty() {
+        args.extend(["--allowedTools".into(), grants.join(",")]);
     }
     args
+}
+
+#[test]
+fn mcp_allow_list_only_grants_selected_servers() {
+    let args = claude_permissions(&ChatConfig::default(), &["docs".into()]);
+    assert!(args.windows(2).any(|a| a == ["--allowedTools", "mcp__docs__*"]));
+    assert!(args.windows(2).any(|a| a == ["--tools", ""]));
 }
 
 #[test]
@@ -262,7 +275,7 @@ fn ask_ai_all_permission_combinations() {
             run_commands: bits & 8 != 0,
             ..Default::default()
         };
-        let args = claude_permissions(&c);
+        let args = claude_permissions(&c, &[]);
         let value = |flag: &str| args.windows(2).find(|a| a[0] == flag).map_or("", |a| a[1].as_str());
         assert_eq!(value("--permission-mode"), "dontAsk");
         assert_eq!(value("--allowedTools"), value("--tools"));
@@ -343,10 +356,18 @@ fn cli(
             ],
         )
     };
+    let profile = if source == Provider::ClaudeCode && !c.mcp_profile.trim().is_empty() {
+        mcp::prepare(c, &mcp::load()?, &mcp::secret)?
+    } else {
+        mcp::Mcp::default()
+    };
     let permissions;
     let mut args = args.to_vec();
     if source == Provider::ClaudeCode {
-        permissions = claude_permissions(c);
+        permissions = claude_permissions(c, &profile.names);
+        if !profile.names.is_empty() {
+            args.extend(["--mcp-config", profile.json.as_str()]);
+        }
         args.extend(permissions.iter().map(String::as_str));
     }
     if !model.is_empty() {
@@ -359,7 +380,7 @@ fn cli(
     let claude = source == Provider::ClaudeCode;
     let tools = claude && (c.read_files || c.edit_files || c.use_web || c.run_commands);
     if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("cmd")) {
-        if tools {
+        if tools || !profile.names.is_empty() {
             return Err(t!("Hãy dùng bản Claude Code .exe để cấp quyền.", "Use the native Claude Code executable for tools."));
         }
         if path.to_str().is_none_or(|s| s.contains(['%', '!', '^', '&', '|', '<', '>', '"', '\r', '\n'])) {
@@ -374,7 +395,8 @@ fn cli(
     }
     let mut command = Command::new(path);
     if claude {
-        command.env("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")
+        command.envs(profile.env.iter().map(|(k, v)| (k, v)))
+            .env("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")
             .env("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1")
             .env_remove("CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD")
             .env_remove("ANTHROPIC_AUTH_TOKEN");
@@ -388,7 +410,7 @@ fn cli(
         .creation_flags((CREATE_SUSPENDED | CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS).0)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
         .map_err(|_| failed())?;
     if quota::attach(&job, &child).is_none() {
@@ -396,6 +418,14 @@ fn cli(
         let _ = child.wait();
         return Err(failed());
     }
+    // Discard raw diagnostics, retaining only a translated error category.
+    let stderr = child.stderr.take().ok_or(failed())?;
+    let (errors, diagnostic) = mpsc::sync_channel(1);
+    worker::aside(move || {
+        let mut bytes = Vec::new();
+        let _ = stderr.take(16_384).read_to_end(&mut bytes);
+        let _ = errors.send(reason(&String::from_utf8_lossy(&bytes)));
+    });
     let mut stdin = child.stdin.take().ok_or(failed())?;
     let mut stdout = child.stdout.take().ok_or(failed())?;
     let input = format!(
@@ -424,12 +454,74 @@ fn cli(
             Err(mpsc::RecvTimeoutError::Timeout) => continue,
             Err(mpsc::RecvTimeoutError::Disconnected) => {
                 if let Some(status) = child.try_wait().map_err(|_| failed())? {
-                    return status.success().then_some(()).ok_or(failed());
+                    return if status.success() {
+                        Ok(())
+                    } else {
+                        Err(diagnostic.recv_timeout(TICK).unwrap_or_else(|_| failed()))
+                    };
                 }
                 std::thread::sleep(TICK);
             }
         }
     }
+}
+
+#[test]
+fn ask_ai_job_closes_both_fake_processes() {
+    use std::io::{BufRead, BufReader};
+    const STAGE: &str = "PILUNE_ASK_FAKE_STAGE";
+    let fake = |stage: &str| {
+        let mut cmd = Command::new(std::env::current_exe().unwrap());
+        cmd.args(["--exact", "ask::ask_ai_job_closes_both_fake_processes", "--nocapture"])
+            .env(STAGE, stage);
+        cmd
+    };
+    match std::env::var(STAGE).as_deref() {
+        Ok("leaf") => {
+            println!("leaf-ready");
+            std::io::stdout().flush().unwrap();
+            std::thread::sleep(Duration::from_secs(12));
+            return;
+        }
+        Ok("parent") => {
+            fake("leaf").creation_flags(CREATE_NO_WINDOW.0).status().unwrap();
+            return;
+        }
+        _ => {}
+    }
+    let job = quota::job().unwrap();
+    let mut child = fake("parent")
+        .creation_flags((CREATE_NO_WINDOW | CREATE_SUSPENDED).0)
+        .stdout(Stdio::piped()).spawn().unwrap();
+    if quota::attach(&job, &child).is_none() {
+        let _ = child.kill();
+        let _ = child.wait();
+        panic!("cannot attach fake process");
+    }
+    let pipe = child.stdout.take().unwrap();
+    let (tx, rx) = mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        for line in BufReader::new(pipe).lines().map_while(std::result::Result::ok) {
+            if line.contains("leaf-ready") {
+                tx.send(true).unwrap();
+            }
+        }
+        // The inherited pipe closes only once the grandchild has exited too.
+        tx.send(false).unwrap();
+    });
+    assert!(rx.recv_timeout(Duration::from_secs(5)).unwrap());
+    drop(job);
+    assert!(!rx.recv_timeout(Duration::from_secs(3)).unwrap());
+    assert!(!child.wait().unwrap().success());
+    reader.join().unwrap();
+}
+
+#[test]
+fn ask_ai_errors_are_bounded_and_private() {
+    let mut d = Decoder::default();
+    let data = b"{\"type\":\"error\",\"message\":\"not logged in: fake-secret\"}\n";
+    assert_eq!(d.feed(data, &mut |_| panic!()), Err(login()));
+    assert_eq!(Decoder::default().feed(&vec![0; LIMIT + 1], &mut |_| panic!()), Err(long()));
 }
 
 #[test]

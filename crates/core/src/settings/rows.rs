@@ -212,6 +212,7 @@ pub static ROWS: &[Row] = &[
     Row { tab: Tab::Chat, title: || crate::t!("Sửa tệp", "Edit files"), terms: &["Sửa tệp", "Edit files", "Claude Code"], advanced: false }, // 203
     Row { tab: Tab::Chat, title: || crate::t!("Chạy lệnh", "Run commands"), terms: &["Chạy lệnh", "Run commands", "Claude Code"], advanced: false }, // 204
     Row { tab: Tab::Chat, title: || crate::t!("Thư mục làm việc", "Working folder"), terms: &["Thư mục làm việc", "Working folder", "Claude Code"], advanced: false }, // 205
+    Row { tab: Tab::Chat, title: || crate::t!("Hồ sơ máy chủ MCP", "MCP server profile"), terms: &["MCP", "Hồ sơ máy chủ MCP", "MCP server profile"], advanced: false }, // 206
 ];
 pub fn row(id: usize) -> &'static Row { &ROWS[id-1] }
 
