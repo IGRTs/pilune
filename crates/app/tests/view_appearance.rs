@@ -280,13 +280,13 @@ fn render_size_weight_and_look_tab_snapshots() {
     // 3. Trang Giao diện (nghỉ và đang nở viên thuốc xem thử).
     let app = sample::app(&|n| sample_pic(&ink, n));
     let cx = Cx::new(&app, 0, &ink);
-    let look_rest = Settings { tab: Tab::Look, advanced: true, ..Settings::default() };
+    let look_rest = Settings { tab: Tab::Text, advanced: true, ..Settings::default() };
     let f_rest = frames::settings(&cx, &look_rest);
     // Trang dài hơn cửa sổ, nên vẽ riêng cả trang như đã kéo hết xuống.
     let whole = |f: &Frame<Action>| {
         let mut page = None;
         walk(&f.content, &layout(&ink, &f.content, f.rect.w, f.rect.h), &mut |n, _| {
-            if n.key.is_some_and(|k| k == Key::at("settings-page", "Look")) {
+            if n.key.is_some_and(|k| ["Text", "Glass"].iter().any(|&page| k == Key::at("settings-page", page))) {
                 page = Some(n.clone().h(Len::Fit));
             }
         });
@@ -302,7 +302,7 @@ fn render_size_weight_and_look_tab_snapshots() {
     let mut blocked = sample::app(&|n| sample_pic(&ink, n));
     let mut help = |glass_on: bool, why: Option<GlassBlock>| {
         (blocked.config.appearance.glass, blocked.glass_block) = (glass_on, why);
-        let f = frames::settings(&Cx::new(&blocked, 0, &ink), &look_rest);
+        let f = frames::settings(&Cx::new(&blocked, 0, &ink), &Settings { tab: Tab::Glass, ..Default::default() });
         let mut opens = None;
         walk(&f.content, &layout(&ink, &f.content, f.rect.w, f.rect.h), &mut |n, _| {
             if n.label.as_deref() == Some("Mở cài đặt Windows") {
@@ -321,7 +321,7 @@ fn render_size_weight_and_look_tab_snapshots() {
     assert_eq!(opens, Some(Action::Sys(Sys::SettingsColors)));
     save_if_ra("page-appearance-glass", &page);
 
-    let look_pulse = Settings { tab: Tab::Look, advanced: true, motion_pulse_until: Some(500), ..Settings::default() };
+    let look_pulse = Settings { tab: Tab::Text, advanced: true, motion_pulse_until: Some(500), ..Settings::default() };
     let f_pulse = frames::settings(&cx, &look_pulse);
     let bmp_pulse = whole(&f_pulse);
     save_if_ra("page-appearance-solid", &bmp_pulse);
@@ -778,7 +778,7 @@ fn status_cluster_works_in_corner_left_and_right_with_clamped_popups_and_menu() 
         assert!(!menu_texts.iter().any(|s| s == "Bỏ khỏi thanh"), "{tag}: không được cho bỏ cụm trạng thái");
 
         // Mô hình thanh trong Cài đặt phải cho kéo cụm trạng thái ở mọi vị trí.
-        let sf = frames::settings(&cx, &Settings { tab: Tab::Bar, arrange: true, ..Settings::default() });
+        let sf = frames::settings(&cx, &Settings { tab: Tab::Widgets, arrange: true, ..Settings::default() });
         let laid = layout(&ink, &sf.content, sf.rect.w, sf.rect.h);
         let mut status_draggable = false;
         walk(&sf.content, &laid, &mut |n, _| {
@@ -857,7 +857,7 @@ fn settings_find_searches_accentless_telex_jumps_and_renders_snapshot() {
     // 1. Tìm không dấu "am luong" ra dòng trên trang Start và phím.
     let hits_vol = view::settings::search_index_hits(&cx, "am luong");
     assert!(
-        hits_vol.contains(&(Tab::Start, "Phím âm lượng hiện trên pill".into())),
+        hits_vol.contains(&(Tab::Keys, "Phím âm lượng hiện trên pill".into())),
         "tìm 'am luong' phải ra 'Phím âm lượng hiện trên pill': {hits_vol:?}"
     );
 
@@ -865,12 +865,12 @@ fn settings_find_searches_accentless_telex_jumps_and_renders_snapshot() {
     let hits_glass = view::settings::search_index_hits(&cx, "kính");
     assert_eq!(
         hits_glass.first(),
-        Some(&(Tab::Look, "Kính mờ".into())),
+        Some(&(Tab::Glass, "Chất liệu nền".into())),
         "tìm 'kính' phải đưa 'Kính mờ' lên đầu: {hits_glass:?}"
     );
     let hits_telex = view::settings::search_index_hits(&cx, "tảskbar");
     assert!(
-        hits_telex.contains(&(Tab::About, "Taskbar của Windows".into())),
+        hits_telex.contains(&(Tab::Startup, "Thanh tác vụ gốc của Windows".into())),
         "luật Telex 'tảskbar' phải tìm ra 'Taskbar của Windows': {hits_telex:?}"
     );
     let hits_start = view::settings::search_index_hits(&cx, "stảt");
@@ -881,8 +881,8 @@ fn settings_find_searches_accentless_telex_jumps_and_renders_snapshot() {
 
     // 3. Tìm "pill" ra dòng trên trang Pill và Start.
     let hits_pill = view::settings::search_index_hits(&cx, "pill");
-    assert!(hits_pill.contains(&(Tab::Pill, "Dáng của pill".into())), "{hits_pill:?}");
-    assert!(hits_pill.contains(&(Tab::Start, "Phím âm lượng hiện trên pill".into())), "{hits_pill:?}");
+    assert!(hits_pill.contains(&(Tab::Pill, "Dáng Pill / Notch".into())), "{hits_pill:?}");
+    assert!(hits_pill.contains(&(Tab::Keys, "Phím âm lượng hiện trên pill".into())), "{hits_pill:?}");
     assert!(hits_pill.iter().any(|(t, _)| *t == Tab::Pill), "{hits_pill:?}");
 
     // 4. Dựng giao diện trang tìm kiếm: không tràn, không dùng gạch ngang dài, có nút nhảy đúng trang + dòng.
@@ -900,7 +900,7 @@ fn settings_find_searches_accentless_telex_jumps_and_renders_snapshot() {
         t.on.iter().any(|(_, a)| {
             matches!(
                 a,
-                Action::Settings(pilune_core::settings::Do::Jump { tab: Tab::Pill, row }) if row == "Dáng của pill"
+                Action::Settings(pilune_core::settings::Do::Jump { tab: Tab::Pill, row }) if row == "Dáng Pill / Notch"
             )
         })
     });
@@ -910,9 +910,9 @@ fn settings_find_searches_accentless_telex_jumps_and_renders_snapshot() {
     save_if_ra("page-search", &bmp_find);
 
     // 5. Khi dòng được làm sáng sau khi nhảy, hình vẽ trang đích khác rõ với khi không làm sáng.
-    let s_plain = Settings { tab: Tab::Start, ..Settings::default() };
+    let s_plain = Settings { tab: Tab::Keys, ..Settings::default() };
     let s_hi = Settings {
-        tab: Tab::Start,
+        tab: Tab::Keys,
         highlight: Some("Tắt phím Win khi chơi game".into()),
         highlight_until: Some(1_200),
         ..Settings::default()
@@ -923,17 +923,17 @@ fn settings_find_searches_accentless_telex_jumps_and_renders_snapshot() {
 }
 
 #[test]
-fn about_tab_has_export_import_controls_and_note() {
+fn backup_tab_has_export_import_controls_and_note() {
     let ink = Ink::new().unwrap();
     let app = sample::app(&|n| sample_pic(&ink, n));
     let cx = Cx::new(&app, 0, &ink);
 
     // Hai mục Xuất/Nhập cấu hình tìm thấy được ngay từ ô tìm Cài đặt.
-    assert!(view::settings::search_index_hits(&cx, "xuat cau hinh").contains(&(Tab::About, "Xuất cấu hình".into())));
-    assert!(view::settings::search_index_hits(&cx, "nhap cau hinh").contains(&(Tab::About, "Nhập cấu hình".into())));
+    assert!(view::settings::search_index_hits(&cx, "xuat cau hinh").contains(&(Tab::Backup, "Xuất cấu hình".into())));
+    assert!(view::settings::search_index_hits(&cx, "nhap cau hinh").contains(&(Tab::Backup, "Nhập cấu hình".into())));
 
     let s = Settings {
-        tab: Tab::About,
+        tab: Tab::Backup,
         io_note: Some((
             "Đã xuất cấu hình. Đã bỏ: địa chỉ thư ([thu].hop). Khoá bí mật trong Credential Manager không được xuất.".into(),
             false,

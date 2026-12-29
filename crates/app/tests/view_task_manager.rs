@@ -699,7 +699,7 @@ fn taskmgr_all_views_and_reference_settings_render_cleanly() {
 
     // 14. Ảnh Cài đặt tham khảo (đặt cạnh để soi sự đồng nhất phong cách + kiểm tra mục Ctrl+Shift+Esc).
     app.monitors[0].rect.h = 1080;
-    let s = Settings { tab: SetTab::Start, hello: false, ..Settings::default() };
+    let s = Settings { tab: SetTab::Keys, hello: false, ..Settings::default() };
     let sf = frames::settings(&Cx::new(&app, 0, &ink), &s);
     let sn = sf.content.fill(sf.fill);
     let sl = look("settings-reference", &ink, &sn, false);

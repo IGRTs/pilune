@@ -69,7 +69,7 @@ fn invalid_legacy_mailbox_never_promises_retry_or_locks_a_bad_address() {
             key: mail::entry_key(entry), email: entry.into(), provider: String::new(), webmail: None,
             unread: 0, total: 0, messages: vec![], status: BoxStatus::Error("test".into()), read_at: 0,
         }] });
-        let s = Settings { tab: Tab::Clock, ..Default::default() };
+        let s = Settings { tab: Tab::Mail, ..Default::default() };
         let frame = pilune::frames::settings(&Cx::new(&app, 0, &ink), &s);
         let n = frame.content;
         let l = layout(&ink, &n, 1200., 3000.);
@@ -197,7 +197,7 @@ fn mail_widget_states_and_settings_draw_cleanly() {
 
     // 4. Nhóm Thư trong Cài đặt (trang Lịch và thời tiết) + bước thêm + lỗi Outlook + trang Riêng tư.
     app_unread.config.bar.right.push("mail".into());
-    let s_clock = Settings { tab: Tab::Clock, ..Settings::default() };
+    let s_clock = Settings { tab: Tab::Mail, ..Settings::default() };
     let f = pilune::frames::settings(&Cx::new(&app_unread, 0, &ink), &s_clock);
     let laid = look("settings-mail", &ink, &f.content.fill(f.fill));
     assert_eq!((laid.rect.w, laid.rect.h), view::settings::SIZE);
@@ -250,7 +250,7 @@ fn mail_steps(ink: &Ink, app: &mut App) {
                 mail.error = Some(pilune_core::t!("Sai địa chỉ hoặc mật khẩu. Hãy dùng mật khẩu ứng dụng.", "Check your email and use an app password, not the usual password."));
             }
         }
-        let s = Settings { tab: Tab::Clock, mail, ..Settings::default() };
+        let s = Settings { tab: Tab::Mail, mail, ..Settings::default() };
         let frame = pilune::frames::settings(&Cx::new(app, 0, ink), &s);
         let mut node = frame.content.fill(frame.fill);
         if step == Step::List {

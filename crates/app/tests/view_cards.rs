@@ -388,10 +388,10 @@ fn settings_apps_tab_lists_hidden_apps_and_custom_icons() {
     let mut app = app(&ink);
     app.config.apps.hidden = vec!["vscode".into()];
     app.config.apps.icons.insert("t3".into(), "icon123.png".into());
-    let s = Settings { tab: SetTab::Apps, ..Settings::default() };
+    let s = Settings { tab: SetTab::Apps, advanced: true, ..Settings::default() };
     let node = view::settings::settings(&Cx::new(&app, 0, &ink), &s);
     let txt = all(&node);
-    for want in ["App đang ẩn", "Visual Studio Code", "Hiện lại", "App đã đổi icon", "T3 Code", "Về icon gốc"] {
+    for want in ["Ứng dụng đã ẩn khỏi thanh", "Visual Studio Code", "Hiện lại", "Ứng dụng đã đổi biểu tượng", "T3 Code", "Về icon gốc"] {
         assert!(txt.contains(want), "thiếu '{want}' trong: {txt}");
     }
     assert!(has_action(&node, &|a| *a == Action::AppHide("vscode".into(), false)));

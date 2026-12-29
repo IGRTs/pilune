@@ -7,7 +7,13 @@ fn common_queries_land_on_the_right_control() {
     let ink = Ink::new().unwrap();
     let app = pilune_core::sample::app(&|name| sample_pic(&ink, name));
     let cx = Cx::new(&app, 0, &ink);
-    for (query, name) in [("alt tab", "Dùng bảng chuyển cửa sổ Alt+Tab của Pilune"), ("xem trước", "Kiểu Alt+Tab"), ("preview", "Kiểu Alt+Tab"), ("cỡ", "Cỡ Alt+Tab"), ("size", "Cỡ Alt+Tab")] {
+    for (query, name) in [
+        ("alt tab", "Dùng bảng chuyển cửa sổ Alt+Tab của Pilune"),
+        ("xem trước", "Kiểu Alt+Tab"),
+        ("preview", "Kiểu Alt+Tab"),
+        ("cỡ", "Cỡ Alt+Tab"),
+        ("size", "Cỡ Alt+Tab"),
+    ] {
         assert!(search_index_hits(&cx, query).contains(&(Tab::Switch, name.to_owned())), "{query}");
     }
     for (query, tab, name) in [
@@ -27,11 +33,7 @@ fn common_queries_land_on_the_right_control() {
         ("tat nhac", Tab::Music, "Hiện lời bài hát chạy theo nhạc"),
         ("thong bao", Tab::Alerts, "Chỉ hiện thông báo trên pill"),
     ] {
-        assert_eq!(
-            search_index_hits(&cx, query).first(),
-            Some(&(tab, name.to_owned())),
-            "{query}"
-        );
+        assert_eq!(search_index_hits(&cx, query).first(), Some(&(tab, name.to_owned())), "{query}");
     }
 }
 
@@ -79,10 +81,7 @@ fn original_literal_config_keys_remain_in_the_settings_view() {
         let mut words = line.split_whitespace();
         let section = words.next().unwrap();
         for key in words {
-            assert!(
-                source.contains(&format!(r#""{section}","{key}""#)),
-                "{section}.{key}"
-            );
+            assert!(source.contains(&format!(r#""{section}","{key}""#)), "{section}.{key}");
         }
     }
 }
@@ -98,12 +97,9 @@ fn page_reset_and_undo_are_reachable_from_rendered_buttons() {
     use pilune_ui::node::{Kind, Node};
 
     fn has(n: &Node<Action>, action: &Do) -> bool {
-        n.on.iter()
-            .any(|(_, a)| matches!(a, Action::Settings(d) if d == action))
+        n.on.iter().any(|(_, a)| matches!(a, Action::Settings(d) if d == action))
             || match &n.kind {
-                Kind::Row(v) | Kind::Col(v) | Kind::Stack(v) => {
-                    v.iter().any(|node| has(node, action))
-                }
+                Kind::Row(v) | Kind::Col(v) | Kind::Stack(v) => v.iter().any(|node| has(node, action)),
                 _ => false,
             }
     }

@@ -172,7 +172,7 @@ fn wheel_on_bar() {
         }
     }
     if let Some(dir) = folder {
-        let s = Settings { tab: Tab::Bar, arrange: true, ..Settings::default() };
+        let s = Settings { tab: Tab::Widgets, arrange: true, ..Settings::default() };
         let f = pilune::frames::settings(&Cx::new(&app, 0, &ink), &s);
         let node = f.content.fill(f.fill);
         let laid = layout(&ink, &node, 1200., 900.);
@@ -188,7 +188,7 @@ fn smart_bar_settings() {
     let mut app = sample_app(&ink);
 
     // Trang Thanh và tiện ích trở lại như trước: không còn phần chỉnh thanh chen vào Kho tiện ích.
-    let bar_page = pilune::frames::settings(&Cx::new(&app, 0, &ink), &Settings { tab: Tab::Bar, arrange: true, ..Settings::default() });
+    let bar_page = pilune::frames::settings(&Cx::new(&app, 0, &ink), &Settings { tab: Tab::Widgets, arrange: true, ..Settings::default() });
     let bar_text = collect_text(&bar_page.content);
     for moved in [
         "Thao tác trên thanh",
@@ -212,12 +212,12 @@ fn smart_bar_settings() {
         "Chờ trước khi hiện",
         "Lăn chuột chỉnh âm lượng",
         "Bấm đôi vào chỗ trống",
-        "Bấm giữa vào chỗ trống",
+        "Bấm chuột giữa vào chỗ trống",
         "Bộ gõ",
     ] {
         let hits = view::settings::search_index_hits(&cx, query);
         assert!(
-            hits.contains(&(Tab::Bar, query.into())),
+            hits.contains(&(match query { "Cỡ biểu tượng ứng dụng" => Tab::Apps, "Bộ gõ" => Tab::Status, _ => Tab::Bar }, query.into())),
             "tìm `{query}` phải dẫn sang Tab::Bar, nhận: {hits:?}"
         );
     }
@@ -230,11 +230,11 @@ fn smart_bar_settings() {
         app.config.bar.auto_hide = mode;
         app.config.bar.slide = speed;
         app.config.bar.reveal_delay = delay;
-        let s = Settings { tab: Tab::Bar, ..Settings::default() };
+        let s = Settings { tab: Tab::Bar, advanced: true, ..Settings::default() };
         let f = pilune::frames::settings(&Cx::new(&app, 0, &ink), &s);
         let node = f.content.fill(f.fill);
         let txt = collect_text(&node);
-        let pos_bar = txt.find("Khi app toàn màn hình").expect("phải có nhóm Tự ẩn");
+        let pos_bar = txt.find("Khi có ứng dụng toàn màn hình").expect("phải có nhóm Tự ẩn");
         let pos_size = txt.find("Vị trí và kích cỡ").expect("phải có nhóm Vị trí và kích cỡ");
         let pos_mouse = txt.find("Chuột trên thanh").expect("phải có nhóm Chuột trên thanh");
         let pos_motion = txt.find("Khoảng cách và tốc độ").expect("phải có nhóm Khoảng cách và tốc độ");
