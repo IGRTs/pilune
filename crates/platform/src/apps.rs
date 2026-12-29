@@ -472,13 +472,13 @@ impl Inner {
         }
     }
 
-    fn on_frame_tick(&mut self, weak: &Weak<RefCell<Inner>>) {
-        self.unhook_location();
+    fn on_frame_tick(&mut self, weak: &Weak<RefCell<Inner>>, cursor: (i32, i32)) {
+        // KillTimer does not remove an already queued WM_TIMER.
         let Some(watch) = &mut self.frame_watch else { return };
-        let cursor = cursor_at();
         watch.still = if cursor == watch.cursor { watch.still + 1 } else { 0 };
         watch.cursor = cursor;
         let done = watch.still >= STILL_TICKS;
+        self.unhook_location();
         if done {
             // Nghe lại trước rồi mới đọc khung, để không lọt thay đổi nào ở giữa.
             let (pid, tid) = self.fg_hook_target;
@@ -1077,7 +1077,7 @@ unsafe extern "system" fn helper_wnd_proc(
                 return LRESULT(0);
             }
             if msg == WM_TIMER && wparam.0 == TIMER_FRAME {
-                st.on_frame_tick(&weak);
+                st.on_frame_tick(&weak, cursor_at());
                 return LRESULT(0);
             }
             if msg == WM_META_READY {
@@ -3533,52 +3533,69 @@ mod tests {
         let apps = Apps::start(&worker, Arc::new(|_| {}));
         let weak = Rc::downgrade(&apps.inner);
         let inner = || apps.inner.borrow_mut();
+        // Only the location hook under test may change our synthetic foreground.
+        inner().shell_hook_msg = 0;
+        for hook in inner().static_hooks.drain(..) {
+            unregister_hook(hook);
+            // SAFETY: These hooks were installed by this test thread.
+            unsafe { let _ = UnhookWinEvent(hook); }
+        }
         inner().sync_fg_location_hook(win.0, &weak);
+        let wait_event = |ready: &dyn Fn() -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while !ready() {
+                // Deliver out-of-context WinEvents without dispatching the helper timers.
+                // SAFETY: Only peek at the queue of this thread.
+                unsafe {
+                    let _ = PeekMessageW(&mut MSG::default(), None, 0, 0,
+                        windows::Win32::UI::WindowsAndMessaging::PM_NOREMOVE);
+                }
+                assert!(Instant::now() < deadline, "WinEvent was not delivered");
+                std::thread::yield_now();
+            }
+        };
         assert!(inner().fg_hook.is_some());
 
         // Chuột đi: sự kiện đầu tới qua hook thật, nhịp kế gỡ hook.
         cursor_event(win.0);
-        pump_for(Duration::from_millis(40));
-        assert!(inner().frame_watch.is_some());
-        inner().on_frame_tick(&weak);
+        wait_event(&|| inner().frame_watch.is_some());
+        inner().on_frame_tick(&weak, (0, 0));
         assert!(inner().fg_hook.is_none());
         let before = EVENT_COUNTS.get()[1];
         for _ in 0..200 {
             cursor_event(win.0);
         }
-        pump_for(Duration::from_millis(40));
-        assert!(EVENT_COUNTS.get()[1] - before < 50);
 
         // Khung đổi trong lúc chuột đi, rồi đổi đúng lúc sắp nghe lại.
-        let tick = |cursor: Option<(i32, i32)>| {
+        let tick = |x| {
             let mut st = inner();
             st.pending_refresh = None;
-            if let Some(at) = cursor {
-                st.frame_watch.as_mut().unwrap().cursor = at;
-            }
-            st.on_frame_tick(&weak);
+            st.on_frame_tick(&weak, (x, 0));
             st.pending_refresh
         };
-        let away = Some((i32::MIN, 0));
-        assert_eq!(tick(away), None);
+        assert_eq!(tick(1), None);
         move_to(300);
-        assert_eq!(tick(away), Some(RefreshKind::Slow));
-        assert_eq!(tick(away), None);
+        assert_eq!(tick(2), Some(RefreshKind::Slow));
+        assert_eq!(tick(3), None);
         inner().frame_watch.as_mut().unwrap().still = STILL_TICKS - 1;
         move_to(400);
-        assert_eq!(tick(Some(cursor_at())), Some(RefreshKind::Slow));
+        assert_eq!(tick(3), Some(RefreshKind::Slow));
         assert!(inner().fg_hook.is_some() && inner().frame_watch.is_none());
 
         // Đứng yên thì lại nghe được cửa sổ thật.
+        // A queued timer from the stopped watch must leave the new hook intact.
+        inner().on_frame_tick(&weak, (0, 0));
+        assert!(inner().fg_hook.is_some());
         inner().pending_refresh = None;
         move_to(500);
-        pump_for(Duration::from_millis(40));
+        wait_event(&|| inner().pending_refresh.is_some());
+        assert!(EVENT_COUNTS.get()[1] - before < 50);
         assert_eq!(inner().pending_refresh, Some(RefreshKind::Slow));
 
         // Đổi cửa sổ giữa lúc chuột đi thì dọn hẹn giờ.
         cursor_event(win.0);
-        pump_for(Duration::from_millis(40));
-        inner().on_frame_tick(&weak);
+        wait_event(&|| inner().frame_watch.is_some());
+        inner().on_frame_tick(&weak, (0, 0));
         inner().sync_fg_location_hook(HWND::default(), &weak);
         assert!(inner().fg_hook.is_none() && inner().frame_watch.is_none());
     }
