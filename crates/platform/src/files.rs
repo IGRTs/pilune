@@ -576,11 +576,21 @@ impl Shared {
         self.apply_text(text,Some(src))
     }
 
-    fn apply_text(&self,text:String,source:Option<&Path>)->Result<Config,String>{
-        let cfg = parse(&text)?;
+    fn apply_text(&self,mut text:String,source:Option<&Path>)->Result<Config,String>{
         let mut current = self.current.lock().unwrap();
         let _lock = lock_store(&self.path)
             .map_err(|e| tf!("Không khoá được file cấu hình trước khi nhập: {e}", "Could not lock settings for import: {e}"))?;
+        if source.is_none() {
+            use config::Language;
+            let language = match current.appearance.language {
+                Language::Vi => "vi",
+                Language::En => "en",
+                Language::Auto => "auto",
+                Language::Other(i) => pilune_core::lang::LANGUAGES.get(i.saturating_sub(2) as usize).map_or("auto", |l| l.0),
+            };
+            text = config::edit(&text, &Edit::Put("appearance".into(), "language".into(), config::Value::Text(language.into())))?;
+        }
+        let cfg = parse(&text)?;
         if self.path.exists() {
             let old_bytes = fs::read(&self.path)
                 .map_err(|e| tf!("Không đọc được bản cấu hình cũ để sao lưu: {e}", "Could not read settings for backup: {e}"))?;

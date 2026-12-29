@@ -13,25 +13,46 @@ use crate::pill::FEEDBACK_MS;
 use crate::widget::{self, Group, Info, WidgetId, find_tile, intern, zones};
 
 pub mod nav;
+pub mod rows;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Tab {
     Hello,
     #[default]
     Bar,
-    Pill,
-    Look,
-    Walls,
-    Music,
-    Alerts,
-    Plugins,
     Apps,
+    Widgets,
+    Status,
+    Pill,
+    Tiles,
+    Music,
+    Look,
+    Glass,
+    Text,
+    Walls,
+    Alerts,
+    Focus,
     Start,
-    Ai,
+    Switch,
+    Keys,
+    Capture,
+    Terminal,
     Clock,
+    Calendar,
+    Mail,
+    Weather,
     Memory,
     Sort,
+    Downloads,
+    Ai,
+    Chat,
+    Developer,
+    Plugins,
+    Language,
+    Startup,
+    Displays,
     Privacy,
+    Backup,
     About,
 }
 
@@ -532,6 +553,7 @@ impl App {
                     back: old.as_ref().is_some_and(|s| tab < s.tab),
                     page_undo: old.filter(|s| s.tab == tab).and_then(|s| s.page_undo),
                     tab,
+                    arrange: matches!(tab, Tab::Tiles | Tab::Widgets),
                     hello,
                     turn,
                     ..Settings::default()
@@ -621,8 +643,8 @@ impl App {
             }
             Do::Mail(action) => {
                 if action == mail::Do::Accounts
-                    || (action == mail::Do::Add && (self.open.is_some() || self.settings.as_ref().is_none_or(|s| s.tab != Tab::Clock))) {
-                    self.settings_do(mon, Do::Open(Tab::Clock), fx);
+                    || (action == mail::Do::Add && (self.open.is_some() || self.settings.as_ref().is_none_or(|s| s.tab != Tab::Mail))) {
+                    self.settings_do(mon, Do::Open(Tab::Mail), fx);
                 }
                 if let Some(s) = &mut self.settings {
                     s.mail_do(&self.config.mail, action, fx);
@@ -702,7 +724,7 @@ impl App {
                 if let Some(page) = id.and_then(|id| self.tile_page(id)) {
                     self.select_page(page);
                 }
-                self.settings_do(mon, Do::Open(Tab::Pill), fx);
+                self.settings_do(mon, Do::Open(Tab::Tiles), fx);
                 if let Some(s) = &mut self.settings {
                     s.arrange = true;
                     s.picked = id;
@@ -713,7 +735,7 @@ impl App {
                 }
             }
             Do::Widgets => {
-                self.settings_do(mon, Do::Open(Tab::Bar), fx);
+                self.settings_do(mon, Do::Open(Tab::Widgets), fx);
                 if let Some(s) = &mut self.settings {
                     s.arrange = true;
                 }
@@ -931,6 +953,9 @@ impl App {
                 }
             }
             Do::Jump { tab, row } => {
+                if tab == Tab::Sort {
+                    self.settings_do(mon, Do::Open(tab), fx);
+                }
                 if let Some(s) = &mut self.settings {
                     s.back = tab < s.tab;
                     if tab != s.tab {
@@ -940,7 +965,7 @@ impl App {
                     s.reset = None;
                     s.tab = tab;
                     s.advanced = true;
-                    s.arrange = false;
+                    s.arrange = matches!(tab, Tab::Tiles | Tab::Widgets);
                     s.pill_reveal = None;
                     s.find.clear();
                     s.plugin = None;
@@ -1311,7 +1336,7 @@ impl App {
 
     pub(crate) fn trigger_motion_preview(&mut self, now: Ms) {
         if let Some(s) = &mut self.settings
-            && s.tab == Tab::Look
+            && matches!(s.tab, Tab::Text | Tab::Look)
         {
             let hold = (360.0 * self.config.appearance.motion_speed.factor()).round() as u64;
             s.motion_pulse_until = Some(now.saturating_add(hold));
