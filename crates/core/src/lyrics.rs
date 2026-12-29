@@ -637,6 +637,25 @@ mod tests {
     }
 
     #[test]
+    fn lyrics_speed_and_skip_keep_the_correct_timeline() {
+        let mut app = App::new(Config::default(), Saved::default());
+        let mut media = sample_media("Paper", 0, 0, true);
+        media.rate_milli = 1500;
+        let old = track_key(&media).unwrap();
+        app.on(0, Msg::Event(Event::Media(Some(media.clone()))));
+        media.title = "Clouds".into();
+        let new = track_key(&media).unwrap();
+        let fx = app.on(0, Msg::Event(Event::Media(Some(media))));
+        assert!(fx.contains(&Effect::CancelLyrics));
+        app.on(0, Msg::Event(Event::Lyrics(old.clone(), Some(parse_lrc("[00:00]Old")))));
+        assert!(app.lyrics.get(&old).is_none());
+        app.on(0, Msg::Event(Event::Lyrics(new, Some(parse_lrc("[00:03]Paper boats")))));
+        assert_eq!(app.render_deadlines(0)[0], Some(2000));
+        app.on(2000, Msg::Event(Event::Wake));
+        assert_eq!(app.current_lyric(), Some("Paper boats"));
+    }
+
+    #[test]
     fn rate_changes_do_not_advance_paused_lyrics() {
         let mut m = sample_media("Paper", 4000, 100, true);
         m.rate_milli = 1500;

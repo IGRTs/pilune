@@ -1377,6 +1377,9 @@ impl Shell {
     }
 
     fn feed(&mut self, msg: Msg, effects: &mut Vec<Effect>) {
+        if matches!(&msg, Msg::Do(_, Action::Lyric(pilune_core::lyrics::LyricDo::Retry))) {
+            self.src.lyrics.retry(self.app.media.as_ref().and_then(pilune_core::lyrics::track_key));
+        }
         if let Msg::Event(Event::Fullscreen(i, false)) = &msg
             && self.app.fullscreen.get(*i) == Some(&true)
             && let Some(m) = self.monitors.get_mut(*i)

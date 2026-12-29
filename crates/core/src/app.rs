@@ -1571,8 +1571,11 @@ impl App {
                 && m.playing
                 && m.length > 0
             {
-                let position = m.position.saturating_add(now.saturating_sub(m.at));
-                consider(now.saturating_add(1_000 - position % 1_000));
+                let position = lyrics::media_position(m, now);
+                if position < m.length {
+                    let remaining = 1000 - position % 1000;
+                    consider(now.saturating_add((remaining * 1000).div_ceil(u64::from(m.rate_milli.max(1)))));
+                }
             }
             if let Some(at) = self.lyrics.resume && self.lyric_views().1 { consider(at); }
             if self.config.pill.download_notices
@@ -2412,8 +2415,7 @@ impl App {
             && let (Some(new), Some(old)) = (&mut media, &self.media)
         {
             // App nhạc còn báo chỗ cũ, lấy theo thì thanh nhảy lùi rồi mới nhảy tới.
-            let ran = if old.playing { now.saturating_sub(old.at) } else { 0 };
-            (new.position, new.at) = (old.position.saturating_add(ran).min(old.length), now);
+            (new.position, new.at) = (lyrics::media_position(old, now), now);
         }
         self.media = media;
     }

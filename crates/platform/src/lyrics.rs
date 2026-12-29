@@ -38,6 +38,7 @@ pub struct LyricsSource {
     seq: Arc<AtomicU64>,
     base_url: String,
     better: Option<Arc<better::Source>>,
+    retry: Option<TrackKey>,
 }
 
 impl LyricsSource {
@@ -46,14 +47,19 @@ impl LyricsSource {
     }
 
     pub fn with_base(emit: Emit, base_url: impl Into<String>) -> Self {
-        Self { emit, seq: Arc::new(AtomicU64::new(0)), base_url: base_url.into(), better: None }
+        Self { emit, seq: Arc::new(AtomicU64::new(0)), base_url: base_url.into(), better: None, retry: None }
     }
 
     pub fn cancel(&self) {
         self.seq.fetch_add(1, Ordering::Relaxed);
     }
 
-    pub fn fetch(&self, key: TrackKey) {
+    pub fn retry(&mut self, key: Option<TrackKey>) {
+        self.retry = key;
+    }
+
+    pub fn fetch(&mut self, key: TrackKey) {
+        let retry = self.retry.take().as_ref() == Some(&key);
         let ticket = self.seq.fetch_add(1, Ordering::Relaxed) + 1;
         let seq = self.seq.clone();
         let emit = self.emit.clone();
@@ -63,7 +69,7 @@ impl LyricsSource {
             let cancelled = || seq.load(Ordering::Relaxed) != ticket;
             if cancelled() { return; }
             let dir = better.as_ref().map(|_| crate::files::Files::local_dir().join("lyrics"));
-            let result = if let Some(hit) = dir.as_ref().and_then(|d| cache::read(d, &key)) {
+            let result = if !retry && let Some(hit) = dir.as_ref().and_then(|d| cache::read(d, &key)) {
                 Ok(hit)
             } else if crate::artwork::is_metered_network() {
                 Err(io::Error::other("Metered network"))
