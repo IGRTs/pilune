@@ -636,3 +636,25 @@ fn measured_messages() {
     }
     measure("đưa lên", 10_000, &mut || raise(&win));
 }
+
+#[test]
+#[ignore = "Measure bar layout with sample data"]
+fn dock_cycles() {
+    let ink = pilune_ui::Ink::new().unwrap();
+    let mut app = scene(false);
+    app.config.dock.magnify = pilune_core::config::Magnify::Medium;
+    app.config.dock.labels = false;
+    let cx = Cx::new(&app, 0, &ink);
+    let apps = frames::bar(&cx, cx.screen_w()).1.into_iter().find(|p| p.0 == Cluster::Apps).unwrap().1;
+    for hover in [false, true] {
+        app.dock = hover.then_some(pilune_core::dock::Dock { monitor: 0, x: Some((apps.x + apps.w * 0.5) as i32) });
+        let cx = Cx::new(&app, 0, &ink);
+        for _ in 0..4 {
+            let start = cycles();
+            for _ in 0..400 {
+                std::hint::black_box(frames::bar(&cx, cx.screen_w()));
+            }
+            eprintln!("dock hover={hover} cycles/frame={}", (cycles() - start) / 400);
+        }
+    }
+}

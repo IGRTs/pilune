@@ -435,10 +435,7 @@ fn still(cx: &Cx, screen_w: f32, pill_w: f32) -> Vec<(Cluster, RectF)> {
     let pill_left = (screen_w - pill_span) * 0.5;
     let pill_right = pill_left + pill_span;
 
-    let measure = |c: Cluster| -> f32 {
-        let n = cluster(cx, c);
-        layout(cx.ink, &n, screen_w, bar_h).rect.w
-    };
+    let measure = |c| measure_still(cx, c, screen_w, bar_h);
     let side = |list: &[String]| -> Vec<Cluster> {
         list.iter().map(|id| Cluster::of(intern(id))).filter(|c| c.shows(cx)).collect()
     };
@@ -533,6 +530,11 @@ pub fn lyric_room(cx: &Cx, screen_w: f32) -> f32 {
 
 /// Bề rộng của cụm khi chuột không ở trên hàng app.
 fn measure_still(cx: &Cx, c: Cluster, screen_w: f32, bar_h: f32) -> f32 {
+    // Unlabelled slots have fixed widths. Avoid building the entire dock just to measure it.
+    if c == Cluster::Apps && !cx.app.config.dock.labels && let Some(cap) = cx.apps_cap {
+        let total = cx.app.slots_on(cx.monitor).len();
+        return apps_width(cx, apps_pad(cx), total, cap.min(total));
+    }
     let still = Cx { pointer: None, ..*cx };
     layout(cx.ink, &cluster(&still, c), screen_w, bar_h).rect.w
 }
@@ -1415,4 +1417,21 @@ fn align_apps(cx: &Cx, places: &mut [(Cluster, RectF)], length: f32, pill: f32) 
         AppAlignment::End => hi - size,
     };
     if vertical { places[i].1.y = at; } else { places[i].1.x = at; }
+}
+
+#[test]
+fn fixed_dock_width_matches_rendered_slots() {
+    use pilune_core::config::Shape;
+    let ink = pilune_ui::Ink::new().unwrap();
+    let mut app = pilune_core::sample::app(&|name| pilune_ui::sample_pic(&ink, name));
+    app.config.dock.labels = false;
+    for shape in [Shape::Notch, Shape::Floating] {
+        app.config.pill.shape = shape;
+        for cap in 0..=app.slots_on(0).len() + 1 {
+            let cx = Cx { apps_cap: Some(cap), ..Cx::new(&app, 0, &ink) };
+            let width = measure_still(&cx, Cluster::Apps, cx.screen_w(), bar_h(&cx));
+            let dock = cluster(&cx, Cluster::Apps);
+            assert_eq!(width, layout(&ink, &dock, cx.screen_w(), bar_h(&cx)).rect.w);
+        }
+    }
 }
