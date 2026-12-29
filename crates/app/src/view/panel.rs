@@ -2165,7 +2165,7 @@ fn page_shelf(cx: &Cx, max_h: f32) -> Node<Action> {
     let menu = col(actions).pad(6.,6.,6.,6.).w(Len::Px(194.)).radius(12.).bg(cx.theme().surface.menu);
     let close = space().w(Len::Fill(1.)).h(Len::Fill(1.))
         .on(Gesture::Click,Action::ShelfMenu(None)).on(Gesture::Right,Action::ShelfMenu(None));
-    stack([page, close.over(), row([menu]).pad(122., 16., 0., 16.)]).w(Len::Px(PANEL_W))
+    stack([page, close.over(), row([menu]).pad(122., 16., 0., 16.).over()]).w(Len::Px(PANEL_W))
 }
 
 fn shelf_row(cx: &Cx, item: &ShelfItem, group: &std::sync::Arc<[String]>) -> Node<Action> {
