@@ -765,13 +765,19 @@ fn now() -> u64 {
     unsafe { GetTickCount64() }
 }
 
+/// Keys sent by software go straight to Windows, except volume: keyboard software turns a volume knob into such keys,
+/// and Windows would then show its own volume bar next to ours. Pilune never sends volume keys itself.
+fn skips_injected(vk: VIRTUAL_KEY, injected: bool) -> bool {
+    injected && volume_key(vk).is_none()
+}
+
 /// Trả `true` là chặn phím.
 fn handle(k: &KBDLLHOOKSTRUCT, down: bool) -> bool {
     let vk = VIRTUAL_KEY(k.vkCode as u16);
     let before = with(|s| s.waiting());
     let Some(out) = with(|s| {
         s.seen = k.time;
-        if s.dead || k.flags.contains(LLKHF_INJECTED) {
+        if s.dead || skips_injected(vk, k.flags.contains(LLKHF_INJECTED)) {
             return PASS;
         }
         let at = now();
@@ -1866,6 +1872,15 @@ mod tests {
         assert_eq!(up, PASS, "tin nhả sau khi trả về Windows cũng phải đi qua");
         assert_eq!(rx.try_recv(), Ok(KeyEvent::Hot(Hot::VolumeUp)));
         assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn volume_keys_sent_by_a_knob_are_handled_like_real_ones() {
+        for vk in [VK_VOLUME_UP, VK_VOLUME_DOWN, VK_VOLUME_MUTE] {
+            assert!(!skips_injected(vk, true));
+        }
+        assert!(skips_injected(VK_TAB, true));
+        assert!(!skips_injected(VK_TAB, false));
     }
 
     #[test]
