@@ -2079,6 +2079,51 @@ fn store_frame(h: HWND) -> bool {
     is_class(h, "ApplicationFrameWindow") || is_class(h, "Windows.UI.Core.CoreWindow")
 }
 
+// A suspended frame can lose its child without becoming iconic. Never surface
+// an empty host just because another Store app is still running.
+fn suspended_frame(h: HWND) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::FindWindowExW;
+    use windows::core::w;
+
+    if !is_class(h, "ApplicationFrameWindow") || read_window_title(h).trim().is_empty() {
+        return false;
+    }
+    let class = w!("Windows.UI.Core.CoreWindow");
+    // SAFETY: Query only. The class string is static and Windows validates the HWND.
+    if unsafe { FindWindowExW(Some(h), None, class, None) }.is_ok() {
+        return true;
+    }
+    let Some(id) = window_aumid(h).filter(|id| id.contains('!')) else { return false };
+    let mut prev = None;
+    for _ in 0..128 {
+        // SAFETY: Enumerate top-level CoreWindows without sending messages to them.
+        let Ok(core) = (unsafe { FindWindowExW(None, prev, class, None) }) else { break };
+        prev = Some(core);
+        let mut pid = 0;
+        // SAFETY: pid is writable for this call.
+        unsafe { GetWindowThreadProcessId(core, Some(&mut pid)) };
+        if pid != 0 && query_process_identity(pid).0.is_some_and(|other| other.eq_ignore_ascii_case(&id)) {
+            return true;
+        }
+    }
+    false
+}
+
+fn keep_store_window(cloak: u32, iconic: bool, on_current_desktop: impl FnOnce() -> bool, live: impl FnOnce() -> bool) -> bool {
+    cloak == DWM_CLOAKED_SHELL && on_current_desktop() && (iconic || live())
+}
+
+#[test]
+fn suspended_store_frame_needs_a_live_app_on_this_desktop() {
+    let shell = DWM_CLOAKED_SHELL;
+    assert!(keep_store_window(shell, false, || true, || true));
+    assert!(keep_store_window(shell, true, || true, || panic!()));
+    assert!(!keep_store_window(shell, false, || true, || false));
+    for (cloak, current) in [(shell, false), (1, true), (3, true)] {
+        assert!(!keep_store_window(cloak, false, || current, || panic!()));
+    }
+}
+
 fn current_desktop(h: HWND) -> bool {
     // SAFETY: COM đã khởi tạo trên luồng gọi, chỉ giữ giao diện trong lần hỏi này.
     unsafe {
@@ -2175,7 +2220,7 @@ fn inspect_candidate(h: HWND, own: &[WindowId], desktop: HWND, shell: HWND) -> C
         )
         .is_err();
         let small = IsIconic(h).as_bool();
-        if cloak == DWM_CLOAKED_SHELL && small && store_frame(h) && current_desktop(h) {
+        if keep_store_window(cloak, small, || store_frame(h) && current_desktop(h), || suspended_frame(h)) {
             cloak = 0;
         }
         Candidate {
