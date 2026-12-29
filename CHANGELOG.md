@@ -4,7 +4,8 @@
 
 - Turn on Jalali dates in Calendar settings to see Solar Hijri dates on the clock and alongside Gregorian calendar days.
 - Opening Quota falls back to the Antigravity CLI when T3 Code is missing or offline.
-- Store windows skipped by desktop enumeration stay on the bar and in Alt+Tab when suspended.
+- Store apps such as Scrble Ink stay on the bar and in Alt+Tab when Windows suspends them.
+- Start keeps its height while you move between search results.
 
 ## 0.1.6 (2026-12-30)
 
