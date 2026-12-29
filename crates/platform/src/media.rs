@@ -27,6 +27,8 @@ const SETTLE_MS: Ms = 1_000;
 const PAUSE_HOLD_MS: Ms = 60_000;
 /// Giới hạn dung lượng ảnh bìa tải vào RAM để tránh app gửi luồng quá lớn.
 const MAX_COVER_BYTES: usize = 8 * 1024 * 1024;
+// Retain only the current browser thumbnail, never a full-size multi-MB stream.
+const WEB_ART_CACHE_BYTES: usize = 256 * 1024;
 
 enum Cmd {
     Signal(Signal),
@@ -873,6 +875,8 @@ struct MediaState {
     track_key: Option<(String, String, String, String)>,
     cover: Option<Pic>,
     backdrop: Option<Pic>,
+    // Both decode targets matter when the display scale or playback type changes.
+    web_art: Option<(u32, u32, Vec<u8>)>,
     /// Vừa bảo app nhạc nhảy chỗ: trước lúc này thì số nó báo có thể còn là chỗ cũ.
     settle: Option<Ms>,
     /// Lúc bài đang hiện bị tạm dừng trong khi còn nguồn phát khác.
@@ -880,6 +884,12 @@ struct MediaState {
 }
 
 impl MediaState {
+    fn clear_art(&mut self) {
+        self.cover = None;
+        self.backdrop = None;
+        self.web_art = None;
+    }
+
     fn retry_due(&mut self, now: Instant) -> bool {
         let Some((at, step)) = self.retry else { return false };
         if now < at { return false; }
@@ -911,8 +921,7 @@ impl MediaState {
         let Some(r) = raw else {
             self.retry = None;
             self.track_key = None;
-            self.cover = None;
-            self.backdrop = None;
+            self.clear_art();
             return self.emitted.take().map(|_| None);
         };
 
@@ -940,27 +949,38 @@ impl MediaState {
                 && self.track_key.as_ref().is_some_and(|k| (&k.0, &k.2, &k.3) == (&key.0, &key.2, &key.3));
             self.track_key = Some(key);
             if !same_album {
-                self.cover = None;
-                self.backdrop = None;
+                self.clear_art();
             }
         }
         if same_track && let (Some(old), Some(icon)) = (&self.cover, &r.source_icon)
             && source_logo(old, icon)
         {
-            self.cover = None;
-            self.backdrop = None;
+            self.clear_art();
         }
         if r.has_cover && (web || self.cover.is_none())
             && let Some(bytes) = fetch_cover()
+            && !self.web_art.as_ref().is_some_and(|(small, large, old)| {
+                *small == cover_px && *large == backdrop_px && *old == bytes
+            })
             && let Some(pic) = decode(&bytes, cover_px)
             && !r.source_icon.as_ref().is_some_and(|icon| source_logo(&pic, icon))
         {
             self.retry = None;
-            if self.cover.as_ref().is_none_or(|old| old.0.w != pic.0.w || old.0.h != pic.0.h || old.0.px != pic.0.px) {
+            // WIC does not upscale. A short side below the target already holds all source pixels.
+            let backdrop = if pic.0.w.min(pic.0.h) < cover_px {
+                None
+            } else {
+                decode(&bytes, backdrop_px).filter(|p| p.0.w.min(p.0.h) > cover_px)
+            };
+            // Two different sources can have identical previews but different detail at panel size.
+            let same_pixels = |a: &Pic, b: &Pic| a.0.w == b.0.w && a.0.h == b.0.h && a.0.px == b.0.px;
+            if self.cover.as_ref().is_none_or(|old| !same_pixels(old, &pic)) {
                 self.cover = Some(pic);
-                self.backdrop = decode(&bytes, backdrop_px)
-                    .filter(|p| p.0.w.min(p.0.h) > cover_px);
             }
+            if !self.backdrop.as_ref().zip(backdrop.as_ref()).is_some_and(|(a, b)| same_pixels(a, b)) {
+                self.backdrop = backdrop;
+            }
+            self.web_art = (web && bytes.capacity() <= WEB_ART_CACHE_BYTES).then_some((cover_px, backdrop_px, bytes));
         }
 
         let settling = same_track
@@ -996,6 +1016,7 @@ impl MediaState {
                 && prev.album == next.album
                 && prev.video == next.video
                 && prev.cover == next.cover
+                && prev.backdrop == next.backdrop
                 && prev.playing == next.playing
                 && prev.length == next.length
                 && prev.can_prev == next.can_prev
@@ -1249,6 +1270,68 @@ mod tests {
             assert_eq!(media.cover.unwrap().0.w, side);
             assert_eq!(media.backdrop.unwrap().0.w, 548);
         }
+    }
+
+    #[test]
+    fn browser_reuses_identical_art_and_refreshes_the_full_size_image() {
+        fn decode(bytes: &[u8], side: u32) -> Option<Pic> {
+            let pic = counting_decode(bytes, side)?;
+            if side <= 196 { return Some(pic); }
+            Some(Pic(Arc::new(Bitmap { w: side, h: side, px: vec![bytes[0]; 4] })))
+        }
+        let mut state = MediaState::default();
+        let mut update = |title: &str, byte: u8, size: u32| {
+            let raw = RawMedia {
+                app_id: "MSEdge".into(), album: "Album".into(), ..sample_raw(title, 0, 0, true)
+            };
+            state.apply(Some(raw), 0, 0, size, || Some(vec![byte; 8192]), decode).flatten()
+        };
+        DECODE_COUNT.set(0);
+        let first = update("Song", 1, 130).unwrap();
+        for _ in 0..99 {
+            assert!(update("Song", 1, 130).is_none());
+        }
+        println!("100 identical browser updates: {} decodes", DECODE_COUNT.get());
+        assert_eq!(DECODE_COUNT.get(), 2);
+        let changed = update("Song", 2, 130).unwrap();
+        assert_eq!(changed.cover, first.cover);
+        assert_eq!(changed.backdrop.unwrap().0.px[0], 2);
+        let resized = update("Song", 2, 156).unwrap();
+        assert_eq!(resized.backdrop.unwrap().0.w, 658);
+        assert!(update("Next", 2, 156).unwrap().cover.is_some());
+    }
+
+    #[test]
+    fn small_browser_thumbnail_needs_only_one_decode() {
+        fn small(bytes: &[u8], side: u32) -> Option<Pic> {
+            counting_decode(bytes, side)?;
+            Some(Pic(Arc::new(Bitmap { w: 150, h: 83, px: vec![0; 150 * 83 * 4] })))
+        }
+        DECODE_COUNT.set(0);
+        let mut state = MediaState::default();
+        for position in [0, 1000] {
+            let raw = RawMedia {
+                app_id: "MSEdge".into(), album: "Album".into(), ..sample_raw("Song", position, 0, true)
+            };
+            let media = state.apply(Some(raw), 0, 0, 130, || Some(vec![1]), small).flatten().unwrap();
+            assert_eq!(media.position, position);
+            assert!(media.cover.is_some() && media.backdrop.is_none());
+        }
+        assert_eq!(DECODE_COUNT.get(), 1);
+    }
+
+    #[test]
+    fn browser_cache_skips_oversize_and_failed_images_and_clears_on_stop() {
+        let mut state = MediaState::default();
+        let raw = || Some(RawMedia { app_id: "Chrome".into(), ..sample_raw("Song", 0, 0, true) });
+        state.apply(raw(), 0, 0, 130, || Some(vec![]), counting_decode);
+        assert!(state.web_art.is_none());
+        state.apply(raw(), 1, 0, 130, || Some(vec![1; WEB_ART_CACHE_BYTES + 1]), counting_decode);
+        assert!(state.cover.is_some() && state.web_art.is_none());
+        state.apply(raw(), 2, 0, 130, || Some(vec![1]), counting_decode);
+        assert!(state.web_art.is_some());
+        state.apply(None, 3, 0, 130, || None, counting_decode);
+        assert!(state.web_art.is_none() && state.cover.is_none() && state.backdrop.is_none());
     }
 
     #[test]
