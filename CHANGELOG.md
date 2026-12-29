@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The digits of the PC cluster no longer overlap when a value crosses 10%.
+
 ## 0.1.3 (2026-12-28)
 
 - The scrollbar of a long card, such as Messages, no longer runs over the text.
