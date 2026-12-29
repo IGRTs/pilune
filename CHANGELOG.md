@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Icons on a see-through bar are drawn as they are, without the hard black edge. Text and glyphs get a soft shadow so they stay readable.
+- The light under the pointer fades from one button to the next, and every button of Control Center lights up and gives way when pressed.
 
 ## 0.1.5 (2026-12-29)
 
