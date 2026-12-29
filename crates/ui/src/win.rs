@@ -3649,12 +3649,12 @@ impl<A: Clone + PartialEq + 'static> Win<A> {
         }
     }
 
-    /// Lớp phủ thu gọn chứa món kéo được: giữ sẵn `room` phía trên và ghim mép trái vào mép màn hình,
-    /// để kéo một món không phải dời góc cửa sổ từng pixel. Phần trống nằm ngoài vùng cửa sổ nên không chặn chuột.
     pub fn bar_edge(&self, edge: Edge) {
         self.inner.state.borrow_mut().bar_edge = edge;
     }
 
+    /// Lớp phủ thu gọn chứa món kéo được: giữ sẵn `room` phía trên và ghim mép trái vào mép màn hình,
+    /// để kéo một món không phải dời góc cửa sổ từng pixel. Phần trống nằm ngoài vùng cửa sổ nên không chặn chuột.
     pub fn drag_room(&self, room: f32) {
         self.inner.state.borrow_mut().drag_room = room;
     }
