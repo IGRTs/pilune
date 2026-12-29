@@ -1862,7 +1862,7 @@ fn glass(cx: &Cx, s: &Settings) -> Vec<N> {
 }
 fn look(cx: &Cx, s: &Settings) -> Vec<N> {
     use pilune_core::look::Brightness::{Dark, Light, System};
-    let brightness = t!("Sáng tối", "Brightness");
+    let brightness = (spec(207).title)();
     let choice = |label, mode| (label, cx.app.config.appearance.brightness == mode, act(Do::SetBrightness(mode)));
     let brightness_row =
         line(vec![
@@ -5224,7 +5224,7 @@ fn navigation_and_search_targets_exist() {
     let ink = pilune_ui::Ink::new().unwrap();
     let app = pilune_core::sample::app(&|s| pilune_ui::sample_pic(&ink, s));
     let cx = Cx::new(&app, 0, &ink);
-    assert_eq!(ROWS.len(), 200);
+    assert_eq!(ROWS.len(), 207);
     const QUERIES: &[(&str, usize)] = &[
         ("doi ngon ngu", 175),
         ("tu an thanh", 4),
@@ -5259,6 +5259,9 @@ fn navigation_and_search_targets_exist() {
         ("bar width", 198),
         ("app alignment", 199),
         ("bar position per display", 200),
+        ("mcp", 206),
+        ("giao dien sang", 207),
+        ("light theme", 207),
     ];
     for &(query, id) in QUERIES {
         let target = spec(id);

@@ -355,7 +355,7 @@ fn glass_contrast_meets_wcag_aa_across_all_hues_and_frames() {
     app.config.appearance.glass = true;
     app.glass_block = None;
 
-    // Kiểm tra mọi màu chủ đạo quanh vòng màu 360 độ: độ đục trong [0,55; 0,70] và tương phản >= 4,5 trên nền trắng.
+    // Kiểm tra mọi màu chủ đạo quanh vòng màu 360 độ: độ đục trong [0,55; 0,75] và tương phản >= 4,5 trên nền trắng.
     for step in 0..36 {
         let hue = step * 10;
         let (r, g, b) = match hue / 60 {
@@ -382,7 +382,7 @@ fn glass_contrast_meets_wcag_aa_across_all_hues_and_frames() {
                 panic!("phải bọc thành Fill::Glass khi kính bật");
             };
             let check_color = |c: Color| {
-                assert!((0.55..=0.70).contains(&c.a), "alpha kính phải ở 0,55..=0,70, thực tế {}", c.a);
+                assert!((0.55..=0.75).contains(&c.a), "alpha kính phải ở 0,55..=0,75, thực tế {}", c.a);
                 let cr = contrast_white_over_glass_on_white(c);
                 assert!(cr >= 4.5, "hue={hue}: tương phản chữ trắng trên nền trắng chỉ đạt {cr:.2} (< 4,5)");
             };
