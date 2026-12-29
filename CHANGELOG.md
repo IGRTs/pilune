@@ -10,6 +10,7 @@
 - Restoring minimized or maximized windows into a grid keeps the intended size and position.
 - Win+Alt+number and Win+Ctrl+number follow visible pinned icons when other apps overflow.
 - Win+T and arrow keys continue from the app focused by assistive technology.
+- Windows Graphics Capture tone maps HDR screenshots using the display-specific SDR white level.
 - Screenshots can include the visible Pilune Settings window when enabled.
 - Alt+Tab keeps the close button above live window previews.
 - Start action buttons show tooltips, including pending power confirmations.
