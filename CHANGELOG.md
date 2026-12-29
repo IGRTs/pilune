@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Icons on a see-through bar are drawn as they are, without the hard black edge. Text and glyphs get a soft shadow so they stay readable.
+
 ## 0.1.5 (2026-12-29)
 
 - Connecting a game controller while the device battery widget is on no longer makes Pilune fill the memory.

@@ -339,7 +339,7 @@ pub fn bar(cx: &Cx, screen_w: f32) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>
 fn bar_contrast(node: &mut Node<Action>) {
     match &mut node.kind {
         Kind::Row(kids) | Kind::Col(kids) | Kind::Stack(kids) => kids.iter_mut().for_each(bar_contrast),
-        Kind::Text(..) | Kind::Icon(..) | Kind::Pic(_) => node.outline = true,
+        Kind::Text(..) | Kind::Icon(..) => node.outline = true,
         _ => {}
     }
 }
