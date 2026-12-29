@@ -199,6 +199,8 @@ Attach the notch to the screen edge like a MacBook	Çentiği MacBook gibi ekran 
 Audio devices unavailable	Ses aygıtları kullanılamıyor
 Australia	Avustralya
 Austria	Avusturya
+Alt+Tab size	Alt+Tab boyutu
+Alt+Tab style	Alt+Tab stili
 Auto-clean	Otomatik temizle
 Auto-clean above 90% RAM	%90 RAM üzerinde otomatik temizle
 Auto-hide	Otomatik gizle
@@ -222,6 +224,7 @@ Balanced	Dengeli
 Band	Bant
 Bar	Çubuk
 Bar apps	Çubuk uygulamaları
+Bar background opacity	Çubuk arka plan opaklığı
 Bar clock	Çubuk saati
 Bar full. Remove some items or move {who} closer to the pill.	Çubuk dolu. Bazı öğeleri kaldır veya şunu Pill'e yaklaştır: {who}.
 Bar height	Çubuk yüksekliği
@@ -777,6 +780,7 @@ Device batteries	Cihaz pilleri
 Device manager	Aygıt yöneticisi
 Devices	Cihazlar
 Different download site	Farklı indirme sitesi
+Dim unselected windows	Seçili olmayan pencereleri karart
 DirectX Diagnostic Tool	DirectX Tanı Aracı
 Disable Win in games	Oyunlarda Win tuşunu kapat
 Disable startup	Başlangıçta kapat
@@ -1074,6 +1078,7 @@ GitHub rate limit. Try again at {time}	GitHub istek sınırı. {time} saatinde t
 GitHub returned HTTP {status}	GitHub HTTP {status} döndürdü
 GitHub returned HTTP {}	GitHub HTTP {} döndürdü
 Glass settings must be within 0–100	Cam ayarları 0–100 aralığında olmalıdır
+Glass tint	Cam tonu
 Gold	Altın
 Good	İyi
 Good afternoon	İyi günler
@@ -1130,6 +1135,7 @@ Hide during screen sharing	Ekran paylaşımında gizle
 Hide from Start	Başlat'tan gizle
 Hide from bar	Çubuktan gizle
 Hide from tray	Tepsiden gizle
+Hide it	Gizle
 Hide labels if space is tight	Yer darsa etiketleri gizle
 Hide only when music stops	Yalnızca müzik durduğunda gizle
 Hide password	Parolayı gizle
@@ -1166,6 +1172,8 @@ IPv4 address	IPv4 adresi
 IPv6 address	IPv6 adresi
 ISP	İSS
 Icon file missing	simge dosyası eksik
+Icon spacing	Simge aralığı
+Icons	Simgeler
 Idle agent	Boşta ajan
 Image	Görsel
 Image 1920 × 1080	Görsel 1920 × 1080
@@ -1276,6 +1284,7 @@ Invalid theme code characters	Geçersiz tema kodu karakterleri
 Invalid theme flags	Geçersiz tema bayrakları
 Invalid timestamp	Geçersiz zaman damgası
 Invalid weather data	geçersiz hava durumu verisi
+It will return when you exit Pilune	Pilune'den çıktığında geri gelir
 Italian landscape	İtalyan manzarası
 Italy	İtalya
 Item no longer in Clipboard	Öğe artık Panoda değil
@@ -1311,6 +1320,7 @@ Key expired. Create a new key or sign in again	Anahtarın süresi doldu. Yeni an
 Key path is not a file	anahtar yolu bir dosya değil
 Key required	Anahtar gerekli
 Keyboard	Klavye
+Keyboard hints	Klavye ipuçları
 Keys and windows	Tuşlar ve pencereler
 Kilogram	
 Kilometer	Kilometre
@@ -1431,6 +1441,7 @@ Manage keys	Anahtarları yönet
 Manage known networks	Bilinen ağları yönet
 Manage renewals and reminders	Yenileme ve hatırlatıcıları yönet
 Mark all read	Tümünü okundu işaretle
+Mark read	Okundu olarak işaretle
 Marker	İşaretleyici
 Match active app	Etkin uygulamaya uy
 Match all	Tümünü eşle
@@ -1475,6 +1486,7 @@ Minify JSON	JSON küçült
 Minify or indent, keeping key order and numbers.	Anahtar sırasını ve sayıları koruyarak küçült veya girintile.
 Minimal	
 Minimize	Küçült
+Minimized	Simge durumunda
 Minute	Dakika
 Missing	Eksik
 Missing Google JSON key	Google JSON anahtarı eksik
@@ -1628,6 +1640,7 @@ No devices reporting battery levels.	Pil düzeyi bildiren cihaz yok.
 No disks found	Disk bulunamadı
 No display connected	Bağlı ekran yok
 No display found	Ekran bulunamadı
+No display is ready for Pilune	Pilune için hazır ekran yok
 No downloads. Paste a link and press Enter to start.	İndirme yok. Başlamak için bir bağlantı yapıştırıp Enter'a bas.
 No events	Etkinlik yok
 No events on this day	Bu günde etkinlik yok
@@ -1656,6 +1669,7 @@ No messages	Mesaj yok
 No messages yet	Henüz mesaj yok
 No music playing	Çalan müzik yok
 No networks found	Ağ bulunamadı
+No new messages	Yeni mesaj yok
 No news	Haber yok
 No news from selected feeds	Seçili akışlardan haber yok
 No notes yet	Henüz not yok
@@ -1709,6 +1723,8 @@ Not found. Check the name or ID	Bulunamadı. Adı veya kimliği kontrol et
 Not found. Try a large city in the same zone or a country.	Bulunamadı. Aynı saat diliminde büyük bir şehir veya ülke adı dene.
 Not older than {d}d	{d} günden eski değil
 Not responding	Yanıt vermiyor
+Not selected: {title}	Seçili değil: {title}
+Not selected: {}	Seçili değil: {}
 Not yet	Henüz değil
 Note (optional)	Not (isteğe bağlı)
 Notes	Notlar
@@ -1968,6 +1984,7 @@ Preview (Space)	Önizleme (Boşluk)
 Preview live on the bar, panels, cards and Start	Çubuk, paneller, kartlar ve Başlat'ta canlı önizle
 Preview motion	Hareketi önizle
 Preview only. Source exceeds 200 KB.	Yalnızca önizleme. Kaynak 200 KB'ı aşıyor.
+Previews	Önizlemeler
 Previous	Önceki
 Previous Windows	Önceki Windows
 Previous month	Önceki ay
@@ -2020,6 +2037,7 @@ Ranges without total size	toplam boyut olmadan aralıklar var
 Rates	Kurlar
 Rates missing	kurlar eksik
 Read access denied. Check the permissions	Okuma izni reddedildi. İzinleri kontrol et
+Read all	Tümünü okundu yap
 Read only. Signature not verified.	Salt okunur. İmza doğrulanmadı.
 Read speed	Okuma hızı
 Read timed out	okuma zaman aşımına uğradı
@@ -2222,19 +2240,23 @@ Second reminder (min)	İkinci hatırlatıcı (dk)
 Seconds	Saniye
 Security	Güvenlik
 See calendar	Takvime bak
-See previews and type to filter	Önizlemeleri gör ve yazarak filtrele
 Seeding	Gönderiliyor
 Seek	Sar
+Select	Seç
 Select Pair, then type this code on the device.	Eşleştir'i seç, ardından bu kodu cihazda gir.
 Select a folder	Bir klasör seç
 Select a process for details.	Ayrıntılar için bir işlem seç.
+Select all	Tümünü seç
 Select at least one file type	En az bir dosya türü seç
 Select display {}	Ekran {} seç
 Select group {}	{} grubunu seç
+Select none	Seçimi kaldır
 Select or enter a destination	Bir hedef seç veya gir
 Select tab	Sekme seç
 Select {}	{} seç
 Selected AI tool not found	Seçili AI aracı bulunamadı
+Selected: {title}	Seçili: {title}
+Selected: {}	Seçili: {}
 Send	Gönder
 Send speed	Gönderme hızı
 Send the chat to your provider on Send	Gönder'e basıldığında sohbeti sağlayıcıya gönder
@@ -2259,6 +2281,7 @@ Set	Batım
 Set a timer	Zamanlayıcı kur
 Set default	Varsayılan yap
 Set location	Konum belirle
+Set to 0% for a transparent bar	Saydam bir çubuk için %0 yap
 SetWinEventHook failed	SetWinEventHook başarısız
 Settings	Ayarlar
 Settings did not open {tab:?}	Ayarlar {tab:?} sekmesini açmadı
@@ -2534,6 +2557,7 @@ Timer	Zamanlayıcı
 Time’s up	Süre doldu
 Tint	Renk tonu
 Title	Başlık
+Titles under previews	Önizlemelerin altında başlık
 To-do	Yapılacaklar
 Today	Bugün
 Today · {today}	Bugün · {today}
@@ -2594,6 +2618,7 @@ Type	Tür
 Type !g and a query for Google. Add a unique prefix, name and HTTPS URL with {}.	Google için !g ve sorgunu yaz. Benzersiz önek, ad ve {} içeren HTTPS URL ekle.
 Type a question below to start.	Başlamak için aşağıya bir soru yaz.
 Type this code on the device and press Enter.	Bu kodu cihazda girip Enter'a bas.
+Type to filter windows	Pencereleri filtrelemek için yaz
 Type to find a window	Pencere bulmak için yaz
 Type {}	Tür: {}
 Typical	Tipik
@@ -2808,6 +2833,8 @@ Windows follows your PC's language list	Windows seçeneği bilgisayarının dil 
 Windows or Pilune needs this process, so it cannot be ended.	Windows veya Pilune bu işleme ihtiyaç duyduğundan sonlandırılamaz.
 Windows settings	Windows ayarları
 Windows taskbar	Windows görev çubuğu
+Windows taskbar is still visible	Windows görev çubuğu hâlâ görünüyor
+Windows taskbar is visible	Windows görev çubuğu görünüyor
 Windows taskbar not found	Windows görev çubuğu bulunamadı
 Windows temp files	Windows geçici dosyaları
 Windows tools	Windows araçları
@@ -3174,6 +3201,7 @@ yields to the active timer	etkin zamanlayıcıya yer verir
 {n} files	{n} dosya
 {n} min timer	{n} dk zamanlayıcı
 {n} new	{n} yeni
+{n} selected	{n} seçili
 {n} threads	{n} iş parçacığı
 {n} threads, {} GHz	{n} iş parçacığı, {} GHz
 {n} today	bugün {n}
@@ -3263,6 +3291,7 @@ yields to the active timer	etkin zamanlayıcıya yer verir
 {} windows	{} pencere
 {} {m}/{d}	{} {d}/{m}
 {} · stale	{} · eski
+{} · {}	{} · {}
 {}% battery left	%{} pil kaldı
 {}% lit · lunar day {}	%{} aydınlık · ay günü {}
 {}% used	%{} kullanıldı
@@ -3270,7 +3299,6 @@ yields to the active timer	etkin zamanlayıcıya yer verir
 {}, branch {}	{}, {} dalı
 {}, build {}	{}, derleme {}
 {}, failed	{}, başarısız
-{}, minimized	{}, simge durumunda
 {}.{tenths}	{},{tenths}
 {}: {} left	{}: {} kaldı
 {}B	{} Mr
