@@ -561,3 +561,39 @@ fn single_colour_logos_are_visible_on_the_bar_and_in_the_card() {
         assert!(dark > 40, "{tool:?} in the card: {dark} dark pixels");
     }
 }
+
+#[test]
+#[ignore = "requires a registered local Jump List; set PILUNE_TEST_TASK only to test launching"]
+fn local_jump_menu() {
+    use pilune_core::msg::{Effect, Event, Msg, Place};
+    use pilune_platform::apps::jump;
+
+    let id = std::env::var("PILUNE_TEST_APPID").unwrap();
+    let ink = Ink::new().unwrap();
+    let mut app = app(&ink);
+    let menu = Menu::App(id.clone());
+    let fx = app.on(1, Msg::Do(0, Action::Open(Place::Menu(menu.clone()))));
+    assert!(fx.contains(&Effect::LoadAppTasks(id.clone(), vec![])));
+    let tasks = jump::titles(&id, &[]);
+    assert!(!tasks.is_empty());
+    app.on(2, Msg::Event(Event::AppTasks(id.clone(), tasks.clone())));
+    let node = view::menu(&Cx::new(&app, 0, &ink), &menu);
+    let (laid, bitmap) = draw(&ink, &node);
+    let mut hits = vec![];
+    targets(&node, &laid, &mut hits);
+    for title in &tasks {
+        let click = Action::AppTask(id.clone(), title.clone());
+        assert!(has_action(&node, &|a| *a == click));
+        assert!(hits.iter().any(|(w, h, label)| label == title && *w >= 28. && *h >= 28.));
+    }
+    eprintln!("{} registered tasks with click targets", tasks.len());
+    if let Some(path) = std::env::var_os("PILUNE_TEST_MENU_PNG") {
+        save_png(&bitmap, std::path::Path::new(&path)).unwrap();
+    }
+    if let Ok(title) = std::env::var("PILUNE_TEST_TASK") {
+        assert!(tasks.contains(&title));
+        let fx = app.on(3, Msg::Do(0, Action::AppTask(id.clone(), title.clone())));
+        assert!(fx.contains(&Effect::RunAppTask(id.clone(), vec![], title.clone())));
+        jump::run(&id, &[], &title).unwrap();
+    }
+}

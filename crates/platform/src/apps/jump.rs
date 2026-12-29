@@ -144,9 +144,10 @@ fn load(id: &str, wins: &[WindowId]) -> Option<(String, Vec<Task>)> {
                 let actual = window_aumid(h).or(aid)?;
                 actual.eq_ignore_ascii_case(id).then_some(path)?
             })
+            .or_else(|| link_target(id))
             .or_else(|| shortcut_for(&shortcuts(), id)?.target.clone())?
     };
-    if !exe.as_bytes().get(1..3).is_some_and(|s| s == b":\x5c")
+    if exe.as_bytes().get(1..3) != Some(b":\\")
         || !exe.to_ascii_lowercase().ends_with(".exe")
         || !Path::new(&exe).is_file()
     {
