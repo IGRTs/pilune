@@ -136,7 +136,7 @@ pub fn cluster(cx: &Cx, c: Cluster) -> Node<Action> {
     }
     match c {
         Cluster::Walls if !cx.edge.vertical() => n.on(Gesture::Right, Action::Open(Place::Menu(Menu::Cluster(c.id())))),
-        _ => movable(cx, c.id()).on(Gesture::Right, Action::Open(Place::Menu(Menu::Cluster(c.id())))),
+        _ => movable(cx, n, c.id()).on(Gesture::Right, Action::Open(Place::Menu(Menu::Cluster(c.id())))),
     }
 }
 

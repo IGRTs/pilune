@@ -2642,7 +2642,7 @@ mod tests {
         let before = monitors().unwrap();
         assert!(before.len() >= 2 && before.iter().all(|m| m.rcWork.top > m.rcMonitor.top));
         assert!(!auto() && taskbars().unwrap().len() == before.len());
-        let targets: Vec<_> = before.iter().map(|m| (m.rcMonitor, 32)).collect();
+        let targets: Vec<_> = before.iter().map(|m| (m.rcMonitor, horizontal(32))).collect();
         assert_eq!(detect_conflict(&before, &taskbars().unwrap(), &targets), None);
         // Không chạy tiến trình giữ chỗ trong bản test để đo riêng phần Explorer trả lại.
         let hidden = Hidden::start(&screens::screens().unwrap(), &[], Arc::new(|_| {})).unwrap();

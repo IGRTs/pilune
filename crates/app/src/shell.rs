@@ -1355,7 +1355,7 @@ impl Shell {
         };
         let msg = match msg {
             Msg::Do(m, Action::TrayClick(id, click, _)) => {
-                Msg::Do(m, Action::TrayClick(id, click, self.tray_rect(m, id)))
+                Msg::Do(m, Action::TrayClick(id, click, self.tray_rect(m, id, click)))
             }
             Msg::Do(_, Action::Hot(Hot::TaskManager)) => {
                 let foreground = self.taskmgr.as_ref().is_some_and(|w| {
@@ -2802,14 +2802,22 @@ impl Shell {
     }
 
     /// Chỗ của icon trên màn hình, để app đặt menu của nó sát icon.
-    fn tray_rect(&self, i: MonitorId, id: TrayId) -> Rect {
+    fn tray_rect(&self, i: MonitorId, id: TrayId, click: TrayClick) -> Rect {
         let i = i.min(self.monitors.len().saturating_sub(1));
         let Some(m) = self.monitors.get(i) else {
             return Rect { x: 0, y: 0, w: 0, h: 0 };
         };
         let in_card = (self.pop_on == Some(i)).then(|| self.pop.rect_of(tray_key(id))).flatten();
         let rect = in_card.or_else(|| m.bar.rect_of(tray_key(id))).or_else(|| m.bar.rect_of(ARROW));
-        self.to_screen(i, rect.unwrap_or(m.pill_rect))
+        let mut anchor = rect.unwrap_or(m.pill_rect);
+        let cx = self.cx(i);
+        if in_card.is_none() && cx.edge.vertical() && click == TrayClick::Right {
+            // The receiving app positions its native menu at the supplied center.
+            let inset = cx.bar_gap() + cx.thickness() + 4.;
+            anchor.x = if cx.edge == Edge::Left { inset } else { cx.screen_w() - inset };
+            anchor.w = 0.;
+        }
+        self.to_screen(i, anchor)
     }
 
     fn tray_open(&self) -> bool {
@@ -3455,7 +3463,7 @@ impl Shell {
             Effect::TrayClick(id, click, at) => {
                 if let Some(tray) = &self.src.tray {
                     let at = if at.w == 0 && at.h == 0 {
-                        self.tray_rect(self.pop_on.unwrap_or(0), id)
+                        self.tray_rect(self.pop_on.unwrap_or(0), id, click)
                     } else {
                         at
                     };

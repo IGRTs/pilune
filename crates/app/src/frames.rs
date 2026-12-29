@@ -411,7 +411,7 @@ fn side_bar(cx: &Cx) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>) {
             if s.away && c.id() == s.id { continue; }
             let upper = bar.left.iter().any(|id| id == c.id());
             if upper { top = top.max(r.y + r.h); } else { bottom = bottom.min(r.y); }
-            if c != Cluster::Walls && !(c == Cluster::Status && cx.app.side_of(c.id()).is_none()) {
+            if c != Cluster::Walls && (c != Cluster::Status || cx.app.side_of(c.id()).is_some()) {
                 taken[usize::from(!upper)] = true;
             }
         }
