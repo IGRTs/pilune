@@ -1582,6 +1582,15 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
     use windows::Win32::System::StationsAndDesktops::{CreateDesktopW, CreateWindowStationW, SetProcessWindowStation, SetThreadDesktop};
 
+    // An unnamed station is shared by logon session. Serialize both child
+    // processes until their handles close, including concurrent test binaries.
+    fn clipboard_child_lock() -> std::fs::File {
+        let file = std::fs::File::options().create(true).truncate(false).write(true)
+            .open(std::env::temp_dir().join("pilune-test-clipboard.lock")).unwrap();
+        file.lock().unwrap();
+        file
+    }
+
     static SEQ: AtomicU64 = AtomicU64::new(0);
 
     struct TempDir(PathBuf);
@@ -1605,6 +1614,7 @@ mod tests {
     fn a_written_clip_can_be_pasted_until_someone_else_copies() {
         const CHILD: &str = "PILUNE_TEST_CLIPBOARD";
         if std::env::var_os(CHILD).is_none() {
+            let _lock = clipboard_child_lock();
             let name = "clips::tests::a_written_clip_can_be_pasted_until_someone_else_copies";
             let out = std::process::Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", name, "--test-threads=1", "--nocapture"])
@@ -1917,6 +1927,7 @@ mod tests {
     fn failed_clipboard_write_preserves_existing_clipboard() {
         const CHILD: &str = "PILUNE_TEST_CLIPBOARD_KEEP";
         if std::env::var_os(CHILD).is_none() {
+            let _lock = clipboard_child_lock();
             let name = "clips::tests::failed_clipboard_write_preserves_existing_clipboard";
             let out = std::process::Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", name, "--test-threads=1", "--nocapture"])
