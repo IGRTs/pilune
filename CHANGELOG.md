@@ -10,6 +10,7 @@
 - Restoring minimized or maximized windows into a grid keeps the intended size and position.
 - Win+Alt+number and Win+Ctrl+number follow visible pinned icons when other apps overflow.
 - Win+T and arrow keys continue from the app focused by assistive technology.
+- Start action buttons show tooltips, including pending power confirmations.
 - Showing seconds on an idle horizontal bar now refreshes the status area without rebuilding the whole bar.
 - Light and liquid glass themes improve the contrast of calendar dates, widget labels and Alt+Tab previews.
 - Light sliders and switches use accent fills, white thumbs with a thin rim and pale empty tracks.

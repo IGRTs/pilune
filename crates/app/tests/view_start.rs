@@ -48,6 +48,26 @@ fn words(n: &Node<Action>, l: &Laid) -> String {
 }
 
 #[test]
+fn footer_tooltips_keep_system_actions() {
+    let ink = Ink::new().unwrap();
+    let mut app = app(&ink);
+    for pending in [None, Some(Sys::Restart), Some(Sys::ShutDown)] {
+        app.start.confirm = pending;
+        let (node, laid) = view(&ink, &app);
+        let nodes = all(&node, &laid);
+        for (what, label) in [
+            (Sys::Settings, "Cài đặt"), (Sys::Lock, "Khóa"), (Sys::Sleep, "Ngủ"),
+            (Sys::Restart, "Khởi động lại"), (Sys::ShutDown, "Tắt máy"),
+        ] {
+            let (n, _) = nodes.iter().find(|(n, _)| n.on.contains(&(Gesture::Click, Action::Sys(what)))).unwrap();
+            let expected = if pending == Some(what) { format!("{label}?") } else { label.to_owned() };
+            assert!(n.tip, "{what:?}");
+            assert_eq!(n.label.as_ref(), Some(&expected));
+        }
+    }
+}
+
+#[test]
 fn pages_match_the_mockup() {
     let ink = Ink::new().unwrap();
     let mut bad = vec![];
