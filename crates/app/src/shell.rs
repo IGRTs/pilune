@@ -2421,7 +2421,7 @@ impl Shell {
     }
 
     fn render_settings(&mut self) {
-        if !self.app.settings.as_ref().is_some_and(|s| s.recording.is_some()) {
+        if self.app.settings.as_ref().is_none_or(|s| s.recording.is_none()) {
             self.recorder = None;
         }
         if self.app.settings.as_ref().is_some_and(|s| s.tab == settings::Tab::Terminal)
