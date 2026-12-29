@@ -1438,6 +1438,17 @@ pub struct ChatConfig {
     pub api: Api,
     pub address: String,
     pub model: String,
+    pub claude_model: String,
+    pub codex_model: String,
+}
+impl ChatConfig {
+    pub fn cli_model(&self) -> &str {
+        match self.provider {
+            Provider::ClaudeCode => &self.claude_model,
+            Provider::Codex => &self.codex_model,
+            Provider::ApiKey => "",
+        }
+    }
 }
 impl Default for ChatConfig {
     fn default() -> Self {
@@ -1448,6 +1459,8 @@ impl Default for ChatConfig {
             api: Api::default(),
             address: String::new(),
             model: String::new(),
+            claude_model: String::new(),
+            codex_model: String::new(),
         }
     }
 }
@@ -1736,6 +1749,9 @@ provider = \"claude_code\"
 api = \"openai\"
 address = \"\"
 model = \"\"
+# Empty uses the tool default.
+claude_model = \"\"
+codex_model = \"\"
 
 [screenshot]
 # \"pilune\" or \"windows\".
@@ -2648,6 +2664,16 @@ tiles = ["music", "weather", "agent", "project", "quota", "timer", "focus", "tod
         assert_eq!(mine.bar.left, ["project", "machine"]);
         assert_eq!(mine.bar.right, ["apps", "github"]);
         assert_eq!(mine.pill.tiles, ["quota"]);
+    }
+
+    #[test]
+    fn ask_ai_models_follow_the_provider() {
+        let mut c = parse("[chat]\nclaude_model = \"opus\"\ncodex_model = \"o3\"\n").unwrap();
+        assert_eq!(c.chat.cli_model(), "opus");
+        c.chat.provider = Provider::Codex;
+        assert_eq!(c.chat.cli_model(), "o3");
+        assert_eq!(parse("[chat]").unwrap().chat.cli_model(), "");
+        assert_eq!(page::changed(crate::settings::Tab::Chat, &c).len(), 3);
     }
 
     #[test]

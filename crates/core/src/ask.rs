@@ -1,6 +1,30 @@
 use crate::msg::Effect;
 use std::sync::Arc;
 
+pub const CLAUDE_CODE_MODELS: &[&str] = &["fable", "opus", "sonnet", "haiku"];
+
+pub fn valid_cli_model_name(name: &str) -> Result<(), &'static str> {
+    let name = name.trim();
+    let plain = name.bytes().all(|b| {
+        b.is_ascii_alphanumeric()
+            || matches!(b, b'.' | b'/' | b'_' | b':' | b'@' | b'[' | b']' | b'-')
+    });
+    if name.is_empty() || !name.as_bytes()[0].is_ascii_alphanumeric() || name.len() > 100 || !plain {
+        return Err(crate::t!("Tên model không hợp lệ.", "The model name is not valid."));
+    }
+    Ok(())
+}
+
+#[test]
+fn ask_ai_model_names() {
+    for bad in ["-c", "/cmd", "a b", "x&dir", "a|b", "a%PATH%", "a!b", "a^b", "a\nb", "x\"y", &"a".repeat(101)] {
+        assert!(valid_cli_model_name(bad).is_err());
+    }
+    for good in ["opus", "model-5.1", "vendor/model_2"] {
+        assert!(valid_cli_model_name(good).is_ok());
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Do {
     Draft(String),

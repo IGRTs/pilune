@@ -4136,7 +4136,20 @@ fn chat(cx: &Cx, s: &Settings) -> Vec<N> {
             ),
         ),
     ];
-    if chat.provider == Provider::ApiKey {
+    if chat.provider == Provider::ClaudeCode {
+        let mut models = vec![(t!("Mặc định", "Default"), chat.claude_model.is_empty(), choose("chat", "claude_model", ""))];
+        for &id in pilune_core::ask::CLAUDE_CODE_MODELS {
+            models.push((id, chat.claude_model == id, choose("chat", "claude_model", id)));
+        }
+        rows.push(setting("Model", "", segments(cx, "Model", &models)));
+    } else if chat.provider == Provider::Codex {
+        rows.push(field("Model", &chat.codex_model, t!("Mặc định của công cụ", "Tool default"), "codex_model"));
+        if matches!(&s.editing, Some(Slot::Text(section, key)) if section == "chat" && key == "codex_model")
+            && !s.text.trim().is_empty() && let Err(err) = pilune_core::ask::valid_cli_model_name(&s.text)
+        {
+            rows.push(card_note(err));
+        }
+    } else {
         rows.push(setting(
             t!("Kiểu API", "API type"),
             "",
@@ -4815,6 +4828,34 @@ fn style_slider_and_search_at_both_edges() {
                 let path = std::path::Path::new(&dir).join(format!("08-09-{label}-{pct}.png"));
                 save_png(&paint(&ink, &node, &laid, pct as f32 / 100.), &path).unwrap();
             }
+        }
+    }
+}
+
+#[test]
+#[ignore = "Render Ask AI with sample data in a separate test process"]
+fn ask_ai_pictures() {
+    use pilune_core::config::Provider;
+    use pilune_ui::{Ink, layout, paint, sample_pic, save_png};
+    let dir = std::path::PathBuf::from(std::env::var_os("PILUNE_OUT").unwrap());
+    std::fs::create_dir_all(&dir).unwrap();
+    let ink = Ink::new().unwrap();
+    let mut app = pilune_core::sample::app(&|name| sample_pic(&ink, name));
+    app.config.chat.enabled = true;
+    app.config.chat.claude_model = "sonnet".into();
+    app.config.chat.codex_model = "example-model".into();
+    for lang in ["vi", "en"] {
+        pilune_core::lang::set_english(lang == "en");
+        for (name, provider) in [("claude", Provider::ClaudeCode), ("codex", Provider::Codex), ("api", Provider::ApiKey)] {
+            app.config.chat.provider = provider;
+            let cx = Cx::new(&app, 0, &ink);
+            let s = Settings { tab: Tab::Chat, ..Default::default() };
+            let node = col(chat(&cx, &s)).gap(12.).pad(20., 16., 20., 16.).bg(cx.theme().deep).color(WHITE);
+            let laid = layout(&ink, &node, W + 40., 1800.);
+            save_png(&paint(&ink, &node, &laid, 1.), &dir.join(format!("{name}-{lang}.png"))).unwrap();
+            let panel = super::ask::panel(&cx);
+            let laid = layout(&ink, &panel, 1024., 1200.);
+            save_png(&paint(&ink, &panel, &laid, 1.), &dir.join(format!("chat-{name}-{lang}.png"))).unwrap();
         }
     }
 }

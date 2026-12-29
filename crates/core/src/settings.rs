@@ -883,6 +883,13 @@ impl App {
             }
             Do::Minimize => fx.push(Effect::Settings(Ask::Minimize)),
             Do::Typed(text) => {
+                if let Some(s) = &mut self.settings
+                    && matches!(&s.editing, Some(Slot::Text(section, key)) if section == "chat" && key == "codex_model")
+                    && !text.trim().is_empty() && crate::ask::valid_cli_model_name(&text).is_err()
+                {
+                    s.text = text;
+                    return;
+                }
                 let slot = self.settings.as_mut().and_then(|s| s.editing.take());
                 if let Some(slot) = slot {
                     self.typed(slot, text.trim(), fx);
@@ -1438,6 +1445,7 @@ impl App {
                     ("terminal", "font") => c.terminal.font.clone(),
                     ("wallpaper", "folder") => c.wallpaper.folder.clone(),
                     ("chat", "shortcut") => c.chat.shortcut.clone(),
+                    ("chat", "codex_model") => c.chat.codex_model.clone(),
                     ("chat", "model") => c.chat.model.clone(),
                     ("chat", "address") => c.chat.address.clone(),
                     ("screenshot", "shortcut") => c.screenshot.shortcut.clone(),

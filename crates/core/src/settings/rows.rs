@@ -171,7 +171,7 @@ pub static ROWS: &[Row] = &[
     Row { tab: Tab::Chat, title: || crate::t!("Nguồn trả lời AI", "AI provider"), terms: &["Nguồn trả lời AI", "AI provider", "Nguồn", "Provider"], advanced: false }, // 162
     Row { tab: Tab::Chat, title: || crate::t!("Kiểu API", "API type"), terms: &["Kiểu API", "API type"], advanced: false }, // 163
     Row { tab: Tab::Chat, title: || crate::t!("Địa chỉ máy chủ API", "API endpoint URL"), terms: &["Địa chỉ máy chủ API", "API endpoint URL", "Địa chỉ máy chủ API (HTTPS)", "API endpoint URL (HTTPS)", "Địa chỉ", "URL"], advanced: false }, // 164
-    Row { tab: Tab::Chat, title: || crate::t!("Model", "Model"), terms: &["Model", "Model"], advanced: false }, // 165
+    Row { tab: Tab::Chat, title: || crate::t!("Model", "Model"), terms: &["Model", "Model", "Claude Code", "Codex", "mô hình"], advanced: false }, // 165
     Row { tab: Tab::Chat, title: || crate::t!("Khoá API", "API key"), terms: &["Khoá API", "API key"], advanced: false }, // 166
     Row { tab: Tab::Developer, title: || crate::t!("Kết nối GitHub", "GitHub integration"), terms: &["Kết nối GitHub", "GitHub integration", "Kết nối GitHub (qua lệnh gh)", "GitHub integration (via gh)", "GitHub"], advanced: false }, // 167
     Row { tab: Tab::Developer, title: || crate::t!("Server cần theo dõi", "Servers to monitor"), terms: &["Server cần theo dõi", "Servers to monitor", "Thêm server", "Add server"], advanced: false }, // 168

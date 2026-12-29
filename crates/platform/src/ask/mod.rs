@@ -159,7 +159,7 @@ pub fn start(c: ChatConfig, req: Request, emit: Emit) -> Run {
         };
         let result = match c.provider {
             Provider::ApiKey => api(&c, &req, &mut feed),
-            _ => cli(c.provider, &req, &stop, &mut feed),
+            _ => cli(&c, &req, &stop, &mut feed),
         }
         .and_then(|_| feed(b"\n"));
         std::thread::sleep(TICK.saturating_sub(last.elapsed()));
@@ -228,11 +228,19 @@ fn api(c: &ChatConfig, req: &Request, feed: &mut impl FnMut(&[u8]) -> Result<()>
 }
 
 fn cli(
-    source: Provider,
+    c: &ChatConfig,
     req: &Request,
     stop: &AtomicBool,
     feed: &mut impl FnMut(&[u8]) -> Result<()>,
 ) -> Result<()> {
+    let source = c.provider;
+    let model = c.cli_model().trim();
+    if !model.is_empty() {
+        pilune_core::ask::valid_cli_model_name(model)?;
+        if source == Provider::ClaudeCode && !pilune_core::ask::CLAUDE_CODE_MODELS.contains(&model) {
+            return Err(failed());
+        }
+    }
     let (tool, args): (&str, &[&str]) = if source == Provider::ClaudeCode {
         (
             "claude",
@@ -285,10 +293,16 @@ fn cli(
                 "multi_agent_v2",
                 "--disable",
                 "apps",
-                "-",
             ],
         )
     };
+    let mut args = args.to_vec();
+    if !model.is_empty() {
+        args.extend(["--model", model]);
+    }
+    if source == Provider::Codex {
+        args.push("-");
+    }
     let path = quota::find(tool).ok_or(t!("Không tìm thấy chương trình AI đã chọn trên máy.", "Selected AI tool not found"))?;
     let dir = quota::empty_dir().ok_or(failed())?;
     let result = (|| {
@@ -377,7 +391,7 @@ fn live_pair() {
         let mut decoder = Decoder::default();
         let mut text = String::new();
         let r = cli(
-            source,
+            &ChatConfig { provider: source, ..Default::default() },
             &Request {
                 id: 1,
                 messages: vec![(true, "Reply only OK.".into())],
