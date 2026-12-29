@@ -163,12 +163,13 @@ fn off_edge(cx: &Cx, r: RectF) -> Option<RectF> {
 /// Dải nhận chuột của thanh tự ẩn. Thanh đang ẩn thì chỉ là một vạch trong suốt sát mép; đang hiện thì phủ hết
 /// chiều cao của thanh, để chuột đi qua khoảng trống giữa các cụm vẫn tính là còn ở trên thanh.
 fn edge_strip(cx: &Cx, screen_w: f32, tucked: bool) -> Frame<Action> {
-    let h = if tucked { 2.0 } else { bar_strip(&cx.app.config).abs() + 6.0 };
-    let area = row([]).size(screen_w, h);
+    let h = if tucked { 2.0 } else { cx.app.config.reserved_at(cx.edge) + 6.0 };
+    let rect = if cx.edge.vertical() { side_band(cx, h) } else { at_edge(cx, RectF { x: 0., y: 0., w: screen_w, h }) };
+    let area = row([]).size(rect.w, rect.h);
     let area = if tucked { area.button(t!("Hiện thanh", "Show bar"), Action::BarShow) } else { blank_area(cx, area) };
     // The tucked line stays above apps, like the one Windows keeps for its own hidden taskbar.
     let id = if tucked { "bar-reveal" } else { BAR_SPACE[2] };
-    frame(Key::of(id), at_edge(cx, RectF { x: 0.0, y: 0.0, w: screen_w, h }), area)
+    frame(Key::of(id), rect, area)
 }
 
 /// The frames that hold the empty parts of the bar: floating, notch and auto-hiding.
@@ -244,6 +245,7 @@ pub fn bar(cx: &Cx, screen_w: f32) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>
         Some(Place::Start) => view::start_width(cx),
         _ => layout(cx.ink, &view::pill(cx), screen_w, 100.0).rect.w,
     };
+    if cx.edge.vertical() { return side_bar(cx); }
     let cap = view::apps_limit(cx, screen_w, pill_w);
     let sized = Cx { apps_cap: Some(cap), ..*cx };
     let dock = view::dock_pointer(&sized, screen_w, pill_w);
@@ -343,6 +345,53 @@ pub fn bar(cx: &Cx, screen_w: f32) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>
         }
     }
     (frames, places)
+}
+
+fn side_band(cx: &Cx, w: f32) -> RectF {
+    RectF { x: if cx.edge == Edge::Left { 0. } else { cx.screen_w() - w }, y: 0., w, h: cx.screen_h() }
+}
+
+fn side_bar(cx: &Cx) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>) {
+    let (cap, places) = view::bar::side_layout(cx);
+    let cx = &Cx { apps_cap: Some(cap), ..*cx };
+    let tucked = cx.app.bar_tucked(cx.monitor);
+    let hides = tucked || cx.app.config.bar.auto_hide.enabled();
+    let mut out = Vec::new();
+    if hides { out.push(edge_strip(cx, cx.screen_w(), tucked)); }
+    let band = side_band(cx, cx.thickness() + cx.bar_gap());
+    if !tucked && (cx.notch() || !hides) {
+        let area = blank_area(cx, row([]).size(band.w, band.h));
+        let mut base = frame(Key::of(BAR_SPACE[usize::from(cx.notch())]), band, area);
+        if cx.notch() {
+            base.fill = Fill::Color(cx.theme().surface.notch_strip);
+            base.from = off_edge(cx, band);
+            base.into = base.from;
+            base = bar_background(cx, base);
+        }
+        out.push(base);
+    }
+    for &(c, rect) in places.iter().filter(|_| !tucked) {
+        let mut content = view::cluster(cx, c);
+        let (fill, radius) = lift(&mut content);
+        if cx.app.background_opacity() < 100 { bar_contrast(&mut content); }
+        let mut f = cluster_frame(cx, c, rect, content, fill, radius);
+        if cx.app.sorting.as_ref().is_some_and(|s| s.bar == Some(cx.monitor) && s.away && s.id == c.id()) {
+            f.opacity = 0.5;
+        }
+        out.push(f);
+    }
+    if !tucked && cx.app.config.bar.desktop_corner {
+        let r = RectF { y: band.h - 12., h: 12., ..band };
+        let action = Action::Widget(pilune_core::widget::Do::Machine(pilune_core::widget::machine::Do::ShowDesktop));
+        let area = row([]).size(r.w, r.h).hover(WHITE.alpha(0.42)).button(t!("Hiện desktop", "Show desktop"), action);
+        out.push(frame(Key::of("desktop-corner"), r, area));
+    }
+    if hides {
+        for f in &mut out {
+            (f.enter, f.leave) = (Some(Action::BarNear(true)), Some(Action::BarNear(false)));
+        }
+    }
+    (out, places)
 }
 
 fn bar_contrast(node: &mut Node<Action>) {

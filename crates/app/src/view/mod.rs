@@ -78,7 +78,11 @@ static FALLBACK_THEME: Theme = Theme {
 
 impl<'a> Cx<'a> {
     pub fn new(app: &'a App, monitor: MonitorId, ink: &'a Ink) -> Self {
-        Self { app, monitor, ink, wave: [1.0; 4], pointer: None, zoom: f32::INFINITY, lyric_room: LYRIC_W, apps_cap: None, preview_width: None, edge: app.config.bar.position, video: None, art: None }
+        Self { app, monitor, ink, wave: [1.0; 4], pointer: None, zoom: f32::INFINITY, lyric_room: LYRIC_W, apps_cap: None, preview_width: None, edge: app.config.bar.edge(monitor), video: None, art: None }
+    }
+
+    pub fn thickness(&self) -> f32 {
+        if self.edge.vertical() { f32::from(self.app.config.bar.width) } else { self.app.bar_height() }
     }
 
     pub fn bar_gap(&self) -> f32 {
@@ -96,12 +100,12 @@ impl<'a> Cx<'a> {
 
     /// Ngữ cảnh để vẽ pill và những gì bung ra từ nó.
     pub fn for_pill(&self) -> Self {
-        Self { edge: self.app.config.pill_edge(), ..*self }
+        Self { edge: self.app.config.pill_at(self.app.config.bar.edge(self.monitor)), ..*self }
     }
 
     /// Pill nằm ở mép kia của màn hình, không ở giữa thanh.
     pub fn apart(&self) -> bool {
-        self.app.config.pill_apart()
+        self.app.config.bar.edge(self.monitor) != self.for_pill().edge
     }
 
     /// The app's icon at `size`, drawn from the source that stays sharp on this display.
