@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Undoing a clipboard deletion after copying the same item again no longer duplicates it or evicts older history.
 - Win+B keeps the selected tray icon when neighboring icons change.
 - Win+number and Win+Shift+number follow the visible app order on the screen under the pointer.
 - Restoring minimized or maximized windows into a grid keeps the intended size and position.
