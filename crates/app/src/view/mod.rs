@@ -156,6 +156,28 @@ pub fn ellipsis(s: impl AsRef<str>, size: f32, weight: u32) -> Node<Action> {
     text(single_line(s.as_ref()), size, weight)
 }
 
+/// Give ordinary buttons a press layer without changing layout or using translated labels as IDs.
+/// Keep explicit keys, custom hover colours and controls that opt out of press feedback.
+fn button_feedback(node: &mut Node<Action>, scope: Option<&str>) {
+    // Long lists use the shared hover plate for press feedback instead of a surface per row.
+    fn visit(n: &mut Node<Action>, scope: Option<&str>, index: &mut usize) {
+        if n.press < 1.0 {
+            n.hover.get_or_insert(WHITE.alpha(0.07));
+            if n.key.is_none() && let Some(scope) = scope {
+                n.key = Some(Key::at(scope, *index));
+                n.motion = Motion::Jump;
+            }
+            *index += 1;
+        }
+        if let Kind::Row(kids) | Kind::Col(kids) | Kind::Stack(kids) = &mut n.kind {
+            for child in kids {
+                visit(child, scope, index);
+            }
+        }
+    }
+    visit(node, scope, &mut 0);
+}
+
 /// Nút nhỏ dùng chung (kiểu `.sm`, cao 28 px, bo 9 px).
 pub fn small_button(label: impl Into<String>, action: Action) -> Node<Action> {
     let label = label.into();

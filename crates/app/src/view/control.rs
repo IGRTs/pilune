@@ -46,6 +46,7 @@ pub fn control(cx: &Cx, page: ControlPage) -> Node<Action> {
     let motion = if cx.app.back { Motion::PageBack } else { Motion::PageForward };
     let mut right = PAD;
     let mut body = col(kids).key(Key::at("control", page as u8), motion);
+    super::button_feedback(&mut body, Some("control-button"));
     if layout(cx.ink, &body, FULL, f32::INFINITY).rect.h > room {
         // As in the other cards: the right margin belongs to the scrolling area and holds the scrollbar.
         body = body.pad(0.0, 0.0, PAD, 0.0).max_h(room).scroll();
@@ -117,7 +118,7 @@ fn round_button(cx: &Cx, name: &str, image: &'static str, on: bool, action: Acti
 
 fn switch(cx: &Cx, name: &str, on: bool, action: Action) -> Node<Action> {
     // Vùng bấm cao 28 px, công tắc vẽ 25 px.
-    row([super::cards::switch(cx, name, on)]).center().size(42.0, 28.0).button(name, action)
+    row([super::cards::switch(cx, name, on)]).center().size(42.0, 28.0).radius(14.0).button(name, action)
 }
 
 struct Slider {
@@ -147,6 +148,8 @@ impl Slider {
             row([row([image.color(ON_WHITE)]).center().size(18.0, 18.0)]).pad(10.0, 7.0, 0.0, 0.0),
         ])
         .size(self.w, 32.0)
+        .radius(16.0)
+        .hover(HOVER)
         .drag(self.slot, 16.0, self.make)
         .tip_name(self.name)
     }
@@ -163,6 +166,8 @@ impl Slider {
             row([part("thin-knob", 16.0, 16.0)]).pad(at - 8.0, 6.0, 0.0, 0.0),
         ])
         .size(self.w, 28.0)
+        .radius(14.0)
+        .hover(HOVER)
         .drag(self.slot, 10.0, self.make)
         .tip_name(self.name)
     }
@@ -260,13 +265,12 @@ fn radio(cx: &Cx, name: &str, sub: &str, image: &'static str, on: bool, set: Act
     if page.is_some() {
         kids.push(icon("f-chevron-right", 13.0).color(MUTED));
     }
-    // The light of the pointer reaches a little beyond the words, which stay where they are.
-    let label = row(kids).h(Len::Px(34.0)).gap(6.0).pad(6.0, 0.0, 4.0, 0.0).radius(10.0).grow();
+    let label = row(kids).h(Len::Px(34.0)).gap(10.0).radius(10.0).grow();
     let label = match page {
         Some(page) => label.hover(HOVER).button(tf!("Mở {name}", "Open {name}"), go(page)),
         None => label,
     };
-    row([round_button(cx, name, image, on, set), label]).gap(4.0).h(Len::Px(34.0))
+    row([round_button(cx, name, image, on, set), label]).gap(10.0).h(Len::Px(34.0))
 }
 
 fn top(cx: &Cx) -> Node<Action> {
@@ -329,14 +333,13 @@ fn top(cx: &Cx) -> Node<Action> {
     let label = col([tight(t!("Giữ máy thức", "Stay awake")), ellipsis(sub, 12.0, 500).color(MUTED)])
         .justify(Align::Center)
         .h(Len::Px(34.0))
-        .pad(6.0, 0.0, 0.0, 0.0)
         .radius(10.0)
         .hover(HOVER)
         .grow()
         .button(t!("Chọn cách giữ máy thức", "Choose how to stay awake"), go(ControlPage::Awake));
     let keep = row([round_button(cx, t!("Giữ máy thức", "Stay awake"), "f-drink-coffee", on, Action::Awake(next)), label])
         .size(HALF, 69.0)
-        .gap(4.0)
+        .gap(10.0)
         .pad(12.0, 0.0, 12.0, 0.0)
         .bg(TILE)
         .radius(18.0);

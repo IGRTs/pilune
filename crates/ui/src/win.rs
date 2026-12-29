@@ -2377,21 +2377,27 @@ fn find_node_by_rect_rec<'a, A>(
 struct HoverOverlay {
     root: ContainerVisual,
     plates: [HoverPlate; 2],
+    fade_in: windows::UI::Composition::ScalarKeyFrameAnimation,
+    fade_out: windows::UI::Composition::ScalarKeyFrameAnimation,
     /// The plate that is lit, or was last.
     at: usize,
     visible: bool,
+    trailing: bool,
+    instant: bool,
+    pressed: bool,
     /// Chỗ, vùng cắt, góc bo, màu và tỉ lệ đang vẽ.
     drawn: Option<(RectF, Option<RectF>, f32, Color, f32)>,
 }
 
-const HOVER_IN_MS: u64 = 110;
+const HOVER_IN_MS: i64 = 110;
 /// Longer than coming in: the light leaves a short trail behind a moving pointer.
-const HOVER_OUT_MS: u64 = 220;
+const HOVER_OUT_MS: i64 = 220;
 
 struct HoverPlate {
     root: ContainerVisual,
     visual: ShapeVisual,
     geom: CompositionRoundedRectangleGeometry,
+    brush: windows::UI::Composition::CompositionColorBrush,
 }
 
 impl HoverPlate {
@@ -2400,20 +2406,14 @@ impl HoverPlate {
         root.SetOpacity(0.0)?;
         let geom = comp.CreateRoundedRectangleGeometry()?;
         let sprite = comp.CreateSpriteShapeWithGeometry(&geom)?;
+        let brush = comp.CreateColorBrush()?;
+        sprite.SetFillBrush(&brush)?;
         let visual = comp.CreateShapeVisual()?;
         visual.SetBorderMode(CompositionBorderMode::Soft)?;
         visual.Shapes()?.Append(&sprite)?;
         root.Children()?.InsertAtTop(&visual)?;
         parent.Children()?.InsertAtTop(&root)?;
-        Ok(Self { root, visual, geom })
-    }
-
-    fn fade(&self, comp: &Compositor, from: Option<f32>, to: f32, ms: u64, reduced: bool) {
-        if reduced {
-            let _ = jump_to(comp, &self.root, h!("Opacity"), to);
-        } else if let Ok(v) = self.root.cast::<Visual>() {
-            start_scalar_fade(comp, &v, h!("Opacity"), from, to, ms, 0);
-        }
+        Ok(Self { root, visual, geom, brush })
     }
 
     fn place(&self, comp: &Compositor, rect: RectF, clip: Option<RectF>, radius: f32, color: Color, scale: f32) {
@@ -2447,13 +2447,7 @@ impl HoverPlate {
         let _ = self.visual.SetSize(Vector2 { x: w, y: h });
         let _ = self.geom.SetSize(Vector2 { x: w, y: h });
         let _ = self.geom.SetCornerRadius(Vector2 { x: r, y: r });
-        if let Ok(shapes) = self.visual.Shapes()
-            && let Ok(first) = shapes.GetAt(0)
-            && let Ok(ss) = first.cast::<windows::UI::Composition::CompositionSpriteShape>()
-            && let Ok(brush) = comp.CreateColorBrushWithColor(to_ui_color(color))
-        {
-            let _ = ss.SetFillBrush(&brush);
-        }
+        let _ = self.brush.SetColor(to_ui_color(color));
     }
 
     fn close(self) {
@@ -2464,11 +2458,28 @@ impl HoverPlate {
 }
 
 impl HoverOverlay {
-    fn new(comp: &Compositor, parent: &ContainerVisual) -> windows::core::Result<Self> {
+    fn new(comp: &Compositor, parent: &ContainerVisual, ring: &FocusRingOverlay) -> windows::core::Result<Self> {
         let root = comp.CreateContainerVisual()?;
         let plates = [HoverPlate::new(comp, &root)?, HoverPlate::new(comp, &root)?];
-        parent.Children()?.InsertAtTop(&root)?;
-        Ok(Self { root, plates, at: 0, visible: false, drawn: None })
+        // Composition snapshots keyframes on StartAnimation. Reuse both templates across sweeps.
+        let fade_in = comp.CreateScalarKeyFrameAnimation()?;
+        fade_in.SetDuration(windows::Foundation::TimeSpan { duration: HOVER_IN_MS * 10_000 })?;
+        fade_in.InsertKeyFrame(0.0, 0.0)?;
+        fade_in.InsertKeyFrame(1.0, 1.0)?;
+        let fade_out = comp.CreateScalarKeyFrameAnimation()?;
+        fade_out.SetDuration(windows::Foundation::TimeSpan { duration: HOVER_OUT_MS * 10_000 })?;
+        fade_out.InsertKeyFrame(1.0, 0.0)?;
+        parent.Children()?.InsertBelow(&root, &ring.visual)?;
+        Ok(Self { root, plates, fade_in, fade_out, at: 0, visible: false, trailing: false, instant: false, pressed: false, drawn: None })
+    }
+
+    fn light(&self, comp: &Compositor, index: usize, on: bool, immediate: bool) {
+        let root = &self.plates[index].root;
+        if immediate {
+            let _ = jump_to(comp, root, h!("Opacity"), if on { 1.0 } else { 0.0 });
+        } else {
+            let _ = root.StartAnimation(h!("Opacity"), if on { &self.fade_in } else { &self.fade_out });
+        }
     }
 
     /// `next`: the pointer has gone to another button. Otherwise the light stays with the one it is on.
@@ -2485,30 +2496,67 @@ impl HoverOverlay {
         next: bool,
     ) {
         let now = Some((rect, clip, radius, color, scale));
+        if !next || reduced {
+            self.clear_trail(comp);
+        }
+        if next {
+            self.press(1.0);
+        }
         if self.visible && self.drawn == now {
+            if reduced && !self.instant {
+                self.light(comp, self.at, true, true);
+                self.instant = true;
+            }
             return;
         }
-        self.drawn = now;
-        // Also after a gap between two buttons: the light that is still going out must not leap to the new place.
         let fresh = next || !self.visible;
-        if fresh {
-            self.plates[self.at].fade(comp, None, 0.0, HOVER_OUT_MS, reduced);
+        if fresh && self.drawn.is_some() {
+            if self.visible || reduced {
+                self.light(comp, self.at, false, reduced);
+            }
+            self.trailing = !reduced;
             self.at = 1 - self.at;
         }
+        self.drawn = now;
         self.visible = true;
-        let plate = &self.plates[self.at];
-        plate.place(comp, rect, clip, radius, color, scale);
-        if fresh {
-            plate.fade(comp, Some(0.0), 1.0, HOVER_IN_MS, reduced);
+        self.plates[self.at].place(comp, rect, clip, radius, color, scale);
+        if fresh || (reduced && !self.instant) {
+            self.light(comp, self.at, true, reduced);
+            self.instant = reduced;
         }
     }
 
-    fn hide(&mut self, comp: &Compositor, reduced: bool) {
-        if !self.visible {
+    // The light follows a press even when a list paints many rows into one shared surface.
+    fn press(&mut self, scale: f32) {
+        if !self.visible || self.pressed == (scale < 1.0) {
             return;
         }
+        let visual = &self.plates[self.at].visual;
+        if let Ok(size) = visual.Size() {
+            let _ = visual.SetCenterPoint(Vector3 { x: size.x * 0.5, y: size.y * 0.5, z: 0.0 });
+            let _ = visual.SetScale(Vector3 { x: scale, y: scale, z: 1.0 });
+            self.pressed = scale < 1.0;
+        }
+    }
+
+    fn clear_trail(&mut self, comp: &Compositor) {
+        if self.trailing {
+            self.light(comp, 1 - self.at, false, true);
+            self.trailing = false;
+        }
+    }
+
+    fn hide(&mut self, comp: &Compositor, immediate: bool) {
+        self.press(1.0);
+        if immediate {
+            self.clear_trail(comp);
+            if self.drawn.take().is_some() {
+                self.light(comp, self.at, false, true);
+            }
+        } else if self.visible {
+            self.light(comp, self.at, false, false);
+        }
         self.visible = false;
-        self.plates[self.at].fade(comp, None, 0.0, HOVER_OUT_MS, reduced);
     }
 
     fn close(self, parent: &ContainerVisual) {
@@ -3265,7 +3313,6 @@ impl<A: Clone + PartialEq + 'static> Win<A> {
         let setup = (|| -> windows::core::Result<(
             DesktopWindowTarget,
             ContainerVisual,
-            HoverOverlay,
             FocusRingOverlay,
         )> {
             let comp = ui.compositor();
@@ -3278,12 +3325,11 @@ impl<A: Clone + PartialEq + 'static> Win<A> {
             host_root.SetSize(Vector2 { x: 4096.0, y: 4096.0 })?;
             root.Children()?.InsertAtTop(&host_root)?;
             target.SetRoot(&root)?;
-            let hover_overlay = HoverOverlay::new(comp, &host_root)?;
             let focus_ring = FocusRingOverlay::new(comp, &host_root)?;
-            Ok((target, host_root, hover_overlay, focus_ring))
+            Ok((target, host_root, focus_ring))
         })();
 
-        let (target, host_root, hover_overlay, focus_ring) = match setup {
+        let (target, host_root, focus_ring) = match setup {
             Ok(v) => v,
             Err(e) => {
                 // SAFETY: Dọn HWND vừa tạo nếu gắn Composition thất bại.
@@ -3337,7 +3383,7 @@ impl<A: Clone + PartialEq + 'static> Win<A> {
                 pointer: (0.0, 0.0),
                 tip_pending: None,
                 tip_overlay: None,
-                hover_overlay: Some(hover_overlay),
+                hover_overlay: None,
                 focus_ring: Some(focus_ring),
                 kbd_focus: None,
                 lit_grip: None,
@@ -3654,9 +3700,8 @@ impl<A: Clone + PartialEq + 'static> Win<A> {
                 if let Some(fr) = &st.focus_ring {
                     fr.hide();
                 }
-                let reduced = self.inner.ui.is_reduced_motion();
-                if let Some(ho) = &mut st.hover_overlay {
-                    ho.hide(self.inner.ui.compositor(), reduced);
+                if let Some(ho) = st.hover_overlay.take() {
+                    ho.close(&self.inner.host_root);
                 }
                 if let Some(tip) = st.tip_overlay.take() {
                     tip.close(&self.inner.host_root);
@@ -3997,17 +4042,25 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
 
     /// Nội dung vừa đổi dưới con chuột đứng yên: vệt sáng phải theo nút đang nằm ở đó, không giữ cỡ của nút cũ.
     fn refresh_hover(&self, st: &mut WinState<A>) {
-        if st.hovered_target.is_none() {
-            return;
-        }
         let (x, y) = st.pointer;
-        let lit = self.find_target_at(st, x, y).and_then(|(_, t)| Some((t.hover_rect(), t.clip, t.radius, t.hover?)));
-        let (comp, reduced, scale) = (self.ui.compositor(), self.ui.is_reduced_motion(), st.scale);
-        let Some(ho) = &mut st.hover_overlay else { return };
-        match lit {
-            Some((rect, clip, radius, color)) => ho.show(comp, rect, clip, radius, color, scale, reduced, false),
-            None => ho.hide(comp, reduced),
+        let lit = st.hovered_target.and_then(|_| self.find_target_at(st, x, y))
+            .and_then(|(_, t)| Some((t.hover_rect(), t.clip, t.radius, t.hover?, t.instant_tip)));
+        let comp = self.ui.compositor();
+        if let Some((rect, clip, radius, color, instant)) = lit {
+            let scale = st.scale;
+            if let Some(ho) = self.hover_overlay(st) {
+                ho.show(comp, rect, clip, radius, color, scale, self.ui.is_reduced_motion() || instant, false);
+            }
+        } else if let Some(ho) = &mut st.hover_overlay {
+            ho.hide(comp, true);
         }
+    }
+
+    fn hover_overlay<'a>(&self, st: &'a mut WinState<A>) -> Option<&'a mut HoverOverlay> {
+        if st.hover_overlay.is_none() {
+            st.hover_overlay = HoverOverlay::new(self.ui.compositor(), &self.host_root, st.focus_ring.as_ref()?).ok();
+        }
+        st.hover_overlay.as_mut()
     }
 
     /// Cuộn tới con mà nút cuộn muốn cho thấy, và quên vị trí cuộn của những nút không còn nữa.
@@ -4044,10 +4097,12 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
     }
 
     fn scroll(&self, st: &mut WinState<A>, frame: usize, key: Key, to: f32, glide: bool) {
-        if st.hovered_target.and_then(|tr| self.get_target(st, tr)).is_some_and(|t| t.instant_tip) {
+        if st.hovered_target.is_some_and(|tr| tr.frame_id == st.frames[frame].id) {
             self.cancel_tip(st);
             st.hovered_target = None;
-            if let Some(ho) = &mut st.hover_overlay { ho.hide(self.ui.compositor(), true); }
+        }
+        if st.hovered_target.is_none() && let Some(ho) = &mut st.hover_overlay {
+            ho.hide(self.ui.compositor(), true);
         }
         let from = st.scrolls.insert(key, to).unwrap_or(0.0);
         let f = &mut st.frames[frame];
@@ -4777,6 +4832,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
         self.cancel_hold_timer();
         self.stop_sort_scroll(st);
         if let Some(p) = st.active_press.take() {
+            if let Some(ho) = &mut st.hover_overlay { ho.press(1.0); }
             let reduced = self.ui.is_reduced_motion();
             if p.press_scale < 0.999
                 && let Some(f) = st.frames.iter_mut().find(|f| f.id == p.target.frame_id)
@@ -4982,7 +5038,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                     out.push(Input::Do(a.clone()));
                 }
                 if let Some(hc) = t.hover {
-                    if let Some(ho) = &mut st.hover_overlay {
+                    if let Some(ho) = self.hover_overlay(&mut st) {
                         ho.show(
                             self.ui.compositor(),
                             t.hover_rect(),
@@ -5194,6 +5250,9 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
 
                 need_capture = true;
 
+                if st.hovered_target == Some(tr) && let Some(ho) = &mut st.hover_overlay {
+                    ho.press(target.press);
+                }
                 let mut frame_press = false;
                 let reduced = self.ui.is_reduced_motion();
                 if target.press < 0.999
@@ -5532,6 +5591,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                 out.extend(self.sort_end(&mut st, if cancel { Sorted::Cancel } else { Sorted::Drop }));
             }
             let pressed = st.active_press.take();
+            if let Some(ho) = &mut st.hover_overlay { ho.press(1.0); }
             let reduced = self.ui.is_reduced_motion();
             if let Some(p) = pressed {
                 if p.press_scale < 0.999
@@ -9009,6 +9069,84 @@ mod tests {
         let order = st.frames[0].view.order(Some(Key::of("list")));
         assert_eq!(order[0], None);
         assert_eq!(order[1..], lines(8).into_iter().map(Some).collect::<Vec<_>>());
+    }
+
+    #[test]
+    #[ignore = "CPU benchmark for synthetic pointer moves"]
+    fn hover_change_cycles() {
+        let ui = Ui::new().unwrap();
+        let win: Win<()> = Win::new(&ui, true, |_| {}).unwrap();
+        win.origin(-32000, -32000, 1.0);
+        let button = || Node::new(Kind::Space).size(200.0, 32.0).hover(WHITE).button("row", ());
+        let rows = crate::node::col([button(), button()]);
+        win.inner.apply_frames(vec![at_origin(rows, 200.0, 64.0)], false);
+        let (x, y) = {
+            let mut st = win.inner.state.borrow_mut();
+            // Chỉ gọi hàm xử lý toạ độ giả, không đăng ký theo dõi chuột thật.
+            st.tracking_mouse = true;
+            (st.origin.0 + 10 - st.hwnd_rect.left, st.origin.1 + 10 - st.hwnd_rect.top)
+        };
+        use windows::Win32::System::{Threading::GetCurrentThread, WindowsProgramming::QueryThreadCycleTime};
+        let cycles = || {
+            let mut n = 0;
+            // SAFETY: read this thread's own counter.
+            unsafe { QueryThreadCycleTime(GetCurrentThread(), &mut n).unwrap() };
+            n
+        };
+        for step in [32, 0] {
+            let mut samples = [0; 9];
+            for sample in &mut samples {
+                let start = cycles();
+                for i in 0..1000 {
+                    let _ = win.inner.handle_mouse_move(x, y + (i % 2) * step);
+                }
+                *sample = (cycles() - start) / 1000;
+            }
+            samples.sort();
+            eprintln!("step {step}: {samples:?}");
+        }
+    }
+
+    #[test]
+    fn hover_sweep_scroll_and_hide_release_both_plates() {
+        let ui = Ui::new().unwrap();
+        ui.reduced_motion(false);
+        let win: Win<usize> = Win::new(&ui, true, |_| {}).unwrap();
+        win.origin(-32000, -32000, 1.0);
+        let key = Key::of("rows");
+        let rows = crate::node::col((0..20).map(|i| {
+            row([]).size(200., 32.).hover(WHITE).button("row", i)
+        }).collect::<Vec<_>>()).max_h(320.).scroll().key(key, Motion::Jump);
+        win.inner.apply_frames(vec![at_origin(rows, 200., 320.)], false);
+        let (x, y) = {
+            let mut st = win.inner.state.borrow_mut();
+            assert!(st.hover_overlay.is_none());
+            st.tracking_mouse = true;
+            (st.origin.0 + 10 - st.hwnd_rect.left, st.origin.1 + 10 - st.hwnd_rect.top)
+        };
+        for i in 0..10 {
+            let _ = win.inner.handle_mouse_move(x, y + 32 * i);
+            let st = win.inner.state.borrow();
+            let h = st.hover_overlay.as_ref().unwrap();
+            assert_eq!(h.at, i as usize % 2);
+            assert_eq!(h.drawn.unwrap().0.y, (32 * i) as f32);
+            assert_eq!(h.trailing, i > 0);
+        }
+        ui.reduced_motion(true);
+        let _ = win.inner.handle_mouse_move(x, y);
+        {
+            let mut st = win.inner.state.borrow_mut();
+            let h = st.hover_overlay.as_mut().unwrap();
+            h.press(0.96);
+            assert_eq!(h.plates[h.at].visual.Scale().unwrap().x, 0.96);
+            assert!(h.instant && !h.trailing);
+            win.inner.scroll(&mut st, 0, key, 32., false);
+            let h = st.hover_overlay.as_ref().unwrap();
+            assert!(!h.visible && !h.trailing && !h.pressed && h.drawn.is_none());
+            st.visible = true;
+        }
+        win.visible(false);
+        assert!(win.inner.state.borrow().hover_overlay.is_none());
     }
 
     #[test]
