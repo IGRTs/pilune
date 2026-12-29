@@ -429,7 +429,8 @@ fn cli(
     let mut stdin = child.stdin.take().ok_or(failed())?;
     let mut stdout = child.stdout.take().ok_or(failed())?;
     let input = format!(
-        "Answer the last user message in this JSON conversation.\n{}",
+        "Answer the last user message in this JSON conversation.{}\n{}",
+        if claude { "" } else { " Do not use tools." },
         Value::Array(messages(req))
     );
     worker::aside(move || {

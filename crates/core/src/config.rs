@@ -1448,6 +1448,11 @@ pub struct ChatConfig {
     pub folder: String,
 }
 impl ChatConfig {
+    /// Claude Code may change something outside the chat.
+    pub fn can_act(&self) -> bool {
+        self.provider == Provider::ClaudeCode && (self.edit_files || self.run_commands || !self.mcp_profile.is_empty())
+    }
+
     pub fn cli_model(&self) -> &str {
         match self.provider {
             Provider::ClaudeCode => &self.claude_model,

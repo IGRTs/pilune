@@ -3,7 +3,6 @@
 ## Unreleased
 
 - Choose light or dark colors, or follow Windows. Liquid glass adds a softly lit rim and a lighter blur. Transparent bars adjust text and status marks to the wallpaper.
-
 - Ask AI can connect Claude Code to an optional profile of HTTPS MCP servers. Header values stay in Windows Credential Manager.
 - Icons on a see-through bar are drawn as they are, without the hard black edge. Text and glyphs get a soft shadow so they stay readable.
 - The light under the pointer fades from one button to the next, and every button of Control Center lights up and gives way when pressed.
@@ -14,7 +13,7 @@
 - The icon of an app that you open and close right away stops bouncing sooner.
 - Chromium browser windows and pins can show their profile picture and name. Turn this off in Settings → Apps on the bar.
 - Place the bar on any screen edge, choose a different edge per display, and align apps at the start, center or end. Side bars remember their width and keep the pill horizontal.
-- Claude Code can read files, use the web, edit files or run commands in Ask AI. Each tool group starts off. Closing the chat cancels the current CLI request.
+- Claude Code can read files, use the web, edit files or run commands in Ask AI. Each tool group starts off. Closing the chat stops an answer that may edit files, run commands or use MCP servers.
 - Ask AI remembers a separate model for Claude Code and Codex. Leave it blank to use the tool default.
 
 ## 0.1.5 (2026-12-29)

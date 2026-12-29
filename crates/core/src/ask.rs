@@ -290,6 +290,10 @@ mod tests {
         app.chat.draft = "hello".into();
         app.on(2, Msg::Do(0, Action::Chat(Do::Send)));
         let fx = app.on(3, Msg::Do(0, Action::Hot(Hot::Chat)));
+        assert!(app.chat.busy && !fx.contains(&Effect::Chat(None)), "a plain answer keeps going");
+        app.on(3, Msg::Do(0, Action::Hot(Hot::Chat)));
+        app.config.chat.run_commands = true;
+        let fx = app.on(3, Msg::Do(0, Action::Hot(Hot::Chat)));
         assert!(fx.contains(&Effect::Chat(None)));
         app.chat.draft = "late".into();
         app.on(4, Msg::Do(0, Action::Chat(Do::Send)));

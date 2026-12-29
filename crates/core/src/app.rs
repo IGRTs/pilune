@@ -748,7 +748,8 @@ impl App {
             }
         }
 
-        if self.chat.busy && !matches!(self.open, Some(Open { place: Place::Chat, .. })) {
+        // Plain answers may finish out of sight. Changes to files and other systems may not.
+        if self.chat.busy && self.config.chat.can_act() && !matches!(self.open, Some(Open { place: Place::Chat, .. })) {
             self.chat.act(crate::ask::Do::Stop, &mut fx);
         }
         self.coding_after(now, &mut fx);
