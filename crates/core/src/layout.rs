@@ -364,6 +364,16 @@ mod tests {
     }
 
     #[test]
+    fn windows_in_other_workspaces_are_left_alone() {
+        let mut app = app(vec![entry("a", &[(1, 5), (2, 9)]), entry("b", &[(3, 7)])]);
+        let ws = |name: &str, shown, windows| crate::data::Workspace { name: name.into(), label: name.into(), focused: shown, shown, monitor: None, axis: None, windows };
+        app.on(1, Msg::Event(Event::Workspaces(Some(vec![ws("1", true, vec![1, 3]), ws("2", false, vec![2])]))));
+        assert_eq!(app.windows_on(0), 2);
+        assert_eq!(run(&mut app, 2, Do::Grid(Grid::Halves)), [Ask::Grid(Grid::Halves, 0, vec![3, 1])]);
+        assert_eq!(run(&mut app, 3, Do::Save("x".into())), [Ask::Read(vec![3, 1])]);
+    }
+
+    #[test]
     fn a_saved_layout_opens_what_is_missing_and_keeps_no_titles() {
         let spot = |x: f32| Spot { monitor: 0, cell: [x, 0.0, 0.5, 1.0], max: false };
         let mut app = app(vec![entry(r"c:\users\an\code.exe", &[(1, 5)]), entry("term", &[(2, 4)])]);

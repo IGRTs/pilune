@@ -19,6 +19,7 @@ pub struct Config {
     pub color: ColorConfig,
     pub pill: PillConfig,
     pub dock: DockConfig,
+    pub tiling: TilingConfig,
     pub music: MusicConfig,
     pub weather: WeatherConfig,
     pub calendar: CalendarConfig,
@@ -506,11 +507,201 @@ pub struct DockConfig {
     pub browser_profiles: bool,
     /// Dừng chuột trên app thì hiện hình các cửa sổ của nó.
     pub previews: bool,
+    /// Workspaces take the place of the app icons.
+    pub workspaces: bool,
+    pub workspace_source: WorkspaceSource,
+    pub workspace_keys: WorkspaceKeys,
+    /// Only the primary display has workspaces. Windows on the others are left alone.
+    pub workspace_primary_only: bool,
+    /// Bars on the other displays list workspaces too. Off, they keep the app icons.
+    pub workspace_other_screens: bool,
+    /// Picking the workspace in use goes back to the one before.
+    pub workspace_toggle: bool,
+    /// Lines like `1: Web`.
+    pub workspace_names: Vec<String>,
+    /// The numbers of workspaces that stay on the bar when they are empty.
+    pub workspace_keep: Vec<String>,
+    /// Lines like `3: 2`: an empty workspace 3 opens on the second display.
+    pub workspace_displays: Vec<String>,
+}
+
+/// How Pilune's own workspaces share the screen between their windows. Lengths are in pixels at 100%.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TilingConfig {
+    pub enabled: bool,
+    pub gap: u16,
+    pub edge: u16,
+    /// Next to the bar when it is on top.
+    pub edge_top: u16,
+    /// A single window goes up to the edges.
+    pub smart_edges: bool,
+    pub new_windows: NewWindows,
+    pub center_floating: bool,
+    pub full_screen: FullScreen,
+    /// Color of the frame around the window in use, like `#8ab4ff`. Empty leaves it to Windows.
+    pub border: String,
+    /// The same for all other windows.
+    pub border_other: String,
+    /// How thick the frame around the window in use is. The others keep the thin one of Windows.
+    pub border_width: u16,
+    /// How solid the window in use and the others are, in percent.
+    pub opacity: u8,
+    pub opacity_other: u8,
+    pub corners: WindowCorners,
+    pub hide_title_bars: bool,
+    pub cursor_jump: CursorJump,
+    /// The window under the mouse gets the keyboard.
+    pub focus_follows_mouse: bool,
+    /// Apps that open floating, that Pilune leaves alone, and that open in one workspace. See [`crate::desks::AppRules`].
+    pub float_apps: Vec<String>,
+    pub ignore_apps: Vec<String>,
+    pub workspace_apps: Vec<String>,
+    /// Keys of the user's own, like `alt+g: toggle-floating`. See [`crate::binds`].
+    pub keys: Vec<String>,
+}
+
+impl Default for TilingConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            gap: 5,
+            edge: 5,
+            edge_top: 5,
+            smart_edges: false,
+            new_windows: NewWindows::Tile,
+            center_floating: true,
+            full_screen: FullScreen::Maximize,
+            border: String::new(),
+            border_other: String::new(),
+            border_width: 3,
+            opacity: 100,
+            opacity_other: 100,
+            corners: WindowCorners::Auto,
+            hide_title_bars: false,
+            cursor_jump: CursorJump::Off,
+            focus_follows_mouse: false,
+            float_apps: vec![],
+            ignore_apps: vec![],
+            workspace_apps: vec![],
+            keys: vec![],
+        }
+    }
+}
+
+/// The part after `key:` of the first line about it.
+pub fn about<'a>(lines: &'a [String], key: &str) -> Option<&'a str> {
+    let part = |l: &'a String| l.split_once(':').filter(|l| l.0.trim() == key).map(|l| l.1.trim());
+    lines.iter().find_map(part).filter(|s| !s.is_empty())
+}
+
+impl DockConfig {
+    /// The display each workspace opens on, counted from 0.
+    pub fn bound(&self) -> [Option<usize>; crate::desks::COUNT] {
+        std::array::from_fn(|n| about(&self.workspace_displays, &(n + 1).to_string())?.parse::<usize>().ok()?.checked_sub(1))
+    }
+}
+
+impl TilingConfig {
+    pub fn apps(&self) -> crate::desks::AppRules {
+        crate::desks::AppRules::parse(&self.float_apps, &self.ignore_apps, &self.workspace_apps)
+    }
+
+    pub fn binds(&self) -> Vec<crate::binds::Bind> {
+        crate::binds::parse(&self.keys)
+    }
+
+    /// The colors of the frames around the window in use and around the others.
+    pub fn borders(&self) -> [Option<crate::color::Color>; 2] {
+        [&self.border, &self.border_other].map(|c| crate::color::hex(c).filter(|_| self.enabled))
+    }
+
+    /// From 0 to 255, for the window in use and the others. One that cannot be seen could not be found again.
+    pub fn alphas(&self) -> [u8; 2] {
+        [self.opacity, self.opacity_other].map(|p| if self.enabled { (u32::from(p.clamp(20, 100)) * 255 / 100) as u8 } else { 255 })
+    }
+
+    pub fn rules(&self) -> Option<crate::desks::Rules> {
+        // More than this leaves no room for windows.
+        let px = |n: u16| i32::from(n.min(200));
+        self.enabled.then(|| crate::desks::Rules {
+            gap: px(self.gap),
+            edge: px(self.edge),
+            edge_top: px(self.edge_top),
+            smart_edges: self.smart_edges,
+            float_new: self.new_windows == NewWindows::Float,
+            center: self.center_floating,
+            cover: self.full_screen == FullScreen::Cover,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NewWindows {
+    #[default]
+    Tile,
+    Float,
+}
+
+/// The corners of windows. Windows 10 has only square ones.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WindowCorners {
+    /// As Windows and the app want.
+    #[default]
+    Auto,
+    Square,
+    Round,
+    Small,
+}
+
+/// When the mouse pointer goes along with the keyboard.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CursorJump {
+    #[default]
+    Off,
+    /// To the display being worked on.
+    Display,
+    /// To each window.
+    Window,
+}
+
+/// What the key for full screen does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FullScreen {
+    #[default]
+    Maximize,
+    /// Over the bar too.
+    Cover,
+}
+
+/// Who manages the workspaces.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkspaceSource {
+    /// GlazeWM while it runs, else Pilune.
+    #[default]
+    Auto,
+    Pilune,
+    Glazewm,
+}
+
+/// What to hold with 1 to 9 and D for Pilune's own workspaces. Shift takes the window along.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkspaceKeys {
+    #[default]
+    Alt,
+    CtrlAlt,
+    Off,
 }
 
 impl Default for DockConfig {
     fn default() -> Self {
-        Self { magnify: Magnify::Large, previews: true, middle_click_closes: false, labels: false, split_windows: false, browser_profiles: true }
+        Self { magnify: Magnify::Large, previews: true, middle_click_closes: false, labels: false, split_windows: false, workspaces: false, workspace_source: WorkspaceSource::Auto, workspace_keys: WorkspaceKeys::Alt, workspace_primary_only: false, workspace_other_screens: true, workspace_toggle: false, workspace_names: vec![], workspace_keep: vec![], workspace_displays: vec![], browser_profiles: true }
     }
 }
 
@@ -1308,6 +1499,8 @@ pub struct StartConfig {
     pub win_key: bool,
     pub alt_tab: bool,
     pub alt_tab_this_screen: bool,
+    /// Only the windows of the workspace in use.
+    pub alt_tab_this_workspace: bool,
     pub alt_tab_delay: u64,
     pub alt_tab_style: AltTabStyle,
     pub alt_tab_size: i64,
@@ -1363,6 +1556,7 @@ impl Default for StartConfig {
             win_key: true,
             alt_tab: true,
             alt_tab_this_screen: false,
+            alt_tab_this_workspace: false,
             alt_tab_delay: 0,
             alt_tab_style: AltTabStyle::Previews,
             alt_tab_size: 100,
@@ -1773,6 +1967,65 @@ browser_profiles = true
 magnify = \"large\"
 # Rest the pointer on an app to see its windows.
 previews = true
+# Show workspaces and the apps in each one instead of the app icons.
+workspaces = false
+# Who manages them: \"auto\" (GlazeWM while it runs, else Pilune), \"pilune\" or \"glazewm\".
+workspace_source = \"auto\"
+# Hold this with 1-9 to switch Pilune's own workspaces, with D to go back, and add Shift to take the window along:
+# \"alt\", \"ctrl_alt\" or \"off\".
+workspace_keys = \"alt\"
+# Only the primary display has workspaces. Windows on the others are left alone.
+workspace_primary_only = false
+# List workspaces on the bars of the other displays too. When off, those bars show the app icons.
+workspace_other_screens = true
+# Picking the workspace in use goes back to the one before.
+workspace_toggle = false
+# Names on the bar, like \"1: Web\", and workspaces that stay on the bar when they are empty, like \"1\".
+workspace_names = []
+workspace_keep = []
+# The display on which an empty workspace opens, like \"3: 2\". 1 is the primary one. The others open where you are.
+workspace_displays = []
+
+[tiling]
+# The windows of a workspace share the screen instead of covering each other. Only for Pilune's own workspaces.
+enabled = false
+# Pixels between windows, at the edges, and at the top edge.
+gap = 5
+edge = 5
+edge_top = 5
+# A single window goes up to the edges.
+smart_edges = false
+# New windows: \"tile\" or \"float\".
+new_windows = \"tile\"
+# A window that starts to float goes to the middle of the screen.
+center_floating = true
+# The key for full screen: \"maximize\" or \"cover\" (over the bar too).
+full_screen = \"maximize\"
+# Color of the frame around the window in use and around the others, like \"#8ab4ff\". Empty leaves it to Windows.
+border = \"\"
+border_other = \"\"
+# Pixels, for the window in use. 1 is the thin frame of Windows.
+border_width = 3
+# How solid the window in use and the others are, from 20 to 100 percent.
+opacity = 100
+opacity_other = 100
+# \"auto\", \"square\", \"round\" or \"small\".
+corners = \"auto\"
+# Some apps draw wrong without their title bar.
+hide_title_bars = false
+# The mouse pointer goes along when a key goes to another display or window: \"off\", \"display\" or \"window\".
+cursor_jump = \"off\"
+# The window under the mouse gets the keyboard.
+focus_follows_mouse = false
+# Rules for new windows: the program, and if you like part of the title after a colon, like \"chrome: DevTools\".
+# These float, these are left alone in every workspace.
+float_apps = []
+ignore_apps = []
+# These open in one workspace, like \"telegram: 3\". They work without tiling too.
+workspace_apps = []
+# Your own keys: the key, a colon, and what to do as GlazeWM writes it, like \"alt+g: toggle-floating\" or
+# \"alt+e: shell-exec notepad\". A semicolon goes between several commands. \"alt+f: none\" leaves a key to the app.
+keys = []
 
 [music]
 # Lyrics on the pill. Better Lyrics receives title, artist, album and duration. LRCLIB receives title, artist and duration on fallback.
@@ -1904,6 +2157,8 @@ win_key = true
 alt_tab = true
 # List only windows on the screen the pointer is on when Alt+Tab starts.
 alt_tab_this_screen = false
+# Alt+Tab shows only the windows of the workspace in use.
+alt_tab_this_workspace = false
 # Delay before the Alt+Tab panel shows, in milliseconds.
 alt_tab_delay = 0
 # Window switcher layout: previews, icons or list.
@@ -2450,6 +2705,15 @@ pub fn export_portable(text: &str) -> Result<ExportReport, String> {
         stripped.push(crate::t!("đường dẫn app riêng trên máy này ([apps], [start])", "local app paths ([apps], [start])").into());
     }
 
+    if let Some(keys) = doc.get_mut("tiling").and_then(as_table).and_then(|t| t.get_mut("keys")).and_then(|i| i.as_array_mut()) {
+        let before = keys.len();
+        // A key that starts a program from a folder of this computer.
+        keys.retain(|x| x.as_str().is_none_or(|s| !s.contains(":\\") && !s.contains(":/") && !s.contains("\\\\")));
+        if keys.len() != before {
+            stripped.push(crate::t!("phím chạy file trên máy này ([tiling].keys)", "keys that start local files ([tiling].keys)").into());
+        }
+    }
+
     if let Some(plugins) = doc.get_mut("plugin").and_then(as_table) {
         let mut dropped_plugin_paths = false;
         for (_, item) in plugins.iter_mut() {
@@ -2925,6 +3189,9 @@ hidden = ["C:\\Games\\game.exe"]
         assert!(!report.toml.contains("abc123.png"));
 
         // Ghi rõ đã bỏ những gì.
+        let keys = r"[tiling]
+keys = ['alt+e: shell-exec C:\\Users\\me\\a.exe', 'alt+w: shell-exec wt']";
+        assert_eq!(parse(&export_portable(keys).unwrap().toml).unwrap().tiling.keys, ["alt+w: shell-exec wt"]);
         assert!(report.stripped.len() >= 5, "phải liệt kê đủ các mục đã bỏ: {:?}", report.stripped);
         let summary = report.summary();
         assert!(summary.contains("Credential Manager"), "{summary}");

@@ -18,6 +18,7 @@ pub mod coding;
 pub mod color;
 pub mod config;
 pub mod control;
+pub mod binds;
 pub mod data;
 pub mod desks;
 pub mod tiling;

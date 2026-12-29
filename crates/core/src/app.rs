@@ -3,6 +3,7 @@
 use std::collections::{HashMap, VecDeque};
 
 use crate::artwork::{self, ArtworkState};
+use crate::binds::Act;
 use crate::code;
 use crate::coding::Coding;
 use crate::settings::Settings;
@@ -3135,6 +3136,43 @@ impl App {
             Action::WindowClose(wid) => {
                 fx.push(Effect::CloseWindow(wid));
             }
+            Action::Workspace(name) => {
+                self.set_open(None, fx);
+                fx.push(Effect::FocusWorkspace(name));
+            }
+            Action::Hot(Hot::Workspace(n)) => {
+                self.set_open(None, fx);
+                fx.push(Effect::FocusWorkspace((n + 1).to_string()));
+            }
+            Action::Hot(Hot::ToWorkspace(n)) => {
+                self.set_open(None, fx);
+                fx.push(Effect::SendToWorkspace(n));
+            }
+            Action::Hot(Hot::LastWorkspace) => {
+                self.set_open(None, fx);
+                fx.push(Effect::LastWorkspace);
+            }
+            Action::Hot(Hot::Tile(what)) => {
+                self.set_open(None, fx);
+                fx.push(match what {
+                    // The one chosen in Settings.
+                    crate::desks::Tile::Terminal => Effect::Sys(crate::msg::Sys::Terminal),
+                    _ => Effect::Tile(what),
+                });
+            }
+            Action::Hot(Hot::Own { line, .. }) => {
+                self.set_open(None, fx);
+                let all = self.config.tiling.binds();
+                for act in all.get(line).into_iter().flat_map(|b| b.acts.iter()) {
+                    match act {
+                        Act::Hot(hot) => self.on_action(now, mon, Action::Hot(*hot), fx),
+                        Act::Run { line, hidden } => {
+                            let run = crate::widget::machine::Ask::Start { line: line.clone(), hidden: *hidden };
+                            fx.push(Effect::Widget(crate::widget::Ask::Machine(run)));
+                        }
+                    }
+                }
+            }
             Action::Hot(Hot::Control) => {
                 let open = matches!(self.open, Some(Open { place: Place::Card(Card::Control(_)), .. }));
                 let next = (!open).then_some(Open {
@@ -4018,6 +4056,16 @@ impl App {
     }
 
     /// Các ô trên thanh sau khi lọc theo màn hình.
+    /// What to call a workspace: as the user wants, else as GlazeWM does, else by its number.
+    pub fn workspace_label<'a>(&'a self, w: &'a crate::data::Workspace) -> &'a str {
+        crate::config::about(&self.config.dock.workspace_names, &w.name).unwrap_or(&w.label)
+    }
+
+    /// The window is in a workspace that is not on screen.
+    pub fn is_elsewhere(&self, id: WindowId) -> bool {
+        self.workspaces.iter().flatten().any(|w| !w.shown && w.windows.contains(&id))
+    }
+
     pub fn slots_on(&self, monitor: MonitorId) -> Vec<BarItem<'_>> {
         let mut items = self.bar_slots();
         if self.config.bar.apps_per_screen {
@@ -8582,6 +8630,17 @@ mod tests {
         assert!(App::notice_pick_ui(&app.open));
         app.on(4, Msg::Do(0, Action::Dismiss));
         assert!(app.notices_picked.is_none());
+    }
+
+    #[test]
+    fn a_key_of_the_user_does_all_its_commands() {
+        let mut app = App::new(Config::default(), Saved::default());
+        app.config.tiling.keys = vec!["nonsense".into(), "alt+e: focus --workspace 2; shell-exec wt -d .".into()];
+        let fx = app.on(0, Msg::Do(0, Action::Hot(Hot::Own { line: 0, held: false })));
+        let run = crate::widget::machine::Ask::Start { line: "wt -d .".into(), hidden: false };
+        assert!(fx.contains(&Effect::FocusWorkspace("2".into())), "lines that make no sense do not count: {fx:?}");
+        assert!(fx.contains(&Effect::Widget(crate::widget::Ask::Machine(run))));
+        assert!(app.on(0, Msg::Do(0, Action::Hot(Hot::Own { line: 5, held: false }))).iter().all(|e| !matches!(e, Effect::FocusWorkspace(_))));
     }
 
     #[test]
