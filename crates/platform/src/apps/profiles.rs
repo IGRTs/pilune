@@ -504,7 +504,9 @@ mod tests {
     #[test]
     fn fake_profiles_refresh_picture_and_name_only_when_changed() {
         use pilune_core::data::Bitmap;
-        let root = std::env::temp_dir().join(format!("pilune-profiles-{}", std::process::id()));
+        // Build machines may hand out a short temp path such as `RUNNER~1`.
+        let temp = crate::shelf::long_path(&std::env::temp_dir().to_string_lossy());
+        let root = PathBuf::from(temp).join(format!("pilune-profiles-{}", std::process::id()));
         fs::create_dir(&root).unwrap();
         let folder = root.join("User Data").join("Default");
         fs::create_dir_all(&folder).unwrap();
