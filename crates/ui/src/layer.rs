@@ -2727,8 +2727,9 @@ impl LayerSet {
         if let Motion::Lyric(delay) = motion {
             let speed = crate::spring::tune().1;
             let anim = comp.CreateScalarKeyFrameAnimation()?;
-            let curve = comp.CreateCubicBezierEasingFunction(Vector2 { x: 0.86, y: 0. }, Vector2 { x: 0.2, y: 1. })?;
-            anim.SetDuration(ticks_ms((750. * speed).max(1.) as u64))?;
+            // Start moving immediately at the vocal onset, then settle gently.
+            let curve = comp.CreateCubicBezierEasingFunction(Vector2 { x: 0.18, y: 0.7 }, Vector2 { x: 0.3, y: 1. })?;
+            anim.SetDuration(ticks_ms((360. * speed).max(1.) as u64))?;
             anim.SetDelayTime(ticks_ms((f32::from(delay) * speed) as u64))?;
             anim.InsertKeyFrameWithEasingFunction(1., target.y, &curve)?;
             live.pos_track.snap(target);

@@ -745,7 +745,8 @@ fn mockup_bars_match() {
     app_clock.pill = Pill::Date;
     let d1 = check_bar(&ink, &app_clock, "bar-clock");
 
-    let app_music = sample_app(&ink);
+    let mut app_music = sample_app(&ink);
+    app_music.config.music.album_background = pilune_core::config::AlbumBackground::Off;
     let d2 = check_bar(&ink, &app_music, "bar-music");
 
     let mut app_clock_notch = sample_app(&ink);
@@ -757,6 +758,7 @@ fn mockup_bars_match() {
 
     let mut app_music_notch = sample_app(&ink);
     app_music_notch.config.pill.shape = Shape::Notch;
+    app_music_notch.config.music.album_background = pilune_core::config::AlbumBackground::Off;
     app_music_notch.themes[0].strip = None;
     let d4 = check_bar(&ink, &app_music_notch, "bar-music-notch");
 
@@ -822,6 +824,82 @@ fn missing_cover_uses_music_note() {
 }
 
 #[test]
+fn music_tint_contrasts_with_white_lyrics_even_over_a_white_desktop() {
+    use pilune_core::color::WHITE;
+    use pilune_core::look::{Material, blend_over, contrast_ratio};
+    let ink = Ink::new().unwrap();
+    let mut app = sample_app(&ink);
+    let mut worst = 21.0f32;
+    for pixel in [[255; 4], [240, 248, 255, 255], [0, 255, 255, 255], [0, 255, 0, 255]] {
+        let mut minimum = 21.0f32;
+        let m = app.media.as_mut().unwrap();
+        m.cover = Some(Pic(Arc::new(Bitmap { w: 16, h: 16, px: pixel.repeat(256) })));
+        app.pill = Pill::Media(m.clone());
+        for shape in [Shape::Floating, Shape::Notch] {
+            app.config.pill.shape = shape;
+            for material in [Material::Wallpaper, Material::FrostedGlass, Material::LiquidGlass] {
+                app.config.appearance.material = material;
+                for (opacity, tint) in [(0, 0), (0, 100), (65, 50), (100, 100)] {
+                    app.themes[0].surface.glass.opacity = opacity;
+                    app.themes[0].surface.glass.tint = tint;
+                    let frames = pilune::frames::pill(&Cx::new(&app, 0, &ink), 1920.);
+                    let fill = &frames[0].fill;
+                    let tint = if let Fill::Glass(inner) = fill { inner.as_ref() } else { fill };
+                    let mut measure = |c| minimum = minimum.min(contrast_ratio(WHITE, blend_over(c, WHITE)));
+                    match tint {
+                        Fill::Color(c) => measure(*c),
+                        Fill::Down(stops) => stops.iter().for_each(|(_, c)| measure(*c)),
+                        _ => panic!("unexpected music background"),
+                    }
+                }
+            }
+        }
+        println!("Cover {pixel:?}: {minimum:.2}:1");
+        worst = worst.min(minimum);
+    }
+    println!("Minimum music contrast {worst:.2}:1");
+    assert!(worst >= 4.5);
+}
+
+#[test]
+fn music_tint_follows_cover_and_resets_for_other_content() {
+    use pilune_core::config::AlbumBackground;
+    let ink = Ink::new().unwrap();
+    let fill = |app: &App| pilune::frames::pill(&Cx::new(app, 0, &ink), 1920.)[0].fill.clone();
+    for shape in [Shape::Floating, Shape::Notch] {
+        let mut app = sample_app(&ink);
+        app.config.pill.shape = shape;
+        app.config.music.album_background = AlbumBackground::Off;
+        let normal = fill(&app);
+        app.config.music.album_background = AlbumBackground::WholePanel;
+        let mut colors = vec![];
+        for (name, pixel) in [("warm", [20, 88, 240, 255]), ("cool", [210, 160, 12, 255])] {
+            let m = app.media.as_mut().unwrap();
+            m.cover = Some(Pic(Arc::new(Bitmap { w: 16, h: 16, px: pixel.repeat(256) })));
+            app.pill = Pill::Media(m.clone());
+            let tinted = fill(&app);
+            assert_ne!(tinted, normal);
+            colors.push(tinted);
+            if let Some(dir) = std::env::var_os("PILUNE_OUT") {
+                let path = std::path::PathBuf::from(dir).join(format!("music-{shape:?}-{name}.png"));
+                save_png(&render_pill(&ink, &app).1, &path).unwrap();
+            }
+        }
+        assert_ne!(colors[0], colors[1]);
+        for (playing, video) in [(false, false), (true, true)] {
+            let m = app.media.as_mut().unwrap();
+            m.playing = playing;
+            m.video = video;
+            app.pill = Pill::Media(m.clone());
+            assert_eq!(fill(&app), normal);
+        }
+        app.media.as_mut().unwrap().video = false;
+        app.pill = Pill::Date;
+        assert_eq!(fill(&app), normal);
+    }
+}
+
+#[test]
 fn mockup_pills_match() {
     let ink = Ink::new().unwrap();
     let base = sample_app(&ink);
@@ -834,6 +912,9 @@ fn mockup_pills_match() {
         eprintln!("STRICT {name:13}: mean={:.2}, edge={:.2}", d.mean, d.edge);
     };
 
+    // The original reference shows the theme without album colors.
+    let mut base = base;
+    base.config.music.album_background = pilune_core::config::AlbumBackground::Off;
     strict(&base, "pill-music");
 
     let mut a_vol = sample_app(&ink);

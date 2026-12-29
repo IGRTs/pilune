@@ -70,22 +70,35 @@ fn frame(id: Key, rect: RectF, content: Node<Action>) -> Frame<Action> {
 /// Khi bật kính mờ, đổi nền đặc thành `Fill::Glass` phủ màu tối của theme theo ba thanh kéo kính mờ
 /// (mặc định 0,62–0,68 để chữ trắng luôn đạt tương phản >= 4,5 kể cả trên nền trắng hoàn toàn phía sau).
 pub fn glass_fill(cx: &Cx, fill: Fill) -> Fill {
+    tinted_glass(cx, fill, None)
+}
+
+fn tinted_glass(cx: &Cx, fill: Fill, album: Option<(Color, Color)>) -> Fill {
     // Tránh yêu cầu DWM lấy mẫu nền game khi vừa chuyển từ independent flip sang ghép hình.
     if !cx.glass() || is_clear(&fill) || cx.app.fullscreen.get(cx.monitor) == Some(&true) {
         return fill;
     }
     let t = cx.theme();
     let tune = t.surface.glass;
-    let base_a = tune.wash_alpha();
+    let mut base_a = tune.wash_alpha();
     let chroma = tune.chroma_scale();
     let tone = |c: Color| {
         if (chroma - 1.0).abs() < 0.01 { c } else { adjust_chroma(c, chroma) }
     };
-    let top_c = tone(t.top);
-    let deep_c = tone(t.deep);
+    let (top, deep) = album.unwrap_or((t.top, t.deep));
+    let top_c = tone(top);
+    let deep_c = tone(deep);
+    if album.is_some() {
+        // Bound every sRGB channel against white so the entire gradient, not just
+        // its stops, stays dark enough for white text even on a bright desktop.
+        let max_channel = |c: Color| c.r.max(c.g).max(c.b);
+        let peak = max_channel(top_c).max(max_channel(deep_c));
+        let floor = (255. - 115.) / (255. - f32::from(peak)).max(1.);
+        base_a = base_a.max(floor.min(1.));
+    }
     let tint = match fill {
         Fill::Down(_) => Fill::Down(vec![
-            (0.0, top_c.alpha((base_a + 0.06).min(0.95))),
+            (0.0, top_c.alpha((base_a + 0.06).min(1.0))),
             (210.0, deep_c.alpha(base_a)),
         ]),
         Fill::Fade(_) => Fill::Fade(vec![
@@ -425,10 +438,12 @@ pub fn pill(cx: &Cx, screen_w: f32) -> Vec<Frame<Action>> {
             let mut main = frame(Key::of("pill"), rect, body);
             let slide = off_edge(cx, rect);
             (main.from, main.into) = (slide, slide);
+            let album = view::pill::album_colors(cx);
             if notch {
-                (main.fill, main.radius) = (glass_fill(cx, Fill::Color(cx.theme().surface.notch)), against_edge(cx, view::NOTCH_RADIUS));
+                let bg = album.map_or(cx.theme().surface.notch, |c| c.0);
+                (main.fill, main.radius) = (tinted_glass(cx, Fill::Color(bg), album), against_edge(cx, view::NOTCH_RADIUS));
             } else {
-                (main.fill, main.radius, main.shadow) = (glass_fill(cx, fill), [radius; 4], bar_shadow(cx));
+                (main.fill, main.radius, main.shadow) = (tinted_glass(cx, fill, album), [radius; 4], bar_shadow(cx));
             }
             let main = decorate(cx, main, !notch);
             let mut frames = vec![main];

@@ -1104,14 +1104,9 @@ impl App {
         let lyr = self.lyrics.get(&key)?.as_ref()?;
         if lyr.plain { return None; }
         let pos = lyrics::media_position(m, now);
-        let next = |lead: Ms| {
-            let target = |l: &lyrics::LyricLine| l.at.saturating_sub(lead);
-            let idx = lyr.lines.partition_point(|l| target(l) <= pos);
-            let at = target(lyr.lines.get(idx)?);
-            (m.length == 0 || at <= m.length).then(|| now.saturating_add(at - pos))
-        };
-        let lead = if !self.reduced_motion && self.config.bar.slide != 0 { lyrics::LEAD } else { 0 };
-        [if pill { next(0) } else { None }, if page { next(lead) } else { None }].into_iter().flatten().min()
+        let idx = lyr.lines.partition_point(|l| l.at <= pos);
+        let at = lyr.lines.get(idx)?.at;
+        (m.length == 0 || at <= m.length).then(|| now.saturating_add(at - pos))
     }
 
     fn lyric_action(&mut self, action: lyrics::LyricDo, fx: &mut Vec<Effect>) {
@@ -1131,9 +1126,7 @@ impl App {
         let Some(Some(lyr)) = self.lyrics.get(&key) else { return };
         match action {
             Scroll(step) => {
-                // Bắt đầu từ câu đang sáng trên trang, kể cả lúc trượt sớm trước mốc hát.
-                let lead = if m.playing && !self.reduced_motion && self.config.bar.slide != 0 { lyrics::LEAD } else { 0 };
-                let pos = lyrics::media_position(m, self.now).saturating_add(lead);
+                let pos = lyrics::media_position(m, self.now);
                 let active = lyr.lines.partition_point(|l| l.at <= pos).saturating_sub(1);
                 let from = self.lyrics.preview.unwrap_or(if lyr.plain { 0 } else { active });
                 let to = from.saturating_add_signed(-(step as isize)).min(lyr.lines.len().saturating_sub(1));
