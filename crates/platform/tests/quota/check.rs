@@ -22,6 +22,7 @@ fn t3_accounts_and_cooldown() {
     let quotas = Quotas::start(
         &Worker::start(),
         true,
+        vec![],
         vec![a.clone(), b.clone()],
         Arc::new(move |ev| tx.send(ev).unwrap()),
     );
@@ -63,6 +64,36 @@ fn t3_accounts_and_cooldown() {
             .iter()
             .all(|q| q.state == QuotaState::Stale && q.windows[0].used == 34)
     );
+}
+
+#[test]
+fn online_tools_that_are_off_lose_their_rows_and_ask_again_when_turned_on() {
+    let (tx, rx) = mpsc::channel();
+    let row = |tool| Quota {
+        tool,
+        account: String::new(),
+        plan: None,
+        windows: vec![],
+        source: QuotaSource::Tool,
+        state: QuotaState::Ok,
+        read_at: now(),
+    };
+    let quotas = Quotas::start(
+        &Worker::start(),
+        false,
+        vec![Tool::CommandCode],
+        vec![row(Tool::Cursor), row(Tool::CommandCode)],
+        Arc::new(move |ev| tx.send(ev).unwrap()),
+    );
+    let mut state = quotas.state.lock().unwrap();
+    state.last.insert(Tool::Cursor, Instant::now());
+    state.forget_disallowed();
+    let gone: Vec<_> = rx.try_iter().collect();
+    assert!(matches!(gone.as_slice(), [Event::Quota(Tool::Cursor, rows)] if rows.is_empty()));
+    assert!(state.known.iter().all(|q| q.tool == Tool::CommandCode));
+    assert!(!state.allowed(Tool::Cursor) && state.allowed(Tool::CommandCode));
+    assert!(state.due(Tool::Cursor, Why::CardOpened));
+    assert!(!state.due(Tool::CommandCode, Why::CardOpened));
 }
 
 #[test]

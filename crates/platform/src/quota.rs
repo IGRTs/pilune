@@ -1,5 +1,5 @@
 //! Hỏi hạn mức AI bằng chính công cụ đã cài, hoặc qua T3 Code.
-//! Cursor và Command Code không có lệnh nào cho việc này, nên đọc file đăng nhập của chúng rồi hỏi thẳng máy chủ của hãng.
+//! Cursor và Command Code không có lệnh nào cho việc này. Người dùng bật thì mới đọc file đăng nhập của chúng rồi hỏi thẳng máy chủ của hãng.
 
 use crate::{google::base64_decode, http, worker::Worker};
 use pilune_core::{
@@ -352,7 +352,7 @@ fn due(tool: Tool, why: Why, age: Unix) -> bool {
 }
 
 const TOOLS: [Tool; 3] = [Tool::Claude, Tool::Codex, Tool::Antigravity];
-/// Asked over HTTPS with the sign-in their own app keeps on this PC. T3 Code does not know these.
+/// Asked over HTTPS with the sign-in their own app keeps on this PC, only when the user turned them on. T3 Code does not know these.
 const ONLINE: [Tool; 2] = [Tool::Cursor, Tool::CommandCode];
 
 fn read_auth_file(path: &Path) -> Option<Vec<u8>> {
@@ -424,11 +424,14 @@ fn online(tool: Tool, now: Unix) -> Result<Vec<Quota>, QuotaState> {
 
 pub struct Quotas {
     worker: Worker,
+    online: Arc<Mutex<Vec<Tool>>>,
+    emit: Emit,
     state: Arc<Mutex<State>>,
 }
 
 struct State {
     use_t3: bool,
+    online: Arc<Mutex<Vec<Tool>>>,
     known: Vec<Quota>,
     emit: Emit,
     last: std::collections::HashMap<Tool, Instant>,
@@ -436,17 +439,33 @@ struct State {
 }
 
 impl Quotas {
-    pub fn start(worker: &Worker, use_t3: bool, known: Vec<Quota>, emit: Emit) -> Self {
+    /// `online` lists the services whose sign-in file the user lets Pilune read.
+    pub fn start(worker: &Worker, use_t3: bool, online: Vec<Tool>, known: Vec<Quota>, emit: Emit) -> Self {
+        let online = Arc::new(Mutex::new(online));
         Self {
             worker: worker.clone(),
+            online: online.clone(),
+            emit: emit.clone(),
             state: Arc::new(Mutex::new(State {
                 use_t3,
+                online,
                 known,
                 emit,
                 last: Default::default(),
                 t3_last: None,
             })),
         }
+    }
+
+    /// Rows of a service that was turned off go at once, even while a request is still running.
+    pub fn set_online(&self, tools: Vec<Tool>) {
+        let mut online = self.online.lock().unwrap();
+        for tool in online.iter().filter(|t| !tools.contains(t)) {
+            (self.emit)(Event::Quota(*tool, vec![]));
+        }
+        *online = tools;
+        drop(online);
+        self.refresh(Why::CardOpened);
     }
 
     pub fn refresh(&self, why: Why) {
@@ -482,21 +501,44 @@ impl State {
         due(tool, why, age)
     }
 
+    fn allowed(&self, tool: Tool) -> bool {
+        self.online.lock().unwrap().contains(&tool)
+    }
+
+    /// Forgets the services that are off, so turning one on again asks right away.
+    fn forget_disallowed(&mut self) {
+        for tool in ONLINE {
+            if self.allowed(tool) {
+                continue;
+            }
+            self.last.remove(&tool);
+            if self.known.iter().any(|q| q.tool == tool) {
+                self.send(tool, vec![]);
+            }
+        }
+    }
+
     fn refresh(&mut self, why: Why) {
+        self.forget_disallowed();
         if blocked(why) {
             return;
         }
         self.refresh_tools(why);
         // Last, so a slow connection never delays the tools on this PC.
         for tool in ONLINE {
-            if !self.due(tool, why) || blocked(why) {
+            if !self.allowed(tool) || !self.due(tool, why) || blocked(why) {
                 continue;
             }
             self.last.insert(tool, Instant::now());
             // Whatever went wrong, keep the last numbers and never show a row that had none.
             let rows = online(tool, now())
                 .unwrap_or_else(|_| failed(tool, &self.known, QuotaState::Stale, QuotaSource::Tool));
-            self.send(tool, rows);
+            // Held while sending: the user may turn this off during the request.
+            let online = self.online.clone();
+            let online = online.lock().unwrap();
+            if online.contains(&tool) {
+                self.send(tool, rows);
+            }
         }
     }
 

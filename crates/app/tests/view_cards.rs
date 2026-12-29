@@ -550,11 +550,11 @@ fn single_colour_logos_are_visible_on_the_bar_and_in_the_card() {
     for tool in [Tool::Cursor, Tool::CommandCode] {
         let logo = tool_logo(tool, 24.0);
         let image = paint(&ink, &logo, &layout(&ink, &logo, 100.0, 100.0), 1.0);
-        let light = image.px.chunks_exact(4).filter(|p| p[3] > 200 && p[0] > 200).count();
+        let light = image.px.as_chunks::<4>().0.iter().filter(|p| p[3] > 200 && p[0] > 200).count();
         assert!(light > 40, "{tool:?} on the bar: {light} light pixels");
         let badge = tool_badge(tool, false);
         let image = paint(&ink, &badge, &layout(&ink, &badge, 100.0, 100.0), 1.0);
-        let dark = image.px.chunks_exact(4).filter(|p| p[3] > 200 && p[0] < 60).count();
+        let dark = image.px.as_chunks::<4>().0.iter().filter(|p| p[3] > 200 && p[0] < 60).count();
         assert!(dark > 40, "{tool:?} in the card: {dark} dark pixels");
     }
 }

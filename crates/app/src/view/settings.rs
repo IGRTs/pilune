@@ -3835,6 +3835,8 @@ fn ai(cx: &Cx, s: &Settings) -> Vec<N> {
         "",
         vec![
             toggle(cx, t!("Lấy số liệu AI từ T3 Code", "Get AI usage from T3 Code"), t!("Tắt thì hỏi thẳng Claude Code, Codex và Antigravity", "When off, query Claude Code, Codex and Antigravity directly"), c.t3code.enabled, "t3code", "enabled"),
+            toggle(cx, t!("Hạn mức Cursor", "Cursor usage"), t!("Đọc file đăng nhập của Cursor trên máy này, chỉ gửi tới máy chủ Cursor", "Reads Cursor's sign-in file on this PC and sends it only to Cursor"), c.quota.cursor, "quota", "cursor"),
+            toggle(cx, t!("Hạn mức Command Code", "Command Code usage"), t!("Đọc file đăng nhập của Command Code trên máy này, chỉ gửi tới máy chủ Command Code", "Reads Command Code's sign-in file on this PC and sends it only to Command Code"), c.quota.command_code, "quota", "command_code"),
             toggle(cx, "GitHub", t!("Cần lệnh gh đã đăng nhập", "Sign in with gh first"), c.github.enabled, "github", "enabled"),
         ],
     )];

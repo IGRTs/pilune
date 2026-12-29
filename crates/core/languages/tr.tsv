@@ -537,6 +537,7 @@ Colors, theme, text size	Renkler, tema, metin boyutu
 Column {}	Sütun {}
 Combine duplicate pages	Yinelenen sayfaları birleştir
 Command	Komut
+Command Code usage	Command Code kullanımı
 Command failed	komut başarısız
 Command line	Komut satırı
 Command plugin needs its own folder	komut eklentisi kendi klasöründe olmalıdır
@@ -698,6 +699,7 @@ Cross-domain redirect	farklı alan adına yönlendirme
 Cubic meter	Metreküp
 Current	Mevcut
 Current branch and uncommitted files	Mevcut dal ve işlenmemiş dosyalar
+Cursor usage	Cursor kullanımı
 Custom accent	Özel vurgu rengi
 Custom background	Özel arka plan
 Custom commands	Özel komutlar
@@ -2031,6 +2033,8 @@ Reading drives…	Sürücüler okunuyor…
 Reading network info…	Ağ bilgileri okunuyor…
 Reading system details…	Sistem bilgileri okunuyor…
 Reading uptime…	Çalışma süresi okunuyor…
+Reads Command Code's sign-in file on this PC and sends it only to Command Code	Bu bilgisayardaki Command Code oturum dosyasını okur ve yalnızca Command Code'a gönderir
+Reads Cursor's sign-in file on this PC and sends it only to Cursor	Bu bilgisayardaki Cursor oturum dosyasını okur ve yalnızca Cursor'a gönderir
 Ready to use	Kullanıma hazır
 Receive speed	İndirme hızı
 Received	Alınan

@@ -368,6 +368,10 @@ impl Default for MachineBar {
 #[serde(default, deny_unknown_fields)]
 pub struct QuotaBar {
     pub show: Vec<String>,
+    /// Read the sign-in Cursor keeps on this PC and ask its server. Off until the user agrees.
+    pub cursor: bool,
+    /// The same for Command Code.
+    pub command_code: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -1459,6 +1463,10 @@ show = [\"cpu\"]
 [quota]
 # AIs on the Quota cluster: \"claude\", \"codex\", \"antigravity\", \"cursor\", \"commandcode\", \"opencode\". Empty shows the first two.
 show = []
+# Show Cursor or Command Code usage. Pilune then reads the sign-in file that app keeps on this PC
+# and sends it only to that app's own server.
+cursor = false
+command_code = false
 
 [color]
 # Tint the bar with the icon of the app in front, screen by screen.

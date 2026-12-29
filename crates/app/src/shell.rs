@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use pilune_core::app::{App, EdgePeek, Open, Pill};
 use pilune_core::config::{Config, Edit, FullscreenBar, MotionFeel, SnapTool};
-use pilune_core::data::{MonitorId, Ms, Rect, TrayClick, TrayId, WindowId};
+use pilune_core::data::{MonitorId, Ms, Rect, Tool, TrayClick, TrayId, WindowId};
 use pilune_core::msg::{Action, Card, Effect, Emit, Event, Hot, Menu, Msg, Place, Why};
 use pilune_core::update::{Update, ready_notice};
 use pilune_core::{layout, procs, settings, snap as core_snap, taskmgr, widget};
@@ -548,7 +548,7 @@ fn start(opt: Options) -> windows::core::Result<()> {
         machine: Machine::start(&worker, emit.clone()),
         procs: Procs::start(&worker, emit.clone()),
         taskmgr: TaskMgr::start(&worker, files.local().into(), config.task_manager.history, emit.clone()),
-        quotas: Quotas::start(&worker, config.t3code.enabled, saved.quotas.clone(), emit.clone()),
+        quotas: Quotas::start(&worker, config.t3code.enabled, online_quotas(&config), saved.quotas.clone(), emit.clone()),
         sessions: pilune_platform::tokens::SessionWatch::start(&worker, emit.clone()),
         trees: Default::default(),
         t3,
@@ -822,6 +822,12 @@ fn other_pc_empty_display_snapshot_cannot_replace_the_last_screen() {
     assert!(displays_changed(&[], &[1]));
     assert!(displays_changed(&[1, 2], &[2]));
     assert!(!displays_changed(&[1], &[1]));
+}
+
+/// Services the user lets Pilune ask with the sign-in their app keeps on this PC.
+fn online_quotas(c: &Config) -> Vec<Tool> {
+    let allowed = [(c.quota.cursor, Tool::Cursor), (c.quota.command_code, Tool::CommandCode)];
+    allowed.into_iter().filter(|a| a.0).map(|a| a.1).collect()
 }
 
 /// Những màn hình có thanh.
@@ -1578,10 +1584,13 @@ impl Shell {
             if !t3 {
                 (self.emit)(Event::Agents(None));
             }
-            self.src.quotas = Quotas::start(&self.worker, t3, self.app.quotas.clone(), self.emit.clone());
+            self.src.quotas = Quotas::start(&self.worker, t3, online_quotas(c), self.app.quotas.clone(), self.emit.clone());
             self.src.quotas.refresh(Why::CardOpened);
             self.src.tokens = TokenCount::start(&self.worker, t3, self.emit.clone());
             self.src.hooks = Hooks::start(&self.worker, !t3, self.emit.clone());
+        }
+        if online_quotas(c) != online_quotas(old) {
+            self.src.quotas.set_online(online_quotas(c));
         }
         if quiet_changed {
             self.sync_quiet_windows();

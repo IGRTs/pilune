@@ -267,8 +267,8 @@ pub fn cursor(usage_json: &str, plan_json: &str, now: Unix) -> Result<Vec<Quota>
     let resets_at = end;
     let kind = match (start, end) {
         (Some(a), Some(b)) if (6..=8).contains(&((b - a).abs() / 86_400)) => QuotaKind::Week,
-        (Some(_), Some(_)) => QuotaKind::Other(t!("Tháng", "Month").into()),
-        _ => QuotaKind::Week,
+        // Cursor bills by month unless the dates say otherwise.
+        _ => QuotaKind::Other(t!("Tháng", "Month").into()),
     };
     let plan_label = plan
         .get("planInfo")
