@@ -82,7 +82,7 @@ impl ShortcutRecording {
             .collect::<Vec<_>>().join("+")
     }
 
-    fn key(&mut self, vk: u16, down: bool) -> Option<String> {
+    pub fn key(&mut self, vk: u16, down: bool) -> Option<String> {
         // Freeze the chord until its main key comes up, even if a modifier comes up first.
         if let Some((key, chord)) = &self.main {
             return (!down && *key == vk).then(|| chord.clone());

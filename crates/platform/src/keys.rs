@@ -943,14 +943,24 @@ pub struct ShortcutRecorder {
 struct Recording {
     window: HWND,
     held: Keyset,
+    chord: Option<pilune_core::settings::ShortcutRecording>,
     on_key: Box<dyn Fn(u16, bool)>,
 }
 
 impl Recording {
+    fn new(window: HWND, on_key: impl Fn(u16, bool) + 'static) -> Self {
+        Self { window, held: Keyset::default(), chord: Some(Default::default()), on_key: Box::new(on_key) }
+    }
+
     fn handle(&mut self, foreground: HWND, vk: VIRTUAL_KEY, down: bool) -> bool {
-        if self.window != foreground { return false; }
+        if self.window != foreground { self.chord = None; }
+        let Some(chord) = &mut self.chord else { return false };
         let held = self.held.set(vk, down);
-        if held != down { (self.on_key)(vk.0, down); }
+        if held != down {
+            // End capture synchronously before queueing the terminal event.
+            if vk == VK_ESCAPE || chord.key(vk.0, down).is_some() { self.chord = None; }
+            (self.on_key)(vk.0, down);
+        }
         down || held
     }
 }
@@ -962,7 +972,7 @@ thread_local! {
 impl ShortcutRecorder {
     pub fn start(window: HWND, on_key: impl Fn(u16, bool) + 'static) -> io::Result<Self> {
         let hook = Hook::install(WH_KEYBOARD_LL, record_key)?;
-        RECORDING.set(Some(Recording { window, held: Keyset::default(), on_key: Box::new(on_key) }));
+        RECORDING.set(Some(Recording::new(window, on_key)));
         Ok(Self { _hook: hook })
     }
 }
@@ -981,8 +991,13 @@ unsafe extern "system" fn record_key(code: i32, w: WPARAM, l: LPARAM) -> LRESULT
         let foreground = unsafe { GetForegroundWindow() };
         let down = matches!(w.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
         let vk = VIRTUAL_KEY(key.vkCode as u16);
+        // Before the first down, the asynchronous state still reflects the previous event.
+        // Leave repeats from keys held before recording to their original owner.
+        let repeat = down && unsafe { GetAsyncKeyState(i32::from(vk.0)) } < 0;
         if !key.flags.contains(LLKHF_INJECTED)
-            && RECORDING.with_borrow_mut(|state| state.as_mut().is_some_and(|r| r.handle(foreground, vk, down)))
+            && RECORDING.with_borrow_mut(|state| state.as_mut().is_some_and(|r| {
+                (!repeat || r.held.has(vk)) && r.handle(foreground, vk, down)
+            }))
         {
             return LRESULT(1);
         }
@@ -1258,20 +1273,36 @@ impl Drop for Keys {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn shortcut_recorder_stops_on_escape_or_focus_loss() {
+        let window = HWND(1 as _);
+        for escape in [true, false] {
+            let mut r = Recording::new(window, |_, _| {});
+            assert!(r.handle(window, VK_LCONTROL, true));
+            if escape {
+                assert!(r.handle(window, VK_ESCAPE, true));
+            } else {
+                assert!(!r.handle(HWND::default(), VK_S, true));
+            }
+            assert!(!r.handle(window, VK_LCONTROL, false));
+            assert!(!r.handle(window, VK_F2, true));
+        }
+    }
+
+    #[test]
     fn shortcut_recorder_only_consumes_its_own_presses_and_releases() {
         let (tx, rx) = mpsc::channel();
         let window = HWND(1 as _);
-        let mut r = Recording {
-            window,
-            held: Keyset::default(),
-            on_key: Box::new(move |vk, down| tx.send((vk, down)).unwrap()),
-        };
-        assert!(!r.handle(HWND::default(), VK_LWIN, true));
+        let mut r = Recording::new(window, move |vk, down| tx.send((vk, down)).unwrap());
+
         assert!(!r.handle(window, VK_LWIN, false));
         for vk in [VK_LWIN, VK_LSHIFT, VK_S, VK_S] {
             assert!(r.handle(window, vk, true));
         }
         assert!(r.handle(window, VK_S, false));
+        // The queued Settings action has not run yet.
+        assert!(!r.handle(window, VK_A, true));
+        assert!(!r.handle(window, VK_A, false));
+        assert!(!r.handle(window, VK_LWIN, false));
         assert_eq!(rx.try_iter().collect::<Vec<_>>(), [(VK_LWIN.0, true), (VK_LSHIFT.0, true), (VK_S.0, true), (VK_S.0, false)]);
     }
 
