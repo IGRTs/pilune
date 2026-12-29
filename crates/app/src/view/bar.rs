@@ -596,6 +596,14 @@ fn island(cx: &Cx, content: Node<Action>, pad_x_float: f32, pad_x_notch: f32) ->
 }
 
 /// Vạch đang chạy cách đáy cụm. Đáy là mép màn hình thì chừa ra một chút cho vạch khỏi bị nuốt vào viền máy.
+fn indicator(cx: &Cx, ind: Node<Action>, length: f32) -> Node<Action> {
+    if cx.edge.vertical() {
+        let align = if cx.edge == Edge::Left { Align::Start } else { Align::End };
+        return row([ind.size(2.5, length)]).align(Align::Center).justify(align).pad(2., 0., 2., 0.);
+    }
+    row([ind]).justify(Align::Center).align(Align::End).pad(0., 0., 0., indicator_pad(cx))
+}
+
 fn indicator_pad(cx: &Cx) -> f32 {
     match (cx.notch(), cx.below()) {
         (true, false) => 0.0,
@@ -804,6 +812,12 @@ fn cluster_apps(cx: &Cx) -> Node<Action> {
     let sorting = label > 0. || cx.app.sorting.is_some() || cx.app.app_sorting.is_some();
     // Bề rộng ô thứ `i`, và độ phóng của icon trong ô.
     let size = |i: usize| {
+        if cx.edge.vertical() {
+            let step = side_step(cx);
+            let zoom = cx.pointer.filter(|_| !sorting && cx.app.config.dock.magnify != Magnify::Off)
+                .map(|p| icon_zoom(cx, (i as f32 + 0.5) * step - p, most.min((step.min(cx.thickness() - 6.) - 2.) / cx.app.bar_icon()).max(1.)));
+            return (step, zoom);
+        }
         if sorting {
             return (slot_width(cx), None);
         }
@@ -845,8 +859,7 @@ fn cluster_apps(cx: &Cx) -> Node<Action> {
                 .bg(WARN)
                 .radius(1.25)
                 .key(Key::of("app-more-ind"), Motion::Stretch);
-            let bottom_pad = indicator_pad(cx);
-            more_under.push(row([ind]).justify(Align::Center).align(Align::End).pad(0.0, 0.0, 0.0, bottom_pad));
+            more_under.push(indicator(cx, ind, 15.));
         }
         let more = dock_slot(more_bg, dots, Key::of("app-more"), more_under, h, size(kids.len()), cx)
             .button(message_label(t!("Ứng dụng khác", "More apps"), more_new), Action::Toggle(Place::Card(Card::Windows(String::new()))));
@@ -874,7 +887,8 @@ fn dock_slot(
         let step = side_step(cx);
         let mut layers = Vec::new();
         if let Some(bg) = back { layers.push(bg); }
-        layers.push(image.size(width, step).center().key(key, Motion::Slide));
+        let image = image.size(width, step).center().key(key, Motion::Slide);
+        layers.push(if let Some(z) = zoom { image.zoom(z, step * 0.5) } else { image });
         layers.extend(under.into_iter().map(|n| n.size(width, step)));
         return stack(layers).size(width, step).center();
     }
@@ -952,8 +966,7 @@ fn app_slot(cx: &Cx, entry: &AppEntry, window: Option<&pilune_core::data::AppWin
         if carried {
             ind = ind.opacity(0.3);
         }
-        let bottom_pad = indicator_pad(cx);
-        under.push(row([ind]).justify(Align::Center).align(Align::End).pad(0.0, 0.0, 0.0, bottom_pad));
+        under.push(indicator(cx, ind, iw));
     }
 
     let slot = dock_slot(back, image, Key::at("app", &slot_id), under, h, size, cx);
@@ -1025,8 +1038,7 @@ fn group_slot(cx: &Cx, index: usize, name: &str, apps: &[&AppEntry], h: f32, siz
         if carried {
             ind = ind.opacity(0.3);
         }
-        let bottom_pad = indicator_pad(cx);
-        under.push(row([ind]).justify(Align::Center).align(Align::End).pad(0.0, 0.0, 0.0, bottom_pad));
+        under.push(indicator(cx, ind, iw));
     }
 
     let label = if !name.is_empty() { name.to_string() } else { tf!("Nhóm ({} app)", "Group ({} apps)", apps.len()) };

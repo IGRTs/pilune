@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use pilune_core::color::{Color, WHITE};
 use pilune_core::data::GlassBlock;
+use pilune_core::config::Edge;
 use pilune_core::msg::{Nav, Sorted, TrayNav};
 use windows::Foundation::Numerics::{Vector2, Vector3};
 use windows::Foundation::{IPropertyValue, PropertyValue};
@@ -2249,7 +2250,13 @@ fn sort_near<A>(st: &WinState<A>, id: u64, group: u64, x: f32, y: f32, bounded_x
         Some((s.id, rect))
     });
     let marks: Vec<(u64, RectF)> = marks.filter(|m| !exclude_self || m.0 != id).collect();
-    nearest(&marks, x, y, bounded_x, sp.away, sp.nest)
+    let result = if st.bar_edge.vertical() {
+        let marks: Vec<_> = marks.iter().map(|&(id, r)| (id, RectF { x: r.y, y: r.x, w: r.h, h: r.w })).collect();
+        nearest(&marks, y, x, bounded_x, sp.away, sp.nest)
+    } else {
+        nearest(&marks, x, y, bounded_x, sp.away, sp.nest)
+    };
+    result
         .filter(|n| !matches!(n, Sorted::Near(near, _) | Sorted::Over(near) if *near == id))
 }
 
@@ -2662,8 +2669,14 @@ impl TipOverlay {
         anchor: RectF,
         scale: f32,
         bounds: RectF,
+        edge: Edge,
     ) -> windows::core::Result<Self> {
-        let (rect, style) = tip_layout(label, anchor, bounds);
+        let (mut rect, style) = tip_layout(label, anchor, bounds);
+        if edge.vertical() {
+            let x = if edge == Edge::Left { anchor.x + anchor.w + 8. } else { anchor.x - rect.w - 8. };
+            rect.x = x.clamp(6., (bounds.w - rect.w - 6.).max(6.));
+            rect.y = (anchor.y + (anchor.h - rect.h) * 0.5).clamp(6., (bounds.h - rect.h - 6.).max(6.));
+        }
         let RectF { x: tx, y: ty, w, h } = rect;
         let pad_x = 10.0;
         let pad_y = 6.0;
@@ -3131,6 +3144,7 @@ struct WinState<A> {
     visible: bool,
     compact: bool,
     /// Chỗ trống giữ sẵn phía trên nội dung của lớp phủ thu gọn. 0 là ôm khít.
+    bar_edge: Edge,
     drag_room: f32,
     first_commit: Option<Arc<FirstFrame>>,
     discarded_while_hidden: bool,
@@ -3358,6 +3372,7 @@ impl<A: Clone + PartialEq + 'static> Win<A> {
                 scale: 1.0,
                 visible: false,
                 compact: false,
+                bar_edge: Edge::Top,
                 drag_room: 0.0,
                 first_commit: None,
                 discarded_while_hidden: false,
@@ -3636,6 +3651,10 @@ impl<A: Clone + PartialEq + 'static> Win<A> {
 
     /// Lớp phủ thu gọn chứa món kéo được: giữ sẵn `room` phía trên và ghim mép trái vào mép màn hình,
     /// để kéo một món không phải dời góc cửa sổ từng pixel. Phần trống nằm ngoài vùng cửa sổ nên không chặn chuột.
+    pub fn bar_edge(&self, edge: Edge) {
+        self.inner.state.borrow_mut().bar_edge = edge;
+    }
+
     pub fn drag_room(&self, room: f32) {
         self.inner.state.borrow_mut().drag_room = room;
     }
@@ -5018,7 +5037,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
             out.push(Input::Do(make(None)));
         }
         if let Some((_, make)) = following {
-            out.push(Input::Do(make(Some(lx))));
+            out.push(Input::Do(make(Some(if st.bar_edge.vertical() { ly } else { lx }))));
         }
         st.following = following;
 
@@ -5064,7 +5083,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                     if t.instant_tip {
                         if let Some(f) = st.frames.iter().find(|f| f.id == tr.frame_id) {
                             st.tip_overlay = TipOverlay::show(
-                                &self.ui, &self.host_root, &label, t.rect, scale, f.frame.rect,
+                                &self.ui, &self.host_root, &label, t.rect, scale, f.frame.rect, st.bar_edge,
                             ).ok();
                             self.sync_region(&mut st);
                         }
@@ -6573,6 +6592,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                                 anchor,
                                 scale,
                                 { let (w, h) = self.room(&st); RectF { x: 0., y: 0., w, h } },
+                                st.bar_edge,
                             ) {
                                 let tr_pad = RectF {
                                     x: tip.rect.x - 24.0,

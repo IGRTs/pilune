@@ -876,9 +876,8 @@ impl App {
             (self.state.bar_show, self.state.bar_hide) = (None, None);
             return;
         }
-        let apart = self.config.pill_apart();
-        let of_bar = |o: &&Open| !apart || !matches!(o.place, Place::Chat | Place::Panel(_) | Place::Menu(Menu::Pill));
-        let near = self.state.bar_near.or(self.state.pill_hovered.filter(|_| !apart));
+        let of_bar = |o: &&Open| !self.config.apart_on(o.monitor) || !matches!(o.place, Place::Chat | Place::Panel(_) | Place::Menu(Menu::Pill));
+        let near = self.state.bar_near.or(self.state.pill_hovered.filter(|&i| !self.config.apart_on(i)));
         let held = (self.open.as_ref().filter(of_bar).map(|o| o.monitor))
             .or(self.sorting.as_ref().and_then(|s| s.bar))
             .or(self.app_sorting.as_ref().map(|s| s.monitor))
@@ -910,10 +909,18 @@ impl App {
             AutoHide::Maximized => self.state.bar_windows.iter().any(|&(id, max, _)| id == mon && max),
             AutoHide::Touching => self.monitors.get(mon).is_some_and(|m| {
                 let screen = m.rect;
-                let h = (self.config.bar_height_reserved() * m.scale).round() as i32;
-                let y = if self.config.bar_below() { screen.y + screen.h - h } else { screen.y };
+                use crate::config::Edge;
+                let edge = self.config.bar.edge(mon);
+                let px = (self.config.reserved_at(edge) * m.scale).round() as i32;
+                let mut band = screen;
+                match edge {
+                    Edge::Top => band.h = px,
+                    Edge::Bottom => { band.y += band.h - px; band.h = px; }
+                    Edge::Left => band.w = px,
+                    Edge::Right => { band.x += band.w - px; band.w = px; }
+                }
                 self.state.bar_windows.iter().any(|&(_, _, r)| {
-                    r.x < screen.x + screen.w && r.x + r.w > screen.x && r.y < y + h && r.y + r.h > y
+                    r.x < band.x + band.w && r.x + r.w > band.x && r.y < band.y + band.h && r.y + r.h > band.y
                 })
             }),
         }
@@ -921,14 +928,18 @@ impl App {
 
     /// Pill đang thu lại còn một vạch trên màn hình này. Nằm giữa thanh thì thanh hiện là nó hiện theo.
     pub fn pill_tucked(&self, mon: MonitorId) -> bool {
-        (self.state.hidden_once == Some(mon) && !self.config.pill_apart() && self.bar_tucked(mon))
-            || (self.tucked && (self.config.pill_apart() || self.bar_tucked(mon)))
+        if self.config.apart_on(mon) {
+            !self.config.pill.reserve_space && self.tucked
+        } else {
+            (self.state.hidden_once == Some(mon) || self.tucked) && self.bar_tucked(mon)
+        }
     }
 
     /// Pill tự ẩn thì hiện khi có thứ mới, khi đang được dùng, rồi tự thu vào mép cho khỏi che app.
     fn sync_tuck(&mut self, now: Ms) {
         let pill = &self.config.pill;
-        if !self.config.pill_hides() {
+        let separate = (0..self.monitors.len()).any(|i| self.config.apart_on(i));
+        if !self.config.pill_hides() && !(separate && !pill.reserve_space) && !self.config.bar.auto_hide.enabled() {
             (self.tucked, self.state.tuck_at, self.state.topic) = (false, None, None);
             return;
         }
@@ -951,7 +962,7 @@ impl App {
             (self.tucked, self.state.tuck_at) = (false, None);
         } else if fresh || (!self.tucked && self.state.tuck_at.is_none()) {
             // Nằm giữa thanh mà vừa được dùng xong thì đi cùng lúc với thanh.
-            let wait = if fresh || self.config.pill_apart() { wait } else { BAR_HIDE_MS };
+            let wait = if fresh || separate { wait } else { BAR_HIDE_MS };
             (self.tucked, self.state.tuck_at) = (false, Some(now.saturating_add(wait)));
         } else if self.state.tuck_at.is_some_and(|at| now >= at) {
             (self.tucked, self.state.tuck_at) = (true, None);

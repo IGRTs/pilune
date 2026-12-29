@@ -1090,7 +1090,7 @@ fn windows(cx: &Cx, id: &str) -> Node<Action> {
         return list_card(cx, t!("Đã đóng hết cửa sổ", "All windows closed"), vec![]);
     };
     // Đủ chỗ thì cho xem hình từng cửa sổ, nhiều quá thì chỉ còn danh sách tên, như taskbar của Windows.
-    let screen = cx.app.monitors.get(cx.monitor).map_or(1920.0, |m| m.rect.w as f32 / m.scale);
+    let screen = cx.screen_w() - if cx.edge.vertical() { cx.thickness() + cx.bar_gap() } else { 0. };
     if app.windows.len() as f32 * (SHOT_W + 2.0 * SHOT_PAD) + 40.0 <= screen {
         return previews(cx, app);
     }
@@ -1275,7 +1275,7 @@ fn group_card(cx: &Cx, idx: usize) -> Node<Action> {
             .radius(18.0);
     };
 
-    let screen = cx.app.monitors.get(cx.monitor).map_or(1920.0, |m| m.rect.w as f32 / m.scale);
+    let screen = cx.screen_w() - if cx.edge.vertical() { cx.thickness() + cx.bar_gap() } else { 0. };
     let preview_body = if app.windows.len() as f32 * (SHOT_W + 2.0 * SHOT_PAD) + 40.0 <= screen {
         preview_body(cx, app)
     } else {

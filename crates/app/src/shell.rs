@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use pilune_core::app::{App, EdgePeek, Open, Pill};
-use pilune_core::config::{Config, Edit, FullscreenBar, MotionFeel, SnapTool};
+use pilune_core::config::{Config, Edge, Edit, FullscreenBar, MotionFeel, SnapTool};
 use pilune_core::data::{MonitorId, Ms, Rect, Tool, TrayClick, TrayId, WindowId};
 use pilune_core::msg::{Action, Card, Effect, Emit, Event, Hot, Menu, Msg, Place, Why};
 use pilune_core::update::{Update, ready_notice};
@@ -1826,7 +1826,6 @@ impl Shell {
             return;
         }
         let now_ms = now();
-        let edges = [self.app.config.bar_below(), self.app.config.pill_below()];
         let mut changed = false;
         for i in 0..self.monitors.len() {
             let fs = self.app.fullscreen.get(i).copied().unwrap_or(false);
@@ -1839,10 +1838,16 @@ impl Shell {
             let open_here = self.app.open.as_ref().is_some_and(|o| o.monitor == i);
             let (at_edge, in_bar) = match apps::fullscreen_cursor_pos(r) {
                 Some((x, y)) if (r.x..r.x + r.w).contains(&x) && (r.y..r.y + r.h).contains(&y) => {
-                    let band = (54.0 * info.scale).ceil() as i32;
-                    let edge = edges.iter().any(|&below| if below { y >= r.y + r.h - 3 } else { y <= r.y + 2 });
-                    let near = |&below: &bool| if below { y >= r.y + r.h - band } else { y < r.y + band };
-                    let bar = open_here || edges.iter().any(near);
+                    let side = self.app.config.bar.edge(i);
+                    let band = (54.0_f32.max(self.app.config.reserved_at(side)) * info.scale).ceil() as i32;
+                    let distances = [side, self.app.config.pill_at(side)].map(|edge| match edge {
+                        Edge::Top => y - r.y,
+                        Edge::Bottom => r.y + r.h - 1 - y,
+                        Edge::Left => x - r.x,
+                        Edge::Right => r.x + r.w - 1 - x,
+                    });
+                    let edge = distances.iter().any(|&d| d < 3);
+                    let bar = open_here || distances.iter().any(|&d| d < band);
                     (edge, bar)
                 }
                 _ => (false, open_here),
@@ -1946,8 +1951,9 @@ impl Shell {
                     }
                 }
                 if m.bar_frames != bar {
-                    let crossing = !self.app.config.pill_apart() && crosses_pill(&m.bar_frames, &bar, w);
+                    let crossing = !self.app.config.apart_on(i) && crosses_pill(&m.bar_frames, &bar, w);
                     m.bar_frames.clone_from(&bar);
+                    m.bar.bar_edge(self.app.config.bar.edge(i));
                     m.bar.clip_to_cluster(frames::dock_clip(&m.clusters));
                     let tucked = self.app.bar_tucked(i);
                     let changed = std::mem::replace(&mut m.bar_tucked, tucked) != tucked;
@@ -2031,7 +2037,7 @@ impl Shell {
     }
 
     fn render_pill(&mut self, i: MonitorId) {
-        self.monitors[i].pill.compact_overlay(self.app.config.pill_below() || self.app.fullscreen.get(i) == Some(&true));
+        self.monitors[i].pill.compact_overlay(self.app.config.pill_at(self.app.config.bar.edge(i)) == Edge::Bottom || self.app.fullscreen.get(i) == Some(&true));
         let count = if self.home_open(i) { self.app.config.pill.pages.len() + 1 } else { 0 };
         if self.monitors[i].pill.paging_motion(self.app.page_index(), count, |n| Action::Settings(settings::Do::PillPage(n)), self.app.config.bar.slide != 0) {
             return;
@@ -2045,7 +2051,7 @@ impl Shell {
         if m.pill_frames != pill {
             m.pill_frames.clone_from(&pill);
             let tucked = self.app.pill_tucked(i);
-            if std::mem::replace(&mut m.pill_tucked, tucked) != tucked && !self.app.config.pill_apart() {
+            if std::mem::replace(&mut m.pill_tucked, tucked) != tucked && !self.app.config.apart_on(i) {
                 m.pill.set_slide(pill, self.app.config.bar.slide);
             } else {
                 m.pill.set(pill);
@@ -2940,9 +2946,10 @@ impl Shell {
             }
         });
         for h in hops.iter_mut().filter(|h| h.at <= now) {
-            let how = if h.jumps.is_some() { Kick::Hop { down: !self.app.config.bar_below() } } else { Kick::Swell };
             for i in (0..self.monitors.len()).filter(|&i| self.bar_visible(i)) {
                 if let Some(key) = self.icon_key(i, &h.app) {
+                    let edge = self.app.config.bar.edge(i);
+                    let how = if h.jumps.is_some() && !edge.vertical() { Kick::Hop { down: edge == Edge::Top } } else { Kick::Swell };
                     self.monitors[i].bar.kick(key, how);
                 }
             }

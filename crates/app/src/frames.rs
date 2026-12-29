@@ -207,7 +207,12 @@ fn blank_area(cx: &Cx, mut n: Node<Action>) -> Node<Action> {
 
 /// Chỗ của `r` khi đã trượt hẳn ra ngoài mép màn hình.
 fn beyond(cx: &Cx, r: RectF) -> RectF {
-    RectF { y: if cx.below() { cx.screen_h() + 4.0 } else { -r.h - 4.0 }, ..r }
+    match cx.edge {
+        Edge::Left => RectF { x: -r.w - 4., ..r },
+        Edge::Right => RectF { x: cx.screen_w() + 4., ..r },
+        Edge::Bottom => RectF { y: cx.screen_h() + 4., ..r },
+        Edge::Top => RectF { y: -r.h - 4., ..r },
+    }
 }
 
 /// Nền và góc bo của nút gốc chuyển sang cho khung, để khung tự co giãn mà không phải vẽ lại.
@@ -347,13 +352,26 @@ pub fn bar(cx: &Cx, screen_w: f32) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>
     (frames, places)
 }
 
+fn beside(cx: &Cx, r: RectF, center: f32) -> RectF {
+    let gap = cx.thickness() + cx.bar_gap() + 8.;
+    let x = if cx.edge == Edge::Left { gap } else { cx.screen_w() - gap - r.w };
+    RectF {
+        x: x.clamp(0., (cx.screen_w() - r.w).max(0.)),
+        y: (center - r.h * 0.5).clamp(EDGE, (cx.screen_h() - EDGE - r.h).max(EDGE)),
+        ..r
+    }
+}
+
 fn side_band(cx: &Cx, w: f32) -> RectF {
     RectF { x: if cx.edge == Edge::Left { 0. } else { cx.screen_w() - w }, y: 0., w, h: cx.screen_h() }
 }
 
 fn side_bar(cx: &Cx) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>) {
     let (cap, places) = view::bar::side_layout(cx);
-    let cx = &Cx { apps_cap: Some(cap), ..*cx };
+    let pointer = cx.app.dock.filter(|d| d.monitor == cx.monitor).and_then(|d| d.x)
+        .zip(places.iter().find(|p| p.0 == Cluster::Apps))
+        .map(|(y, (_, r))| y as f32 - r.y - 8.);
+    let cx = &Cx { apps_cap: Some(cap), pointer, ..*cx };
     let tucked = cx.app.bar_tucked(cx.monitor);
     let hides = tucked || cx.app.config.bar.auto_hide.enabled();
     let mut out = Vec::new();
@@ -374,11 +392,20 @@ fn side_bar(cx: &Cx) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>) {
         let mut content = view::cluster(cx, c);
         let (fill, radius) = lift(&mut content);
         if cx.app.background_opacity() < 100 { bar_contrast(&mut content); }
+        if c == Cluster::Apps {
+            content = content.follow(|y| Action::Dock(y.map(|v| v as i32)));
+        }
         let mut f = cluster_frame(cx, c, rect, content, fill, radius);
         if cx.app.sorting.as_ref().is_some_and(|s| s.bar == Some(cx.monitor) && s.away && s.id == c.id()) {
             f.opacity = 0.5;
         }
         out.push(f);
+    }
+    if cx.app.sorting.as_ref().is_some_and(|s| s.bar == Some(cx.monitor)) {
+        for (id, key, y) in [(settings::LEFT_END, "left-end", 0.), (settings::RIGHT_END, "right-end", band.h - 14.)] {
+            let r = RectF { y, h: 14., ..band };
+            out.push(frame(Key::of(key), r, row([]).size(r.w, r.h).sort(id, None)));
+        }
     }
     if !tucked && cx.app.config.bar.desktop_corner {
         let r = RectF { y: band.h - 12., h: 12., ..band };
@@ -461,6 +488,10 @@ pub fn pill(cx: &Cx, screen_w: f32) -> Vec<Frame<Action>> {
         // Pill ở xa nút Windows, nên Start trượt lên từ thanh, còn pill nhường chỗ cho tới khi đóng.
         let y = cx.app.bar_height() + 8. + cx.bar_gap();
         let mut start = grown(cx, view::start(cx), screen_w, y);
+        if cx.edge.vertical() {
+            let y = view::bar::side_layout(cx).1.into_iter().find(|p| p.0 == Cluster::Apps).map_or(EDGE, |p| p.1.y);
+            start.rect = beside(cx, start.rect, y + 24.);
+        }
         let away = beyond(cx, start.rect);
         (start.id, start.from, start.into) = (Key::of("start"), Some(away), Some(away));
         (start.enter, start.leave) = (Some(Action::PillEnter), Some(Action::PillLeave));
@@ -577,7 +608,8 @@ pub fn same_spot(a: &Place, b: &Place) -> bool {
 pub fn pop(cx: &Cx, place: &Place, screen_w: f32, anchor: RectF) -> Option<Frame<Action>> {
     // Pill và thanh ở hai mép khác nhau thì thẻ đi theo thứ nó chảy ra.
     let low = anchor.y + anchor.h * 0.5 > cx.screen_h() * 0.5;
-    let cx = &Cx { edge: if !cx.apart() { cx.edge } else if low { Edge::Bottom } else { Edge::Top }, ..*cx };
+    let side = cx.edge.vertical() && !matches!(place, Place::Menu(Menu::Pill | Menu::StartApp(_)));
+    let cx = &Cx { edge: if side || !cx.apart() { cx.edge } else if low { Edge::Bottom } else { Edge::Top }, ..*cx };
     let (id, mut content, grows) = match place {
         Place::Card(c) => {
             let key = match c {
@@ -639,7 +671,7 @@ pub fn pop(cx: &Cx, place: &Place, screen_w: f32, anchor: RectF) -> Option<Frame
             shadow: Shadow::Large,
             from: grows.then_some(anchor),
             into: grows.then_some(anchor),
-            ..frame(Key::of(id), if in_start { rect } else { at_edge(cx, rect) }, content)
+            ..frame(Key::of(id), if side { beside(cx, rect, anchor.y + anchor.h * 0.5) } else if in_start { rect } else { at_edge(cx, rect) }, content)
         },
         true,
     ))

@@ -888,6 +888,11 @@ impl Config {
     }
 
     /// Pill nằm ở mép kia của màn hình, không ở giữa thanh.
+    pub fn apart_on(&self, monitor: usize) -> bool {
+        let bar = self.bar.edge(monitor);
+        self.pill_at(bar) != bar
+    }
+
     pub fn pill_apart(&self) -> bool {
         self.bar.position != self.pill_edge()
     }
