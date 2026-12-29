@@ -251,7 +251,7 @@ mod tests {
 
     #[test]
     fn shelf_rejects_duplicates_copies_and_unrelated_content() {
-        let dir = std::env::temp_dir().join(format!("pilune-match-{}", std::process::id()));
+        let dir = std::path::PathBuf::from(crate::shelf::long_path(std::env::temp_dir().to_str().unwrap())).join(format!("pilune-match-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
         let a = dir.join("report.txt");
         let b = dir.join("copy").join("report.txt");

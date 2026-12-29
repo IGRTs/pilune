@@ -41,6 +41,10 @@ fn collect_text(n: &Node<Action>) -> String {
     out
 }
 
+fn temp() -> std::path::PathBuf {
+    pilune_platform::shelf::long_path(std::env::temp_dir().to_str().unwrap()).into()
+}
+
 fn look(name: &str, ink: &Ink, n: &Node<Action>, max_w: f32, max_h: f32) -> Laid {
     let laid = layout(ink, n, max_w, max_h);
     if let Ok(dir) = std::env::var("PILUNE_OUT") {
@@ -402,7 +406,7 @@ fn shelf_native_space_preview_and_close() {
             content, enter: None, leave: None,
         }]);
     };
-    let dir = std::env::temp_dir().join(format!("pilune-ui-shelf-{}", std::process::id()));
+    let dir = temp().join(format!("pilune-ui-shelf-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("nhật ký.rs");
     std::fs::write(&path, "fn hello() {}").unwrap();
@@ -477,7 +481,7 @@ fn shelf_shell_move_across_drives() {
     let win: Win<()> = Win::new(&ui, false, |_| {}).unwrap();
     let worker = Worker::start();
     let name = format!("pilune-move-{}", std::process::id());
-    let from = std::env::temp_dir().join(&name);
+    let from = temp().join(&name);
     let to = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap().join("target").join(&name);
     assert_ne!(from.components().next(), to.components().next());
     fs::create_dir(&from).unwrap();
@@ -533,7 +537,7 @@ fn shelf_shell_move_across_drives() {
 fn shelf_full_capacity_timing() {
     use pilune_platform::{shelf::Shelf, worker::Worker};
     use std::{fs, sync::{Arc, mpsc}, time::{Duration, Instant}};
-    let dir = std::env::temp_dir().join(format!("pilune-timing-{}", std::process::id()));
+    let dir = temp().join(format!("pilune-timing-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     let paths = (0..pilune_core::shelf::MAX_ITEMS).map(|i| {
         let p = dir.join(format!("báo cáo-{i}.txt"));
@@ -579,7 +583,7 @@ fn shelf_full_capacity_timing() {
 fn shelf_detects_replacement_with_identical_size_and_timestamp() {
     use pilune_platform::{shelf::Shelf, worker::Worker};
     use std::{fs, sync::{Arc, mpsc}, time::Duration};
-    let dir = std::env::temp_dir().join(format!("pilune-replace-{}", std::process::id()));
+    let dir = temp().join(format!("pilune-replace-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     let path = dir.join("test.txt");
     let other = dir.join("new.txt");

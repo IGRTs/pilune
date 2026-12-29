@@ -58,7 +58,7 @@ fn preview(path: &str) -> Option<Preview> {
     let handle = scan::open_no_follow(file, 0, 7).ok()?;
     let stat = scan::file_info(&handle).ok()?;
     if stat.is_dir() || scan::is_reparse(stat.attrs) || scan::is_cloud_only(stat.attrs)
-        || !stat.final_path.eq_ignore_ascii_case(path) { return None; }
+        || scan::drive_watchable(Path::new(&stat.final_path)).is_err() { return None; }
     let ext = file.extension()?.to_str()?.to_ascii_lowercase();
     match ext.as_str() {
         "txt" | "md" | "log" | "json" | "toml" | "yaml" | "yml" | "csv" | "rs" | "js"
@@ -115,6 +115,18 @@ struct Tracked {
     id: pilune_core::sort::FileId,
     modified: u64,
     size: u64,
+}
+
+/// Long or accented account names make Windows and apps hand out short names such as `NGUYNV~1`.
+pub fn long_path(path: &str) -> String {
+    use windows::Win32::Storage::FileSystem::GetLongPathNameW;
+    if !path.contains('~') { return path.to_owned(); }
+    let mut buf = vec![0; 32768];
+    let wide = encode_wide_nul(path);
+    // SAFETY: `wide` ends with NUL and both buffers outlive the call.
+    let len = unsafe { GetLongPathNameW(PCWSTR(wide.as_ptr()), Some(&mut buf)) } as usize;
+    if len == 0 || len >= buf.len() { return path.to_owned(); }
+    String::from_utf16_lossy(&buf[..len])
 }
 
 fn stamp(stat: &scan::FileStat) -> u64 {
@@ -399,7 +411,7 @@ fn sync_items(inner: &Mutex<Inner>, emit: &Emit) {
         let signature = previous.remove(&old).filter(|(_, lost)| lost.is_none_or(|t| t.elapsed().as_secs() < 20));
         let path = handle.as_ref().and_then(|f| relocated(&f.file, &old))
             .or_else(|| signature.as_ref().and_then(|(sig, _)| candidates.resolve(&old, sig, pending)))
-            .unwrap_or_else(|| old.clone());
+            .unwrap_or_else(|| if handle.is_none() { long_path(&old) } else { old.clone() });
         if path != old { changes.push((old.clone(), path.clone())); }
         if !seen.insert(path.to_lowercase()) { continue; }
         let current = track(&path);
@@ -670,7 +682,7 @@ mod tests {
     impl TempDir {
         fn new() -> Self {
             static ID: AtomicUsize = AtomicUsize::new(0);
-            let p = std::env::temp_dir().join(format!(
+            let p = PathBuf::from(long_path(std::env::temp_dir().to_str().unwrap())).join(format!(
                 "pilune-shelf-{}-{}",
                 std::process::id(),
                 ID.fetch_add(1, Ordering::Relaxed)
@@ -692,6 +704,32 @@ mod tests {
             Event::Shelf(items, _) => items,
             other => panic!("tin bất ngờ: {other:?}"),
         }
+    }
+
+    #[test]
+    fn short_names_are_previewed_and_followed_by_their_long_name() {
+        use windows::Win32::Storage::FileSystem::GetShortPathNameW;
+        let dir = TempDir::new();
+        let file = dir.0.join("a long file name.txt");
+        fs::write(&file, "hello").unwrap();
+        let long = file.to_str().unwrap().to_owned();
+        let mut buf = [0; 1024];
+        // SAFETY: The path ends with NUL and the buffer outlives the call.
+        let n = unsafe { GetShortPathNameW(PCWSTR(encode_wide_nul(&long).as_ptr()), Some(&mut buf)) } as usize;
+        let short = String::from_utf16_lossy(&buf[..n]);
+        // Short names can be turned off for a drive.
+        if !short.contains('~') { return; }
+        assert!(matches!(preview(&short), Some(Preview::Text(text)) if text == "hello"));
+        let worker = Worker::start();
+        let (tx, rx) = mpsc::channel();
+        let shelf = Shelf::start(&worker, dir.0.join("shelf.json"), Arc::new(move |ev| { let _ = tx.send(ev); }));
+        recv_shelf(&rx);
+        shelf.add(vec![short]);
+        assert_eq!(recv_shelf(&rx)[0].path, long);
+        let moved = dir.0.join("renamed.txt");
+        fs::rename(&file, &moved).unwrap();
+        shelf.refresh();
+        assert_eq!(recv_shelf(&rx)[0].path, moved.to_str().unwrap());
     }
 
     #[test]
