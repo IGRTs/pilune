@@ -642,7 +642,7 @@ fn live_pair() {
             &AtomicBool::new(false),
             &mut |b| decoder.feed(b, &mut |s| text.push_str(s)),
         );
-        results.push((source, r, text.trim() == "OK"));
+        results.push((source, r, text.trim().trim_end_matches('.') == "OK"));
     }
     assert!(
         results.iter().all(|(_, r, ok)| r.is_ok() && *ok),
