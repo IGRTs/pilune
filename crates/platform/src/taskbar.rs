@@ -925,22 +925,17 @@ fn covered(handle: isize, screens: &[Screen]) -> bool {
     handle != 0 && screens.iter().any(|s| s.handle == handle)
 }
 
-fn should_hide(h: HWND, screens: &[Screen]) -> bool {
+fn on_covered_display(h: HWND, screens: &[Screen]) -> bool {
     // SAFETY: Explorer can slide an auto-hidden tray just outside its monitor.
     let monitor = unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) };
     covered(monitor.0 as isize, screens)
 }
 
-fn sync_taskbars(screens: &[Screen]) {
+/// Displays without a Pilune bar lose the Windows taskbar too: turning the bar off there means an empty edge.
+fn hide_all_taskbars() {
     if let Ok(bars) = taskbars() {
         for h in bars {
-            if !taskbar(h) { continue; }
-            if should_hide(h, screens) {
-                hide_verified(h);
-            } else if !visible(h) {
-                // SAFETY: Return a disabled display to Explorer without activating it.
-                unsafe { let _ = ShowWindow(h, SW_SHOWNA); }
-            }
+            if taskbar(h) { hide_verified(h); }
         }
     }
 }
@@ -1468,7 +1463,6 @@ fn bars_all_reserved(bars: &[Bar], ms: &[MONITORINFO]) -> bool {
 }
 
 fn reregister_missing_bars(
-    screens: &[Screen],
     bars: &mut [Bar],
     ms: &[MONITORINFO],
     force_all: bool,
@@ -1497,7 +1491,7 @@ fn reregister_missing_bars(
                 all_ok = false;
             }
         }
-        sync_taskbars(screens);
+        hide_all_taskbars();
         let _ = pump_messages();
     }
     all_ok
@@ -1546,10 +1540,10 @@ fn apply_screen_update(
             Err(BarErr::Occupied) => result = Err(Some(reason_for_monitor(rect, h_px, &own_hwnds(bars)))),
             Err(BarErr::Failed(_)) => result = result.and(Err(None)),
         }
-        sync_taskbars(screens);
+        hide_all_taskbars();
         let _ = pump_messages();
     }
-    sync_taskbars(screens);
+    hide_all_taskbars();
     result
 }
 
@@ -1748,9 +1742,9 @@ fn run_hidden_thread(
     let mut wanted = Wanted { screens: initial_screens, heights, tries: RETRIES };
     let mut bars = Vec::new();
     let mut busy_reported = None;
-    sync_taskbars(&wanted.screens);
+    hide_all_taskbars();
     let _ = set_auto(true);
-    sync_taskbars(&wanted.screens);
+    hide_all_taskbars();
     let _ = pump_messages();
 
     let expected_taskbars = tb.len().max(1);
@@ -1762,7 +1756,7 @@ fn run_hidden_thread(
     let mut leftover = Leftover::default();
     RECHECK.set(Some(Instant::now() + LEFTOVER_WAIT));
 
-    let visible_tray = taskbars().is_ok_and(|bars| bars.into_iter().any(|h| should_hide(h, &wanted.screens) && visible(h)));
+    let visible_tray = taskbars().is_ok_and(|bars| bars.into_iter().any(|h| on_covered_display(h, &wanted.screens) && visible(h)));
     if visible_tray || ready_tx.send(Ok(())).is_err() {
         drop(hook);
         drop(bars);
@@ -1833,7 +1827,7 @@ fn run_hidden_thread(
                 }
                 awaiting_explorer = true;
                 early_attempted = false;
-                sync_taskbars(&wanted.screens);
+                hide_all_taskbars();
             }
             Wake::Messages => {}
         }
@@ -1846,11 +1840,11 @@ fn run_hidden_thread(
         if awaiting_explorer && !shown.is_empty() {
             recent.clear();
             hide_at = None;
-            sync_taskbars(&wanted.screens);
+            hide_all_taskbars();
         } else if !shown.is_empty() || hide_at.is_some() {
             hide_at = hide_shown(&mut recent, &shown, Instant::now(), |h| {
                 // HWND có thể đã đóng và được tái sử dụng trong lúc chờ.
-                if taskbar(h) && should_hide(h, &wanted.screens) { hide_verified(h); }
+                if taskbar(h) { hide_verified(h); }
             });
         }
         // Nếu đủ các taskbar của Explorer mới đã xuất hiện và bị ẩn, thử giữ chỗ sớm trước TaskbarCreated.
@@ -1866,9 +1860,9 @@ fn run_hidden_thread(
                 let new_pid = new_hook.pid;
                 hook = new_hook;
                 let _ = set_auto(true);
-                sync_taskbars(&wanted.screens);
+                hide_all_taskbars();
                 if let Ok(cur_ms) = monitors()
-                    && reregister_missing_bars(&wanted.screens, &mut bars, &cur_ms, true, &emit, &mut busy_reported)
+                    && reregister_missing_bars(&mut bars, &cur_ms, true, &emit, &mut busy_reported)
                 {
                     last_rebuilt_pid = Some(new_pid);
                 }
@@ -1884,16 +1878,16 @@ fn run_hidden_thread(
             {
                 hook = new_hook;
             }
-            sync_taskbars(&wanted.screens);
+            hide_all_taskbars();
             let _ = set_auto(true);
-            sync_taskbars(&wanted.screens);
+            hide_all_taskbars();
 
             if let Ok(cur_ms) = monitors() {
                 let already_ready =
                     last_rebuilt_pid == Some(cur_pid) && bars_all_reserved(&bars, &cur_ms);
                 if !already_ready {
                     let force = last_rebuilt_pid != Some(cur_pid);
-                    if reregister_missing_bars(&wanted.screens, &mut bars, &cur_ms, force, &emit, &mut busy_reported)
+                    if reregister_missing_bars(&mut bars, &cur_ms, force, &emit, &mut busy_reported)
                     {
                         last_rebuilt_pid = Some(cur_pid);
                     }
@@ -1907,7 +1901,7 @@ fn run_hidden_thread(
         // Xét cả khi hàng đợi luôn có tin. Dùng lại đường kiểm vùng làm việc của SPI_SETWORKAREA.
         if RECHECK.with(|due| take_recheck(due, Instant::now())) {
             let _ = set_auto(true);
-            sync_taskbars(&wanted.screens);
+            hide_all_taskbars();
             POS_PENDING.set(true);
         }
 
@@ -1921,7 +1915,7 @@ fn run_hidden_thread(
             && hook.process.is_some()
             && let (Ok(cur_ms), Ok(cur_tb)) = (monitors(), taskbars())
         {
-            sync_taskbars(&wanted.screens);
+            hide_all_taskbars();
             if wanted.missing(bars.len()) {
                 wanted.apply(&keeper, &mut bars, &emit, &mut busy_reported);
                 continue;
@@ -2222,7 +2216,7 @@ mod tests {
     }
 
     #[test]
-    fn hiding_depends_on_display_coverage_even_without_reservations() {
+    fn display_coverage_does_not_depend_on_reservations() {
         let screens = [display(1)];
         assert!(targets_from_screens(&[], &[32.]).is_err());
         assert!(targets_from_screens(&screens, &[]).unwrap().is_empty());
@@ -2526,7 +2520,7 @@ mod tests {
 
     #[test]
     #[ignore = "changes live Explorer taskbars; requires Pilune stopped and two Windows taskbars"]
-    fn live_hide_only_the_selected_display_and_restore() {
+    fn live_hide_every_display_even_with_one_bar_and_restore() {
         let screens = screens::screens().unwrap();
         assert_eq!(screens.len(), 2);
         assert_eq!(taskbars().unwrap().len(), 2);
@@ -2536,8 +2530,7 @@ mod tests {
             hidden.update(selected, &[]);
             assert!(wait_explorer(|| {
                 let bars = taskbars().unwrap();
-                bars.len() == 2 && bars.iter().all(|&h| visible(h) != should_hide(h, selected))
-                    && bars.iter().filter(|&&h| visible(h)).count() == 1
+                bars.len() == 2 && bars.iter().all(|&h| !visible(h))
             }, Duration::from_secs(3)));
         }
         drop(hidden);

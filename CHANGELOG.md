@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Pilune now hides the Windows taskbar on displays with a Pilune bar even when another app holds the screen edge, and retries after a slow login or update.
+- Pilune now hides the Windows taskbar on every display even when another app holds the screen edge, and retries after a slow login or update.
 - Overview now offers to hide the Windows taskbar when it is visible.
 - Alt+Tab has three styles, previews, icons or a list, with size, dimming, titles and key hints in Settings > Shortcuts.
 - Alt+Tab previews adapt to the screen, unselected windows stay clear, and each window has one title line.
