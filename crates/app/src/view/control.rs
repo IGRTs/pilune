@@ -136,7 +136,14 @@ fn percent(v: f32) -> u8 {
 
 impl Slider {
     /// Thanh dày có icon. Các phần động là lớp màu trơn riêng, nên kéo không phải vẽ lại gì.
-    fn thick(self, image: Node<Action>) -> Node<Action> {
+    fn thick(mut self, cx: &Cx, image: Node<Action>) -> Node<Action> {
+        if cx.theme().surface.light {
+            // Reserve the icon's own space so the thumb never crosses it.
+            let width = self.w;
+            self.w -= 30.;
+            return row([row([image]).size(22., 22.).center(), self.thin()])
+                .gap(8.).size(width, 32.).align(Align::Center);
+        }
         let at = 16.0 + (self.w - 32.0) * f32::from(self.value.min(100)) / 100.0;
         let part = |name: &str, w: f32, h: f32, c: Color| {
             blank(w, h).bg(c).color(c).radius(h * 0.5).key(Key::at(name, format!("{}/{}", self.name, self.slot)), Motion::Jump)
@@ -390,7 +397,7 @@ fn layout_name(l: Layout, laptop: bool) -> (&'static str, &'static str) {
     }
 }
 
-fn brightness(d: &Display, level: u8, w: f32) -> Node<Action> {
+fn brightness(cx: &Cx, d: &Display, level: u8, w: f32) -> Node<Action> {
     let sun = icon("f-weather-sunny", 18.0 * (0.78 + f32::from(level) / 360.0));
     Slider {
         name: tf!("Độ sáng {}", "{} brightness", screen_name(d.monitor)),
@@ -399,7 +406,7 @@ fn brightness(d: &Display, level: u8, w: f32) -> Node<Action> {
         slot: d.monitor as u64,
         make: |slot, v| Action::Set(Set::Brightness(slot as usize, percent(v))),
     }
-    .thick(sun)
+    .thick(cx, sun)
 }
 
 fn screens(cx: &Cx) -> Option<Node<Action>> {
@@ -409,9 +416,9 @@ fn screens(cx: &Cx) -> Option<Node<Action>> {
     let bright: Vec<_> = d.list.iter().filter_map(|s| Some((s, s.brightness?))).collect();
     for (i, (s, level)) in bright.iter().enumerate() {
         let line = if d.list.len() == 1 {
-            row([brightness(s, *level, FULL - 2.0 * INNER)])
+            row([brightness(cx, s, *level, FULL - 2.0 * INNER)])
         } else {
-            row([brightness(s, *level, 252.0), text(screen_name(s.monitor), 13.0, 500).color(MUTED)]).gap(12.0)
+            row([brightness(cx, s, *level, 252.0), text(screen_name(s.monitor), 13.0, 500).color(MUTED)]).gap(12.0)
         };
         kids.push(below(line, 9.0).key(Key::at("control-bright", i), Motion::Slide));
     }
@@ -427,7 +434,7 @@ fn main_volume(cx: &Cx, w: f32) -> Node<Action> {
         slot: 0,
         make: |_, v| Action::Set(Set::Volume(percent(v))),
     }
-    .thick(icon(speaker_icon(vol), 18.0))
+    .thick(cx, icon(speaker_icon(vol), 18.0))
     .wheel(Action::Scroll)
 }
 
@@ -1098,7 +1105,7 @@ fn screen(cx: &Cx, s: &Display) -> Node<Action> {
     let size = text(format!("{} × {}", s.w, s.h), 13.0, 600).color(MUTED);
     let mut kids = vec![row([text(screen_name(s.monitor), 14.0, 600), space(), size]).h(Len::Px(17.5))];
     if let Some(level) = s.brightness {
-        kids.push(below(brightness(s, level, inner), 9.0));
+        kids.push(below(brightness(cx, s, level, inner), 9.0));
     }
     if s.rates.len() > 1 {
         let picked = s.rates.iter().position(|r| *r == s.hz).unwrap_or(s.rates.len() - 1);

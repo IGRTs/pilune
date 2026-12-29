@@ -171,12 +171,12 @@ fn dark_template(pic: &mut pilune_core::data::Pic) {
 /// Resolve semantic colors once, before the tree is shared by the painter and compositor.
 /// Keep picture pixels, terminal cells, and opaque swatches in their original color space.
 pub(crate) fn light_content<A>(node: &mut Node<A>) {
-    dark_ink(node, true);
+    dark_ink(node, true, BLACK);
 }
 
 // Transparent bars can also request dark ink in the dark theme.
 // Preserve their existing wallpaper-dependent palette.
-fn dark_ink<A>(node: &mut Node<A>, light_theme: bool) {
+fn dark_ink<A>(node: &mut Node<A>, light_theme: bool, accent: Color) {
     use pilune_core::color::{BAD, INFO, LIGHT_INK, OK, WARN};
 
     fn ink(c: Color, light_theme: bool) -> Color {
@@ -190,7 +190,7 @@ fn dark_ink<A>(node: &mut Node<A>, light_theme: bool) {
             else if light_theme && pilune_core::look::luminance(base) > 0.38 {
                 pilune_core::color::mix_color(base, BLACK, 0.48)
             } else { return c };
-        let alpha = if light_theme && c.a > 0. { c.a.max(0.78) }
+        let alpha = if light_theme && c.a > 0. { c.a.max(if color == WHITE { 0.82 } else { 0.74 }) }
             else if (0.4..0.8).contains(&c.a) { c.a.max(0.72) }
             else { c.a };
         color.alpha(alpha)
@@ -208,7 +208,7 @@ fn dark_ink<A>(node: &mut Node<A>, light_theme: bool) {
         }
     }
 
-    fn resolve<A>(n: &mut Node<A>, inherited: Color, in_control: bool, light_theme: bool) {
+    fn resolve<A>(n: &mut Node<A>, inherited: Color, in_control: bool, light_theme: bool, accent: Color) {
         let ink = |c| ink(c, light_theme);
         let fill = |c| fill(c, light_theme);
         let in_control = light_theme && (in_control || n.drag.is_some()
@@ -225,14 +225,26 @@ fn dark_ink<A>(node: &mut Node<A>, light_theme: bool) {
             if c.a >= 0.65 && !matches!(n.kind, Kind::Space) {
                 fg = if pilune_core::look::luminance(*c) < 0.16 { WHITE } else { LIGHT_INK };
             }
-            *c = if in_control && matches!(n.kind, Kind::Space) && c.alpha(1.) == WHITE
-                && (0.15..=0.2).contains(&c.a)
-            {
-                LIGHT_INK.alpha(0.54)
-            } else if in_control && matches!(n.kind, Kind::Space) && c.a == 1.
+            // Sliders and switches share a pale rail and a white thumb.
+            // An inset rim separates the thumb from both the rail and paper.
+            if in_control && matches!(n.kind, Kind::Space) {
+                if n.w == n.h && *c == WHITE {
+                    n.kind = Kind::Shape(UiShape::Edge { width: 1.5, value: 1., color: accent });
+                    n.color = None;
+                    return;
+                }
+                if c.alpha(1.) == WHITE && (0.15..=0.2).contains(&c.a) {
+                    *c = LIGHT_INK.alpha(0.16);
+                    if matches!(n.h, Len::Px(h) if h > 20.) {
+                        n.kind = Kind::Shape(UiShape::Edge { width: 1.25, value: 1., color: Color::rgb(0x646c78) });
+                    }
+                    return;
+                }
+            }
+            *c = if in_control && matches!(n.kind, Kind::Space) && c.a == 1.
                 && matches!(n.h, Len::Px(h) if h <= 6.)
             {
-                LIGHT_INK
+                accent
             } else if matches!(n.kind, Kind::Space) && n.color == Some(*c) {
                 ink(*c)
             } else {
@@ -247,10 +259,10 @@ fn dark_ink<A>(node: &mut Node<A>, light_theme: bool) {
         } else { c });
         match &mut n.kind {
             Kind::Row(kids) | Kind::Col(kids) | Kind::Stack(kids) => {
-                for child in kids { resolve(child, fg, in_control, light_theme); }
+                for child in kids { resolve(child, fg, in_control, light_theme, accent); }
             }
             Kind::Shape(UiShape::Ring { color, track, .. } | UiShape::Bar { color, track, .. }) => {
-                *color = ink(*color);
+                *color = if light_theme && *color == WHITE { accent } else { ink(*color) };
                 *track = fill(*track);
             }
             Kind::Shape(UiShape::Line { color, area, .. }) => {
@@ -266,7 +278,7 @@ fn dark_ink<A>(node: &mut Node<A>, light_theme: bool) {
         }
     }
     node.color.get_or_insert(WHITE);
-    resolve(node, LIGHT_INK, false, light_theme);
+    resolve(node, LIGHT_INK, false, light_theme, accent);
 }
 
 /// Áp hệ số bo góc chung và viền mảnh 1 px tại một điểm duy nhất khi dựng khung.
@@ -308,7 +320,7 @@ fn decorate_frame(cx: &Cx, mut f: Frame<Action>, allow_border: bool, light: bool
         }
         on_album(&mut f.content, cx.theme().accent_light);
     } else if light {
-        dark_ink(&mut f.content, s.light);
+        dark_ink(&mut f.content, s.light, cx.theme().accent);
     }
     f
 }
@@ -479,7 +491,7 @@ pub fn bar(cx: &Cx, screen_w: f32) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>
         // Icon phóng to thò ra ngoài cụm, nên hàng icon có khung riêng nằm trên nền của cụm.
         let dock = (c == Cluster::Apps).then(|| {
             let mut icons = std::mem::replace(&mut content, view::movable(cx, row([]), c.id()));
-            if bar_dark_ink(cx, rect) { dark_ink(&mut icons, cx.theme().surface.light); }
+            if bar_dark_ink(cx, rect) { dark_ink(&mut icons, cx.theme().surface.light, cx.theme().accent); }
             let h = view::dock_height(cx);
             let y = if cx.below() { rect.y + rect.h - h } else { rect.y };
             let rect = RectF { y, h, ..rect };

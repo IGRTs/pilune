@@ -579,6 +579,7 @@ pub(super) fn switch(cx: &Cx, name: &str, on: bool) -> Node<Action> {
         .key(Key::at("switch", name), Motion::Stretch);
     let knob = blank(Len::Px(21.0), 21.0).bg(WHITE).radius(10.5).key(Key::at("knob", name), Motion::Stretch);
     stack([track, row([knob]).pad(if on { 19.0 } else { 2.0 }, 2.0, 0.0, 0.0)]).size(42.0, 25.0)
+        .control(pilune_ui::node::Control::Toggle(on))
 }
 
 // ---- Hạn mức AI ----

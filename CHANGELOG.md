@@ -3,7 +3,8 @@
 ## Unreleased
 
 - Light and liquid glass themes improve the contrast of calendar dates, widget labels and Alt+Tab previews.
-- Light switches and sliders have more visible tracks, and the media waveform stands out against dark album art.
+- Light sliders and switches use accent fills, white thumbs with a thin rim and pale empty tracks.
+- The media waveform stands out against dark album art in light mode.
 - Pressing Win over a fullscreen game shows the bar together with Start, and hides it again when Start closes.
 - Clicking empty space ends Win+T navigation, and a keyboard-focused bar stays active over fullscreen apps.
 - Ctrl-click cycles only through windows on this monitor when per-screen app filtering is enabled.
