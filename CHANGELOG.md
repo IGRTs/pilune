@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.5 (2026-12-29)
 
 - Connecting a game controller while the device battery widget is on no longer makes Pilune fill the memory.
 - Settings are arranged by where things are on the screen: Overview, then groups such as the bar, the pill, Start and the system. Every group has short sub-pages, a small picture shows which part of the screen a page changes, and related pages link to each other.

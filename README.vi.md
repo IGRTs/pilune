@@ -158,7 +158,7 @@ Mọi đoạn động dưới đây là giao diện do chính Pilune vẽ ra. G�
 
 <img src="docs/media/files.webp" width="100%" alt="Sắp xếp thư mục Tải xuống và theo dõi lượt tải">
 
-- **Kệ file:** thả file vào pill rồi kéo ra sau. Chỉ lưu đường dẫn.
+- **Kệ file:** thả file vào pill rồi kéo ra sau, từng file hoặc nhiều file cùng lúc. Nhấn phím cách để xem nhanh ảnh, văn bản, PDF và video. Chỉ lưu đường dẫn, file bị đổi tên hay chuyển chỗ vẫn tìm được.
 - **Sắp xếp file:** luật theo loại, tên, tuổi, dung lượng và trang đã tải file về. Có mẫu theo loại hoặc theo tháng. Xem trước khi chuyển, tự xếp file mới, hoàn tác, và khôi phục nếu lần trước bị ngắt giữa chừng.
 - **Tải xuống:** nhiều kết nối cho mỗi file, tạm dừng và nối tiếp. Liên kết magnet và torrent chuyển cho hyperdownload khi app đó đang chạy. Lượt tải của trình duyệt hiện trên pill.
 
@@ -225,7 +225,7 @@ Mọi đoạn động dưới đây là giao diện do chính Pilune vẽ ra. G�
 - Trang Tổng quan có hình màn hình thu nhỏ: bấm vào phần nào là tới chỗ chỉnh phần đó. Ô tìm hiểu cả những câu như “ẩn thanh”.
 - Mục đã đổi có dấu riêng. Đặt lại một trang rồi hoàn tác được, hoặc đặt lại tất cả sau khi sao lưu.
 - Xuất và nhập file `.pilune`, không kèm địa chỉ thư, đường dẫn riêng hay khoá.
-- Có bản mới thì tải ở nền và cài khi Pilune mở lần sau. Tắt được trong Cài đặt → Giới thiệu.
+- Có bản mới thì tải ở nền và cài khi Pilune mở lần sau. Tắt được trong Cài đặt → Hệ thống → Cập nhật và giới thiệu.
 - Tiếng Anh và tiếng Việt.
 
 ### Đồ nghề thêm cho người viết code
@@ -322,11 +322,11 @@ Dịch vụ nào hỗ trợ thì có đăng nhập qua trình duyệt, hoặc d�
 | Print Screen | Chụp màn hình |
 | Phím âm lượng | Âm lượng trên pill |
 
-Phím nào cũng trả lại cho Windows được trong Cài đặt → Phím tắt và Start. Có thể chặn riêng phím Windows trong game toàn màn hình.
+Phím nào cũng trả lại cho Windows được trong Cài đặt → Start, cửa sổ và phím → Phím tắt. Có thể chặn riêng phím Windows trong game toàn màn hình.
 
 #### Riêng tư và khôi phục
 
-- Không gửi dữ liệu đo đạc, không cần tài khoản Pilune. Cài đặt → Riêng tư và đặt lại liệt kê mọi địa chỉ mà cấu hình hiện tại kết nối tới. Chi tiết trong [PRIVACY.md](PRIVACY.md).
+- Không gửi dữ liệu đo đạc, không cần tài khoản Pilune. Cài đặt → Hệ thống → Riêng tư và dữ liệu liệt kê mọi địa chỉ mà cấu hình hiện tại kết nối tới. Chi tiết trong [PRIVACY.md](PRIVACY.md).
 - Khoá và mật khẩu nằm trong Windows Credential Manager.
 - Quyền quản trị là tuỳ chọn. Một trợ thủ, đồng ý một lần, lo phím tắt trong app quyền cao và dọn RAM sâu hơn. Chi tiết trong [SECURITY.md](SECURITY.md).
 - Một tiến trình thứ hai trông chừng thanh. Nếu thanh tắt đột ngột, taskbar Windows hiện lại và Pilune tự mở lại.
@@ -342,7 +342,7 @@ Bài hát là thật: *Blinding Lights* của The Weeknd và *Kill Bill* của S
 
 Pilune hỗ trợ chính thức Windows 11 (x64). Tải `Pilune-Setup.exe` ở [Releases](https://github.com/JunnDung/pilune/releases) hoặc [tự dựng](#dựng-từ-mã-nguồn). Bộ cài chỉ cài cho người dùng hiện tại, không cần quyền quản trị, hiện ngay khi bạn đăng nhập Windows và tự cập nhật từ GitHub Releases. Bộ cài chưa có chữ ký số nên SmartScreen có thể cảnh báo. Hãy so mã SHA-256 trên trang phát hành trước khi chạy.
 
-**Windows 10 22H2 (x64, build 19045) đang được thử nghiệm trong mã nguồn.** Pilune dùng nền đặc thay cho kính mờ và mở Cài đặt Windows khi bạn chọn Yên lặng hoặc Ánh sáng đêm. Một số trang chỉ có trên Windows 11 được ẩn khỏi tìm kiếm. Chưa xác nhận hoạt động của bộ cài, khay hệ thống và khả năng khôi phục taskbar trên máy Windows 10 thật.
+**Windows 10 22H2 (x64, build 19045) đang được thử nghiệm.** Pilune dùng nền đặc thay cho kính mờ và mở Cài đặt Windows khi bạn chọn Yên lặng hoặc Ánh sáng đêm. Một số trang chỉ có trên Windows 11 được ẩn khỏi tìm kiếm. Chưa xác nhận hoạt động của bộ cài, khay hệ thống và khả năng khôi phục taskbar trên máy Windows 10 thật.
 
 **Muốn lấy lại taskbar Windows**, chạy lệnh này trong PowerShell, hoặc gỡ Pilune trong Cài đặt Windows → Ứng dụng:
 

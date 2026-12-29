@@ -158,7 +158,7 @@ Every animation below is Pilune drawing its own interface. Almost everything can
 
 <img src="docs/media/files.webp" width="100%" alt="Sorting the Downloads folder and following downloads">
 
-- **File shelf:** drop files on the pill and drag them out later. Only paths are kept.
+- **File shelf:** drop files on the pill and drag them out later, one or several at once. Press Space to preview pictures, text, PDF and video. Only paths are kept, and a file you rename or move is still found.
 - **Sort files:** rules by type, name, age, size and the site a file came from. Presets by type or month. Preview before moving, watch a folder, undo, and recover if a run was interrupted.
 - **Downloads:** several connections per file, pause and resume. Magnet and torrent links go to hyperdownload when it is running. Browser downloads show on the pill.
 
@@ -225,7 +225,7 @@ Every animation below is Pilune drawing its own interface. Almost everything can
 - An overview with a small picture of your screen: click a part to change it. The search understands phrases such as “hide bar”.
 - Changed settings are marked. Reset one page and undo it, or reset everything with a backup.
 - Export and import a `.pilune` file, without addresses, private paths or secrets.
-- New versions download in the background and install the next time Pilune opens. Turn this off in Settings → About.
+- New versions download in the background and install the next time Pilune opens. Turn this off in Settings → System → Updates and about.
 - English and Vietnamese.
 
 ### Extra tools if you code
@@ -322,11 +322,11 @@ Services that support it offer browser sign-in or reuse the official command-lin
 | Print Screen | Screenshot |
 | Volume keys | Volume on the pill |
 
-Each one can be given back to Windows in Settings → Shortcuts and Start. The Windows key alone can be blocked in fullscreen games.
+Each one can be given back to Windows in Settings → Start, windows and keys → Keyboard shortcuts. The Windows key alone can be blocked in fullscreen games.
 
 #### Privacy and recovery
 
-- No telemetry and no Pilune account. Settings → Privacy and reset lists every address your current setup contacts. Details in [PRIVACY.md](PRIVACY.md).
+- No telemetry and no Pilune account. Settings → System → Privacy and data lists every address your current setup contacts. Details in [PRIVACY.md](PRIVACY.md).
 - Keys and passwords live in Windows Credential Manager.
 - Administrator rights are optional. One helper, approved once, handles shortcuts in elevated apps and deeper RAM cleanup. Details in [SECURITY.md](SECURITY.md).
 - A second process watches the bar. If the bar stops unexpectedly, the Windows taskbar comes back and Pilune restarts.
@@ -342,7 +342,7 @@ The songs are real: *Blinding Lights* by The Weeknd and *Kill Bill* by SZA, with
 
 Pilune officially supports Windows 11 (x64). Get `Pilune-Setup.exe` from [Releases](https://github.com/JunnDung/pilune/releases), or [build it](#build-from-source). It installs for the current user without administrator rights, starts with Windows as soon as you sign in, and keeps itself up to date from GitHub Releases. The installer is not code-signed yet, so SmartScreen may warn about an unknown publisher. Compare the SHA-256 on the release page first.
 
-**Windows 10 22H2 (x64, build 19045) compatibility is experimental in the source build.** Pilune uses a solid background for frosted glass and opens Windows Settings for Focus assist and Night light. Search omits several Windows 11 settings pages. The installer, system tray and taskbar restoration still need testing on Windows 10.
+**Windows 10 22H2 (x64, build 19045) compatibility is experimental.** Pilune uses a solid background for frosted glass and opens Windows Settings for Focus assist and Night light. Search omits several Windows 11 settings pages. The installer, system tray and taskbar restoration still need testing on Windows 10.
 
 **To get the Windows taskbar back**, run this in PowerShell, or uninstall Pilune in Windows Settings → Apps:
 
