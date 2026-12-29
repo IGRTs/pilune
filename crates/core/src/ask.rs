@@ -3,6 +3,32 @@ use std::sync::Arc;
 
 pub const CLAUDE_CODE_MODELS: &[&str] = &["fable", "opus", "sonnet", "haiku"];
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Setup {
+    Checking,
+    Missing,
+    NeedsNode,
+    SignedOut,
+    Installing,
+    SigningIn,
+    Ready,
+    Failed(&'static str),
+}
+
+/// `cursor-agent status` may prefix the line with a check mark; never log this output.
+pub fn cursor_signed_in(output: &str) -> bool {
+    output.lines().any(|line| {
+        let t = line.trim();
+        t.contains("Logged in as") && !t.contains("Not logged in")
+    })
+}
+
+pub fn node_major(version: &str) -> Option<u32> {
+    let rest = version.strip_prefix('v').or_else(|| version.strip_prefix('V'))?;
+    let major = rest.split('.').next()?;
+    major.parse().ok()
+}
+
 pub fn valid_cli_model_name(name: &str) -> Result<(), &'static str> {
     let name = name.trim();
     let plain = name.bytes().all(|b| {
@@ -304,6 +330,20 @@ fn markdown(mut s: &str) -> Vec<Span> {
 mod tests {
     use super::*;
     use crate::{app::App, msg::*};
+
+    #[test]
+    fn cursor_signed_in_status() {
+        assert!(cursor_signed_in("Logged in as user@example.com"));
+        assert!(cursor_signed_in("  ✓ Logged in as user@example.com"));
+        assert!(!cursor_signed_in("Not logged in"));
+    }
+
+    #[test]
+    fn node_major_version() {
+        assert_eq!(node_major("v22.3.0"), Some(22));
+        assert_eq!(node_major("V21.0.0"), Some(21));
+        assert_eq!(node_major("bad"), None);
+    }
 
     #[test]
     fn cli_model_name_rules() {

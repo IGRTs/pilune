@@ -408,7 +408,8 @@ impl Plugins {
             | Ask::PickColor(_)
             | Ask::Reset(_)
             | Ask::PasteThemeCode
-            | Ask::ListCliModels(_) => {}
+            | Ask::ListCliModels(_)
+            | Ask::CliSetup(..) => {}
         }
     }
 }

@@ -1,11 +1,13 @@
 //! Chỉ tạo luồng khi gửi. Luồng điều phối giữ Job để dừng được cả khi stdout đang chờ.
+mod setup;
+
 use pilune_core::t;
 use crate::{http, quota, secrets, worker};
 use pilune_core::{
     ask::{self, Request, Update},
     config::{Api, ChatConfig, Provider},
     msg::{Emit, Event},
-    settings::Data,
+    settings::{self, Data},
 };
 use serde_json::{Value, json};
 use std::{
@@ -300,25 +302,46 @@ fn chat_dir(source: Provider) -> Result<(PathBuf, bool)> {
 
 const LIST_TIMEOUT: Duration = Duration::from_secs(40);
 
+fn cli_tool_not_found(provider: Provider) -> &'static str {
+    match provider {
+        Provider::Cursor | Provider::CommandCode => t!(
+            "Không tìm thấy công cụ AI đã chọn. Cài trong Cài đặt → AI và GitHub.",
+            "Selected AI tool not found. Install it in Settings > AI and GitHub."
+        ),
+        _ => t!(
+            "Không tìm thấy chương trình AI đã chọn trên máy.",
+            "Selected AI tool not found"
+        ),
+    }
+}
+
+pub fn cli_setup(provider: Provider, job: settings::CliSetupJob, emit: Emit) {
+    worker::aside(move || {
+        let setup = setup::run(provider, job);
+        emit(Event::Settings(Data::CliSetup(provider, job, setup)));
+    });
+}
+
 pub fn list_cli_models(source: Provider, emit: Emit) {
     worker::aside(move || {
         let result = match source {
             Provider::ClaudeCode => Ok(ask::CLAUDE_CODE_MODELS.iter().map(|m| (*m).into()).collect()),
             Provider::Codex | Provider::ApiKey => Err(t!("Không có danh sách model.", "No model list.").into()),
-            Provider::Cursor => run_list("cursor-agent", &["--list-models"], ask::parse_cursor_agent_models),
-            Provider::CommandCode => run_list("commandcode", &["--list-models"], ask::parse_commandcode_models),
+            Provider::Cursor => run_list(Provider::Cursor, &["--list-models"], ask::parse_cursor_agent_models),
+            Provider::CommandCode => run_list(Provider::CommandCode, &["--list-models"], ask::parse_commandcode_models),
         };
         emit(Event::Settings(Data::CliModels(source, result)));
     });
 }
 
 fn run_list(
-    tool: &str,
+    provider: Provider,
     args: &[&str],
     parse: fn(&str) -> Vec<String>,
 ) -> std::result::Result<Vec<String>, String> {
-    let path = quota::find(tool).ok_or_else(|| t!("Không tìm thấy chương trình AI đã chọn trên máy.", "Selected AI tool not found").to_string())?;
-    let out = crate::repos::run_hidden_output(&path, args, None, &[], LIST_TIMEOUT, None)
+    let path = setup::find_cli(provider).ok_or_else(|| cli_tool_not_found(provider).to_string())?;
+    let search = setup::child_path();
+    let out = crate::repos::run_hidden_output(&path, args, None, &[("PATH", &search)], LIST_TIMEOUT, None)
         .filter(|o| o.code == Some(0))
         .ok_or_else(|| t!("Không tải được danh sách model.", "Could not load models.").to_string())?;
     let text = String::from_utf8_lossy(&out.stdout);
@@ -441,12 +464,16 @@ fn cli(
     if source == Provider::Codex {
         args.push("-".into());
     }
-    let path = quota::find(tool).ok_or(t!("Không tìm thấy chương trình AI đã chọn trên máy.", "Selected AI tool not found"))?;
+    let path = match source {
+        Provider::Cursor | Provider::CommandCode => setup::find_cli(source).ok_or(cli_tool_not_found(source))?,
+        _ => quota::find(tool).ok_or(cli_tool_not_found(source))?,
+    };
     let (dir, remove_dir) = chat_dir(source)?;
     let result = (|| {
         let job = quota::job().ok_or(failed())?;
-        let mut child = Command::new(path)
+        let mut child = Command::new(&path)
             .args(&args)
+            .env("PATH", setup::child_path())
             .current_dir(&dir)
             .env_remove("ANTHROPIC_API_KEY")
             .env_remove("OPENAI_API_KEY")
@@ -653,8 +680,8 @@ fn live_pair() {
 #[test]
 #[ignore = "Hỏi danh sách model của CLI đã cài"]
 fn live_models() {
-    let cursor = run_list("cursor-agent", &["--list-models"], ask::parse_cursor_agent_models);
-    let command = run_list("commandcode", &["--list-models"], ask::parse_commandcode_models);
+    let cursor = run_list(Provider::Cursor, &["--list-models"], ask::parse_cursor_agent_models);
+    let command = run_list(Provider::CommandCode, &["--list-models"], ask::parse_commandcode_models);
     for list in [cursor.unwrap(), command.unwrap()] {
         assert!(list.len() > 20, "{list:?}");
         assert!(list.iter().all(|m| ask::valid_cli_model_name(m).is_ok()), "{list:?}");

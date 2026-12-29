@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Settings can install Cursor CLI or Command Code and start the sign-in, after you confirm.
 - Ask AI lets you pick the model of Claude Code, Codex, Cursor and Command Code.
 - Ask AI can use Cursor and Command Code. Pick one in Settings > AI and GitHub.
 

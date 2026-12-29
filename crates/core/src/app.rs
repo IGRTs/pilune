@@ -1951,7 +1951,7 @@ impl App {
                 }
             }
             Event::Chat(u) => self.chat.update(u),
-            Event::Settings(data) => crate::settings::event(self, data),
+            Event::Settings(data) => fx.extend(crate::settings::event(self, data)),
             Event::Snap(ev) => self.on_snap_event(now, ev, fx),
             Event::Copied(code, true) => {
                 let shown = self.state.pill.code() == Some(code.as_str());

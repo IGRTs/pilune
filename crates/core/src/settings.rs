@@ -173,6 +173,8 @@ pub struct Settings {
     pub cli_models_query: String,
     pub cli_models_err: Option<String>,
     pub cli_model_err: Option<&'static str>,
+    pub cli_setup: Option<(crate::config::Provider, crate::ask::Setup)>,
+    pub cli_setup_ask: bool,
     /// Kho chủ đề (chỉ nạp vào RAM khi mở, đóng là thả ngay).
     pub catalog_open: bool,
     pub catalog: Option<Vec<CatalogEntry>>,
@@ -487,6 +489,15 @@ pub enum Do {
     CliModelsLoad,
     /// Lọc danh sách model đang mở.
     CliModelsQuery(String),
+    /// Mở xác nhận cài và đăng nhập CLI.
+    CliSetupAsk,
+    CliSetupCancel,
+    /// Đã xác nhận: cài nếu thiếu (hoặc cài Node.js), rồi đăng nhập khi cần.
+    CliSetupRun,
+    /// Đăng nhập CLI khi đã cài nhưng chưa đăng nhập.
+    CliSignIn,
+    /// Kiểm tra lại CLI.
+    CliSetupCheck,
 }
 
 /// Kết quả việc nền cho Cài đặt.
@@ -494,6 +505,7 @@ pub enum Do {
 pub enum Data {
     /// Kèm nguồn đã hỏi, để kết quả tới trễ không hiện cho nguồn khác.
     CliModels(crate::config::Provider, Result<Vec<String>, String>),
+    CliSetup(crate::config::Provider, CliSetupJob, crate::ask::Setup),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -530,6 +542,17 @@ pub enum Ask {
     PasteThemeCode,
     /// Chạy `--list-models` (hoặc danh sách cố định) cho một nguồn CLI.
     ListCliModels(crate::config::Provider),
+    /// Cài đặt hoặc kiểm tra Cursor CLI / Command Code.
+    CliSetup(crate::config::Provider, CliSetupJob),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CliSetupJob {
+    Check,
+    Install,
+    /// Cài Node.js rồi cài công cụ.
+    InstallNode,
+    SignIn,
 }
 
 fn close_cli_models(s: &mut Settings) {
@@ -539,6 +562,33 @@ fn close_cli_models(s: &mut Settings) {
     s.cli_models_hits.clear();
     s.cli_models_query.clear();
     s.cli_models_err = None;
+}
+
+fn close_cli_setup(s: &mut Settings) {
+    s.cli_setup_ask = false;
+}
+
+fn cli_setup_running(s: &Settings) -> bool {
+    s.cli_setup.as_ref().is_some_and(|(_, st)| {
+        matches!(
+            st,
+            crate::ask::Setup::Checking | crate::ask::Setup::Installing | crate::ask::Setup::SigningIn
+        )
+    })
+}
+
+fn cli_setup_maybe_check(app: &mut App, provider: crate::config::Provider, fx: &mut Vec<Effect>) {
+    use crate::config::Provider;
+    if !matches!(provider, Provider::Cursor | Provider::CommandCode) {
+        return;
+    }
+    let Some(s) = &mut app.settings else { return };
+    if cli_setup_running(s) && s.cli_setup.is_some_and(|(p, _)| p == provider) {
+        return;
+    }
+    close_cli_setup(s);
+    s.cli_setup = Some((provider, crate::ask::Setup::Checking));
+    fx.push(Effect::Settings(Ask::CliSetup(provider, CliSetupJob::Check)));
 }
 
 fn cli_models_hits(models: &[String], query: &str) -> Vec<usize> {
@@ -552,9 +602,10 @@ fn cli_models_hits(models: &[String], query: &str) -> Vec<usize> {
         .collect()
 }
 
-pub(crate) fn event(app: &mut App, data: Data) {
+pub(crate) fn event(app: &mut App, data: Data) -> Vec<Effect> {
     let now = app.config.chat.provider;
-    let Some(s) = &mut app.settings else { return };
+    let Some(s) = &mut app.settings else { return vec![] };
+    let mut fx = vec![];
     match data {
         Data::CliModels(source, _) if source != now || !s.cli_models_loading => {}
         Data::CliModels(_, res) => {
@@ -572,7 +623,27 @@ pub(crate) fn event(app: &mut App, data: Data) {
                 }
             }
         }
+        Data::CliSetup(source, job, setup) => {
+            use crate::ask::Setup;
+            let install = matches!(job, CliSetupJob::Install | CliSetupJob::InstallNode);
+            let waiting = match job {
+                CliSetupJob::Check => Setup::Checking,
+                CliSetupJob::SignIn => Setup::SigningIn,
+                _ => Setup::Installing,
+            };
+            // Kết quả tới trễ, không còn ai chờ.
+            if s.cli_setup != Some((source, waiting)) {
+                return fx;
+            }
+            if install && setup == Setup::SignedOut {
+                s.cli_setup = Some((source, Setup::SigningIn));
+                fx.push(Effect::Settings(Ask::CliSetup(source, CliSetupJob::SignIn)));
+            } else {
+                s.cli_setup = Some((source, setup));
+            }
+        }
     }
+    fx
 }
 
 /// Mốc ở cuối bên trái (sát pill) và cuối bên phải, cho lúc bên đó không còn cụm nào.
@@ -666,6 +737,9 @@ impl App {
                     }
                     self.sort_count(fx);
                 }
+                if tab == Tab::Ai {
+                    cli_setup_maybe_check(self, self.config.chat.provider, fx);
+                }
             }
             Do::Close => self.settings = None,
             Do::Group(g) => {
@@ -727,6 +801,15 @@ impl App {
                     s.cli_model_err = None;
                     close_cli_models(s);
                 }
+                // Cấu hình mới chưa tới nên lấy nguồn vừa chọn từ chính giá trị này.
+                let picked = match &value {
+                    Value::Text(t) if section == "chat" && key == "provider" => match t.as_str() {
+                        "cursor" => Some(crate::config::Provider::Cursor),
+                        "command_code" => Some(crate::config::Provider::CommandCode),
+                        _ => None,
+                    },
+                    _ => None,
+                };
                 let value = if section == "chat"
                     && matches!(
                         key.as_str(),
@@ -750,6 +833,9 @@ impl App {
                     value
                 };
                 put(fx, &section, &key, value);
+                if let Some(provider) = picked {
+                    cli_setup_maybe_check(self, provider, fx);
+                }
             }
             Do::Remove(section, key, item) => {
                 if section == "start" && key == "search_engines" && crate::config::engine(&item).is_some_and(|e| e.2 == self.config.start.web_search) {
@@ -953,6 +1039,7 @@ impl App {
                     Some(s) if s.material_menu => s.material_menu = false,
                     Some(s) if s.blank_menu.is_some() => s.blank_menu = None,
                     Some(s) if s.cli_models_open => close_cli_models(s),
+                    Some(s) if s.cli_setup_ask => close_cli_setup(s),
                     Some(s) if s.catalog_open => {
                         s.catalog_open = false;
                         s.catalog = None;
@@ -1135,6 +1222,80 @@ impl App {
                     s.cli_models_hits = cli_models_hits(&s.cli_models, &s.cli_models_query);
                     s.turn = s.turn.wrapping_add(1);
                 }
+            }
+            Do::CliSetupAsk => {
+                use crate::ask::Setup;
+                let Some(s) = &mut self.settings else { return };
+                let provider = self.config.chat.provider;
+                if matches!(
+                    s.cli_setup,
+                    Some((p, Setup::Missing)) if p == provider
+                ) && !cli_setup_running(s)
+                {
+                    s.cli_setup_ask = true;
+                }
+            }
+            Do::CliSetupCancel => {
+                if let Some(s) = &mut self.settings {
+                    close_cli_setup(s);
+                }
+            }
+            Do::CliSetupRun => {
+                use crate::{ask::Setup, config::Provider};
+                let provider = self.config.chat.provider;
+                if !matches!(provider, Provider::Cursor | Provider::CommandCode) {
+                    return;
+                }
+                let Some(s) = &mut self.settings else { return };
+                if cli_setup_running(s) {
+                    return;
+                }
+                let Some((p, st)) = s.cli_setup else { return };
+                if p != provider {
+                    return;
+                }
+                match st {
+                    Setup::NeedsNode => {
+                        s.cli_setup = Some((provider, Setup::Installing));
+                        fx.push(Effect::Settings(Ask::CliSetup(provider, CliSetupJob::InstallNode)));
+                    }
+                    Setup::Missing if s.cli_setup_ask => {
+                        close_cli_setup(s);
+                        s.cli_setup = Some((provider, Setup::Installing));
+                        fx.push(Effect::Settings(Ask::CliSetup(provider, CliSetupJob::Install)));
+                    }
+                    _ => {}
+                }
+            }
+            Do::CliSignIn => {
+                use crate::{ask::Setup, config::Provider};
+                let provider = self.config.chat.provider;
+                if !matches!(provider, Provider::Cursor | Provider::CommandCode) {
+                    return;
+                }
+                let Some(s) = &mut self.settings else { return };
+                if cli_setup_running(s) {
+                    return;
+                }
+                if matches!(s.cli_setup, Some((p, Setup::SignedOut)) if p == provider) {
+                    close_cli_setup(s);
+                    s.cli_setup = Some((provider, Setup::SigningIn));
+                    fx.push(Effect::Settings(Ask::CliSetup(provider, CliSetupJob::SignIn)));
+                }
+            }
+            Do::CliSetupCheck => {
+                use crate::config::Provider;
+                let provider = self.config.chat.provider;
+                if !matches!(provider, Provider::Cursor | Provider::CommandCode) {
+                    return;
+                }
+                let Some(s) = &mut self.settings else { return };
+                if cli_setup_running(s) {
+                    return;
+                }
+                close_cli_setup(s);
+                s.cli_setup = Some((provider, crate::ask::Setup::Checking));
+                fx.push(Effect::Settings(Ask::CliSetup(provider, CliSetupJob::Check)));
             }
             Do::ExportConfig => fx.push(Effect::Settings(Ask::ExportConfig)),
             Do::CopyDiagnostics => {
@@ -2514,5 +2675,59 @@ mod tests {
             "double_click".into(),
             Value::Text("desktop".into()),
         ))));
+    }
+
+    #[test]
+    fn cli_setup_confirm_and_effects() {
+        use crate::{ask::Setup, config::Provider, msg::{Effect, Event, Msg}};
+
+        let mut app = app();
+        app.config.chat.provider = Provider::Cursor;
+        run(&mut app, Do::Open(Tab::Ai));
+        assert!(run(&mut app, Do::CliSetupRun).is_empty());
+        if let Some(s) = &mut app.settings {
+            s.cli_setup = Some((Provider::Cursor, Setup::Missing));
+        }
+        assert!(run(&mut app, Do::CliSetupRun).is_empty());
+        run(&mut app, Do::CliSetupAsk);
+        let fx = run(&mut app, Do::CliSetupRun);
+        assert!(fx.contains(&Effect::Settings(Ask::CliSetup(Provider::Cursor, CliSetupJob::Install))));
+        assert!(run(&mut app, Do::CliSetupRun).is_empty());
+
+        let fx = app.on(
+            1,
+            Msg::Event(Event::Settings(Data::CliSetup(Provider::CommandCode, CliSetupJob::Install, Setup::Missing))),
+        );
+        assert!(fx.is_empty());
+        assert_ne!(
+            app.settings.as_ref().and_then(|s| s.cli_setup.as_ref().map(|(p, _)| *p)),
+            Some(Provider::CommandCode)
+        );
+
+        if let Some(s) = &mut app.settings {
+            s.cli_setup = Some((Provider::Cursor, Setup::Installing));
+        }
+        let fx = app.on(
+            2,
+            Msg::Event(Event::Settings(Data::CliSetup(Provider::Cursor, CliSetupJob::Check, Setup::SignedOut))),
+        );
+        assert!(fx.is_empty(), "kết quả kiểm tra cũ không được làm bắt đầu đăng nhập");
+        let fx = app.on(
+            2,
+            Msg::Event(Event::Settings(Data::CliSetup(Provider::Cursor, CliSetupJob::Install, Setup::SignedOut))),
+        );
+        assert_eq!(
+            app.settings.as_ref().and_then(|s| s.cli_setup.map(|(_, st)| st)),
+            Some(Setup::SigningIn)
+        );
+        assert!(fx.contains(&Effect::Settings(Ask::CliSetup(Provider::Cursor, CliSetupJob::SignIn))));
+
+        // Vừa chọn nguồn khác: hỏi đúng nguồn mới dù cấu hình chưa đổi và nguồn cũ còn đang chạy.
+        let fx = run(&mut app, Do::Put("chat".into(), "provider".into(), Value::Text("command_code".into())));
+        assert!(fx.contains(&Effect::Settings(Ask::CliSetup(Provider::CommandCode, CliSetupJob::Check))));
+        app.config.chat.provider = Provider::CommandCode;
+        app.on(3, Msg::Event(Event::Settings(Data::CliSetup(Provider::CommandCode, CliSetupJob::Check, Setup::NeedsNode))));
+        let fx = run(&mut app, Do::CliSetupRun);
+        assert!(fx.contains(&Effect::Settings(Ask::CliSetup(Provider::CommandCode, CliSetupJob::InstallNode))));
     }
 }

@@ -3900,6 +3900,84 @@ fn cli_model_rows(cx: &Cx, s: &Settings, chat: &pilune_core::config::ChatConfig)
     rows
 }
 
+fn cli_setup_rows(s: &Settings, provider: pilune_core::config::Provider) -> Vec<N> {
+    use pilune_core::ask::Setup;
+    use pilune_core::config::Provider;
+    let Some((p, st)) = s.cli_setup else {
+        return vec![];
+    };
+    if p != provider {
+        return vec![];
+    }
+    match st {
+        Setup::Ready | Setup::Checking => vec![],
+        Setup::Missing if s.cli_setup_ask => {
+            let note = match provider {
+                Provider::Cursor => t!(
+                    "Pilune sẽ tải bộ cài chính thức từ cursor.com, chạy nó, rồi mở trình duyệt để bạn đăng nhập.",
+                    "Pilune will download the official installer from cursor.com, run it, then open your browser to sign in."
+                ),
+                Provider::CommandCode => t!(
+                    "Pilune sẽ cài gói command-code từ npm, rồi mở cửa sổ để bạn đăng nhập.",
+                    "Pilune will install the command-code package from npm, then open a window for you to sign in."
+                ),
+                _ => return vec![],
+            };
+            let say = Node::new(Kind::Text(note.into(), TextStyle { lines: 4, line: 1.4, ..TextStyle::new(13.0, 500) }))
+                .color(MUTED)
+                .w(Len::Px(W - 28.0));
+            let choices = row([
+                button(t!("Cài và đăng nhập", "Install and sign in"), act(Do::CliSetupRun)),
+                button(t!("Huỷ", "Cancel"), act(Do::CliSetupCancel)),
+            ]);
+            vec![col([say, choices.gap(6.0)]).gap(8.0).pad(15.0, 7.0, 13.0, 9.0).w(Len::Px(W))]
+        }
+        Setup::Missing => {
+            let label = match provider {
+                Provider::Cursor => t!("Chưa có Cursor CLI trên máy này", "Cursor CLI is not on this PC"),
+                Provider::CommandCode => t!(
+                    "Chưa có Command Code CLI trên máy này",
+                    "Command Code CLI is not on this PC"
+                ),
+                _ => return vec![],
+            };
+            vec![setting(
+                label,
+                "",
+                button(t!("Cài đặt", "Install"), act(Do::CliSetupAsk)),
+            )]
+        }
+        Setup::NeedsNode => vec![setting(
+            t!(
+                "Command Code cần Node.js 22 trở lên",
+                "Command Code needs Node.js 22 or newer"
+            ),
+            t!("Tải bằng winget, Windows sẽ hỏi quyền quản trị", "Uses winget, Windows asks for administrator rights"),
+            button(t!("Cài Node.js", "Install Node.js"), act(Do::CliSetupRun)),
+        )],
+        Setup::SignedOut => vec![setting(
+            t!("Chưa đăng nhập", "Not signed in"),
+            "",
+            button(t!("Đăng nhập", "Sign in"), act(Do::CliSignIn)),
+        )],
+        Setup::Installing => vec![line(vec![text(t!("Đang cài…", "Installing…"), 13.0, 500).color(MUTED)]).h(Len::Px(36.0))],
+        Setup::SigningIn => vec![line(vec![
+            text(
+                t!("Đang chờ bạn đăng nhập…", "Waiting for you to sign in…"),
+                13.0,
+                500,
+            )
+            .color(MUTED),
+        ])
+        .h(Len::Px(36.0))],
+        Setup::Failed(msg) => vec![setting(
+            msg,
+            "",
+            button(t!("Thử lại", "Try again"), act(Do::CliSetupCheck)),
+        )],
+    }
+}
+
 fn provider_row(cx: &Cx, chat: &pilune_core::config::ChatConfig) -> N {
     use pilune_core::config::Provider;
     let label = t!("Nguồn", "Provider");
@@ -3963,6 +4041,7 @@ fn ai(cx: &Cx, s: &Settings) -> Vec<N> {
         field(t!("Phím tắt", "Shortcuts"), &chat.shortcut, t!("Để trống để tắt", "Blank for off"), "shortcut"),
         provider_row(cx, chat),
     ];
+    rows.extend(cli_setup_rows(s, chat.provider));
     rows.extend(cli_model_rows(cx, s, chat));
     if chat.provider == Provider::ApiKey {
         rows.push(setting(
@@ -4635,6 +4714,61 @@ fn ask_ai_model_row_layout() {
         if let Some(dir) = &out_dir {
             let path = std::path::Path::new(dir).join(format!("ask-ai-model-{name}.png"));
             save_png(&paint(&ink, &block, &laid, 1.), &path).unwrap();
+        }
+    }
+}
+
+#[test]
+fn ask_ai_cli_setup_row_layout() {
+    use pilune_core::ask::Setup;
+    use pilune_core::config::Provider;
+    use pilune_ui::{Ink, layout, paint, save_png, sample_pic};
+
+    let ink = Ink::new().unwrap();
+    let out_dir = std::env::var_os("PILUNE_OUT");
+    for provider in [Provider::Cursor, Provider::CommandCode] {
+        let tag = match provider {
+            Provider::Cursor => "cursor",
+            Provider::CommandCode => "command_code",
+            _ => "other",
+        };
+        for name in [
+            "missing",
+            "confirm",
+            "needs_node",
+            "signed_out",
+            "installing",
+            "signing_in",
+            "failed",
+        ] {
+            let mut app = pilune_core::sample::app(&|id| sample_pic(&ink, id));
+            app.config.chat.provider = provider;
+            let mut state = Settings::default();
+            state.cli_setup = Some((
+                provider,
+                match name {
+                    "missing" => Setup::Missing,
+                    "confirm" => {
+                        state.cli_setup_ask = true;
+                        Setup::Missing
+                    }
+                    "needs_node" => Setup::NeedsNode,
+                    "signed_out" => Setup::SignedOut,
+                    "installing" => Setup::Installing,
+                    "signing_in" => Setup::SigningIn,
+                    _ => Setup::Failed("setup failed"),
+                },
+            ));
+            let cx = Cx::new(&app, 0, &ink);
+            let page = ai(&cx, &state);
+            let block = page[1].clone().bg(cx.theme().deep);
+            let laid = layout(&ink, &block, W, 1200.);
+            assert!(laid.rect.w <= W + 1., "{tag}-{name}");
+            if let Some(dir) = &out_dir {
+                let path =
+                    std::path::Path::new(dir).join(format!("ask-ai-cli-setup-{tag}-{name}.png"));
+                save_png(&paint(&ink, &block, &laid, 1.), &path).unwrap();
+            }
         }
     }
 }
