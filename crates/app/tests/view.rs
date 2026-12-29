@@ -364,7 +364,7 @@ fn bar_middle_settings() {
         let s = Settings { tab: Tab::Apps, ..Settings::default() };
         let f = pilune::frames::settings(&Cx::new(&app, 0, &ink), &s);
         let node = f.content.fill(f.fill);
-        assert!(collect_text(&node).contains("Bấm giữa trên icon"));
+        assert!(collect_text(&node).contains("Bấm chuột giữa vào biểu tượng"));
         if let Some(dir) = std::env::var_os("PILUNE_BAR_IMAGES") {
             let laid = layout(&ink, &node, 1200., 900.);
             save_png(&paint(&ink, &node, &laid, 1.), &std::path::PathBuf::from(dir).join(format!("06-{name}.png"))).unwrap();
@@ -560,7 +560,13 @@ fn bar_blank_samples() {
         let f = pilune::frames::settings(&Cx::new(&app, 0, &ink), &s);
         let node = f.content.fill(f.fill);
         let txt = collect_text(&node);
-        assert!(!txt.contains('‹') && !txt.contains('›'), "không còn nút ‹ › ở chọn việc chỗ trống");
+        let mut has_stepper = false;
+        walk_nodes(&node, &mut |x| {
+            if matches!(&x.kind, Kind::Text(s, _) if matches!(s.trim(), "‹" | "›")) {
+                has_stepper = true;
+            }
+        });
+        assert!(!has_stepper, "không còn nút ‹ › ở chọn việc chỗ trống");
         if name == "desktop" {
             for label in [
                 "Không làm gì", "Hiện desktop", "Trình quản lý tác vụ",

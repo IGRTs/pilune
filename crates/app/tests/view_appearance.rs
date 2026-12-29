@@ -182,45 +182,49 @@ fn layout_at_all_four_sizes_and_three_dpis_does_not_overflow_and_hits_match() {
             );
 
             // 4. Cửa sổ Cài đặt (trang Giao diện) không tràn màn hình, mọi nút bấm khớp vùng bấm.
-            let set = Settings { tab: Tab::Look, advanced: true, ..Settings::default() };
-            let sf = frames::settings(&cx, &set);
-            assert!(
-                sf.rect.w <= screen_w + 0.5 && sf.rect.h <= screen_h + 0.5,
-                "Cài đặt tràn ở dpi={dpi}, sz={sz:?}: {:?} trong {screen_w}x{screen_h}",
-                sf.rect
-            );
-            let laid = layout(&ink, &sf.content, sf.rect.w, sf.rect.h);
-            walk(&sf.content, &laid, &mut |n, l| {
-                if let Kind::Text(s, _) = &n.kind {
-                    assert!(!s.contains('—'), "không dùng gạch ngang dài: {s}");
-                }
+            for tab in [Tab::Look, Tab::Text] {
+                let set = Settings { tab, advanced: true, ..Settings::default() };
+                let sf = frames::settings(&cx, &set);
                 assert!(
-                    l.rect.x + l.rect.w <= laid.rect.w + 0.5,
-                    "Cài đặt tràn ngang ở dpi={dpi}, sz={sz:?}: {:?} {:?}",
-                    n.label,
-                    l.rect
+                    sf.rect.w <= screen_w + 0.5 && sf.rect.h <= screen_h + 0.5,
+                    "Cài đặt tràn ở dpi={dpi}, sz={sz:?}, {tab:?}: {:?} trong {screen_w}x{screen_h}",
+                    sf.rect
                 );
-            });
-            // Màn hình thấp thì ô xem thử nằm dưới mép cửa sổ, phải cuộn tới mới bấm được.
-            let mut down = 0.0f32;
-            walk(&sf.content, &laid, &mut |n, l| {
-                if n.label.as_deref() == Some("Xem thử chuyển động") {
-                    down = (l.rect.y + l.rect.h + 20.0 - laid.rect.h).max(0.0);
-                }
-            });
-            let scrolls = HashMap::from([(Key::at("settings-page", "Look"), down)]);
-            let tree = hit::build(&sf.content, &laid, (0.0, 0.0), &scrolls);
-            let mut found_preview = false;
-            for t in &tree.targets {
-                if t.label.as_deref() == Some("Xem thử chuyển động") {
-                    found_preview = true;
-                    let cx_pt = t.rect.x + t.rect.w * 0.5;
-                    let cy_pt = t.rect.y + t.rect.h * 0.5;
-                    let got = hit::at(&tree, cx_pt, cy_pt).expect("ô xem thử phải bấm được");
-                    assert_eq!(got.label.as_deref(), Some("Xem thử chuyển động"));
+                let laid = layout(&ink, &sf.content, sf.rect.w, sf.rect.h);
+                walk(&sf.content, &laid, &mut |n, l| {
+                    if let Kind::Text(s, _) = &n.kind {
+                        assert!(!s.contains('—'), "không dùng gạch ngang dài: {s}");
+                    }
+                    assert!(
+                        l.rect.x + l.rect.w <= laid.rect.w + 0.5,
+                        "Cài đặt tràn ngang ở dpi={dpi}, sz={sz:?}, {tab:?}: {:?} {:?}",
+                        n.label,
+                        l.rect
+                    );
+                });
+                if tab == Tab::Text {
+                    // Màn hình thấp thì ô xem thử nằm dưới mép cửa sổ, phải cuộn tới mới bấm được.
+                    let mut down = 0.0f32;
+                    walk(&sf.content, &laid, &mut |n, l| {
+                        if n.label.as_deref() == Some("Xem thử chuyển động") {
+                            down = (l.rect.y + l.rect.h + 20.0 - laid.rect.h).max(0.0);
+                        }
+                    });
+                    let scrolls = HashMap::from([(Key::at("settings-page", "Text"), down)]);
+                    let tree = hit::build(&sf.content, &laid, (0.0, 0.0), &scrolls);
+                    let mut found_preview = false;
+                    for t in &tree.targets {
+                        if t.label.as_deref() == Some("Xem thử chuyển động") {
+                            found_preview = true;
+                            let cx_pt = t.rect.x + t.rect.w * 0.5;
+                            let cy_pt = t.rect.y + t.rect.h * 0.5;
+                            let got = hit::at(&tree, cx_pt, cy_pt).expect("ô xem thử phải bấm được");
+                            assert_eq!(got.label.as_deref(), Some("Xem thử chuyển động"));
+                        }
+                    }
+                    assert!(found_preview, "trang Cỡ chữ và chuyển động phải có ô xem thử chuyển động");
                 }
             }
-            assert!(found_preview, "trang Giao diện phải có ô xem thử chuyển động");
         }
     }
 }

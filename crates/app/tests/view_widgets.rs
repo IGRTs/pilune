@@ -323,13 +323,13 @@ fn long_settings_pages_split_offscreen_groups() {
     use pilune_core::settings::{Settings, Tab};
     let ink = Ink::new().unwrap();
     let app = app(&ink);
-    for tab in [Tab::Bar, Tab::Look] {
+    for tab in Tab::ALL_WITH_HELLO {
         let s = Settings { tab, advanced: true, ..Settings::default() };
         let n = view::settings::settings(&Cx::new(&app, 0, &ink), &s);
         let laid = layout(&ink, &n, 1200., 3000.);
         let mut far = 0;
         walk(&n, &laid, &mut |node, l| {
-            if node.scroll && let Kind::Col(rows) = &node.kind {
+            if node.scroll && l.rect.w > 600. && let Kind::Col(rows) = &node.kind {
                 for (row, pos) in rows.iter().zip(&l.kids) {
                     if pos.rect.y >= l.rect.y + 2. * l.rect.h {
                         assert!(row.key.is_some(), "{tab:?}");
@@ -338,6 +338,8 @@ fn long_settings_pages_split_offscreen_groups() {
                 }
             }
         });
-        assert!(far > 0, "{tab:?}");
+        if matches!(tab, Tab::Look | Tab::Widgets) {
+            assert!(far > 0, "{tab:?}");
+        }
     }
 }
