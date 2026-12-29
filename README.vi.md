@@ -151,6 +151,7 @@ Mọi đoạn động dưới đây là giao diện do chính Pilune vẽ ra. G�
 
 <img src="docs/media/screenshots.webp" width="100%" alt="Chọn một vùng rồi vẽ lên">
 
+- Ghi phím tắt trong Cài đặt hoặc xóa để tắt. Bạn cũng có thể chụp cả cửa sổ Cài đặt Pilune đang hiện.
 - Dùng Print Screen, phím tắt riêng hoặc nút bấm. Kéo một vùng, bấm một cửa sổ hoặc chụp cả màn hình.
 - Mũi tên, khung, bút, chữ, số thứ tự, làm mờ ô vuông và bút dạ quang, có hoàn tác và làm lại.
 - Lấy chữ trong ảnh bằng OCR của Windows. Có thể bật đặt tên file theo nội dung.

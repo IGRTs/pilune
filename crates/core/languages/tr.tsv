@@ -701,6 +701,7 @@ Could not read selected image	seçili görsel okunamadı
 Could not read settings for backup: {e}	Yedekleme için ayarlar okunamadı: {e}
 Could not read settings: {e}	Ayarlar okunamadı: {e}
 Could not read {stem}, saved to {}	{stem} okunamadı, {} konumuna kaydedildi
+Could not record shortcut	Kısayol kaydedilemedi
 Could not register uninstaller: {e}	Kaldırıcı kaydedilemedi: {e}
 Could not remove data: {e}	Veriler kaldırılamadı: {e}
 Could not remove old Windows credentials.	Eski Windows kimlik bilgileri kaldırılamadı.
@@ -887,7 +888,6 @@ E · Efficiency	E · Verimlilik
 E.g. #1a202c (blank for theme color)	Örn. #1a202c (tema rengi için boş bırak)
 E.g. #ff8800	Örn. #ff8800
 E.g. *.bak	Örn. *.bak
-E.g. Ctrl+Shift+S, blank for off	Örn. Ctrl+Shift+S, kapatmak için boş bırak
 Each `not` item must be a condition table	Her `not` öğesi bir koşul tablosu olmalıdır
 Each `not` item needs one condition	Her `not` öğesi tek bir koşul içermelidir
 Each `when` item must be a table	Her `when` öğesi bir tablo olmalıdır
@@ -2018,6 +2018,7 @@ PowerShell not found	PowerShell bulunamadı
 Preset themes	Hazır temalar
 Presets	Hazır kurallar
 Press Delete again or confirm to end this process?	Bu işlem sonlandırılsın mı? Tekrar Delete'e bas veya onayla.
+Press a shortcut	Bir kısayola basın
 Press again	Tekrar bas
 Press again to delete	Silmek için tekrar bas
 Press again to empty	Boşaltmak için tekrar bas
@@ -2107,6 +2108,7 @@ Receiving	Alınıyor
 Recent	Son
 Recent ({})	Son ({})
 Recently changed	Son değişiklikler
+Record	Kaydet
 Record task history	Görev geçmişini kaydet
 Recovery	Kurtarma
 Recycle bin	Geri Dönüşüm Kutusu
@@ -2672,6 +2674,7 @@ Try 1798095900 or 2026-12-24 14:05	1798095900 veya 2026-12-24 14:05 dene
 Try 255, 0xff, 0b1010, 0o377	255, 0xff, 0b1010, 0o377 dene
 Try a shorter term like “color”, “music” or “hide bar”.	“renk”, “müzik” veya “çubuk” gibi daha kısa bir kelime dene.
 Try again	Tekrar dene
+Try another shortcut	Başka bir kısayol deneyin
 Tue	Sal
 Tuesday	Salı
 Turkey	Türkiye

@@ -3941,6 +3941,23 @@ fn start(cx: &Cx, s: &Settings) -> Vec<N> {
     });
     out
 }
+
+fn screenshot_shortcut(s: &Settings, shortcut: &str) -> N {
+    let (label, action, shown) = if let Some(keys) = &s.recording {
+        let chord = keys.label();
+        let hint = if chord.is_empty() { t!("Nhấn tổ hợp phím", "Press a shortcut").into() } else { chord };
+        (t!("Hủy", "Cancel"), Do::Escape, hint)
+    } else {
+        let value = if shortcut.is_empty() { t!("Tắt", "Off") } else { shortcut };
+        (t!("Ghi", "Record"), Do::RecordShortcut, value.to_owned())
+    };
+    let mut buttons = vec![button(label, act(action))];
+    if !shortcut.is_empty() || s.recording.is_some() {
+        buttons.push(button(t!("Xóa", "Clear"), choose("screenshot", "shortcut", "")));
+    }
+    setting((spec(109).title)(), &shown, row(buttons).gap(6.0))
+}
+
 fn capture(cx: &Cx, s: &Settings) -> Vec<N> {
     let ch = &cx.app.config.screenshot;
     let snap_tool = |name, v: SnapTool, key| (name, ch.tool == v, choose("screenshot", "tool", key));
@@ -3964,15 +3981,8 @@ fn capture(cx: &Cx, s: &Settings) -> Vec<N> {
                 "screenshot",
                 "print_screen",
             ),
+            screenshot_shortcut(s, &ch.shortcut),
             toggle(cx, (spec(209).title)(), "", ch.include_settings, "screenshot", "include_settings"),
-            editable(
-                cx,
-                s,
-                (spec(109).title)(),
-                &ch.shortcut,
-                t!("Ví dụ Ctrl+Shift+S, để trống là tắt", "E.g. Ctrl+Shift+S, blank for off"),
-                Slot::Text("screenshot".into(), "shortcut".into()),
-            ),
             editable(
                 cx,
                 s,

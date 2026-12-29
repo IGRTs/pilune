@@ -151,6 +151,7 @@ Every animation below is Pilune drawing its own interface. Almost everything can
 
 <img src="docs/media/screenshots.webp" width="100%" alt="Selecting an area and drawing on it">
 
+- Record a shortcut in Settings or clear it to disable it. You can also include the visible Pilune settings window in captures.
 - Print Screen, a shortcut of your own, or a button. Drag an area, click a window or take the full screen.
 - Arrow, rectangle, pen, text, numbers, mosaic and highlighter, with undo and redo.
 - Get text from the image with Windows OCR. Name the file from its content, if you turn that on.

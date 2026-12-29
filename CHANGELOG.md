@@ -10,6 +10,7 @@
 - Restoring minimized or maximized windows into a grid keeps the intended size and position.
 - Win+Alt+number and Win+Ctrl+number follow visible pinned icons when other apps overflow.
 - Win+T and arrow keys continue from the app focused by assistive technology.
+- Screenshot shortcuts can be recorded, cancelled or cleared in Settings.
 - Right-click the pill to hide it temporarily and move to the edge to reveal it.
 - Lyrics follow playback speed and use a bounded local cache to avoid repeat lookups.
 - Synced lyrics use Better Lyrics with LRCLIB fallback and offer original, romanized or both scripts.
