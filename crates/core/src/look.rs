@@ -21,6 +21,25 @@ pub const MAX_SHARE_LEN: usize = 128;
 /// Dữ liệu nhị phân gọn của Kho chủ đề (1.326 chủ đề tối từ `themes.json` của rustyfiles, MIT).
 static CATALOG_BIN: &[u8] = include_bytes!("theme-catalog.bin");
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Brightness {
+    #[default]
+    Dark,
+    Light,
+    System,
+}
+
+impl Brightness {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Dark => "dark",
+            Self::Light => "light",
+            Self::System => "system",
+        }
+    }
+}
+
 /// Chất liệu nền (độc lập với chủ đề).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -348,6 +367,7 @@ pub struct CustomTheme {
 /// Dữ liệu một chủ đề đã ghép sẵn để áp lên [`crate::color::Theme`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct Look {
+    pub light: bool,
     pub id: String,
     pub wallpaper_base: bool,
     pub oled_pure: bool,
@@ -364,6 +384,7 @@ pub struct Look {
 impl Default for Look {
     fn default() -> Self {
         Self {
+            light: false,
             id: WALLPAPER_ID.into(),
             wallpaper_base: true,
             oled_pure: false,
@@ -418,6 +439,7 @@ impl Look {
             tint: g.glass_saturation.min(100),
         };
         Self {
+            light: g.brightness == Brightness::Light,
             id: id.into(),
             wallpaper_base: wallpaper_base && top.is_none() && deep.is_none(),
             oled_pure: oled_pure && hex(&g.background_top).is_none() && hex(&g.background_bottom).is_none(),
@@ -434,7 +456,7 @@ impl Look {
 
     /// Trả `true` khi là trạng thái mặc định thuần (Theo hình nền, không chỉnh gì thêm) để giữ sai lệch 0 điểm ảnh.
     pub fn is_plain_wallpaper(&self) -> bool {
-        self.wallpaper_base
+        !self.light && self.wallpaper_base
             && self.top.is_none()
             && self.deep.is_none()
             && self.accent.is_none()

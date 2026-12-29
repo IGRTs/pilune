@@ -3,7 +3,7 @@
 use pilune_core::t;
 use pilune_core::color::{BLACK, Color, WHITE, adjust_chroma};
 use pilune_core::config::{Config, Edge};
-use pilune_core::msg::{Action, Card, Menu, Place};
+use pilune_core::msg::{Action, Card, Menu, Page, Place};
 use pilune_core::settings;
 use pilune_ui::node::{Fill, Gesture, Key, Kind, Len, Motion, Node, Shape as UiShape, row, shape, stack};
 use pilune_ui::{Frame, Laid, RectF, Shadow, layout};
@@ -122,6 +122,66 @@ fn scale_node_radii(n: &mut Node<Action>, l: &Laid, factor: f32) {
     }
 }
 
+/// Resolve semantic colors once, before the tree is shared by the painter and compositor.
+/// Keep picture pixels, terminal cells, and opaque swatches in their original color space.
+pub(crate) fn light_content<A>(node: &mut Node<A>) {
+    use pilune_core::color::{BAD, INFO, LIGHT_INK, OK, WARN};
+
+    fn ink(c: Color) -> Color {
+        let base = c.alpha(1.);
+        let color = if base == WHITE { LIGHT_INK }
+            else if base == BLACK { WHITE }
+            else if base == OK { Color::rgb(0x00633f) }
+            else if base == WARN { Color::rgb(0x854200) }
+            else if base == BAD { Color::rgb(0xb22530) }
+            else if base == INFO { Color::rgb(0x005b9e) }
+            else { return c };
+        color.alpha(if (0.4..0.8).contains(&c.a) { c.a.max(0.72) } else { c.a })
+    }
+
+    fn fill(c: Color) -> Color {
+        if c.alpha(1.) == WHITE && c.a < 0.9 {
+            if c == pilune_core::color::TILE { WHITE.alpha(0.64) }
+            else if c == pilune_core::color::TILE2 { LIGHT_INK.alpha(0.052) }
+            else { LIGHT_INK.alpha(c.a * 0.68) }
+        } else if c.alpha(1.) == BLACK && c.a < 0.5 {
+            LIGHT_INK.alpha(c.a * 0.32)
+        } else {
+            c
+        }
+    }
+
+    fn resolve<A>(n: &mut Node<A>, inherited: Color) {
+        let mut fg = n.color.map_or(inherited, ink);
+        if let Some(Fill::Color(c)) = &mut n.fill {
+            if c.a >= 0.9 && pilune_core::look::luminance(*c) < 0.16 {
+                fg = WHITE;
+            }
+            *c = fill(*c);
+        }
+        n.color = Some(fg);
+        n.hover = n.hover.map(|c| if c.alpha(1.) == WHITE {
+            LIGHT_INK.alpha((c.a * 0.62).min(0.15))
+        } else { c });
+        match &mut n.kind {
+            Kind::Row(kids) | Kind::Col(kids) | Kind::Stack(kids) => {
+                for child in kids { resolve(child, fg); }
+            }
+            Kind::Shape(UiShape::Ring { color, track, .. } | UiShape::Bar { color, track, .. }) => {
+                *color = ink(*color);
+                *track = fill(*track);
+            }
+            Kind::Shape(UiShape::Line { color, area, .. }) => {
+                *color = ink(*color);
+                *area = area.map(fill);
+            }
+            Kind::Shape(UiShape::Edge { color, .. }) => *color = ink(*color),
+            _ => {}
+        }
+    }
+    resolve(node, LIGHT_INK);
+}
+
 /// Áp hệ số bo góc chung và viền mảnh 1 px tại một điểm duy nhất khi dựng khung.
 fn decorate(cx: &Cx, mut f: Frame<Action>, allow_border: bool) -> Frame<Action> {
     let s = cx.theme().surface;
@@ -140,6 +200,13 @@ fn decorate(cx: &Cx, mut f: Frame<Action>, allow_border: bool) -> Frame<Action> 
         )
         .radius(edge_r);
         f.content = stack([f.content, border]).size(f.rect.w, f.rect.h);
+    }
+    if s.light && !(f.id == Key::of("pill") && match open_place(cx) {
+        Some(Place::Panel(Page::Home | Page::Lyrics)) => view::panel::full_art(cx),
+        Some(Place::Start | Place::Chat | Place::Panel(_)) => false,
+        _ => view::pill::album_colors(cx).is_some(),
+    }) {
+        light_content(&mut f.content);
     }
     f
 }

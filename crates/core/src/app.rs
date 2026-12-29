@@ -285,6 +285,7 @@ pub struct App {
     /// Đang bật chế độ tiết kiệm pin của Windows.
     pub power_saver: bool,
     /// Thứ đang ngăn Windows hiện kính mờ.
+    windows_light: bool,
     pub glass_block: Option<crate::data::GlassBlock>,
     pub away: bool,
     /// Không đụng tới chuột và bàn phím quá 2 phút.
@@ -512,6 +513,7 @@ impl App {
             fullscreen: Vec::new(),
             reduced_motion: false,
             power_saver: false,
+            windows_light: false,
             glass_block: None,
             away: false,
             idle: false,
@@ -773,10 +775,22 @@ impl App {
     pub fn look(&self) -> crate::look::Look {
         use crate::look::Material;
         let mut look = crate::look::Look::resolve(&self.config, &self.custom_themes);
+        if self.config.appearance.brightness == crate::look::Brightness::System {
+            look.light = self.windows_light;
+        }
         if self.glass_block.is_some() && matches!(look.material, Material::FrostedGlass | Material::LiquidGlass) {
             look.material = Material::Wallpaper;
         }
         look
+    }
+
+    pub fn set_windows_light(&mut self, light: bool) {
+        if self.windows_light != light {
+            self.windows_light = light;
+            if self.config.appearance.brightness == crate::look::Brightness::System {
+                self.tint();
+            }
+        }
     }
 
     pub fn set_glass_block(&mut self, reason: Option<crate::data::GlassBlock>) {

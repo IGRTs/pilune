@@ -1391,7 +1391,7 @@ Layouts	Düzenler
 Leave blank to find projects from VS Code and T3 Code history.	VS Code ve T3 Code geçmişinden projeleri otomatik bulmak için boş bırak.
 Length	Uzunluk
 Length, weight, storage, temperature and more	Uzunluk, ağırlık, depolama, sıcaklık ve fazlası
-Light	İnce
+Light weight	İnce
 Light drizzle	Hafif çiseleme
 Light rain	Hafif yağmur
 Light showers	Hafif sağanak
@@ -3397,3 +3397,7 @@ Move up	Yukarı taşı
 Back to bottom corner	Alt köşeye dön
 Bottom corner shows desktop	Alt köşe masaüstünü gösterir
 App names are only shown on horizontal bars.	Uygulama adları yalnızca yatay çubuklarda gösterilir.
+Brightness	Parlaklık
+Dark	Koyu
+Light	Açık
+Follow Windows	Windows’u izle

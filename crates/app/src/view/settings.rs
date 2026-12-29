@@ -1678,7 +1678,18 @@ fn material_group(cx: &Cx, s: &Settings) -> N {
         .radius(10.0)
         .button(tf!("Chất liệu nền: {}", "Background: {}", mat.name()), act(Do::ToggleMaterialMenu));
 
+    use pilune_core::look::Brightness::{Dark, Light, System};
+    let brightness = t!("Sáng tối", "Brightness");
+    let choice = |label, mode| (label, g.brightness == mode, act(Do::SetBrightness(mode)));
     let mut rows = vec![
+        line(vec![
+            text(brightness, 13.5, 600).grow(),
+            segments(cx, brightness, &[
+                choice(t!("Tối", "Dark"), Dark),
+                choice(t!("Sáng", "Light"), Light),
+                choice(t!("Theo Windows", "Follow Windows"), System),
+            ]),
+        ]).h(Len::Px(52.0)),
         line(vec![
             row([icon("f-layer", 18.0).color(MUTED)]).size(24.0, 24.0).center(),
             words(t!("Chất liệu nền", "Background"), mat.about()),
@@ -1988,7 +1999,7 @@ fn text_motion(cx: &Cx, s: &Settings) -> Vec<N> {
                         cx,
                         t!("Chữ", "Text"),
                         &[
-                            weight(t!("Mảnh", "Light"), FontWeight::Light, "light"),
+                            weight(t!("Mảnh", "Light weight"), FontWeight::Light, "light"),
                             weight(t!("Thường", "Regular"), FontWeight::Regular, "regular"),
                             weight(t!("Đậm", "Bold"), FontWeight::Bold, "bold"),
                         ],

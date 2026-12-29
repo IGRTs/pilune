@@ -40,6 +40,7 @@ pub const INFO: Color = Color::rgb(0x4aa8ff);
 /// Với chủ đề mặc định `Theo hình nền`, mọi màu giữ đúng điểm ảnh trước khi thêm hệ thống chủ đề.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Surface {
+    pub light: bool,
     /// Màu đáy chuyển sắc cho pill, bảng chính, thẻ, Control Center, Start và Alt+Tab.
     pub bottom: Color,
     /// Màu đáy chuyển sắc cho cửa sổ Cài đặt và Trình quản lý tác vụ.
@@ -71,6 +72,7 @@ pub struct Surface {
 impl Surface {
     /// Giá trị đúng như bản gốc khi dùng chủ đề `Theo hình nền` mặc định.
     pub const WALLPAPER_DEFAULT: Self = Self {
+        light: false,
         bottom: BLACK,
         window_bottom: Color::rgb(0x0a0a0a),
         menu: Color::rgb(0x26262a),
@@ -268,6 +270,16 @@ pub fn hex(s: &str) -> Option<Color> {
 
 impl Theme {
     pub(crate) fn tint_from_icon(&mut self, icon: &Theme) {
+        if self.surface.light {
+            self.accent = light_accent(mix_color(self.accent, icon.accent, 0.78));
+            self.accent_light = self.accent;
+            self.top = mix_color(self.top, paper(icon.top, 0.95), 0.75);
+            self.deep = mix_color(self.deep, paper(icon.deep, 0.91), 0.72);
+            self.surface.bottom = self.deep;
+            self.surface.notch = self.top;
+            self.surface.notch_strip = self.deep;
+            return;
+        }
         let top = adjust_chroma(icon.top, 1.65);
         let deep = adjust_chroma(icon.deep, 1.55);
         self.accent = mix_color(self.accent, icon.accent, 0.78);
@@ -328,6 +340,35 @@ impl Theme {
             }
         };
 
+        if look.light {
+            let top = paper(raw_top, 0.964);
+            let deep = paper(raw_deep, 0.911);
+            let accent = light_accent(look.accent_override.or(look.accent).unwrap_or(self.accent));
+            let photo = look.wallpaper_base && matches!(mat, Material::Wallpaper | Material::WallpaperVivid);
+            out.top = top;
+            out.deep = deep;
+            out.accent = accent;
+            out.accent_light = accent;
+            out.strip = None;
+            out.surface = Surface {
+                light: true,
+                bottom: deep,
+                window_bottom: mix_color(deep, WHITE, 0.36),
+                menu: mix_color(top, WHITE, 0.45),
+                shot: paper(raw_deep, 0.86),
+                notch: top,
+                notch_strip: deep,
+                panel_backdrop: photo,
+                rich_scrim: photo,
+                material: mat,
+                glass: look.glass,
+                corners: look.corners,
+                thin_border: look.thin_border,
+                darkened: false,
+            };
+            return out;
+        }
+
         // 2. Giữ nền đủ tối để chữ trắng >= 4,5:1 và chữ phụ >= 3:1.
         let (top, d_top) = clamp_bg(raw_top);
         let (deep, d_deep) = clamp_bg(raw_deep);
@@ -354,6 +395,7 @@ impl Theme {
             }
         } else if look.oled_pure && mat != Material::WallpaperVivid {
             Surface {
+                light: false,
                 bottom: BLACK,
                 window_bottom: BLACK,
                 menu: Color::rgb(0x141417),
@@ -381,6 +423,7 @@ impl Theme {
                 mix_color(deep, BLACK, 0.18)
             };
             Surface {
+                light: false,
                 bottom,
                 window_bottom,
                 menu,
@@ -407,6 +450,22 @@ impl Theme {
         out.surface = surface;
         out
     }
+}
+
+pub const LIGHT_INK: Color = Color::rgb(0x151b25);
+
+fn paper(base: Color, level: f32) -> Color {
+    let (h, s, _) = rgb_to_hsl(base.r, base.g, base.b);
+    hsl_to_color(h, (s * 0.62).min(0.48), level)
+}
+
+fn light_accent(base: Color) -> Color {
+    let (h, s, _) = rgb_to_hsl(base.r, base.g, base.b);
+    let mut c = hsl_to_color(h, (s * 1.18).min(0.9), 0.36);
+    while crate::look::luminance(c) > 0.10 {
+        c = mix_color(c, BLACK, 0.08);
+    }
+    c
 }
 
 /// Trộn tuyến tính hai màu đặc: `w = 0` giữ `a`, `w = 1` thành `b`.

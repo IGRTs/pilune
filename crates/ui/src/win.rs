@@ -305,6 +305,19 @@ fn windows_build() -> u32 {
     if unsafe { RtlGetVersion(&mut info) } == 0 { info.dwBuildNumber } else { 0 }
 }
 
+/// The taskbar follows the shell preference. Older profiles may only have the app value.
+pub fn windows_light() -> bool {
+    [w!("SystemUsesLightTheme"), w!("AppsUseLightTheme")].into_iter().find_map(|name| {
+        let mut value = 0u32;
+        let mut size = size_of::<u32>() as u32;
+        // SAFETY: Both strings live through the call and the buffer holds one DWORD.
+        unsafe {
+            RegGetValueW(HKEY_CURRENT_USER, w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+                name, RRF_RT_REG_DWORD, None, Some((&raw mut value).cast()), Some(&mut size))
+        }.is_ok().then_some(value != 0)
+    }).unwrap_or(false)
+}
+
 /// Thứ đang ngăn Windows hiện kính mờ, `None` là dùng được.
 pub fn glass_block() -> Option<GlassBlock> {
     glass_block_for(windows_build(), false)
@@ -460,6 +473,7 @@ pub struct Ui {
     reduced_motion: Cell<bool>,
     ui_scale: Cell<f32>,
     glass: RefCell<Option<GlassBrush>>,
+    light: Cell<bool>,
     glass_blur: Cell<f32>,
     glass_gen: Cell<u32>,
     build: u32,
@@ -483,6 +497,18 @@ struct TrimState {
 }
 
 impl Ui {
+    pub fn set_light(&self, light: bool) -> bool {
+        self.light.replace(light) != light
+    }
+
+    pub fn light(&self) -> bool {
+        self.light.get()
+    }
+
+    fn ink_color(&self) -> Color {
+        if self.light() { pilune_core::color::LIGHT_INK } else { WHITE }
+    }
+
     pub fn new() -> windows::core::Result<Rc<Self>> {
         Self::new_for_build(windows_build())
     }
@@ -528,6 +554,7 @@ impl Ui {
             reduced_motion: Cell::new(false),
             ui_scale: Cell::new(1.0),
             glass: RefCell::new(None),
+            light: Cell::new(false),
             glass_blur: Cell::new(GLASS_BLUR_AMOUNT),
             glass_gen: Cell::new(0),
             build,
@@ -2680,7 +2707,7 @@ impl TipOverlay {
         let RectF { x: tx, y: ty, w, h } = rect;
         let pad_x = 10.0;
         let pad_y = 6.0;
-        let bg = Color::rgb(0x2b2b2e);
+        let bg = Color::rgb(if ui.light() { 0xf9fafc } else { 0x2b2b2e });
         let (surface, pw, ph) = ui.painter().paint_surface(w, h, LAYER_PAD_PX, scale, &|rt| {
             // SAFETY: Vẽ hộp tooltip bo góc 10 px và chữ trắng 13 px.
             unsafe {
@@ -2712,7 +2739,7 @@ impl TipOverlay {
                 },
                 Align::Start,
                 Align::Center,
-                WHITE,
+                ui.ink_color(),
             );
         })?;
 
@@ -4636,10 +4663,10 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                     ir,
                     Align::Start,
                     Align::Center,
-                    WHITE.alpha(0.55),
+                    self.ui.ink_color().alpha(0.55),
                 );
             } else {
-                if let Some(b) = solid_brush(rt, WHITE.alpha(0.26)) {
+                if let Some(b) = solid_brush(rt, self.ui.ink_color().alpha(0.26)) {
                     let line_h = inp.style.size * inp.style.line;
                     let top = |y: f32| ir.y + (ir.h - line_h) * 0.5 + if inp.style.lines == 1 { 0.0 } else { offset - caret_y + y };
                     for (x0, x1, y) in &marked {
@@ -4648,9 +4675,9 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                         unsafe { rt.FillRectangle(&D2D_RECT_F { left, top: top(*y), right, bottom: top(*y) + line_h }, &b) };
                     }
                 }
-                draw_text_in(rt, &disp, inp.style, ir, Align::Start, Align::Center, WHITE);
+                draw_text_in(rt, &disp, inp.style, ir, Align::Start, Align::Center, self.ui.ink_color());
                 if comp_end > comp_start
-                    && let Some(b) = solid_brush(rt, WHITE.alpha(0.75))
+                    && let Some(b) = solid_brush(rt, self.ui.ink_color().alpha(0.75))
                 {
                     let line_h = inp.style.size * inp.style.line;
                     let uy = ir.y + (ir.h + line_h) * 0.5 - 1.0;
@@ -4669,7 +4696,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                 }
             }
             // Con trỏ tĩnh sắc nét (không dùng timer nhấp nháy để CPU lúc rảnh bằng 0).
-            if let Some(cb) = solid_brush(rt, WHITE) {
+            if let Some(cb) = solid_brush(rt, self.ui.ink_color()) {
                 let line_h = (inp.style.size * inp.style.line).min(ir.h);
                 let cy = ir.y + (ir.h - line_h) * 0.5 + offset;
                 let cx = (ir.x + caret_px).min(ir.x + ir.w - 1.5);

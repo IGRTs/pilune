@@ -386,6 +386,7 @@ pub enum Do {
     /// Đổi việc khi bấm chỗ trống (`false` bấm đôi, `true` bấm giữa) và đóng danh sách.
     SetBlank(bool, crate::config::BlankAction),
     /// Đổi chất liệu nền (độc lập với chủ đề).
+    SetBrightness(crate::look::Brightness),
     SetMaterial(Material),
     /// Chỉnh ba thanh kéo Kính mờ (`0..=100`).
     SetGlass { blur: Option<u8>, opacity: Option<u8>, tint: Option<u8> },
@@ -1108,6 +1109,11 @@ impl App {
                     self.config.bar.double_click = action;
                     put(fx, "bar", "double_click", Value::Text(action.key().into()));
                 }
+            }
+            Do::SetBrightness(mode) => {
+                self.config.appearance.brightness = mode;
+                put(fx, "appearance", "brightness", Value::Text(mode.key().into()));
+                self.tint();
             }
             Do::SetMaterial(mat) => {
                 if let Some(s) = &mut self.settings {

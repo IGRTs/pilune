@@ -649,7 +649,9 @@ fn start(opt: Options) -> windows::core::Result<()> {
     app.name = name;
     app.home_dir = std::env::var("USERPROFILE").unwrap_or_default();
     app.taskbar_shown = src.hidden.is_none();
+    app.set_windows_light(pilune_ui::win::windows_light());
     app.set_glass_block(ui.glass_block());
+    ui.set_light(app.look().light);
     app.power_saver = pilune_platform::artwork::is_power_saver();
     if first_open && !opt.check {
         app.settings = Some(settings::Settings {
@@ -1221,7 +1223,7 @@ impl Shell {
                             }
                         }
                     }
-                    Item::GlassCheck => {}
+                    Item::GlassCheck => self.app.set_windows_light(pilune_ui::win::windows_light()),
                     Item::OverlayReady | Item::ArtReady => {}
                     Item::VideoSource(id, source) => {
                         let queue = self.queue.clone();
@@ -1237,7 +1239,13 @@ impl Shell {
             }
             // Dựng lại trước, để thẻ trả quyền gõ rồi mới đưa cửa sổ khác lên.
             let blur_changed = self.sync_glass_blur();
-            let redraw = blur_changed
+            let light_changed = self.ui.set_light(self.app.themes.first().is_some_and(|t| t.surface.light));
+            if light_changed {
+                self.clear_frames();
+                self.term_config_changed();
+                if let Some(p) = &self.prompt { p.refresh_theme(); }
+            }
+            let redraw = light_changed || blur_changed
                 || if only_glass {
                     old_glass != (self.app.glass_block, self.app.power_saver)
                 } else if let Some(old) = old_face

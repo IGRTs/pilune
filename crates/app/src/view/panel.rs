@@ -126,7 +126,9 @@ pub(super) fn panel_layers(cx: &Cx, scale: f32) -> Vec<Node<Action>> {
                 .fill(Fill::Pic(bg.clone())),
         );
         let scrim_col = if theme.surface.rich_scrim { theme.deep } else { BLACK };
-        let scrim = if notch {
+        let scrim = if theme.surface.light {
+            Fill::Fade(vec![(0., theme.top.alpha(0.96)), (0.48, theme.deep.alpha(0.87)), (1., theme.deep)])
+        } else if notch {
             // Phía dính mép phải đen hẳn để liền với viền máy.
             let (top, bottom) = if cx.below() { (0.62, 1.0) } else { (1.0, 0.94) };
             Fill::Fade(vec![
@@ -192,7 +194,7 @@ fn panel_shell_with(
     }
 }
 
-fn full_art(cx: &Cx) -> bool {
+pub(crate) fn full_art(cx: &Cx) -> bool {
     (cx.app.lyrics_open() || cx.app.page_index() == 0 || cx.app.tile_page("music") == Some(cx.app.page_index()))
         && cx.app.config.music.album_background == pilune_core::config::AlbumBackground::WholePanel
         && (cx.app.current_cover().is_some() || cx.art.is_some())

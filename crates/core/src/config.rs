@@ -267,6 +267,7 @@ pub enum FullscreenBar {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct LookConfig {
+    pub brightness: crate::look::Brightness,
     pub language: Language,
     pub size: UiSize,
     pub font_weight: FontWeight,
@@ -302,6 +303,7 @@ impl Default for LookConfig {
             motion_speed: MotionSpeed::default(),
             glass: false,
             theme: WALLPAPER_ID.into(),
+            brightness: crate::look::Brightness::Dark,
             material: Material::Wallpaper,
             background_top: String::new(),
             background_bottom: String::new(),
