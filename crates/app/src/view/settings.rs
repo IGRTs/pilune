@@ -198,7 +198,8 @@ fn related(tab: Tab) -> Vec<N> {
     tab.page().related.iter().map(|&id| {
         let target = spec(id);
         let name = (target.title)();
-        line(vec![icon(target.tab.page().icon, 17.), words(name, target.tab.name()), icon("f-chevron-right", 14.)])
+        let path = target.tab.path();
+        line(vec![icon(target.tab.page().icon, 17.), words(name, &path), icon("f-chevron-right", 14.)])
             .h(Len::Px(54.)).radius(10.).hover(HOVER)
             .button(name, act(Do::Jump { tab: target.tab, row: name.into() }))
     }).collect()
@@ -427,8 +428,9 @@ fn search_results(cx: &Cx, query: &str) -> Vec<N> {
 /// Tô sáng dòng cài đặt vừa nhảy tới từ kết quả tìm và gắn khoá để khung cuộn tự cuộn tới nó.
 fn apply_highlight(nodes: &mut [N], target: &str, accent: Color) -> bool {
     let alias = if target == t!("Kính mờ", "Frosted glass") { Some(t!("Chất liệu nền", "Background")) } else { None };
+    let plain = target.split_once(" (").map(|(head, _)| head);
     for n in nodes {
-        if row_title(n).is_some_and(|(name, _)| name == target || alias == Some(name))
+        if row_title(n).is_some_and(|(name, _)| name == target || alias == Some(name) || plain == Some(name))
             || matches!(&n.kind, Kind::Text(name, _) if name == target)
             || n.label.as_deref() == Some(target)
         {
@@ -2585,7 +2587,7 @@ fn shapes(cx: &Cx) -> N {
         col([screen, words]).gap(6.0).w(Len::Px(WIDE)).radius(13.0).button(tf!("Dáng {name}", "{name} shape"), choose("pill", "shape", key))
     };
     let tiles = row([
-        tile(t!("Nổi", "Floating"), t!("Viên thuốc rời khỏi mép", "Float away from edge"), BarShape::Floating, "floating"),
+        tile(t!("Nổi", "Floating"), t!("Tách khỏi mép màn hình", "Float away from edge"), BarShape::Floating, "floating"),
         tile("Notch", t!("Dính liền mép như MacBook", "Attach like a MacBook"), BarShape::Notch, "notch"),
     ]);
     col([setting((spec(36).title)(), "", row([])), tiles.gap(12.0).pad(SIDE, 0.0, SIDE, 10.0)])
@@ -3616,7 +3618,7 @@ fn keys(cx: &Cx, _s: &Settings) -> Vec<N> {
             key_row(
                 cx,
                 &["Win", "V"],
-                (spec(99).title)(),
+                t!("Lịch sử chép", "Clipboard"),
                 if cx.app.config.clipboard.enabled {
                     t!("Thay bảng clipboard của Windows", "Replace Windows clipboard history")
                 } else {
@@ -3638,7 +3640,7 @@ fn keys(cx: &Cx, _s: &Settings) -> Vec<N> {
             key_row(
                 cx,
                 &["Win", "A"],
-                (spec(101).title)(),
+                t!("Bảng điều khiển nhanh", "Quick settings"),
                 t!("Thay bảng cài đặt nhanh của Windows", "Replace Windows quick settings"),
                 k.win_a,
                 "keys",
@@ -3653,7 +3655,7 @@ fn keys(cx: &Cx, _s: &Settings) -> Vec<N> {
                 "keys",
                 "win_b",
             ),
-            key_row(cx, &["Win", "X"], (spec(103).title)(), t!("Công cụ hệ thống và nút nguồn", "System tools and power"), k.win_x, "keys", "win_x"),
+            key_row(cx, &["Win", "X"], t!("Menu công cụ hệ thống", "System tools menu"), t!("Công cụ hệ thống và nút nguồn", "System tools and power"), k.win_x, "keys", "win_x"),
             key_row(
                 cx,
                 &["Ctrl", "Shift", "Esc"],
@@ -3664,7 +3666,7 @@ fn keys(cx: &Cx, _s: &Settings) -> Vec<N> {
                 "ctrl_shift_esc",
             ),
             line(vec![
-                words((spec(105).title)(), t!("Thêm Shift thì mở cửa sổ mới", "Shift opens a new window")),
+                words(t!("Mở ứng dụng trên thanh", "Bar apps"), t!("Thêm Shift thì mở cửa sổ mới", "Shift opens a new window")),
                 caps(&["Win", "1…9"]),
                 row([]).size(46.0, 30.0),
             ])

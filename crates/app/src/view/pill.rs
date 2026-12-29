@@ -182,7 +182,7 @@ pub fn pill_body(cx: &Cx) -> Node<Action> {
         let theme = cx.theme();
         body = body.fill(Fill::Down(vec![(0.0, theme.top), (210.0, theme.surface.bottom)])).radius(h * 0.5);
     }
-    body.button(t!("Viên thuốc", "Pill"), Action::PillClick).on(Gesture::Right, Action::Open(Place::Menu(Menu::Pill)))
+    body.button("Pill", Action::PillClick).on(Gesture::Right, Action::Open(Place::Menu(Menu::Pill)))
 }
 
 /// Hai vai cong nối pill với mép màn hình ở dáng Notch.
