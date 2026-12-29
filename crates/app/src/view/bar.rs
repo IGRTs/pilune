@@ -1167,7 +1167,7 @@ fn cluster_status(cx: &Cx) -> Node<Action> {
         }
         if bar.shows("time") {
             let clock = cx.app.bar_time();
-            let time = clock.split([':', ' ']).take(2).map(|s| text(s, 17., 600).color(WHITE)).collect::<Vec<_>>();
+            let time = clock.split([':', ' ']).map(|s| text(s, 17., 600).color(WHITE)).collect::<Vec<_>>();
             rows.push(part(col(time).align(Align::Center).tip(clock), "time"));
         }
         if bar.shows("date") {
