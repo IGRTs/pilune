@@ -68,7 +68,7 @@ fn preview(path: &str) -> Option<Preview> {
             fs::File::open(file).ok()?.take(8192).read_to_end(&mut bytes).ok()?;
             let text = if bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]) {
                 let decode = if bytes[0] == 0xff { u16::from_le_bytes } else { u16::from_be_bytes };
-                let units = bytes[2..].chunks_exact(2).map(|pair| decode([pair[0], pair[1]])).collect::<Vec<_>>();
+                let units = bytes[2..].as_chunks().0.iter().map(|pair| decode(*pair)).collect::<Vec<_>>();
                 String::from_utf16_lossy(&units)
             } else {
                 String::from_utf8_lossy(&bytes).into_owned()
