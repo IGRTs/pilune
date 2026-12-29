@@ -156,14 +156,14 @@ pub fn settings(cx: &Cx, s: &Settings) -> N {
             _ => (None, 0.0),
         };
         let mut rows = if searching { search_results(cx, &s.find) } else { body(cx, s) };
-        if !searching && s.plugin.is_none() && s.mail.step == MailStep::List && !s.tab.page().related.is_empty() {
-            rows.push(group(t!("Cài đặt liên quan", "Related settings"), related(s.tab)));
-        }
         if !changes.is_empty() {
             mark_changes(&mut rows, &changes, theme.accent);
         }
         let highlighted = !searching
             && s.highlight.as_deref().is_some_and(|target| apply_highlight(&mut rows, target, theme.accent));
+        if !searching && s.plugin.is_none() && s.mail.step == MailStep::List && !s.tab.page().related.is_empty() {
+            rows.push(group(t!("Cài đặt liên quan", "Related settings"), related(s.tab)));
+        }
         // Lớp riêng từng nhóm để Composition chỉ vẽ trước một khung nhìn khi cuộn.
         if !searching && matches!(s.tab, Tab::Bar | Tab::Look | Tab::Walls) {
             let prefix = format!("settings-group/{page}/{}", s.advanced);
@@ -202,7 +202,7 @@ pub fn settings(cx: &Cx, s: &Settings) -> N {
 fn related(tab: Tab) -> Vec<N> {
     tab.page().related.iter().map(|&to| {
         let name = (to.page().anchor)().expect("related setting needs a row");
-        line(vec![icon(to.page().icon, 17.), words(name, &to.path()), icon("f-chevron-right", 14.)])
+        line(vec![icon(to.page().icon, 17.), words(name, to.name()), icon("f-chevron-right", 14.)])
             .h(Len::Px(54.)).radius(10.).hover(HOVER)
             .button(name, act(Do::Jump { tab: to, row: name.into() }))
     }).collect()
