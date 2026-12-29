@@ -12,6 +12,7 @@
 - Experimental support for Windows 10 22H2, with solid backgrounds instead of glass. It has not been tested on a real Windows 10 PC yet.
 - Pilune keeps following window changes after the mouse stops moving.
 - The Messages widget shows one icon per chat app with a red mark and its own count, and the icon of an app on the bar gets the same mark. Switching windows leaves unread messages intact.
+- Battery levels of connected devices show right after Pilune starts, no longer ten seconds later.
 
 ## 0.1.4 (2026-12-29)
 
