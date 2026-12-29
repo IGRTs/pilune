@@ -91,8 +91,43 @@ pub struct ShelfUi {
     pub preview: Option<(String, Preview)>,
 }
 
+impl ShelfUi {
+    fn load(&mut self, path: String, fx: &mut Vec<Effect>) {
+        self.turn = self.turn.wrapping_add(1);
+        self.preview = Some((path.clone(), Preview::Loading));
+        fx.push(Effect::PreviewFile(self.turn, path));
+    }
+}
+
 impl App {
-    pub(crate) fn prune_selection(&mut self) {
+    pub(crate) fn update_shelf(
+        &mut self, items: Vec<crate::data::ShelfItem>, changes: Vec<(String, String)>, fx: &mut Vec<Effect>,
+    ) {
+        // Resolve a batch once against the previous names, including swaps.
+        let changed = |path: &str| changes.iter().find(|(old, _)| old == path).map(|(_, new)| new.clone());
+        let ui = &mut self.shelf_ui;
+        if !changes.is_empty() {
+            ui.selected = ui.selected.drain().map(|p| changed(&p).unwrap_or(p)).collect();
+            for path in [&mut ui.anchor, &mut self.shelf_menu].into_iter().flatten() {
+                if let Some(new) = changed(path) { *path = new; }
+            }
+        }
+        if matches!(self.open.as_ref().map(|o| &o.place), Some(crate::msg::Place::Panel(crate::msg::Page::Shelf)))
+            && let Some((path, _)) = &ui.preview
+        {
+            let next = changed(path);
+            let target = next.as_ref().unwrap_or(path);
+            if !items.iter().any(|item| item.exists && &item.path == target) {
+                ui.preview = None;
+            } else if let Some(new) = next {
+                ui.load(new, fx);
+            }
+        }
+        self.shelf = items;
+        self.prune_selection();
+    }
+
+    fn prune_selection(&mut self) {
         let valid = |p: &String| self.shelf.iter().any(|f| f.exists && &f.path == p);
         self.shelf_ui.selected.retain(valid);
         if self.shelf_ui.anchor.as_ref().is_some_and(|p| !valid(p)) {
@@ -131,9 +166,11 @@ impl App {
             }
             Action::PreviewFile(path) => {
                 self.shelf_menu = None;
-                self.shelf_ui.turn = self.shelf_ui.turn.wrapping_add(1);
-                self.shelf_ui.preview = Some((path.clone(), Preview::Loading));
-                fx.push(Effect::PreviewFile(self.shelf_ui.turn, path));
+                self.shelf_ui.load(path, fx);
+            }
+            Action::ShelfSelectAll => {
+                self.shelf_ui.selected = self.shelf.iter().filter(|f| f.exists).map(|f| f.path.clone()).collect();
+                self.shelf_ui.anchor = self.shelf.iter().find(|f| f.exists).map(|f| f.path.clone());
             }
             Action::ClosePreview => self.shelf_ui.preview = None,
             Action::ShelfSelect { path, ctrl, shift } => {
@@ -243,7 +280,12 @@ mod tests {
         assert_eq!(app.shelf_drag_paths("d"), ["d", "c"]);
         app.on(4, Msg::Do(0, Action::ShelfRemove("c".into())));
         assert_eq!(app.shelf_drag_paths("d"), ["d"]);
-        app.on(5, Msg::Do(0, Action::ShelfClear));
+        app.on(5, Msg::Do(0, Action::ShelfSelectAll));
+        assert_eq!(app.shelf_drag_paths("d"), ["d", "a", "e"]);
+        app.on(6, Msg::Do(0, Action::Back));
+        assert!(app.shelf_ui.selected.is_empty());
+        app.on(7, select("a", true, false));
+        app.on(8, Msg::Do(0, Action::ShelfClear));
         assert!(app.shelf_ui.selected.is_empty());
     }
 
@@ -301,7 +343,7 @@ mod tests {
                     exists: false,
                     icon: None,
                 },
-            ])),
+            ], vec![])),
         );
         assert_eq!(app.face("shelf").unwrap().chip, vec![crate::widget::Bit::Number("2".into())]);
 

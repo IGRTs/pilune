@@ -359,3 +359,91 @@ fn pill_headset_renders_icon_name_battery_and_clamps_long_names() {
         assert!(tail_w >= 26.0, "{slug}: phần đuôi {expected_tail} bị bóp hẹp ({tail_w} px)");
     }
 }
+
+// Drive only our own hidden HWND. No focus changes, global input or user shelf.
+#[test]
+fn shelf_native_space_preview_and_close() {
+    use pilune_core::{color::BLACK, msg::{Effect, Place}, shelf::Preview};
+    use pilune_platform::{shelf::Shelf, worker::Worker};
+    use pilune_ui::{Frame, Input, RectF, Shadow, Ui, Win, node::{Fill, Key}};
+    use std::{sync::{Arc, mpsc}, time::Duration};
+    use windows::Win32::{Foundation::{LPARAM, WPARAM}, UI::WindowsAndMessaging::{SendMessageW, WM_KEYDOWN, WM_MOUSEMOVE}};
+
+    let ui = Ui::new().unwrap();
+    ui.reduced_motion(true);
+    let mut app = base_app(ui.ink());
+    let (tx, rx) = mpsc::channel();
+    let win = Win::new(&ui, true, move |event| {
+        if let Input::Do(a) = event { let _ = tx.send(a); }
+    }).unwrap();
+    win.origin(0, 0, 1.);
+    let render = |app: &App| {
+        let content = view::panel(&Cx::new(app, 0, ui.ink()), Page::Shelf);
+        let rect = layout(ui.ink(), &content, 500., 900.).rect;
+        win.set(vec![Frame {
+            id: Key::of("shelf"), rect: RectF { x: 0., y: 0., ..rect },
+            radius: [10.; 4], fill: Fill::Color(BLACK), shadow: Shadow::None,
+            background_opacity: 1., opacity: 1., from: None, into: None,
+            content, enter: None, leave: None,
+        }]);
+    };
+    let dir = std::env::temp_dir().join(format!("pilune-ui-shelf-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("nhật ký.rs");
+    std::fs::write(&path, "fn hello() {}").unwrap();
+    let (send, recv) = mpsc::channel();
+    let worker = Worker::start();
+    let mut shelf = Shelf::start(&worker, dir.join("shelf.json"), Arc::new(move |e| { let _ = send.send(e); }));
+    let next = || recv.recv_timeout(Duration::from_secs(5)).unwrap();
+    let _ = next();
+    shelf.add(vec![path.to_str().unwrap().into()]);
+    app.on(1, Msg::Event(next()));
+    app.on(2, Msg::Do(0, Action::Open(Place::Panel(Page::Shelf))));
+    shelf.show();
+    app.on(2, Msg::Event(next()));
+    app.on(2, Msg::Do(0, Action::ShelfSelectAll));
+    render(&app);
+    let space = || {
+        // SAFETY: synchronous key event on the test-owned window only.
+        unsafe { SendMessageW(win.hwnd(), WM_KEYDOWN, Some(WPARAM(32)), Some(LPARAM(1))); }
+        rx.recv_timeout(Duration::from_secs(1)).unwrap()
+    };
+    // SAFETY: position inside the first file row of the same test window.
+    unsafe { SendMessageW(win.hwnd(), WM_MOUSEMOVE, None, Some(LPARAM((88 << 16) | 120))); }
+    let action = space();
+    assert_eq!(action, Action::PreviewFile(path.to_str().unwrap().into()));
+    for fx in app.on(3, Msg::Do(0, action)) {
+        if let Effect::PreviewFile(turn, file) = fx { shelf.preview(turn, file); }
+    }
+    app.on(4, Msg::Event(next()));
+    assert!(matches!(&app.shelf_ui.preview, Some((_, Preview::Text(s))) if s == "fn hello() {}"));
+    let dest = dir.join("mới.rs");
+    std::fs::rename(&path, &dest).unwrap();
+    for fx in app.on(5, Msg::Event(next())) {
+        if let Effect::PreviewFile(turn, file) = fx { shelf.preview(turn, file); }
+    }
+    app.on(6, Msg::Event(next()));
+    assert!(app.shelf_ui.selected.contains(dest.to_str().unwrap()));
+    assert!(matches!(&app.shelf_ui.preview, Some((p, Preview::Text(_))) if p == dest.to_str().unwrap()));
+    let content = "Dữ liệu đã đổi";
+    let bytes: Vec<u8> = "\u{feff}".encode_utf16().chain(content.encode_utf16()).flat_map(u16::to_le_bytes).collect();
+    std::fs::write(&dest, bytes).unwrap();
+    for fx in app.on(7, Msg::Event(next())) {
+        if let Effect::PreviewFile(turn, file) = fx { shelf.preview(turn, file); }
+    }
+    app.on(8, Msg::Event(next()));
+    assert!(matches!(&app.shelf_ui.preview, Some((_, Preview::Text(s))) if s == content));
+    render(&app);
+    assert_eq!(space(), Action::ClosePreview);
+    app.on(9, Msg::Do(0, Action::ClosePreview));
+    std::fs::remove_file(&dest).unwrap();
+    app.on(10, Msg::Event(next()));
+    assert!(!app.shelf[0].exists && app.shelf_ui.selected.is_empty());
+    std::fs::write(&dest, "restored").unwrap();
+    app.on(11, Msg::Event(next()));
+    assert!(app.shelf[0].exists && app.shelf[0].icon.is_some());
+    shelf.hide();
+    drop(shelf);
+    drop(worker);
+    std::fs::remove_dir_all(dir).unwrap();
+}

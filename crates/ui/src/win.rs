@@ -5732,6 +5732,12 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
         // SAFETY: Chỉ đọc trạng thái phím của luồng này.
         let held = |k: VIRTUAL_KEY| unsafe { GetKeyState(i32::from(k.0)) } < 0;
         let alt = held(VK_MENU);
+        if vk == VK_A.0 && ctrl && !shift && !alt && st.input_state.is_none()
+            && let Some(action) = st.frames.last().and_then(|frame| frame.hit.targets.iter()
+                .find_map(|t| t.gesture(Gesture::SelectAll)))
+        {
+            return vec![Input::Do(action.clone())];
+        }
         if vk == VK_SPACE.0 && !shift && !alt
             && st.input_state.as_ref().is_none_or(|i| i.comp.is_empty() && (ctrl || i.text.is_empty()))
             && let Some(frame) = st.frames.last()
@@ -8309,6 +8315,20 @@ mod tests {
         let st = win.inner.state.borrow();
         let i = st.input_state.as_ref().expect("ô tìm phải còn giữ quyền gõ");
         (i.text.clone(), i.caret)
+    }
+
+    #[test]
+    fn shelf_select_all_is_scoped_to_the_active_view() {
+        let ui = Ui::new().unwrap();
+        let win = Win::new(&ui, true, |_| {}).unwrap();
+        win.origin(0, 0, 1.);
+        let page = text("file", 14., 500).on(Gesture::SelectAll, 42);
+        win.inner.apply_frames(vec![at_origin(page, 240., 80.)], false);
+        let press = |ctrl| win.inner.handle_key_down_inner(VK_A.0, ctrl, false);
+        assert!(press(false).is_empty());
+        assert_eq!(press(true), [Input::Do(42)]);
+        win.inner.apply_frames(vec![at_origin(text("other", 14., 500), 240., 80.)], false);
+        assert!(press(true).is_empty());
     }
 
     #[test]

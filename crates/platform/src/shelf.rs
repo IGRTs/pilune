@@ -66,9 +66,18 @@ fn preview(path: &str) -> Option<Preview> {
         | "css" | "xml" | "sql" | "sh" | "ps1" => {
             let mut bytes = Vec::new();
             fs::File::open(file).ok()?.take(8192).read_to_end(&mut bytes).ok()?;
-            if bytes.contains(&0) { return None; }
-            let text = String::from_utf8_lossy(&bytes);
-            Some(Preview::Text(text.trim_start_matches('\u{feff}').lines().take(80).collect::<Vec<_>>().join("\n")))
+            let text = if bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]) {
+                let decode = if bytes[0] == 0xff { u16::from_le_bytes } else { u16::from_be_bytes };
+                let units = bytes[2..].chunks_exact(2).map(|pair| decode([pair[0], pair[1]])).collect::<Vec<_>>();
+                String::from_utf16_lossy(&units)
+            } else {
+                String::from_utf8_lossy(&bytes).into_owned()
+            };
+            if text.contains('\0') { return None; }
+            let mut lines = text.trim_start_matches('\u{feff}').lines();
+            let mut body = lines.by_ref().take(80).collect::<Vec<_>>().join("\n");
+            if stat.size > bytes.len() as u64 || lines.next().is_some() { body.push('…'); }
+            Some(Preview::Text(body))
         }
         "png" | "jpg" | "jpeg" | "gif" | "webp" | "heic" | "bmp" | "tif" | "tiff"
         | "pdf" | "mp4" | "webm" | "mov" | "avi" | "mkv" | "wmv" => {
@@ -93,14 +102,26 @@ fn preview(path: &str) -> Option<Preview> {
 }
 
 // Metadata-only, fully shared handles let Windows resolve same-volume moves without scanning.
-fn track(path: &str) -> Option<Arc<fs::File>> {
+#[derive(Clone)]
+struct Tracked {
+    file: Arc<fs::File>,
+    modified: u64,
+    size: u64,
+}
+
+fn stamp(stat: &scan::FileStat) -> u64 {
+    let ft = stat.modified_ft;
+    (u64::from(ft.dwHighDateTime) << 32) | u64::from(ft.dwLowDateTime)
+}
+
+fn track(path: &str) -> Option<Tracked> {
     let p = Path::new(path);
     scan::drive_watchable(p).ok()?;
     let file = scan::open_no_follow(p, 0, 7).ok()?;
     let stat = scan::file_info(&file).ok()?;
     if scan::is_reparse(stat.attrs) || scan::is_cloud_only(stat.attrs)
         || !stat.final_path.eq_ignore_ascii_case(path) { return None; }
-    Some(Arc::new(file))
+    Some(Tracked { file: Arc::new(file), modified: stamp(&stat), size: stat.size })
 }
 
 fn relocated(file: &fs::File, old: &str) -> Option<String> {
@@ -108,7 +129,7 @@ fn relocated(file: &fs::File, old: &str) -> Option<String> {
     let path = stat.final_path;
     if path == old || path.to_ascii_lowercase().contains("\\$recycle.bin\\") { return None; }
     let candidate = track(&path)?;
-    (scan::file_info_no_path(&candidate).ok()?.file_id == stat.file_id).then_some(path)
+    (scan::file_info_no_path(&candidate.file).ok()?.file_id == stat.file_id).then_some(path)
 }
 
 const ICON_PX: u32 = 48;
@@ -130,7 +151,7 @@ impl Drop for OwnedBitmap {
 struct Inner {
     paths: Vec<String>,
     icons: HashMap<String, Option<Pic>>,
-    tracked: HashMap<String, Arc<fs::File>>,
+    tracked: HashMap<String, Tracked>,
     missing: Vec<String>,
     /// Tăng mỗi lần danh sách đổi, để bản đọc dở của danh sách cũ không ghi đè lên giao diện.
     turn: u64,
@@ -224,7 +245,7 @@ impl Shelf {
             st.dirty = true;
             st.turn += 1;
         }
-        (self.emit)(Event::Shelf(Vec::new()));
+        (self.emit)(Event::Shelf(Vec::new(), vec![]));
         self.save();
     }
 
@@ -272,7 +293,8 @@ impl Shelf {
                 let st = inner.lock().unwrap();
                 (st.tracked.clone(), st.missing.clone())
             };
-            if handles.iter().any(|(p, f)| !Path::new(p).exists() || scan::final_path_of(f).is_ok_and(|new| new != *p))
+            if handles.iter().any(|(p, f)| !Path::new(p).exists() || scan::file_info(&f.file).is_ok_and(|s|
+                s.final_path != *p || s.size != f.size || stamp(&s) != f.modified))
                 || missing.iter().any(|p| scan::drive_watchable(Path::new(p)).is_ok() && Path::new(p).exists()) {
                 sync_items(&inner, &emit, false);
                 flush_save(&inner, &cv, &store, &emit, false);
@@ -317,11 +339,18 @@ fn sync_items(inner: &Mutex<Inner>, emit: &Emit, recheck_icons: bool) {
     let mut updated_icons = Vec::new();
     let mut items = Vec::with_capacity(snapshot.len());
     let mut tracked = HashMap::new();
+    let mut changes = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for (old, cached_icon, handle) in snapshot {
-        let path = handle.as_deref().and_then(|file| relocated(file, &old)).unwrap_or_else(|| old.clone());
+        let path = handle.as_ref().and_then(|f| relocated(&f.file, &old)).unwrap_or_else(|| old.clone());
+        if path != old { changes.push((old.clone(), path.clone())); }
         if !seen.insert(path.to_lowercase()) { continue; }
-        if let Some(file) = track(&path) { tracked.insert(path.clone(), file); }
+        if let Some(file) = track(&path) {
+            if path == old && handle.is_some_and(|f| file.modified != f.modified || file.size != f.size) {
+                changes.push((old.clone(), path.clone()));
+            }
+            tracked.insert(path.clone(), file);
+        }
         let (name, folder) = name_and_folder(&path);
         let (exists, size) = match fs::metadata(&path) {
             Ok(meta) => (true, meta.is_file().then_some(meta.len())),
@@ -359,7 +388,7 @@ fn sync_items(inner: &Mutex<Inner>, emit: &Emit, recheck_icons: bool) {
         }
         st.icons.retain(|k, _| keep.contains(k));
     }
-    emit(Event::Shelf(items));
+    emit(Event::Shelf(items, changes));
 }
 
 impl Drop for Shelf {
@@ -593,7 +622,7 @@ mod tests {
     fn recv_shelf(rx: &mpsc::Receiver<Event>) -> Vec<ShelfItem> {
         let ev = rx.recv_timeout(Duration::from_secs(5)).expect("chờ Event::Shelf");
         match ev {
-            Event::Shelf(items) => items,
+            Event::Shelf(items, _) => items,
             other => panic!("tin bất ngờ: {other:?}"),
         }
     }

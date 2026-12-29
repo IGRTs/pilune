@@ -2193,12 +2193,17 @@ fn shelf_row(cx: &Cx, item: &ShelfItem) -> Node<Action> {
     .gap(1.0)
     .grow();
 
-    let mut main = row([icon_box, info]).h(Len::Px(52.0)).gap(12.0).grow();
+    let mut main = if selected {
+        row([icon("f-checkmark-circle", 16.).color(cx.theme().accent), icon_box, info]).gap(8.)
+    } else {
+        row([icon_box, info]).gap(12.)
+    }.h(Len::Px(52.)).grow();
     if item.exists {
         main = main
             .button(&item.name, Action::ShelfOpen(item.path.clone()))
             .on(Gesture::Right, Action::ShelfMenu(Some(item.path.clone())))
             .on(Gesture::Preview, Action::PreviewFile(item.path.clone()))
+            .on(Gesture::SelectAll, Action::ShelfSelectAll)
             .drag_files(cx.app.shelf_drag_paths(&item.path));
     } else {
         main = main.opacity(0.45);
@@ -2212,7 +2217,7 @@ fn shelf_row(cx: &Cx, item: &ShelfItem) -> Node<Action> {
         .button(t!("Mở thư mục", "Open folder"), Action::ShelfReveal(item.path.clone()))
         .tip(t!("Mở thư mục", "Open folder"));
     if !item.exists {
-        reveal = reveal.opacity(0.45);
+        reveal = reveal.inert().opacity(0.45);
     }
 
     let del = row([icon("f-dismiss", 14.0).color(MUTED)])
@@ -2223,9 +2228,6 @@ fn shelf_row(cx: &Cx, item: &ShelfItem) -> Node<Action> {
         .button(t!("Bỏ khỏi kệ", "Remove"), Action::ShelfRemove(item.path.clone()))
         .tip(t!("Bỏ khỏi kệ", "Remove"));
 
-    if selected {
-        main = row([icon("f-checkmark-circle", 16.).color(cx.theme().accent), main]).gap(6.).grow();
-    }
     row([main, reveal, del])
         .bg(if selected { cx.theme().accent.alpha(0.20) } else { WHITE.alpha(0.) })
         .h(Len::Px(52.0))

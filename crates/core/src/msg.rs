@@ -145,7 +145,7 @@ pub enum Event {
     Plugins(Vec<widget::Plugin>),
     PluginChecked(widget::WidgetId, crate::data::Ms, std::collections::BTreeMap<String, String>, Result<String, String>),
     /// Danh sách file đang nằm trên Kệ file.
-    Shelf(Vec<ShelfItem>),
+    Shelf(Vec<ShelfItem>, Vec<(String, String)>),
     FilePreview(u64, crate::shelf::Preview),
     /// Chỗ đứng của các cửa sổ, trả lời [`crate::layout::Ask::Read`].
     Spots(Vec<(WindowId, crate::layout::Spot)>),
@@ -596,6 +596,7 @@ pub enum Action {
     ShelfDrop(Vec<String>),
     ShelfOpen(String),
     ShelfSelect { path: String, ctrl: bool, shift: bool },
+    ShelfSelectAll,
     PreviewFile(String),
     ClosePreview,
     ShelfReveal(String),

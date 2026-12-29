@@ -1925,10 +1925,7 @@ impl App {
                     s.plugin_form.result = Some(result);
                 }
             }
-            Event::Shelf(list) => {
-                self.shelf = list;
-                self.prune_selection();
-            }
+            Event::Shelf(list, changes) => self.update_shelf(list, changes, fx),
             Event::FilePreview(id, body) => {
                 if self.shelf_ui.turn == id && let Some((_, preview)) = &mut self.shelf_ui.preview {
                     *preview = body;
@@ -2503,6 +2500,11 @@ impl App {
                 }
             }
             Action::Back if self.shelf_ui.preview.is_some() => self.shelf_ui.preview = None,
+            Action::Back if self.shelf_menu.is_some() => self.shelf_menu = None,
+            Action::Back if !self.shelf_ui.selected.is_empty() => {
+                self.shelf_ui.selected.clear();
+                self.shelf_ui.anchor = None;
+            }
             Action::Back => {
                 self.state.hover_open = None;
                 self.state.hover_close = None;
@@ -2920,6 +2922,7 @@ impl App {
             Action::Settings(what) => self.settings_action(mon, what, fx),
             Action::ShelfDrag(_)
             | Action::ShelfDrop(_)
+            | Action::ShelfSelectAll
             | Action::ShelfSelect { .. }
             | Action::PreviewFile(_)
             | Action::ClosePreview

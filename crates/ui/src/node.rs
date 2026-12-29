@@ -58,6 +58,7 @@ pub enum Gesture {
     Click,
     Preview,
     DefaultPreview,
+    SelectAll,
     Middle,
     Right,
     Double,
