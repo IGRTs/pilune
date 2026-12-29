@@ -8203,6 +8203,12 @@ mod tests {
 
     #[test]
     fn dragging_on_a_compact_bar_never_moves_the_window() {
+        use windows::Win32::System::StationsAndDesktops::{CreateDesktopW, SetThreadDesktop};
+        // SAFETY: A fresh test thread, never switching the input desktop.
+        unsafe {
+            let desk = CreateDesktopW(w!("PiluneTestCompact"), None, None, Default::default(), 0x1ff, None).unwrap();
+            SetThreadDesktop(desk).unwrap();
+        }
         let ui = Ui::new().unwrap();
         let win: Win<Row> = Win::new(&ui, false, |_| {}).unwrap();
         win.origin(-1920, 0, 1.25);
