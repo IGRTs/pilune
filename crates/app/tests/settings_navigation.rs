@@ -82,6 +82,7 @@ fn settings_navigation() {
         assert_eq!(app.wake_deadlines(0), deadlines);
     }
     app.settings = None;
+    let mut failed = Vec::new();
     for (lang, english) in [("vi", false), ("en", true)] {
         lang::set_english(english);
         let dark = app.themes[0].clone();
@@ -108,8 +109,11 @@ fn settings_navigation() {
                 {
                     save_png(&paint(&ink, &node, &laid, scale), &dir.join(format!("{lang}-{variant}-{tab:?}.png"))).unwrap();
                 }
-                check(&node, &laid, w, h, false);
-                keyboard(tab, &node, &laid);
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    check(&node, &laid, w, h, false);
+                    keyboard(tab, &node, &laid);
+                }));
+                if result.is_err() { failed.push((lang,variant,tab)); }
             }
         }
     }
@@ -134,7 +138,18 @@ fn settings_navigation() {
     let cx = Cx::new(&app, 0, &ink);
     let state = app.settings.as_ref().unwrap();
     let node = settings::settings(&cx, state);
-    let laid = layout(&ink, &node, 900., 640.);
+    let mut laid = layout(&ink, &node, 900., 640.);
+    // Show the bottom of Overview, where history follows the quick controls.
+    fn scroll_to_end(laid: &mut Laid) {
+        fn shift(laid: &mut Laid, offset: f32) {
+            laid.rect.y -= offset;
+            for child in &mut laid.kids { shift(child, offset); }
+        }
+        let last = laid.kids.last().unwrap().rect;
+        let offset = (last.y + last.h + 16. - laid.rect.y - laid.rect.h).max(0.);
+        for child in &mut laid.kids { shift(child, offset); }
+    }
+    scroll_to_end(&mut laid.kids[1].kids[1]);
     let tree = hit::build(&node, &laid, (0., 0.), &Default::default());
     let undo = hit::focusables(&tree)
         .into_iter()
@@ -148,5 +163,6 @@ fn settings_navigation() {
         let laid = layout(&ink, &results, 900., 640.);
         save_png(&paint(&ink, &results, &laid, 1.), &dir.join("search.png")).unwrap();
     }
+    assert!(failed.is_empty(), "{failed:?}");
     assert_eq!(apply(&changed, &app.on(4, Msg::Do(0, undo))), src);
 }

@@ -34,7 +34,7 @@ pub static ROWS: &[Row] = &[
     Row { tab: Tab::Widgets, title: || crate::t!("Số liệu trên cụm Máy tính (CPU, GPU, RAM, Ổ đĩa)", "Computer cluster stats (CPU, GPU, RAM, Disk)"), terms: &["Số liệu trên cụm Máy tính (CPU, GPU, RAM, Ổ đĩa)", "Computer cluster stats (CPU, GPU, RAM, Disk)", "CPU, GPU, RAM, Ổ đĩa", "CPU, GPU, RAM, Disk"], advanced: false }, // 25
     Row { tab: Tab::Widgets, title: || crate::t!("Công cụ trên cụm Hạn mức", "Quota cluster tools"), terms: &["Công cụ trên cụm Hạn mức", "Quota cluster tools", "Claude, Codex, Antigravity, Cursor, Command Code, OpenCode"], advanced: false }, // 26
     Row { tab: Tab::Status, title: || crate::t!("Bộ gõ", "Input"), terms: &["Bộ gõ", "Input"], advanced: false }, // 27
-    Row { tab: Tab::Status, title: || crate::t!("Wi-Fi", "Wi-Fi"), terms: &["Wi-Fi"], advanced: false }, // 28
+    Row { tab: Tab::Status, title: || crate::t!("Wi-Fi", "Wi-Fi"), terms: &["Wi-Fi", "Wi-Fi"], advanced: false }, // 28
     Row { tab: Tab::Status, title: || crate::t!("Loa", "Sound"), terms: &["Loa", "Sound"], advanced: false }, // 29
     Row { tab: Tab::Status, title: || crate::t!("Pin", "Battery"), terms: &["Pin", "Battery"], advanced: false }, // 30
     Row { tab: Tab::Status, title: || crate::t!("Phần trăm pin", "Battery percent"), terms: &["Phần trăm pin", "Battery percent", "phần trăm pin"], advanced: false }, // 31
@@ -171,7 +171,7 @@ pub static ROWS: &[Row] = &[
     Row { tab: Tab::Chat, title: || crate::t!("Nguồn trả lời AI", "AI provider"), terms: &["Nguồn trả lời AI", "AI provider", "Nguồn", "Provider"], advanced: false }, // 162
     Row { tab: Tab::Chat, title: || crate::t!("Kiểu API", "API type"), terms: &["Kiểu API", "API type"], advanced: false }, // 163
     Row { tab: Tab::Chat, title: || crate::t!("Địa chỉ máy chủ API (HTTPS)", "API endpoint URL (HTTPS)"), terms: &["Địa chỉ máy chủ API (HTTPS)", "API endpoint URL (HTTPS)", "Địa chỉ", "URL"], advanced: false }, // 164
-    Row { tab: Tab::Chat, title: || crate::t!("Model", "Model"), terms: &["Model"], advanced: false }, // 165
+    Row { tab: Tab::Chat, title: || crate::t!("Model", "Model"), terms: &["Model", "Model"], advanced: false }, // 165
     Row { tab: Tab::Chat, title: || crate::t!("Khoá API", "API key"), terms: &["Khoá API", "API key"], advanced: false }, // 166
     Row { tab: Tab::Developer, title: || crate::t!("Kết nối GitHub (qua lệnh gh)", "GitHub integration (via gh)"), terms: &["Kết nối GitHub (qua lệnh gh)", "GitHub integration (via gh)", "GitHub"], advanced: false }, // 167
     Row { tab: Tab::Developer, title: || crate::t!("Server cần theo dõi", "Servers to monitor"), terms: &["Server cần theo dõi", "Servers to monitor", "Thêm server", "Add server"], advanced: false }, // 168

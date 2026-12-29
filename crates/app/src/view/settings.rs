@@ -506,11 +506,7 @@ fn body(cx: &Cx, s: &Settings) -> Vec<N> {
             monitor_options(cx, s)
                 .unwrap_or_else(|| note(t!("Hãy nối thêm màn hình để chỉnh mục này.", "Connect another display to change these settings."))),
         ],
-        Tab::Switch => {
-            let mut out = vec![switch_group(cx, s)];
-            advanced(s, &mut out, Vec::new);
-            out
-        }
+        Tab::Switch => switch_group(cx, s),
         Tab::Status => status(cx, s),
         Tab::Glass => glass(cx, s),
         Tab::Text => text_motion(cx, s),
@@ -3492,7 +3488,7 @@ fn terminal(cx: &Cx, s: &Settings) -> Vec<N> {
     });
     out
 }
-fn switch_group(cx: &Cx, s: &Settings) -> N {
+fn switch_group(cx: &Cx, s: &Settings) -> Vec<N> {
     use pilune_core::config::AltTabStyle::{Icons, List, Previews};
     let c = &cx.app.config.start;
     let mut size = c.alt_tab_size as u8;
@@ -3537,8 +3533,9 @@ fn switch_group(cx: &Cx, s: &Settings) -> N {
             ],
         ),
     )]);
-    if s.advanced {
-        rows.push(switch_slider(cx, true, dim));
+    let mut out = vec![group("Alt+Tab", rows)];
+    advanced(s, &mut out, || {
+        let mut rows = vec![switch_slider(cx, true, dim)];
         if c.alt_tab_style == Previews {
             rows.push(toggle(cx, t!("Tiêu đề dưới ảnh xem trước", "Titles under previews"), "", c.alt_tab_titles, "start", "alt_tab_titles"));
         }
@@ -3558,8 +3555,9 @@ fn switch_group(cx: &Cx, s: &Settings) -> N {
                 ),
             ),
         ]);
-    }
-    group("Alt+Tab", rows)
+        vec![group(t!("Tinh chỉnh thêm", "More options"), rows)]
+    });
+    out
 }
 fn keys(cx: &Cx, _s: &Settings) -> Vec<N> {
     let k = &cx.app.config.keys;
@@ -3705,11 +3703,12 @@ fn start(cx: &Cx, s: &Settings) -> Vec<N> {
             ],
         ),
         group((spec(85).title)(), hidden_rows),
-        search_engines(cx, s),
+        search_engines(cx, s, false),
     ];
 
     advanced(s, &mut out, || {
         vec![
+            search_engines(cx, s, true),
             group(
                 "",
                 vec![editable(
@@ -3799,7 +3798,7 @@ fn capture(cx: &Cx, s: &Settings) -> Vec<N> {
     out
 }
 
-fn search_engines(cx: &Cx, s: &Settings) -> N {
+fn search_engines(cx: &Cx, s: &Settings, custom: bool) -> N {
     let c = &cx.app.config.start;
     use pilune_core::config::{ENGINES, engine};
     let mut engines = vec![];
@@ -3810,8 +3809,11 @@ fn search_engines(cx: &Cx, s: &Settings) -> N {
             button(t!("Đặt mặc định", "Set default"), choose("start", "web_search", url))
         }
     };
-    for (prefix, name, url) in ENGINES {
-        engines.push(setting(&format!("{name}  !{prefix}"), "", select(url)));
+    if !custom {
+        for (prefix, name, url) in ENGINES {
+            engines.push(setting(&format!("{name}  !{prefix}"), "", select(url)));
+        }
+        return group((spec(86).title)(), engines);
     }
     for (i, line) in c.search_engines.iter().enumerate() {
         let slot = Slot::Engine(Some(i));
@@ -3844,7 +3846,7 @@ fn search_engines(cx: &Cx, s: &Settings) -> N {
         t!("vd Ví dụ https://example.org/?q={}", "ex Example https://example.org/?q={}"),
         Slot::Engine(None),
     ));
-    group((spec(86).title)(), engines)
+    group(t!("Công cụ tìm kiếm tự thêm", "Custom search engines"), engines)
 }
 
 fn switch_slider(cx: &Cx, dim: bool, value: u8) -> N {
@@ -3867,7 +3869,7 @@ fn switch_settings_sample() {
     let ink = Ink::new().unwrap();
     let app = pilune_core::sample::app(&|name| sample_pic(&ink, name));
     let cx = Cx::new(&app, 0, &ink);
-    let node = col([switch_group(&cx, &Settings::default())]).pad(16., 16., 16., 0.).bg(cx.theme().deep);
+    let node = col(switch_group(&cx, &Settings::default())).pad(16., 16., 16., 0.).bg(cx.theme().deep);
     let laid = layout(&ink, &node, W + 32., 900.);
     assert!(laid.rect.h < 700.);
     if let Some(dir) = std::env::var_os("PILUNE_SWITCH_IMAGES") {
@@ -4620,7 +4622,7 @@ fn style_slider_and_search_at_both_edges() {
         app.config.bar.position = edge;
         let cx = Cx::new(&app, 0, &ink);
         let sliders = group("Kích thước và tự ẩn", vec![style_slider(&cx, true), style_slider(&cx, false)]);
-        let node = col([search_engines(&cx, &Settings::default()), sliders]).gap(12.).bg(cx.theme().deep);
+        let node = col([search_engines(&cx, &Settings::default(), false), search_engines(&cx, &Settings::default(), true), sliders]).gap(12.).bg(cx.theme().deep);
         let laid = layout(&ink, &node, W, 900.);
         assert!(laid.rect.h > 450.);
         if let Some(dir) = std::env::var_os("PILUNE_31") {

@@ -580,9 +580,18 @@ impl Shared {
         let mut current = self.current.lock().unwrap();
         let _lock = lock_store(&self.path)
             .map_err(|e| tf!("Không khoá được file cấu hình trước khi nhập: {e}", "Could not lock settings for import: {e}"))?;
+        let previous = if self.path.exists() {
+            Some(fs::read(&self.path)
+                .map_err(|e| tf!("Không đọc được bản cấu hình cũ để sao lưu: {e}", "Could not read settings for backup: {e}"))?)
+        } else { None };
         if source.is_none() {
             use config::Language;
-            let language = match current.appearance.language {
+            // An external edit may have reached disk before the watcher runs.
+            let active = previous.as_deref()
+                .and_then(|bytes| std::str::from_utf8(bytes).ok())
+                .and_then(|input| parse(input).ok())
+                .map_or(current.appearance.language, |cfg| cfg.appearance.language);
+            let language = match active {
                 Language::Vi => "vi",
                 Language::En => "en",
                 Language::Auto => "auto",
@@ -591,9 +600,7 @@ impl Shared {
             text = config::edit(&text, &Edit::Put("appearance".into(), "language".into(), config::Value::Text(language.into())))?;
         }
         let cfg = parse(&text)?;
-        if self.path.exists() {
-            let old_bytes = fs::read(&self.path)
-                .map_err(|e| tf!("Không đọc được bản cấu hình cũ để sao lưu: {e}", "Could not read settings for backup: {e}"))?;
+        if let Some(old_bytes) = previous {
             let dir = self.path.parent().unwrap_or_else(|| Path::new("."));
             let default_backup = dir.join("config.before-import.toml");
             let try_default = source.is_none_or(|src|!same_file_id(src, &default_backup));
