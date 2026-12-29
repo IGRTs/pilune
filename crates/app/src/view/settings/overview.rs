@@ -15,7 +15,6 @@ fn hello_tool_name(t: Tool) -> &'static str {
 pub(super) fn hello(cx: &Cx, s: &Settings) -> Vec<N> {
     let app = cx.app;
     let c = &app.config;
-    let edge = |name, e: Edge, key| (name, c.bar.position == e, choose("bar", "position", key));
     let shape = |name, v: BarShape, key| (name, c.pill.shape == v, choose("pill", "shape", key));
 
     let mut tools: Vec<Tool> = vec![];
@@ -37,11 +36,7 @@ pub(super) fn hello(cx: &Cx, s: &Settings) -> Vec<N> {
     };
 
     let mut quick = vec![
-        setting(
-            t!("Vị trí thanh", "Bar position"),
-            "",
-            segments(cx, t!("Vị trí", "Position"), &[edge(t!("Trên", "Top"), Edge::Top, "top"), edge(t!("Dưới", "Bottom"), Edge::Bottom, "bottom")]),
-        ),
+        bar_position(cx),
         setting(
             t!("Dáng của pill", "Pill shape"),
             t!("Notch dính liền mép màn hình như MacBook", "Attach the notch to the screen edge like a MacBook"),
@@ -85,6 +80,7 @@ pub(super) fn hello(cx: &Cx, s: &Settings) -> Vec<N> {
     let mut out = vec![
         screen_map(cx),
         group("", status),
+        group(t!("Hay dùng", "Most used"), quick),
         title(t!("Bạn muốn chỉnh gì?", "What do you want to change?")).pad(4.0, 0.0, 0.0, 8.0),
         tiles(vec![
             goal("k-clock-alarm", t!("Dáng pill hoặc notch", "Pill or notch shape"), t!("Nổi, dính mép, vị trí", "Floating, attached, position"), Do::Open(Tab::Pill)),
@@ -94,9 +90,17 @@ pub(super) fn hello(cx: &Cx, s: &Settings) -> Vec<N> {
             goal("f-alert", t!("Thông báo trên pill", "Alerts on the pill"), t!("Thời gian hiện, chặn app", "Duration, muted apps"), Do::Open(Tab::Alerts)),
             goal("i-windows11", t!("Phím tắt", "Shortcuts"), t!("Phím Win, Alt+Tab, chụp ảnh", "Win key, Alt+Tab, screenshots"), Do::Open(Tab::Start)),
         ]),
-        group(t!("Chỉnh nhanh", "Quick settings"), quick),
         group(t!("Bốn thao tác hay dùng", "Four quick actions"), tips),
     ];
+    let recent: Vec<_> = app.recent_settings.iter().filter(|change| change.recorded()).map(|change| {
+        let state = Settings { tab: change.tab, advanced: true, ..Settings::default() };
+        let nodes = body(cx, &state);
+        let label = recent_title(&nodes, change.field).unwrap_or(change.tab.name());
+        setting(label, &change.tab.path(), button(t!("Hoàn tác", "Undo"), act(Do::UndoChange(change.clone()))))
+    }).collect();
+    if !recent.is_empty() {
+        out.insert(1, group(t!("Vừa thay đổi", "Recently changed"), recent));
+    }
     if s.hello {
         out.push(row([done]).w(Len::Px(W)).justify(Align::End));
     }
@@ -193,5 +197,17 @@ pub(super) fn miniature(cx: &Cx, area: settings::nav::Area) -> N {
         accent.alpha(0.55)
     } else { BLACK.alpha(0.25) });
     screen(cx, 66., 38., middle, ends, row([part(Pill, 17.)]).pad(0.,3.,0.,3.))
-        .size(66.,38.).radius(5.).inert()
+        .size(66.,38.).radius(5.)
+}
+
+fn recent_title(nodes: &[N], field: pilune_core::config::page::Field) -> Option<&str> {
+    nodes.iter().find_map(|node| {
+        if let Some((name, _)) = row_title(node) && !name.is_empty() && changed(node, &[field]) {
+            return Some(name);
+        }
+        match &node.kind {
+            Kind::Row(k) | Kind::Col(k) | Kind::Stack(k) => recent_title(k, field),
+            _ => None,
+        }
+    })
 }

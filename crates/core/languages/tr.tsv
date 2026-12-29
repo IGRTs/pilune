@@ -2019,7 +2019,6 @@ Pure black	Tam siyah
 Purple	Mor
 Quality	Kalite
 Quick menu	Hızlı menü
-Quick settings	Hızlı ayarlar
 Quick taps still switch	Hızlı basışlar yine geçiş yapar
 Quick terminal	Hızlı terminal
 Quiet	Sessiz
@@ -2060,6 +2059,7 @@ Received since boot	Açılıştan beri alınan
 Receiving	Alınıyor
 Recent	Son
 Recent ({})	Son ({})
+Recently changed	Son değişiklikler
 Record task history	Görev geçmişini kaydet
 Recovery	Kurtarma
 Recycle bin	Geri Dönüşüm Kutusu
@@ -2078,6 +2078,7 @@ Registry (user)	Kayıt Defteri (kullanıcı)
 Registry Editor	Kayıt Defteri Düzenleyicisi
 Registry cache	Kayıt defteri önbelleği
 Regular	Normal
+Related settings	İlgili ayarlar
 Relative destination cannot be empty	Göreli hedef boş olamaz
 Release to remove {}	{} kaldırmak için bırak
 Reload	Yeniden yükle

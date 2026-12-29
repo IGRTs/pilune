@@ -126,9 +126,11 @@ pub fn settings(cx: &Cx, s: &Settings) -> N {
     } else if !searching && s.tab == Tab::Look && s.catalog_open {
         vec![theme_catalog_page(cx, s, win_h - HEAD_H).key(Key::at("settings-page", page), motion)]
     } else if !searching && s.tab == Tab::Sort {
-        let link = related(s.tab);
-        vec![super::sort::settings_page(cx, s, win_h - HEAD_H - 54.).key(Key::at("settings-page", page), motion),
-            col(link).pad(PAD, 0., PAD, 0.)]
+        let links = related(s.tab);
+        let footer_h = 54. * links.len() as f32 + 24.;
+        vec![super::sort::settings_page(cx, s, win_h - HEAD_H - footer_h).key(Key::at("settings-page", page), motion),
+            col([title(t!("Cài đặt liên quan", "Related settings")).h(Len::Px(24.)), col(links).bg(TILE).radius(12.)])
+                .pad(PAD, 0., PAD, 0.)]
     } else {
         // Mô hình của thanh đứng yên ở trên, nên thêm bớt gì trong kho bên dưới cũng thấy ngay.
         let (model, model_h) = match s.tab {
@@ -296,14 +298,21 @@ fn head(cx: &Cx, s: &Settings, changed: bool) -> N {
             }
         }
     };
-    if s.find.trim().is_empty() && !s.catalog_open && s.plugin.is_none() && s.tab != Tab::Hello {
+    if s.find.trim().is_empty() && s.tab != Tab::Hello {
         let category = s.tab.page().category;
-        let crumb = |label: &str, tab, size| row([text(label, size, 600)])
+        let crumb = |label: &str, tab, size| row([text(label, size, 600)]).pad(3., 0., 3., 0.)
             .h(Len::Px(28.)).radius(6.).hover(HOVER).button(label, act(Do::Open(tab)));
-        let path = row([crumb(category.name(), category.first(), 14.), icon("f-chevron-right", 12.).color(MUTED),
-            crumb(&name, s.tab, 16.)]).gap(5.);
+        let arrow = || icon("f-chevron-right", 12.).color(MUTED);
+        let mut parts = vec![crumb(category.name(), category.first(), 13.), arrow(), crumb(s.tab.name(), s.tab, 16.)];
+        let detail = s.catalog_open || s.plugin.is_some();
+        if detail {
+            parts.extend([arrow(), ellipsis(&name, 15., 600).grow().tip(&name)]);
+        }
         kids.push(overview::miniature(cx, s.tab.page().area));
-        kids.push(col([path, ellipsis(s.tab.about(), 12., 500).color(MUTED).tip(s.tab.about())]).grow());
+        let path = row(parts).gap(3.);
+        kids.push(if detail { path.grow() } else {
+            col([path, ellipsis(s.tab.about(), 12., 500).color(MUTED).tip(s.tab.about())]).grow()
+        });
     } else {
         let mut title = vec![ellipsis(name, 20., 600)];
         if s.find.trim().is_empty() && s.tab == Tab::Hello {
@@ -323,16 +332,17 @@ fn head(cx: &Cx, s: &Settings, changed: bool) -> N {
         ));
     }
     if s.find.trim().is_empty() && s.mail.step == MailStep::List && !s.catalog_open {
+        let compact = matches!(s.tab, Tab::Bar | Tab::Pill);
         if s.page_undo.is_some() {
-            kids.push(button(t!("Hoàn tác", "Undo reset"), act(Do::UndoPage)));
+            kids.push(button(if compact { t!("Hoàn tác", "Undo") } else { t!("Hoàn tác", "Undo reset") }, act(Do::UndoPage)));
         } else if changed {
-            kids.push(button(if matches!(s.tab, Tab::Bar | Tab::Pill) { t!("Đặt lại", "Reset") } else { t!("Đặt lại mục này", "Reset this page") }, act(Do::ResetPage))
+            kids.push(button(if compact { t!("Đặt lại", "Reset") } else { t!("Đặt lại mục này", "Reset this page") }, act(Do::ResetPage))
                 .tip(t!("Chỉ đặt lại tuỳ chọn trên trang này. Có thể hoàn tác trước khi rời trang.", "Reset this page’s preferences. Undo before leaving this page.")));
         }
     }
     kids.push(round("f-subtract", t!("Thu nhỏ", "Minimize"), act(Do::Minimize)));
     kids.push(round("f-dismiss", t!("Đóng", "Close"), act(Do::Close)));
-    row(kids).gap(10.0).h(Len::Px(HEAD_H)).pad(PAD, 0.0, 16.0, 0.0).w(Len::Px(SIZE.0 - SIDE_W))
+    row(kids).gap(8.0).h(Len::Px(HEAD_H)).pad(PAD, 0.0, 16.0, 0.0).w(Len::Px(SIZE.0 - SIDE_W))
 }
 
 struct SettingHit {
@@ -489,14 +499,15 @@ fn search_results(cx: &Cx, query: &str) -> Vec<N> {
     let rows: Vec<N> = hits
         .into_iter()
         .map(|h| {
-            let page_tag = row([text(h.tab.path(), 12.0, 600).color(MUTED)])
+            let path = h.tab.path();
+            let page_tag = row([text(&path, 12.0, 600).color(MUTED)])
                 .h(Len::Px(26.0))
                 .pad(10.0, 0.0, 10.0, 0.0)
                 .center()
                 .radius(8.0)
                 .bg(WHITE.alpha(0.08));
             let height = if h.sub.is_empty() { 44.0 } else { 54.0 };
-            let label = format!("{} ({})", h.name, h.tab.path());
+            let label = format!("{} ({path})", h.name);
             line(vec![words(&h.name, &h.sub), page_tag])
                 .h(Len::Px(height))
                 .radius(11.0)
@@ -534,24 +545,27 @@ fn apply_highlight(nodes: &mut [N], target: &str, accent: Color) -> bool {
     false
 }
 
-fn mark_changes(nodes: &mut [N], changes: &[pilune_core::config::page::Field], accent: Color) {
-    fn changed(n: &N, changes: &[pilune_core::config::page::Field]) -> bool {
-        n.on.iter().any(|(_, action)| match action {
-            Action::Settings(Do::Put(section, key, _) | Do::Edit(Some(Slot::Text(section, key)))) => {
-                changes.contains(&(section.as_str(), key.as_str()))
-            }
+fn changed(n: &N, changes: &[pilune_core::config::page::Field]) -> bool {
+    n.on.iter().any(|(_, action)| match action {
+        Action::Settings(Do::Put(section, key, _) | Do::Edit(Some(Slot::Text(section, key)))) => {
+            changes.contains(&(section.as_str(), key.as_str()))
+        }
+        _ => false,
+    }) || (n.key == Some(Key::of("background_opacity")) && changes.contains(&("bar", "background_opacity")))
+        || (n.key == Some(Key::of("icon_spacing")) && changes.contains(&("bar", "icon_spacing")))
+        || (n.key == Some(Key::at("switch-slider", true)) && changes.contains(&("start", "alt_tab_dim")))
+        || (n.key == Some(Key::at("switch-slider", false)) && changes.contains(&("start", "alt_tab_size")))
+        || [("bar-size", "height", "icon_size"), ("bar-style", "gap", "shadow")]
+        .iter().any(|(id, a, b)| {
+            n.key == Some(Key::at(id, true)) && changes.contains(&("bar", a))
+                || n.key == Some(Key::at(id, false)) && changes.contains(&("bar", b))
+        }) || match &n.kind {
+            Kind::Row(kids) | Kind::Col(kids) | Kind::Stack(kids) => kids.iter().any(|k| changed(k, changes)),
             _ => false,
-        }) || (n.key == Some(Key::of("background_opacity")) && changes.contains(&("bar", "background_opacity")))
-            || (n.key == Some(Key::of("icon_spacing")) && changes.contains(&("bar", "icon_spacing")))
-            || [("bar-size", "height", "icon_size"), ("bar-style", "gap", "shadow")]
-            .iter().any(|(id, a, b)| {
-                n.key == Some(Key::at(id, true)) && changes.contains(&("bar", a))
-                    || n.key == Some(Key::at(id, false)) && changes.contains(&("bar", b))
-            }) || match &n.kind {
-                Kind::Row(kids) | Kind::Col(kids) | Kind::Stack(kids) => kids.iter().any(|k| changed(k, changes)),
-                _ => false,
-            }
-    }
+        }
+}
+
+fn mark_changes(nodes: &mut [N], changes: &[pilune_core::config::page::Field], accent: Color) {
     for node in nodes {
         if row_title(node).is_some() && changed(node, changes) {
             if let Kind::Row(kids) = &mut node.kind {
@@ -2035,12 +2049,21 @@ fn theme_catalog_page(cx: &Cx, s: &Settings, avail_h: f32) -> N {
         .size(SIZE.0 - SIDE_W, avail_h)
 }
 
+fn bar_position(cx: &Cx) -> N {
+    let c = &cx.app.config;
+    let edge = |name, e: Edge, key| (name, c.bar.position == e, choose("bar", "position", key));
+    setting(
+        t!("Vị trí thanh", "Bar position"),
+        "",
+        segments(cx, t!("Vị trí", "Position"), &[edge(t!("Ở trên", "Top"), Edge::Top, "top"), edge(t!("Ở dưới", "Bottom"), Edge::Bottom, "bottom")]),
+    )
+}
+
 /// Trang Thanh, phần "Kiểu dáng": mọi thứ của thanh trừ tiện ích nằm trên nó.
 fn bar_style(cx: &Cx, s: &Settings) -> Vec<N> {
     use pilune_core::config::AutoHide;
     let c = &cx.app.config;
     let bar = &c.bar;
-    let edge = |name, e: Edge, key| (name, c.bar.position == e, choose("bar", "position", key));
     let fs_mode = |name, m: FullscreenBar, key| (name, c.bar.fullscreen == m, choose("bar", "fullscreen", key));
     let hide_mode = |label, value, key| (label, bar.auto_hide == value, choose("bar", "auto_hide", key));
     let slide_speed = |label, v| (label, bar.slide == v, put("bar", "slide", Value::Int(i64::from(v))));
@@ -2054,11 +2077,7 @@ fn bar_style(cx: &Cx, s: &Settings) -> Vec<N> {
             t!("Vị trí và kích cỡ", "Position and size"),
             vec![
                 opacity_slider(cx),
-                setting(
-                    t!("Vị trí thanh", "Bar position"),
-                    "",
-                    segments(cx, t!("Vị trí", "Position"), &[edge(t!("Ở trên", "Top"), Edge::Top, "top"), edge(t!("Ở dưới", "Bottom"), Edge::Bottom, "bottom")]),
-                ),
+                bar_position(cx),
                 size_slider(cx, true, t!("Chiều cao thanh", "Bar height"), 30, 50),
                 size_slider(cx, false, t!("Cỡ biểu tượng ứng dụng", "App icon size"), 16, 32),
                 spacing_slider(cx),
@@ -4348,7 +4367,7 @@ fn navigation_and_search_targets_exist() {
     let app = pilune_core::sample::app(&|s| pilune_ui::sample_pic(&ink, s));
     let cx = Cx::new(&app, 0, &ink);
     let index = build_index(&cx);
-    let pages: Vec<_> = settings::nav::Category::ALL.into_iter().flat_map(|c| c.pages()).collect();
+    let pages: Vec<_> = settings::nav::Category::ALL.into_iter().flat_map(settings::nav::Category::pages).collect();
     assert_eq!(pages.len(), Tab::ALL_WITH_HELLO.len());
     for tab in Tab::ALL_WITH_HELLO {
         assert_eq!(pages.iter().filter(|&&t| t == tab).count(), 1);

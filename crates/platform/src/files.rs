@@ -342,7 +342,7 @@ impl Files {
         let mut queue = self.edits.lock().unwrap();
         // Mỗi lệnh chỉ sửa một phần cấu hình. Giữ lệnh mới nhất cho từng khoá.
         // Không gộp hai lần sửa nằm hai bên mốc đặt lại hoặc hoàn tác.
-        let boundary = queue.pending.iter().rposition(|item| matches!(item, Edit::Page(..))).map_or(0, |i| i + 1);
+        let boundary = queue.pending.iter().rposition(|item| matches!(item, Edit::Page(..) | Edit::Change(..))).map_or(0, |i| i + 1);
         let mut index = 0;
         queue.pending.retain(|prev| {
             index += 1;

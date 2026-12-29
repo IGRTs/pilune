@@ -74,3 +74,123 @@ fn reset_and_undo_preserve_other_pages_and_newer_edits() {
     assert!(!parse(&restored).unwrap().music.lyrics);
     assert!(parse(&restored).unwrap().music.motion_cover);
 }
+
+/// A single preference written by Settings. Capture the original TOML under
+/// the file lock, including the distinction between absent and explicit.
+#[derive(Clone)]
+pub struct Change {
+    pub tab: Tab,
+    pub field: Field,
+    value: super::Value,
+    previous: Arc<OnceLock<Option<Item>>>,
+}
+
+impl std::fmt::Debug for Change {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Change").field(&self.field).finish()
+    }
+}
+
+impl PartialEq for Change {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.previous, &other.previous)
+    }
+}
+
+impl Change {
+    pub(crate) fn new(section: &str, key: &str, value: &super::Value) -> Option<Self> {
+        // Exclude lists, free text, account data and paths. Only remember
+        // switches, numbers and fixed choices with a known settings home.
+        match value {
+            super::Value::List(_) => return None,
+            super::Value::Text(_)
+                if !matches!(
+                    (section, key),
+                    ("bar", "position" | "fullscreen" | "auto_hide")
+                        | (
+                            "appearance",
+                            "size" | "language" | "font_weight" | "motion" | "motion_speed"
+                        )
+                        | ("pill", "shape" | "edge" | "open_by")
+                        | ("music", "cover_quality")
+                        | ("dock", "magnify")
+                        | ("start", "alt_tab_style")
+                        | ("calendar", "week_start")
+                        | ("screenshot", "tool")
+                ) =>
+            {
+                return None;
+            }
+            _ => {}
+        }
+        Tab::ALL.into_iter().find_map(|tab| {
+            let &field = tab.page().fields.iter().find(|&&f| f == (section, key))?;
+            Some(Self {
+                tab,
+                field,
+                value: value.clone(),
+                previous: Arc::default(),
+            })
+        })
+    }
+
+    pub fn recorded(&self) -> bool {
+        self.previous.get().is_some()
+    }
+
+    pub(super) fn apply(&self, doc: &mut DocumentMut, undo: bool) -> Result<(), String> {
+        let (section, key) = self.field;
+        if undo && doc.get(section).and_then(|item| item.get(key)).is_none() {
+            return Ok(());
+        }
+        let table = table_mut(doc, section)?;
+        let value = self.value.toml();
+        let unchanged = table.get(key).and_then(Item::as_value).is_some_and(|v| {
+            let mut expected = value.clone();
+            *expected.decor_mut() = v.decor().clone();
+            v.to_string() == expected.to_string()
+        });
+        if undo {
+            // A newer manual edit or reset takes precedence.
+            if unchanged && let Some(previous) = self.previous.get() {
+                if let Some(item) = previous {
+                    let mut restored = item.clone();
+                    if let (Some(new), Some(current)) = (
+                        restored.as_value_mut(),
+                        table.get(key).and_then(Item::as_value),
+                    ) {
+                        *new.decor_mut() = current.decor().clone();
+                    }
+                    table.insert(key, restored);
+                } else {
+                    table.remove(key);
+                }
+            }
+        } else if !unchanged {
+            self.previous.get_or_init(|| table.get(key).cloned());
+            super::set_value(table, key, value);
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn recent_change_preserves_absence_comments_and_later_edits() {
+    use super::{Edit, Value, edit};
+    for src in ["[music]\n", "[music]\nlyrics = true # keep\n"] {
+        let change = Change::new("music", "lyrics", &Value::Bool(false)).unwrap();
+        let next = edit(src, &Edit::Change(change.clone(), false)).unwrap();
+        let undo = Edit::Change(change, true);
+        assert_eq!(edit(&next, &undo).unwrap(), src);
+        let newer = "[music]\nlyrics = true # newer\n";
+        assert_eq!(edit(newer, &undo).unwrap(), newer);
+        assert_eq!(edit("", &undo).unwrap(), "");
+        if src.contains("keep") {
+            assert_eq!(
+                edit("[music]\nlyrics = false # updated\n", &undo).unwrap(),
+                "[music]\nlyrics = true # updated\n"
+            );
+        }
+    }
+    assert!(Change::new("chat", "api", &Value::Text("private".into())).is_none());
+}

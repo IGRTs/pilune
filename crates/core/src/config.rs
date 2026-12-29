@@ -1314,6 +1314,7 @@ impl CleanConfig {
 /// Một thay đổi Pilune tự ghi vào file cấu hình. Phần còn lại của file, kể cả ghi chú, phải giữ nguyên.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Edit {
+    Change(page::Change, bool),
     Page(crate::settings::Tab, page::PageReset, bool),
     PillPages { first: Vec<String>, pages: Vec<PillPage>, removed: Option<usize> },
     PinnedApps(Vec<String>),
@@ -1338,6 +1339,18 @@ pub enum Value {
     Int(i64),
     Number(f64),
     List(Vec<String>),
+}
+
+impl Value {
+    fn toml(&self) -> toml_edit::Value {
+        match self {
+            Value::Bool(v) => (*v).into(),
+            Value::Text(v) => v.as_str().into(),
+            Value::Int(v) => (*v).into(),
+            Value::Number(v) => (*v).into(),
+            Value::List(v) => str_array(v),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
@@ -1805,6 +1818,7 @@ pub fn edit(text: &str, e: &Edit) -> Result<String, String> {
     })?;
 
     match e {
+        Edit::Change(change, undo) => change.apply(&mut doc, *undo)?,
         Edit::Page(tab, backup, undo) => backup.apply(&mut doc, *tab, *undo)?,
         Edit::PillPages { first, pages, removed } => {
             let pill = table_mut(&mut doc, "pill")?;
@@ -1928,13 +1942,7 @@ pub fn edit(text: &str, e: &Edit) -> Result<String, String> {
             set_value(t, "server", toml_edit::Value::Array(toml_edit::Array::from_iter(rows)));
         }
         Edit::Put(section, key, value) => {
-            let value = match value {
-                Value::Bool(v) => (*v).into(),
-                Value::Text(v) => v.as_str().into(),
-                Value::Int(v) => (*v).into(),
-                Value::Number(v) => (*v).into(),
-                Value::List(v) => str_array(v),
-            };
+            let value = value.toml();
             let (first, rest) = section.split_once('.').map_or((section.as_str(), None), |(a, b)| (a, Some(b)));
             let mut t = table_mut(&mut doc, first)?;
             if let Some(name) = rest {

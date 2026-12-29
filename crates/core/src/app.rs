@@ -376,6 +376,7 @@ pub struct App {
     pub artwork: ArtworkState,
     /// Cửa sổ Cài đặt đang mở.
     pub settings: Option<Settings>,
+    pub recent_settings: Vec<crate::config::page::Change>,
     /// Cửa sổ Trình quản lý tác vụ đang mở.
     pub taskmgr: Option<crate::taskmgr::TaskMgrState>,
     /// Cụm trên thanh đang được kéo đi.
@@ -573,6 +574,7 @@ impl App {
             lyrics: LyricsState::default(),
             artwork: ArtworkState::default(),
             settings: None,
+            recent_settings: Vec::new(),
             taskmgr: None,
             sorting: None,
             app_sorting: None,
@@ -2896,7 +2898,7 @@ impl App {
             Action::Sort(d) => self.sort_do(mon, d, fx),
             Action::Widget(crate::widget::Do::Time(crate::widget::time::Do::Billing(crate::widget::billing::Do::Edit(Some(id))))) => self.edit_plan(mon, id, fx),
             Action::Widget(what) => self.widget_do(now, what, fx),
-            Action::Settings(what) => self.settings_do(mon, what, fx),
+            Action::Settings(what) => self.settings_action(mon, what, fx),
             Action::ShelfDrag(_)
             | Action::ShelfDrop(_)
             | Action::ShelfOpen(_)

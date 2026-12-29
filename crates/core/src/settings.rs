@@ -1,6 +1,6 @@
 //! Cửa sổ Cài đặt: đang mở trang nào, và đổi từng khoá trong file cấu hình.
 //!
-//! Mọi thay đổi đi qua [`Edit::Put`]: ghi vào file rồi cấu hình mới quay lại bằng [`crate::msg::Event::Config`],
+//! Các thay đổi đi qua [`Edit`]: ghi vào file rồi cấu hình mới quay lại bằng [`crate::msg::Event::Config`],
 //! nên sửa bằng tay hay bằng cửa sổ này đều cho cùng kết quả.
 
 use crate::app::{App, Open};
@@ -33,46 +33,6 @@ pub enum Tab {
     Sort,
     Privacy,
     About,
-}
-
-impl Tab {
-    pub const ALL: [Tab; 15] = [
-        Tab::Bar,
-        Tab::Pill,
-        Tab::Look,
-        Tab::Walls,
-        Tab::Music,
-        Tab::Alerts,
-        Tab::Plugins,
-        Tab::Apps,
-        Tab::Start,
-        Tab::Ai,
-        Tab::Clock,
-        Tab::Memory,
-        Tab::Sort,
-        Tab::Privacy,
-        Tab::About,
-    ];
-
-    pub const ALL_WITH_HELLO: [Tab; 16] = [
-        Tab::Hello,
-        Tab::Bar,
-        Tab::Pill,
-        Tab::Look,
-        Tab::Walls,
-        Tab::Music,
-        Tab::Alerts,
-        Tab::Plugins,
-        Tab::Apps,
-        Tab::Start,
-        Tab::Ai,
-        Tab::Clock,
-        Tab::Memory,
-        Tab::Sort,
-        Tab::Privacy,
-        Tab::About,
-    ];
-
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -307,6 +267,7 @@ pub enum Do {
     Reset(Option<bool>),
     ResetPage,
     UndoPage,
+    UndoChange(crate::config::page::Change),
     Advanced,
     ConfirmReset,
     Display(usize),
@@ -531,6 +492,26 @@ impl App {
         f32::from(self.bar_size(false)).min(self.bar_height() - 6.)
     }
 
+    /// Record only direct control edits, never side effects of an account,
+    /// theme, import, or another multi-field operation.
+    pub(crate) fn settings_action(&mut self, mon: MonitorId, what: Do, fx: &mut Vec<Effect>) {
+        let record = self.settings.is_some() && matches!(what, Do::Put(..) | Do::FinishSize);
+        let start = fx.len();
+        self.settings_do(mon, what, fx);
+        if record {
+            for effect in &mut fx[start..] {
+                if let Effect::EditConfig(Edit::Put(section, key, value)) = effect
+                    && let Some(change) = crate::config::page::Change::new(section, key, value)
+                {
+                    self.recent_settings.retain(|old| old.field != change.field);
+                    self.recent_settings.insert(0, change.clone());
+                    self.recent_settings.truncate(5);
+                    *effect = Effect::EditConfig(Edit::Change(change, false));
+                }
+            }
+        }
+    }
+
     pub(crate) fn settings_do(&mut self, mon: MonitorId, what: Do, fx: &mut Vec<Effect>) {
         if matches!(what, Do::Open(_) | Do::Close | Do::Jump { .. } | Do::Find(_))
             && let Some(s) = &mut self.settings {
@@ -613,6 +594,12 @@ impl App {
                     }
                 }
                 put(fx, &section, &key, value);
+            }
+            Do::UndoChange(change) => {
+                if let Some(i) = self.recent_settings.iter().position(|item| *item == change) {
+                    self.recent_settings.remove(i);
+                    fx.push(Effect::EditConfig(Edit::Change(change, true)));
+                }
             }
             Do::Remove(section, key, item) => {
                 if section == "start" && key == "search_engines" && crate::config::engine(&item).is_some_and(|e| e.2 == self.config.start.web_search) {
@@ -1731,6 +1718,31 @@ mod tests {
         config.bar.left = ["wallpaper", "project", "machine", "quota"].map(String::from).into();
         config.bar.right = ["apps", "github"].map(String::from).into();
         App::new(config, Saved::default())
+    }
+
+    #[test]
+    fn recent_controls_survive_navigation_and_undo_only_the_selected_row() {
+        let mut app = app();
+        run(&mut app, Do::Open(Tab::Clock));
+        let mut src = String::new();
+        for (section, key) in [
+            ("clock", "seconds"), ("clock", "weekday"), ("clock", "two_lines"),
+            ("clock", "twelve_hour"), ("calendar", "lunar"), ("calendar", "chime"),
+        ] {
+            let fx = run(&mut app, Do::Put(section.into(), key.into(), Value::Bool(true)));
+            let [Effect::EditConfig(edit)] = fx.as_slice() else { panic!("{fx:?}") };
+            src = crate::config::edit(&src, edit).unwrap();
+        }
+        run(&mut app, Do::Close);
+        run(&mut app, Do::Open(Tab::Hello));
+        assert_eq!(app.recent_settings.len(), 5);
+        let recent = app.recent_settings[1].clone();
+        assert_eq!(recent.field, ("calendar", "lunar"));
+        let fx = run(&mut app, Do::UndoChange(recent.clone()));
+        let [Effect::EditConfig(edit)] = fx.as_slice() else { panic!("{fx:?}") };
+        let restored = crate::config::edit(&src, edit).unwrap();
+        assert!(restored.contains("chime = true") && !restored.contains("lunar"));
+        assert!(run(&mut app, Do::UndoChange(recent)).is_empty());
     }
 
     #[test]
