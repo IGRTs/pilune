@@ -138,7 +138,7 @@ pub fn settings(cx: &Cx, s: &Settings) -> N {
             }
             Tab::Apps if !searching => {
                 // Thanh ở dưới thì ô app cao hơn hẳn để icon nở lên trên, tràn khỏi ô xem trước này.
-                let demo = Cx { apps_cap: Some(8), preview_width: Some(W), pointer: None, below: false, ..*cx };
+                let demo = Cx { apps_cap: Some(8), preview_width: Some(W), pointer: None, edge: Edge::Top, ..*cx };
                 let apps = super::cluster(&demo, super::Cluster::Apps).inert();
                 (Some(row([apps]).center().size(win_w - SIDE_W, 66.)), 66.)
             }

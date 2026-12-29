@@ -2,7 +2,7 @@
 
 use pilune_core::t;
 use pilune_core::color::{BLACK, Color, WHITE, adjust_chroma};
-use pilune_core::config::Config;
+use pilune_core::config::{Config, Edge};
 use pilune_core::msg::{Action, Card, Menu, Place};
 use pilune_core::settings;
 use pilune_ui::node::{Fill, Gesture, Key, Kind, Len, Motion, Node, Shape as UiShape, row, shape, stack};
@@ -14,9 +14,9 @@ const CLEAR: Fill = Fill::Color(BLACK.alpha(0.0));
 const EDGE: f32 = 14.0;
 
 /// Chiều cao của dải mà thanh hoặc pill nằm trong đó, âm khi ở mép dưới. Dáng Notch dính liền mép nên cửa sổ phóng to nằm sát nó.
-fn strip(c: &Config, below: bool) -> f32 {
+fn strip(c: &Config, edge: Edge) -> f32 {
     let h = c.bar_height_reserved();
-    if below { -h } else { h }
+    if edge == Edge::Bottom { -h } else { h }
 }
 
 /// Dải của thanh, dù nó có giữ chỗ hay không.
@@ -29,7 +29,7 @@ pub fn bar_strip(c: &Config) -> f32 {
 pub fn reserved(c: &Config) -> Vec<f32> {
     let pill = c.pill_apart() && c.pill.reserve_space;
     let bar = (!c.bar.auto_hide.enabled()).then(|| bar_strip(c));
-    bar.into_iter().chain(pill.then(|| strip(c, c.pill_below()))).collect()
+    bar.into_iter().chain(pill.then(|| strip(c, c.pill_edge()))).collect()
 }
 
 fn bar_shadow(cx: &Cx) -> Shadow {
@@ -528,7 +528,7 @@ pub fn same_spot(a: &Place, b: &Place) -> bool {
 pub fn pop(cx: &Cx, place: &Place, screen_w: f32, anchor: RectF) -> Option<Frame<Action>> {
     // Pill và thanh ở hai mép khác nhau thì thẻ đi theo thứ nó chảy ra.
     let low = anchor.y + anchor.h * 0.5 > cx.screen_h() * 0.5;
-    let cx = &Cx { below: if cx.apart() { low } else { cx.below }, ..*cx };
+    let cx = &Cx { edge: if !cx.apart() { cx.edge } else if low { Edge::Bottom } else { Edge::Top }, ..*cx };
     let (id, mut content, grows) = match place {
         Place::Card(c) => {
             let key = match c {

@@ -1,5 +1,6 @@
 //! Ẩn taskbar của Windows an toàn, giữ chỗ ở mép trên và bản canh chừng luôn trả lại taskbar.
 
+use pilune_core::config::Edge;
 use pilune_core::{t, tf};
 use std::cell::{Cell, RefCell};
 use std::env;
@@ -158,6 +159,10 @@ fn physical_height(height: f32, scale: f32) -> i32 {
     };
     let px = (height.abs() * s).round().max(1.0) as i32;
     if height < 0.0 { -px } else { px }
+}
+
+fn edge_of(height: i32) -> Edge {
+    if height < 0 { Edge::Bottom } else { Edge::Top }
 }
 
 fn strip(mut r: RECT, height: i32) -> RECT {
@@ -587,21 +592,21 @@ fn foreign_bar(h: HWND, bars: &[HWND], own: &[HWND], is_taskbar: impl Fn(HWND) -
     (!h.0.is_null() && !bars.contains(&h) && !own.contains(&h) && !is_taskbar(h)).then_some(h)
 }
 
-fn foreign_autohide(monitor: RECT, below: bool, bars: &[HWND], own: &[HWND]) -> Option<HWND> {
+fn foreign_autohide(monitor: RECT, edge: Edge, bars: &[HWND], own: &[HWND]) -> Option<HWND> {
     let mut d = APPBARDATA {
         rc: monitor,
-        uEdge: if below { ABE_BOTTOM } else { ABE_TOP },
+        uEdge: if edge == Edge::Bottom { ABE_BOTTOM } else { ABE_TOP },
         ..Default::default()
     };
     let h = shell(ABM_GETAUTOHIDEBAREX, &mut d);
     foreign_bar(HWND(h as *mut c_void), bars, own, taskbar)
 }
 
-/// App đang chiếm dải giữa mép màn hình và `work`, ở mép dưới nếu `below`.
+/// App đang chiếm dải giữa mép màn hình và `work`, ở mép dưới nếu `edge`.
 fn find_occupying_app(
     monitor: RECT,
     work: RECT,
-    below: bool,
+    edge: Edge,
     autohide_hwnd: Option<HWND>,
     own: &[HWND],
 ) -> Option<String> {
@@ -613,7 +618,7 @@ fn find_occupying_app(
     struct Search<'a> {
         monitor: RECT,
         work_top: i32,
-        below: bool,
+        edge: Edge,
         own: &'a [HWND],
         best: Option<(i32, HWND)>,
     }
@@ -629,7 +634,7 @@ fn find_occupying_app(
         if !ok {
             return BOOL(1);
         }
-        if s.below {
+        if s.edge == Edge::Bottom {
             r = flip(r, s.monitor);
         }
         if let Some(mut score) = top_strip_score(r, s.monitor, s.work_top) {
@@ -644,8 +649,8 @@ fn find_occupying_app(
     }
     let mut search = Search {
         monitor,
-        work_top: if below { flip(work, monitor).top } else { work.top }.max(monitor.top + 1),
-        below,
+        work_top: if edge == Edge::Bottom { flip(work, monitor).top } else { work.top }.max(monitor.top + 1),
+        edge,
         own,
         best: None,
     };
@@ -657,23 +662,23 @@ fn find_occupying_app(
 
 /// Vùng làm việc đúng của màn hình này khi phần chừa ở mép không có thanh nào của Pilune hay của app khác, `None` nếu
 /// không có gì thừa. `held` là mép trên và mép dưới Pilune đang giữ.
-fn without_leftovers(monitor: RECT, work: RECT, held: [bool; 2], occupied: impl Fn(bool) -> bool) -> Option<RECT> {
+fn without_leftovers(monitor: RECT, work: RECT, held: [bool; 2], occupied: impl Fn(Edge) -> bool) -> Option<RECT> {
     let mut fixed = work;
-    if work.top > monitor.top && !held[0] && !occupied(false) {
+    if work.top > monitor.top && !held[0] && !occupied(Edge::Top) {
         fixed.top = monitor.top;
     }
-    if work.bottom < monitor.bottom && !held[1] && !occupied(true) {
+    if work.bottom < monitor.bottom && !held[1] && !occupied(Edge::Bottom) {
         fixed.bottom = monitor.bottom;
     }
     (fixed != work).then_some(fixed)
 }
 
 /// Có thanh nào đang hiện trong dải giữa mép màn hình và `work` không. Thanh do bản Pilune cũ bỏ lại thì đóng luôn.
-fn strip_in_use(monitor: RECT, work: RECT, below: bool, own: &[HWND]) -> bool {
+fn strip_in_use(monitor: RECT, work: RECT, edge: Edge, own: &[HWND]) -> bool {
     struct Search<'a> {
         monitor: RECT,
         work_top: i32,
-        below: bool,
+        edge: Edge,
         own: &'a [HWND],
         used: bool,
     }
@@ -685,7 +690,7 @@ fn strip_in_use(monitor: RECT, work: RECT, below: bool, own: &[HWND]) -> bool {
         if s.own.contains(&h) || unsafe { GetWindowRect(h, &mut r) }.is_err() {
             return BOOL(1);
         }
-        if s.below {
+        if s.edge == Edge::Bottom {
             r = flip(r, s.monitor);
         }
         if top_strip_score(r, s.monitor, s.work_top).is_none() {
@@ -708,8 +713,8 @@ fn strip_in_use(monitor: RECT, work: RECT, below: bool, own: &[HWND]) -> bool {
         }
         BOOL(1)
     }
-    let work_top = if below { flip(work, monitor).top } else { work.top };
-    let mut search = Search { monitor, work_top, below, own, used: false };
+    let work_top = if edge == Edge::Bottom { flip(work, monitor).top } else { work.top };
+    let mut search = Search { monitor, work_top, edge, own, used: false };
     // SAFETY: search sống suốt lời gọi đồng bộ EnumWindows.
     let _ = unsafe { EnumWindows(Some(inspect), LPARAM((&raw mut search) as isize)) };
     search.used
@@ -720,8 +725,8 @@ fn leftovers(ms: &[MONITORINFO], bars: &[Bar]) -> Vec<RECT> {
     let own = own_hwnds(bars);
     ms.iter()
         .filter_map(|m| {
-            let held = [false, true].map(|below| bars.iter().any(|b| b.monitor == m.rcMonitor && b.below() == below));
-            without_leftovers(m.rcMonitor, m.rcWork, held, |below| strip_in_use(m.rcMonitor, m.rcWork, below, &own))
+            let held = [Edge::Top, Edge::Bottom].map(|edge| bars.iter().any(|b| b.monitor == m.rcMonitor && b.edge() == edge));
+            without_leftovers(m.rcMonitor, m.rcWork, held, |edge| strip_in_use(m.rcMonitor, m.rcWork, edge, &own))
         })
         .collect()
 }
@@ -733,7 +738,7 @@ fn monitors_without_old_strips() -> Result<Vec<MONITORINFO>, String> {
     let old: Vec<RECT> = ms
         .iter()
         .filter_map(|m| {
-            without_leftovers(m.rcMonitor, m.rcWork, [false, true], |below| strip_in_use(m.rcMonitor, m.rcWork, below, &[]))
+            without_leftovers(m.rcMonitor, m.rcWork, [false, true], |edge| strip_in_use(m.rcMonitor, m.rcWork, edge, &[]))
         })
         .collect();
     if old.is_empty() {
@@ -767,16 +772,16 @@ fn detect_conflict(ms: &[MONITORINFO], bars: &[HWND], targets: &[(RECT, i32)]) -
     }).collect();
     for &(monitor, height) in targets {
         let Some(m) = ms.iter().find(|m| m.rcMonitor == monitor) else { continue };
-        let below = height < 0;
-        let auto_hwnd = foreign_autohide(monitor, below, bars, &[]);
-        let busy = if below {
+        let edge = edge_of(height);
+        let auto_hwnd = foreign_autohide(monitor, edge, bars, &[]);
+        let busy = if edge == Edge::Bottom {
             let flipped: Vec<_> = trays.iter().map(|&r| flip(r, monitor)).collect();
             occupied(monitor, flip(m.rcWork, monitor), auto_hwnd.is_some(), &flipped)
         } else {
             occupied(monitor, m.rcWork, auto_hwnd.is_some(), &trays)
         };
         if busy {
-            let app = find_occupying_app(monitor, m.rcWork, below, auto_hwnd, &[]);
+            let app = find_occupying_app(monitor, m.rcWork, edge, auto_hwnd, &[]);
             return Some(busy_reason(app.as_deref()));
         }
     }
@@ -1368,8 +1373,8 @@ impl Bar {
         if self.height < 0 { work.bottom == want.top } else { work.top == want.bottom }
     }
 
-    fn below(&self) -> bool {
-        self.height < 0
+    fn edge(&self) -> Edge {
+        edge_of(self.height)
     }
 
     fn hwnd(&self) -> HWND {
@@ -1438,15 +1443,15 @@ fn emit_busy(emit: &Emit, reported: &mut Option<String>, reason: String) {
 
 /// `height` là chiều cao của thanh không đặt được, âm khi nó ở mép dưới.
 fn reason_for_monitor(monitor: RECT, height: i32, own: &[HWND]) -> String {
-    let below = height < 0;
+    let edge = edge_of(height);
     let tb = taskbars().unwrap_or_default();
     let ms = monitors().unwrap_or_default();
     let work = ms.iter().find(|m| m.rcMonitor == monitor).map_or(
         RECT { top: monitor.top + 48, bottom: monitor.bottom - 48, ..monitor },
         |m| m.rcWork,
     );
-    let auto_hwnd = foreign_autohide(monitor, below, &tb, own);
-    let app = find_occupying_app(monitor, work, below, auto_hwnd, own);
+    let auto_hwnd = foreign_autohide(monitor, edge, &tb, own);
+    let app = find_occupying_app(monitor, work, edge, auto_hwnd, own);
     busy_reason(app.as_deref())
 }
 
@@ -1510,7 +1515,7 @@ fn apply_screen_update(
     // Thanh đúng mép thì giữ lại, thanh thừa trên cùng màn hình thì sang mép còn thiếu, còn nữa thì mới bỏ hay tạo.
     let mut take = |want: &dyn Fn(&Bar) -> bool| spare.iter().position(want).map(|i| spare.swap_remove(i));
     let mut pairs: Vec<((RECT, i32), Option<Bar>)> =
-        targets.iter().map(|&(r, h)| ((r, h), take(&|b| b.monitor == r && b.below() == (h < 0)))).collect();
+        targets.iter().map(|&(r, h)| ((r, h), take(&|b| b.monitor == r && b.edge() == edge_of(h)))).collect();
     for ((r, _), bar) in pairs.iter_mut().filter(|p| p.1.is_none()) {
         *bar = take(&|b| b.monitor == *r);
     }
@@ -1928,11 +1933,11 @@ fn run_hidden_thread(
                 let Some(m) = cur_ms.iter().find(|m| m.rcMonitor == bar.monitor) else {
                     continue;
                 };
-                let below = bar.height < 0;
-                let auto_hwnd = foreign_autohide(m.rcMonitor, below, &cur_tb, &own);
+                let edge = bar.edge();
+                let auto_hwnd = foreign_autohide(m.rcMonitor, edge, &cur_tb, &own);
                 if auto_hwnd.is_some() || bar.pushed(m.rcWork) {
                     any_conflict = true;
-                    let app = find_occupying_app(m.rcMonitor, m.rcWork, below, auto_hwnd, &own);
+                    let app = find_occupying_app(m.rcMonitor, m.rcWork, edge, auto_hwnd, &own);
                     emit_busy(&emit, &mut busy_reported, busy_reason(app.as_deref()));
                 } else if !bar.reserved(m.rcWork) {
                     match bar.position() {
@@ -2624,7 +2629,7 @@ mod tests {
     fn space_nobody_uses_is_given_back() {
         let screen = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
         let stuck = RECT { top: 60, bottom: 1032, ..screen };
-        let fix = |held, used: [bool; 2]| without_leftovers(screen, stuck, held, |below| used[usize::from(below)]);
+        let fix = |held, used: [bool; 2]| without_leftovers(screen, stuck, held, |edge| used[usize::from(edge == Edge::Bottom)]);
         assert_eq!(fix([false, true], [false, false]), Some(RECT { top: 0, ..stuck }), "thanh đã xuống dưới");
         assert_eq!(fix([true, false], [false, false]), Some(RECT { bottom: 1080, ..stuck }), "thanh đã lên trên");
         assert_eq!(fix([false, true], [true, false]), None, "thanh của app khác đang ở đó");

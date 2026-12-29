@@ -26,7 +26,7 @@ mod widget;
 
 use pilune_core::app::App;
 use pilune_core::color::{BLACK, Color, Theme, WHITE};
-use pilune_core::config::Shape;
+use pilune_core::config::{Edge, Shape};
 use pilune_core::data::{MonitorId, Net, Tool, TrayIcon, Volume};
 use pilune_core::msg::Action;
 use pilune_ui::Ink;
@@ -59,7 +59,7 @@ pub struct Cx<'a> {
     pub apps_cap: Option<usize>,
     pub preview_width: Option<f32>,
     /// Phần đang vẽ nằm ở mép dưới màn hình. Mặc định là mép của thanh, xem [`Cx::for_pill`].
-    pub below: bool,
+    pub edge: Edge,
     /// Mặt vẽ bìa album động đang sẵn sàng cho bảng chính (`None` trên pill thu gọn và pill giả lập).
     pub video: Option<&'a pilune_ui::Surface>,
     pub art: Option<&'a pilune_ui::Surface>,
@@ -78,7 +78,7 @@ static FALLBACK_THEME: Theme = Theme {
 
 impl<'a> Cx<'a> {
     pub fn new(app: &'a App, monitor: MonitorId, ink: &'a Ink) -> Self {
-        Self { app, monitor, ink, wave: [1.0; 4], pointer: None, zoom: f32::INFINITY, lyric_room: LYRIC_W, apps_cap: None, preview_width: None, below: app.config.bar_below(), video: None, art: None }
+        Self { app, monitor, ink, wave: [1.0; 4], pointer: None, zoom: f32::INFINITY, lyric_room: LYRIC_W, apps_cap: None, preview_width: None, edge: app.config.bar.position, video: None, art: None }
     }
 
     pub fn bar_gap(&self) -> f32 {
@@ -91,12 +91,12 @@ impl<'a> Cx<'a> {
     }
 
     pub fn below(&self) -> bool {
-        self.below
+        self.edge == Edge::Bottom
     }
 
     /// Ngữ cảnh để vẽ pill và những gì bung ra từ nó.
     pub fn for_pill(&self) -> Self {
-        Self { below: self.app.config.pill_below(), ..*self }
+        Self { edge: self.app.config.pill_edge(), ..*self }
     }
 
     /// Pill nằm ở mép kia của màn hình, không ở giữa thanh.

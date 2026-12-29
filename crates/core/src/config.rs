@@ -873,9 +873,14 @@ impl Config {
 
     /// Pill nằm ở mép dưới màn hình.
     pub fn pill_below(&self) -> bool {
+        self.pill_edge() == Edge::Bottom
+    }
+
+    pub fn pill_edge(&self) -> Edge {
         match self.pill.edge {
-            PillEdge::Bar => self.bar_below(),
-            edge => edge == PillEdge::Bottom,
+            PillEdge::Bar => self.bar.position,
+            PillEdge::Top => Edge::Top,
+            PillEdge::Bottom => Edge::Bottom,
         }
     }
 }
