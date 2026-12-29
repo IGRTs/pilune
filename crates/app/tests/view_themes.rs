@@ -57,7 +57,7 @@ fn blit_over(dst: &mut Bitmap, src: &Bitmap, ox: i32, oy: i32) {
     }
 }
 
-fn paint_frame(ink: &Ink, f: &Frame<Action>, scale: f32) -> Bitmap {
+fn paint_frame<A: Clone>(ink: &Ink, f: &Frame<A>, scale: f32) -> Bitmap {
     let mut node = f.content.clone();
     if node.fill.is_none() && !frames::is_clear(&f.fill) {
         node.fill = Some(f.fill.clone());
@@ -534,3 +534,6 @@ fn status_icon_buttons_have_names() {
     let app = make_rich_sample(&ink);
     for f in frames::bar(&Cx::new(&app,0,&ink),1920.).0 { visit(&f.content); }
 }
+
+#[path = "view_themes/light.rs"]
+mod light;
