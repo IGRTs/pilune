@@ -25,7 +25,8 @@ const INNER: f32 = 13.0;
 const CARD_TOP: f32 = 52.0;
 const EDGE: f32 = 14.0;
 /// Icon nằm trên phần trắng của thanh trượt.
-const ON_WHITE: Color = Color::rgb(0x3a3a3c);
+/// Icon on the filled part of a thick slider.
+pub(crate) const ON_WHITE: Color = Color::rgb(0x3a3a3c);
 const SHADE: Color = WHITE.alpha(0.15);
 const HOVER: Color = WHITE.alpha(0.07);
 
@@ -138,7 +139,7 @@ impl Slider {
     fn thick(self, image: Node<Action>) -> Node<Action> {
         let at = 16.0 + (self.w - 32.0) * f32::from(self.value.min(100)) / 100.0;
         let part = |name: &str, w: f32, h: f32, c: Color| {
-            blank(w, h).bg(c).radius(h * 0.5).key(Key::at(name, format!("{}/{}", self.name, self.slot)), Motion::Jump)
+            blank(w, h).bg(c).color(c).radius(h * 0.5).key(Key::at(name, format!("{}/{}", self.name, self.slot)), Motion::Jump)
         };
         stack([
             blank(self.w, 32.0).bg(SHADE).radius(16.0),
@@ -158,7 +159,7 @@ impl Slider {
         let at = 10.0 + (self.w - 20.0) * f32::from(self.value.min(100)) / 100.0;
         let part = |name: &str, w: f32, h: f32| {
             let key = Key::at(name, format!("{}/{}", self.name, self.slot));
-            blank(w, h).bg(WHITE).radius(h * 0.5).key(key, Motion::Jump)
+            blank(w, h).bg(WHITE).color(WHITE).radius(h * 0.5).key(key, Motion::Jump)
         };
         stack([
             row([blank(self.w, 6.0).bg(WHITE.alpha(0.18)).radius(3.0)]).pad(0.0, 11.0, 0.0, 0.0),

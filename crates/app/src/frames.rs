@@ -176,7 +176,7 @@ pub(crate) fn light_content<A>(node: &mut Node<A>) {
     fn ink(c: Color) -> Color {
         let base = c.alpha(1.);
         let color = if base == WHITE { LIGHT_INK }
-            else if base == BLACK { WHITE }
+            else if base == BLACK || base == crate::view::control::ON_WHITE { WHITE }
             else if base == OK { Color::rgb(0x00633f) }
             else if base == WARN { Color::rgb(0x854200) }
             else if base == BAD { Color::rgb(0xb22530) }

@@ -485,7 +485,7 @@ fn pill_battery_icon(bat: BatterySaid) -> Node<Action> {
         }
         BatterySaid::Unplugged(pct) => {
             let w = (16.0 * f32::from(pct) / 100.0).clamp(2.5, 16.0);
-            let fill = row([Node::new(Kind::Space).size(w, 7.0).bg(WHITE).radius(1.6)])
+            let fill = row([Node::new(Kind::Space).size(w, 7.0).bg(WHITE).color(WHITE).radius(1.6)])
                 .pad(2.5, 3.5, 0.0, 0.0);
             stack([pic(&shells[1], 24.0, 14.0), fill]).size(24.0, 14.0)
         }

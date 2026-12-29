@@ -385,8 +385,8 @@ pub enum Do {
     ToggleBlankMenu(bool),
     /// Đổi việc khi bấm chỗ trống (`false` bấm đôi, `true` bấm giữa) và đóng danh sách.
     SetBlank(bool, crate::config::BlankAction),
-    /// Đổi chất liệu nền (độc lập với chủ đề).
     SetBrightness(crate::look::Brightness),
+    /// Đổi chất liệu nền (độc lập với chủ đề).
     SetMaterial(Material),
     /// Chỉnh ba thanh kéo Kính mờ (`0..=100`).
     SetGlass { blur: Option<u8>, opacity: Option<u8>, tint: Option<u8> },

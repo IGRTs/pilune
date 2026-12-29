@@ -1578,7 +1578,7 @@ fn track(fraction: f32, accent: Color) -> N {
     stack([
         row([blank(Len::Px(TRACK_W), 6.0).bg(WHITE.alpha(0.18)).radius(3.0)]).pad(0.0, 11.0, 0.0, 0.0),
         row([blank(Len::Px(at), 6.0).bg(accent).radius(3.0)]).pad(0.0, 11.0, 0.0, 0.0),
-        row([blank(Len::Px(16.0), 16.0).bg(WHITE).radius(8.0)]).pad(at - 8.0, 6.0, 0.0, 0.0),
+        row([blank(Len::Px(16.0), 16.0).bg(WHITE).color(WHITE).radius(8.0)]).pad(at - 8.0, 6.0, 0.0, 0.0),
     ])
     .size(TRACK_W, 28.0)
 }
@@ -2752,7 +2752,7 @@ fn tiny_screen(cx: &Cx, shape: BarShape, w: f32) -> N {
     let mut layers = vec![blank(w, H).fill(wall)];
     if cx.edge.vertical() {
         let floating = shape == BarShape::Floating;
-        let side = col((0..7).map(|_| blank(5., 5.).bg(WHITE).radius(2.5)).collect::<Vec<_>>())
+        let side = col((0..7).map(|_| blank(5., 5.).bg(WHITE).color(WHITE).radius(2.5)).collect::<Vec<_>>())
             .gap(5.).center().size(14., if floating { H - 10. } else { H }).bg(theme.deep).radius(if floating { 7. } else { 0. });
         let inset = if floating { 5. } else { 0. };
         layers.push(row([side]).size(w, H).align(Align::Center).justify(if cx.edge == Edge::Left { Align::Start } else { Align::End })

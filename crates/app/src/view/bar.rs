@@ -961,7 +961,7 @@ fn app_slot(cx: &Cx, entry: &AppEntry, window: Option<&pilune_core::data::AppWin
         };
         let mut ind = Node::new(Kind::Space)
             .size(iw, 2.5)
-            .bg(col).color(col).color(col)
+            .bg(col).color(col)
             .radius(1.25)
             .key(Key::at("app-ind", &slot_id), Motion::Stretch);
         if carried {

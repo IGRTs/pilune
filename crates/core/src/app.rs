@@ -284,8 +284,9 @@ pub struct App {
     pub reduced_motion: bool,
     /// Đang bật chế độ tiết kiệm pin của Windows.
     pub power_saver: bool,
-    /// Thứ đang ngăn Windows hiện kính mờ.
+    /// Windows shows its own bar in light colors.
     windows_light: bool,
+    /// Thứ đang ngăn Windows hiện kính mờ.
     pub glass_block: Option<crate::data::GlassBlock>,
     pub away: bool,
     /// Không đụng tới chuột và bàn phím quá 2 phút.

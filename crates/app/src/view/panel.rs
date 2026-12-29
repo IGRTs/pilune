@@ -433,8 +433,8 @@ fn page_home(cx: &Cx, max_h: f32) -> Node<Action> {
     if count > 1 {
         let dots = (0..count).map(|i| {
             let active = page == i;
-            let dot = space().size(if active { 18.0 } else { 6.0 }, 6.0).radius(3.0)
-                .bg(WHITE.alpha(if active { 0.94 } else { 0.38 }));
+            let color = WHITE.alpha(if active { 0.94 } else { 0.38 });
+            let dot = space().size(if active { 18.0 } else { 6.0 }, 6.0).radius(3.0).bg(color).color(color);
             let name = page_title(cx, i);
             let n = i + 1;
             row([dot]).size(28.0, 28.0).center().radius(14.0).hover(WHITE.alpha(0.08))
@@ -841,7 +841,7 @@ pub(super) fn seek_bar(cx: &Cx, media: &Media, frac: f32, remaining: Option<u32>
     let mut layers = vec![line(bar)];
     if cx.app.seek_near || cx.app.seeking() {
         let part = |v: f32| Node::new(Kind::Space).w(Len::Fill(v.max(0.001))).h(Len::Px(1.0));
-        let knob = Node::new(Kind::Space).size(KNOB, KNOB).bg(WHITE).radius(KNOB * 0.5);
+        let knob = Node::new(Kind::Space).size(KNOB, KNOB).bg(WHITE).color(WHITE).radius(KNOB * 0.5);
         layers.push(line(row([part(frac), knob, part(1.0 - frac)]).w(Len::Fill(1.0)).align(Align::Center)));
     }
     let track = pilune_core::lyrics::track_key(media).map_or(0, |key| key.id());
