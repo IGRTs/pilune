@@ -223,18 +223,44 @@ fn screen(cx: &Cx, w: f32, h: f32, middle: N, ends: N, pill: N) -> N {
 pub(super) fn miniature(cx: &Cx, area: settings::nav::Area) -> N {
     use settings::nav::Area::*;
     let accent = cx.theme().accent;
-    let part =
-        |target, w| blank(Len::Px(w), 5.).radius(2.).bg(if area == target || (area == Bar && target != Pill) { accent } else { WHITE.alpha(0.45) });
+    let bar_below = cx.below();
+    let pill_below = cx.for_pill().below();
+    let part = |target, w| {
+        let lit = area == Screen || area == target || (area == Bar && target != Pill);
+        blank(Len::Px(w), 5.).radius(2.).bg(if lit { accent } else { WHITE.alpha(0.45) })
+    };
     let ends = row([part(Start, 5.), part(Apps, 10.), space(), part(Bar, 10.), part(Clock, 5.)])
         .gap(2.)
         .size(66., 11.)
         .pad(3., 0., 3., 0.)
         .bg(BLACK.alpha(0.65));
-    let middle = if matches!(area, Panel | Windows) {
-        let window = blank(Len::Px(if area == Panel { 24. } else { 44. }), 18.).radius(3.).bg(accent.alpha(0.85));
-        row([window]).size(66., 38.).center()
-    } else {
-        blank(Len::Px(66.), 38.).bg(if matches!(area, Screen | Desktop) { accent.alpha(0.55) } else { BLACK.alpha(0.25) })
+    let middle = match area {
+        Panel => {
+            let panel = blank(Len::Px(24.), 17.).radius(3.).bg(accent.alpha(0.85));
+            row([panel])
+                .size(66., 38.)
+                .justify(Align::Center)
+                .align(if pill_below { Align::End } else { Align::Start })
+                .pad(0., if pill_below { 0. } else { 12. }, 0., if pill_below { 12. } else { 0. })
+        }
+        Windows => {
+            let window = blank(Len::Px(44.), 16.).radius(3.).bg(accent.alpha(0.85));
+            row([window])
+                .size(66., 38.)
+                .center()
+                .pad(0., if bar_below { 0. } else { 11. }, 0., if bar_below { 11. } else { 0. })
+        }
+        Start => {
+            let menu = blank(Len::Px(18.), 15.).radius(3.).bg(accent.alpha(0.85));
+            row([menu])
+                .size(66., 38.)
+                .justify(Align::Start)
+                .align(if bar_below { Align::End } else { Align::Start })
+                .pad(3., if bar_below { 0. } else { 13. }, 0., if bar_below { 13. } else { 0. })
+        }
+        Screen => blank(Len::Px(66.), 38.).bg(accent.alpha(0.42)),
+        Desktop => blank(Len::Px(66.), 38.).bg(accent.alpha(0.55)),
+        _ => blank(Len::Px(66.), 38.).bg(BLACK.alpha(0.25)),
     };
     screen(cx, 66., 38., middle, ends, row([part(Pill, 17.)]).pad(0., 3., 0., 3.)).size(66., 38.).radius(5.)
 }

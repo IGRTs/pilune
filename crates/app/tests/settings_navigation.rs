@@ -99,14 +99,18 @@ fn settings_navigation() {
             app.monitors[0].scale = 1.;
             let cx = Cx::new(&app, 0, &ink);
             let (w, h) = settings::window_size(&cx);
+            let mut side_row_h = None;
             for tab in Tab::ALL_WITH_HELLO {
                 let state = Settings { tab, ..Settings::default() };
                 let node = settings::settings(&cx, &state);
                 let laid = layout(&ink, &node, w, h);
                 assert_eq!((laid.rect.w, laid.rect.h), (w, h));
-                if let Some(dir) = &output
-                    && !english
-                {
+                let nav_laid = &laid.kids[0].kids[2];
+                for item in &nav_laid.kids {
+                    let expected = *side_row_h.get_or_insert(item.rect.h);
+                    assert!((item.rect.h - expected).abs() < 0.01, "sidebar row height changed on {tab:?}: {} vs {expected}", item.rect.h);
+                }
+                if let Some(dir) = &output {
                     save_png(&paint(&ink, &node, &laid, scale), &dir.join(format!("{lang}-{variant}-{tab:?}.png"))).unwrap();
                 }
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -119,7 +123,23 @@ fn settings_navigation() {
     }
 
     lang::set_english(false);
+    // Smaller windows scroll the sidebar without shrinking rows and keep the active row revealed.
     app.monitors[0].scale = 1.;
+    app.monitors[0].rect.h = 496;
+    {
+        let cx = Cx::new(&app, 0, &ink);
+        let (w, h) = settings::window_size(&cx);
+        assert_eq!(h, 440.);
+        let state = Settings { tab: Tab::About, ..Settings::default() };
+        let node = settings::settings(&cx, &state);
+        let laid = layout(&ink, &node, w, h);
+        let Kind::Row(top) = &node.kind else { panic!() };
+        let Kind::Col(side_kids) = &top[0].kind else { panic!() };
+        assert!(side_kids[2].scroll && side_kids[2].reveal.is_some());
+        for item in &laid.kids[0].kids[2].kids {
+            assert!((item.rect.h - 31.).abs() < 0.01);
+        }
+    }
     app.monitors[0].rect.h = 1080;
     app.on(1, Msg::Do(0, Action::Settings(Do::Open(Tab::Music))));
     let fx = app.on(2, Msg::Do(0, Action::Settings(Do::Put("music".into(), "lyrics".into(), Value::Bool(false)))));
