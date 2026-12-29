@@ -512,7 +512,14 @@ fn ask_ai_job_closes_both_fake_processes() {
     assert!(rx.recv_timeout(Duration::from_secs(5)).unwrap());
     drop(job);
     assert!(!rx.recv_timeout(Duration::from_secs(3)).unwrap());
-    assert!(!child.wait().unwrap().success());
+    // KILL_ON_JOB_CLOSE can return exit code zero. Both processes must
+    // have exited before the leaf's normal twelve-second lifetime.
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while child.try_wait().unwrap().is_none() {
+        assert!(Instant::now() < deadline, "fake parent is still running");
+        std::thread::sleep(TICK);
+    }
+    let _ = child.wait().unwrap();
     reader.join().unwrap();
 }
 

@@ -167,7 +167,7 @@ pub enum Event {
     DownloadDone(DownloadDone),
     /// Tin từ công cụ chụp màn hình.
     Chat(crate::ask::Update),
-    Mcp(crate::settings::McpData),
+    Mcp(u64, crate::settings::McpData),
     Snap(snap::SnapEvent),
 }
 

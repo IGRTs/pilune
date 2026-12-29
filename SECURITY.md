@@ -16,7 +16,7 @@ The bar normally runs at user privilege. Review changes across the boundary betw
 
 Claude Code tools require the native executable. Pilune passes an explicit tool list, disables ordinary settings sources, requests strict MCP configuration and sends the conversation over stdin. It does not edit Claude settings or clean up project files. Tool permissions govern Claude’s built-in tools. They do not isolate a process. Commands can read, write and use the network regardless of other switches. Editing scripts can also change what runs later. Use only trusted folders and requests. A cancelled process cannot undo changes already made.
 
-MCP is opt-in and restricted to HTTPS. Server tools have their own capabilities independent of the built-in switches. Only trust servers you control or have reviewed. Claude receives header values in its environment and expands references in the profile. Pilune refuses to combine these credentials with command execution. Import never starts local servers or runs imported commands. Invalid profile stores block changes and selected-profile requests.
+Settings file imports and portable exports clear the four tool grants, working folder and selected profile. MCP is opt-in and restricted to HTTPS. Server tools have their own capabilities independent of the built-in switches. Only trust servers you control or have reviewed. Claude receives header values in its environment and expands references in the profile. Pilune refuses to combine these credentials with command execution. Import never starts local servers or runs imported commands. Invalid profile stores block changes and selected-profile requests.
 
 ## Báo lỗi riêng
 

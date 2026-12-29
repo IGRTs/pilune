@@ -153,6 +153,7 @@ fn validate(store: Store) -> Result<Store, &'static str> {
 fn server_valid(s: &Server) -> bool {
     let twice = |i: usize, n: &String| s.secrets[..i].iter().any(|x| x.eq_ignore_ascii_case(n));
     if !valid_name(&s.name)
+        || s.secrets.len() > 12
         || s.secrets
             .iter()
             .enumerate()
@@ -160,7 +161,7 @@ fn server_valid(s: &Server) -> bool {
     {
         return false;
     }
-    s.secrets.len() <= 12 && valid_url(&s.url)
+    valid_url(&s.url)
 }
 
 /// File hỏng là lỗi, không phải kho trống: lưu đè lên sẽ mất mọi thứ.
@@ -208,6 +209,9 @@ pub fn parse_import(text: &str) -> Result<Vec<Found>, &'static str> {
         None => return Ok(vec![]),
         Some(v) => v.as_object().ok_or_else(bad)?,
     };
+    if servers.len() > 64 {
+        return Err(bad());
+    }
     Ok(servers
         .iter()
         .map(|(name, entry)| match import_one(name, entry) {
@@ -391,14 +395,15 @@ pub fn apply_change(store: Store, change: &McpChange) -> Result<Store, &'static 
             store.servers.push(server.clone());
             if !profile.trim().is_empty() {
                 let profile = profile.trim();
-                if let Some(p) = store
+                let p = store
                     .profiles
                     .iter_mut()
                     .find(|p| p.name.eq_ignore_ascii_case(profile))
-                    && !p
-                        .servers
-                        .iter()
-                        .any(|n| n.eq_ignore_ascii_case(&server.name))
+                    .ok_or(invalid_err())?;
+                if !p
+                    .servers
+                    .iter()
+                    .any(|n| n.eq_ignore_ascii_case(&server.name))
                 {
                     p.servers.push(server.name.clone());
                 }

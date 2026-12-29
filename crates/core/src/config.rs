@@ -2105,6 +2105,28 @@ fn strip_paths_in_array(doc: &mut toml_edit::DocumentMut, section: &str, key: &s
     arr.len() != before
 }
 
+// File imports must never grant tools or select a local MCP profile.
+fn strip_chat_access(doc: &mut toml_edit::DocumentMut) {
+    if let Some(t) = doc.get_mut("chat").and_then(toml_edit::Item::as_table_like_mut) {
+        for key in ["read_files", "use_web", "edit_files", "run_commands", "folder", "mcp_profile"] {
+            t.remove(key);
+        }
+    }
+}
+
+pub fn imported_chat_defaults(text: String) -> Result<String, String> {
+    let c = parse(&text)?.chat;
+    if !(c.read_files || c.use_web || c.edit_files || c.run_commands)
+        && c.folder.is_empty() && c.mcp_profile.is_empty()
+    {
+        return Ok(text);
+    }
+    let mut doc = text.trim_start_matches('\u{feff}').parse::<toml_edit::DocumentMut>()
+        .map_err(|_| crate::t!("Cấu hình không hợp lệ", "Settings are not valid").to_string())?;
+    strip_chat_access(&mut doc);
+    Ok(doc.to_string())
+}
+
 /// Tạo bản TOML mang sang máy khác: bỏ địa chỉ thư, lịch đã nối, thư mục riêng, icon riêng và đường dẫn ổ đĩa.
 pub fn export_portable(text: &str) -> Result<ExportReport, String> {
     // Kiểm tra bản gốc bằng đúng bộ đọc cấu hình trước khi xuất.
@@ -2117,6 +2139,7 @@ pub fn export_portable(text: &str) -> Result<ExportReport, String> {
         let line = err.span().map(|r| line_of(src, r.start)).unwrap_or(1);
         crate::tf!("dòng {line}: {}", "line {line}: {}", err.message())
     })?;
+    strip_chat_access(&mut doc);
     let mut stripped = Vec::new();
 
     if let Some(t) = doc.get_mut("mail").and_then(as_table) {
@@ -2683,6 +2706,16 @@ tiles = ["music", "weather", "agent", "project", "quota", "timer", "focus", "tod
         assert_eq!(mine.bar.left, ["project", "machine"]);
         assert_eq!(mine.bar.right, ["apps", "github"]);
         assert_eq!(mine.pill.tiles, ["quota"]);
+    }
+
+    #[test]
+    fn ask_ai_portable_settings_do_not_grant_access() {
+        for text in ["[chat]\nread_files=true\nuse_web=true\nrun_commands=true\nedit_files=true\nfolder='private'\nmcp_profile='work'",
+                     "chat = {run_commands=true, mcp_profile='work'}"] {
+            for safe in [imported_chat_defaults(text.into()).unwrap(), export_portable(text).unwrap().toml] {
+                assert_eq!(parse(&safe).unwrap().chat, ChatConfig::default());
+            }
+        }
     }
 
     #[test]

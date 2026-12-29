@@ -117,3 +117,30 @@ fn ask_ai_private_workspaces() {
     assert!(!path.exists());
     assert!(b.path.exists());
 }
+
+#[test]
+fn ask_ai_rejects_junction_and_preserves_user_files() {
+    use std::os::windows::process::CommandExt;
+    let dir = Directory::open("").unwrap();
+    let nested = dir.path.join("nested");
+    std::fs::create_dir(&nested).unwrap();
+    let file = nested.join("CLAUDE.md");
+    std::fs::write(&file, "keep").unwrap();
+    let link = dir.path.join("link");
+    // Only fixed relative names enter cmd.exe. The test root is passed as cwd.
+    let status = std::process::Command::new("cmd.exe")
+        .current_dir(&dir.path)
+        .args(["/d", "/c", "mklink", "/J", "link", "nested"])
+        .creation_flags(super::CREATE_NO_WINDOW.0)
+        .output()
+        .unwrap();
+    assert!(status.status.success());
+    assert!(Directory::open(link.to_str().unwrap()).is_err());
+    std::fs::remove_dir(link).unwrap();
+    let held = Directory::open(nested.to_str().unwrap()).unwrap();
+    assert!(std::fs::rename(&nested, dir.path.join("moved")).is_err());
+    drop(held);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "keep");
+    std::fs::remove_file(file).unwrap();
+    std::fs::remove_dir(nested).unwrap();
+}

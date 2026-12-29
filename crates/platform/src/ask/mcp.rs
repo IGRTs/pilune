@@ -168,8 +168,8 @@ pub fn prepare(
     })
 }
 
-pub fn run_settings(job: McpJob, emit: Emit) {
-    crate::worker::aside(move || emit(Event::Mcp(mcp_data(job))));
+pub fn run_settings(id: u64, job: McpJob, emit: Emit) {
+    crate::worker::aside(move || emit(Event::Mcp(id, mcp_data(job))));
 }
 
 fn mcp_data(job: McpJob) -> Data {

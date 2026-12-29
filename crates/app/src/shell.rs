@@ -3359,8 +3359,8 @@ impl Shell {
                 let text = pilune_ui::win::clipboard_text(hwnd).unwrap_or_default();
                 self.queue.push(Item::Msg(Msg::Do(0, Action::Settings(settings::Do::ApplyShareCode(text)))));
             }
-            Effect::Settings(settings::Ask::Mcp(job)) => {
-                pilune_platform::ask::run_mcp_settings(job, self.emit.clone());
+            Effect::Settings(settings::Ask::Mcp(id, job)) => {
+                pilune_platform::ask::run_mcp_settings(id, job, self.emit.clone());
             }
             Effect::Settings(what) => {
                 if let settings::Ask::Secret(owner, key, value) = &what

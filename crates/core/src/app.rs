@@ -1987,7 +1987,7 @@ impl App {
                     self.state.pill.push(now, News::DownloadDone(done), self.is_focus());
                 }
             }
-            Event::Mcp(data) => crate::settings::mcp_result(self, data, fx),
+            Event::Mcp(id, data) => crate::settings::mcp_result(self, id, data, fx),
             Event::Chat(u) => self.chat.update(u),
             Event::Snap(ev) => self.on_snap_event(now, ev, fx),
             Event::Copied(code, true) => {

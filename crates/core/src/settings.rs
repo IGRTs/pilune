@@ -112,7 +112,7 @@ pub struct Settings {
     pub mcp: Option<Result<crate::mcp::Store, &'static str>>,
     pub mcp_import: Option<Vec<crate::mcp::ImportRow>>,
     pub mcp_import_open: bool,
-    pub mcp_busy: bool,
+    pub mcp_request: Option<u64>,
     pub mcp_err: Option<&'static str>,
     pub mcp_draft: McpDraft,
     pub mcp_remove_ask: Option<String>,
@@ -481,7 +481,7 @@ pub enum Account {
 /// Việc `platform` phải làm.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Ask {
-    Mcp(McpJob),
+    Mcp(u64, McpJob),
     Reset(bool),
     Mail(u64, mail::Job),
     CancelMail(u64),
@@ -533,12 +533,21 @@ pub enum McpData {
     McpImport(Vec<crate::mcp::ImportRow>),
 }
 
-pub(crate) fn mcp_result(app: &mut App, data: McpData, fx: &mut Vec<Effect>) {
+fn mcp_request(s: &mut Settings, job: McpJob, fx: &mut Vec<Effect>) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let id = NEXT.fetch_add(1, Ordering::Relaxed);
+    s.mcp_request = Some(id);
+    fx.push(Effect::Settings(Ask::Mcp(id, job)));
+}
+
+pub(crate) fn mcp_result(app: &mut App, id: u64, data: McpData, fx: &mut Vec<Effect>) {
     let Some(s) = &mut app.settings else { return };
-    if s.tab != Tab::Chat { return; }
+    if s.tab != Tab::Chat || s.mcp_request != Some(id) { return; }
+    s.mcp_request = None;
+    s.mcp_err = None;
     match data {
         McpData::Mcp(res) => {
-            s.mcp_busy = false;
             let pending = s.mcp_pending_profile.take();
             match res {
                 Ok(store) => {
@@ -553,7 +562,6 @@ pub(crate) fn mcp_result(app: &mut App, data: McpData, fx: &mut Vec<Effect>) {
             }
         }
         McpData::McpImport(rows) => {
-            s.mcp_busy = false;
             s.mcp_import = Some(rows);
         }
     }
@@ -562,13 +570,12 @@ pub(crate) fn mcp_result(app: &mut App, data: McpData, fx: &mut Vec<Effect>) {
 fn close_mcp_draft(s: &mut Settings) {
     s.mcp_draft = McpDraft::default();
     s.mcp_import_open = false;
+    s.mcp_import = None;
     s.mcp_remove_ask = None;
-
-
 }
 
 fn mcp_store_ok(s: &Settings) -> bool {
-    s.mcp.as_ref().is_some_and(|r| r.is_ok())
+    matches!(s.mcp, Some(Ok(_)))
 }
 
 /// Thử thay đổi trên bản đang thấy trước, để báo lỗi ngay và không đụng tới gì. Nền sẽ làm lại trên file thật.
@@ -580,7 +587,7 @@ fn mcp_push(
 ) -> bool {
     s.mcp_err = None;
     let Some(Ok(store)) = &s.mcp else { return false };
-    if s.mcp_busy {
+    if s.mcp_request.is_some() {
         return false;
     }
     if !matches!(change, crate::mcp::McpChange::Import { .. })
@@ -589,8 +596,7 @@ fn mcp_push(
         s.mcp_err = Some(e);
         return false;
     }
-    s.mcp_busy = true;
-    fx.push(Effect::Settings(Ask::Mcp(McpJob::Change { change, secrets })));
+    mcp_request(s, McpJob::Change { change, secrets }, fx);
     true
 }
 
@@ -1047,21 +1053,21 @@ impl App {
             }
             Do::McpRetry => {
                 let Some(s) = &mut self.settings else { return };
-                s.mcp_busy = true;
-                fx.push(Effect::Settings(Ask::Mcp(McpJob::Load)));
+                if s.mcp_request.is_none() {
+                    mcp_request(s, McpJob::Load, fx);
+                }
             }
             Do::McpImport => {
                 let Some(s) = &mut self.settings else { return };
-                if !mcp_store_ok(s) || s.mcp_busy {
+                if !mcp_store_ok(s) || s.mcp_request.is_some() {
                     return;
                 }
                 s.mcp_import_open = true;
-                s.mcp_busy = true;
-                fx.push(Effect::Settings(Ask::Mcp(McpJob::Import)));
+                mcp_request(s, McpJob::Import, fx);
             }
             Do::McpAddOpen => {
                 let Some(s) = &mut self.settings else { return };
-                if !mcp_store_ok(s) || s.mcp_busy {
+                if !mcp_store_ok(s) || s.mcp_request.is_some() {
                     return;
                 }
                 s.mcp_draft.add_open = true;
@@ -1083,7 +1089,7 @@ impl App {
             Do::McpAddSave => {
                 use crate::mcp::{McpChange, Server, valid_url, valid_name, valid_secret_name};
                 let Some(s) = &mut self.settings else { return };
-                if !mcp_store_ok(s) || s.mcp_busy {
+                if !mcp_store_ok(s) || s.mcp_request.is_some() {
                     return;
                 }
                 let d = &mut s.mcp_draft;
@@ -1146,7 +1152,7 @@ impl App {
             }
             Do::McpRemoveServerConfirm(name) => {
                 let Some(s) = &mut self.settings else { return };
-                if !mcp_store_ok(s) || s.mcp_busy {
+                if !mcp_store_ok(s) || s.mcp_request.is_some() {
                     return;
                 }
                 s.mcp_remove_ask = None;
@@ -1165,7 +1171,7 @@ impl App {
             }
             Do::McpToggle(server) => {
                 let Some(s) = &mut self.settings else { return };
-                if !mcp_store_ok(s) || s.mcp_busy {
+                if !mcp_store_ok(s) || s.mcp_request.is_some() {
                     return;
                 }
                 let profile = self.config.chat.mcp_profile.trim().to_string();
@@ -1184,7 +1190,7 @@ impl App {
             }
             Do::McpProfilePick(name) => {
                 if let Some(s) = &mut self.settings {
-                    if s.mcp_busy { return; }
+                    if s.mcp_request.is_some() { return; }
                     close_mcp_draft(s);
                     s.editing = None;
                     s.text.clear();
@@ -1211,7 +1217,7 @@ impl App {
             }
             Do::McpProfileDelete => {
                 let Some(s) = &mut self.settings else { return };
-                if !mcp_store_ok(s) || s.mcp_busy {
+                if !mcp_store_ok(s) || s.mcp_request.is_some() {
                     return;
                 }
                 let name = self.config.chat.mcp_profile.clone();
@@ -1224,7 +1230,7 @@ impl App {
             }
             Do::McpImportAdd(source, name) => {
                 let Some(s) = &mut self.settings else { return };
-                if !mcp_store_ok(s) || s.mcp_busy {
+                if !mcp_store_ok(s) || s.mcp_request.is_some() {
                     return;
                 }
                 let profile = self.config.chat.mcp_profile.clone();
@@ -2220,16 +2226,22 @@ mod tests {
     fn mcp_failed_save_keeps_selection() {
         let mut app = app();
         let fx = run(&mut app, Do::Open(Tab::Chat));
-        assert!(fx.contains(&Effect::Settings(Ask::Mcp(McpJob::Load))));
+        let id = app.settings.as_ref().unwrap().mcp_request.unwrap();
+        assert!(fx.contains(&Effect::Settings(Ask::Mcp(id, McpJob::Load))));
         let mut fx = vec![];
-        mcp_result(&mut app, McpData::Mcp(Err("bad")), &mut fx);
-        assert!(run(&mut app, Do::McpAddSave).iter().all(|e| !matches!(e, Effect::Settings(Ask::Mcp(_)))));
-        mcp_result(&mut app, McpData::Mcp(Ok(Default::default())), &mut fx);
+        mcp_result(&mut app, id, McpData::Mcp(Err("bad")), &mut fx);
+        assert!(run(&mut app, Do::McpAddSave).iter().all(|e| !matches!(e, Effect::Settings(Ask::Mcp(..)))));
+        run(&mut app, Do::McpRetry);
+        let retry = app.settings.as_ref().unwrap().mcp_request.unwrap();
+        mcp_result(&mut app, id, McpData::Mcp(Ok(Default::default())), &mut fx);
+        assert_eq!(app.settings.as_ref().unwrap().mcp_request, Some(retry));
+        mcp_result(&mut app, retry, McpData::Mcp(Ok(Default::default())), &mut fx);
         run(&mut app, Do::McpProfileNew);
         let pending = run(&mut app, Do::Typed("Work".into()));
-        assert!(pending.iter().any(|e| matches!(e, Effect::Settings(Ask::Mcp(McpJob::Change { .. })))));
+        assert!(pending.iter().any(|e| matches!(e, Effect::Settings(Ask::Mcp(_, McpJob::Change { .. })))));
         assert!(!pending.iter().any(|e| matches!(e, Effect::EditConfig(_))));
-        mcp_result(&mut app, McpData::Mcp(Err("failed")), &mut fx);
+        let change = app.settings.as_ref().unwrap().mcp_request.unwrap();
+        mcp_result(&mut app, change, McpData::Mcp(Err("failed")), &mut fx);
         assert!(fx.is_empty());
         assert!(app.config.chat.mcp_profile.is_empty());
     }
