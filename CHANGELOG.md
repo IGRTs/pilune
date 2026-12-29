@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- The Messages widget shows one icon per chat app with a red mark and its own count, and the icon of an app on the bar gets the same mark. Opening a chat app marks its messages read.
+- The Messages widget shows one icon per chat app with a red mark and its own count, and the icon of an app on the bar gets the same mark. Switching windows leaves unread messages intact.
 
 ## 0.1.4 (2026-12-29)
 

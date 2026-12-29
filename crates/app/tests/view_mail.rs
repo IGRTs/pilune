@@ -386,6 +386,25 @@ fn chat_widget_draws_empty_and_grouped_messages() {
     assert_eq!(marks(&app), 2);
     look("bar-apps-new-messages", &ink, &view::cluster(&Cx::new(&app, 0, &ink), Cluster::Apps));
     look("chip-chat-apps", &ink, &view::cluster(&Cx::new(&app, 0, &ink), Cluster::Widget(intern("messages"))));
+    let marked_label = |app: &App, cap, name: &str| {
+        let cx = Cx { apps_cap: Some(cap), ..Cx::new(app, 0, &ink) };
+        let node = view::cluster(&cx, Cluster::Apps);
+        let mut labels = vec![];
+        walk_nodes(&node, &mut |n| {
+            if let Some(label) = &n.label { labels.push(label.clone()); }
+        });
+        assert!(labels.contains(&format!("{name}, có tin mới")), "{labels:?}");
+        node
+    };
+    marked_label(&app, 10, "Discord");
+    app.config.apps.groups.push(pilune_core::config::AppGroup {
+        name: "Chat".into(),
+        apps: vec!["com.squirrel.Discord.Discord".into(), "VNG.Zalo".into()],
+    });
+    assert_eq!(marks(&app), 1);
+    look("bar-chat-group", &ink, &marked_label(&app, 10, "Chat"));
+    look("bar-chat-overflow", &ink, &marked_label(&app, 0, "Ứng dụng khác"));
+    app.config.apps.groups.clear();
     app.apps = apps(true);
     assert_eq!(marks(&app), 1);
     app.notices.clear();

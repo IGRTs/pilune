@@ -739,7 +739,16 @@ fn merge_ring(cx: &Cx, key: Key, h: f32) -> Node<Action> {
     row([ring]).size(slot_width(cx), h).justify(Align::Center).align(Align::Start).pad(0.0, 2.5, 0.0, 0.0)
 }
 
+fn message_label(label: &str, new: bool) -> String {
+    if new { tf!("{}, có tin mới", "{}, new messages", label) } else { label.to_owned() }
+}
+
 fn cluster_apps(cx: &Cx) -> Node<Action> {
+    let marks = chat::Marks::new(cx.app);
+    let has_new = |item: &BarItem<'_>| match item {
+        BarItem::App(a) | BarItem::Window(a, _) => marks.has_new(a),
+        BarItem::Group { apps, .. } => apps.iter().any(|a| marks.has_new(a)),
+    };
     let h = bar_h(cx);
     let (visible, trimmed) = split_items(cx);
     let named = visible.iter().filter(|a| a.running() && !matches!(a, BarItem::Group { .. })).count();
@@ -778,18 +787,15 @@ fn cluster_apps(cx: &Cx) -> Node<Action> {
     for item in &visible {
         let slot_sz = size(kids.len());
         match item {
-            BarItem::App(entry) => kids.push(app_slot(cx, entry, None, h, slot_sz, label)),
-            BarItem::Window(entry, win) => kids.push(app_slot(cx, entry, Some(win), h, slot_sz, label)),
-            BarItem::Group { index, name, apps } => kids.push(group_slot(cx, *index, name, apps, h, slot_sz)),
+            BarItem::App(entry) => kids.push(app_slot(cx, entry, None, h, slot_sz, label, has_new(item))),
+            BarItem::Window(entry, win) => kids.push(app_slot(cx, entry, Some(win), h, slot_sz, label, has_new(item))),
+            BarItem::Group { index, name, apps } => kids.push(group_slot(cx, *index, name, apps, h, slot_sz, has_new(item))),
         }
     }
     if !trimmed.is_empty() {
         let more_attn = trimmed.iter().any(BarItem::attention);
         let dots = icon("f-more-horizontal", 18.0).color(if more_attn { WARN } else { MUTED });
-        let more_new = trimmed.iter().any(|i| match i {
-            BarItem::App(a) | BarItem::Window(a, _) => chat::has_new(cx.app, a),
-            BarItem::Group { apps, .. } => apps.iter().any(|a| chat::has_new(cx.app, a)),
-        });
+        let more_new = trimmed.iter().any(has_new);
         let dots = row([if more_new { with_new_mark(dots, 18.0) } else { dots }]);
         let more_bg = more_attn.then(|| amber_tile(cx, Key::of("app-more-attn"), h));
         let mut more_under = vec![];
@@ -803,7 +809,7 @@ fn cluster_apps(cx: &Cx) -> Node<Action> {
             more_under.push(row([ind]).justify(Align::Center).align(Align::End).pad(0.0, 0.0, 0.0, bottom_pad));
         }
         let more = dock_slot(more_bg, dots, Key::of("app-more"), more_under, h, size(kids.len()), cx)
-            .button(t!("Ứng dụng khác", "More apps"), Action::Toggle(Place::Card(Card::Windows(String::new()))));
+            .button(message_label(t!("Ứng dụng khác", "More apps"), more_new), Action::Toggle(Place::Card(Card::Windows(String::new()))));
         kids.push(more);
     }
 
@@ -848,7 +854,7 @@ fn dock_slot(
     stack(layers).size(w, slot_h)
 }
 
-fn app_slot(cx: &Cx, entry: &AppEntry, window: Option<&pilune_core::data::AppWindow>, h: f32, size: (f32, Option<f32>), label: f32) -> Node<Action> {
+fn app_slot(cx: &Cx, entry: &AppEntry, window: Option<&pilune_core::data::AppWindow>, h: f32, size: (f32, Option<f32>), label: f32, new: bool) -> Node<Action> {
     let slot_id = match window {
         Some(w) if entry.windows.first() != Some(w) => format!("{}:{}", entry.id, w.id),
         _ => entry.id.clone(),
@@ -865,7 +871,6 @@ fn app_slot(cx: &Cx, entry: &AppEntry, window: Option<&pilune_core::data::AppWin
 
     let icon_size = cx.app.bar_icon();
     let pic_node = cx.app_pic(entry, icon_size).unwrap_or_else(|| Node::new(Kind::Space).size(icon_size, icon_size));
-    let new = chat::has_new(cx.app, entry);
     let pic_node = if new { with_new_mark(pic_node, icon_size) } else { pic_node };
     let mut image = row([pic_node]).size(slot_width(cx), h).center();
     if carried {
@@ -912,9 +917,9 @@ fn app_slot(cx: &Cx, entry: &AppEntry, window: Option<&pilune_core::data::AppWin
         Some(w) if cx.app.config.dock.middle_click_closes => Action::WindowClose(w.id),
         _ => Action::AppMiddle(entry.id.clone()),
     };
-    let slot = slot
+    let mut slot = slot
         .wheel_for(entry.id.clone(), |id, steps| wheel(Some(id), steps))
-        .button(if new { tf!("{}, có tin mới", "{}, new messages", entry.name) } else { entry.name.clone() }, click)
+        .button(message_label(&entry.name, new), click)
         .on(Gesture::Middle, middle)
         .on(Gesture::Right, Action::Open(Place::Menu(Menu::App(entry.id.clone()))))
         .on(Gesture::Enter, Action::AppEnter(entry.id.clone()))
@@ -922,10 +927,11 @@ fn app_slot(cx: &Cx, entry: &AppEntry, window: Option<&pilune_core::data::AppWin
         .sort_in(APP_SORT_GROUP, settings::code(&entry.id), Some(Action::AppSort))
         .sort_nest();
     // App đang mở thì hình xem trước đã có tên cửa sổ.
-    if running { slot } else { slot.tip(&entry.name) }
+    slot.tip = !running;
+    slot
 }
 
-fn group_slot(cx: &Cx, index: usize, name: &str, apps: &[&AppEntry], h: f32, size: (f32, Option<f32>)) -> Node<Action> {
+fn group_slot(cx: &Cx, index: usize, name: &str, apps: &[&AppEntry], h: f32, size: (f32, Option<f32>), new: bool) -> Node<Action> {
     let gkey = group_key(index);
     let running = apps.iter().any(|a| !a.windows.is_empty());
     let active = apps.iter().any(|a| a.windows.iter().any(|w| w.active));
@@ -938,7 +944,6 @@ fn group_slot(cx: &Cx, index: usize, name: &str, apps: &[&AppEntry], h: f32, siz
         .is_some_and(|s| s.monitor == cx.monitor && s.merge_target.as_deref() == Some(gkey.as_str()));
 
     let image = group_icon(apps, cx.app.bar_icon());
-    let new = apps.iter().any(|a| chat::has_new(cx.app, a));
     let image = if new { with_new_mark(image, cx.app.bar_icon()) } else { image };
     let mut image = row([image]).size(slot_width(cx), h).center();
     if carried {
@@ -976,7 +981,7 @@ fn group_slot(cx: &Cx, index: usize, name: &str, apps: &[&AppEntry], h: f32, siz
 
     let label = if !name.is_empty() { name.to_string() } else { tf!("Nhóm ({} app)", "Group ({} apps)", apps.len()) };
     dock_slot(back, image, Key::at("group", index), under, h, size, cx)
-        .button(label, Action::GroupClick(index))
+        .button(message_label(&label, new), Action::GroupClick(index))
         .on(Gesture::Right, Action::Open(Place::Menu(Menu::Group(index))))
         .on(Gesture::Enter, Action::GroupEnter(index))
         .on(Gesture::Leave, Action::AppLeave)

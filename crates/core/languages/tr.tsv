@@ -3355,6 +3355,7 @@ yields to the active timer	etkin zamanlayıcıya yer verir
 {}, branch {}	{}, {} dalı
 {}, build {}	{}, derleme {}
 {}, failed	{}, başarısız
+{}, new messages	{}, yeni mesajlar
 {}.{tenths}	{},{tenths}
 {}: {} left	{}: {} kaldı
 {}B	{} Mr
