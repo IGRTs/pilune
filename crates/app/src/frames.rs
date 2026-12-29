@@ -13,23 +13,13 @@ use crate::view::{self, Cluster, Cx};
 const CLEAR: Fill = Fill::Color(BLACK.alpha(0.0));
 const EDGE: f32 = 14.0;
 
-/// Chiều cao của dải mà thanh hoặc pill nằm trong đó, âm khi ở mép dưới. Dáng Notch dính liền mép nên cửa sổ phóng to nằm sát nó.
-fn strip(c: &Config, edge: Edge) -> f32 {
-    let h = c.bar_height_reserved();
-    if edge == Edge::Bottom { -h } else { h }
-}
-
-/// Dải của thanh, dù nó có giữ chỗ hay không.
-pub fn bar_strip(c: &Config) -> f32 {
-    let h = c.bar_height_reserved();
-    if c.bar_below() { -h } else { h }
-}
-
-/// Chỗ cần giữ trên mỗi màn hình. Thanh hay pill tự ẩn thì không giữ chỗ nào.
-pub fn reserved(c: &Config) -> Vec<f32> {
-    let pill = c.pill_apart() && c.pill.reserve_space;
-    let bar = (!c.bar.auto_hide.enabled()).then(|| bar_strip(c));
-    bar.into_iter().chain(pill.then(|| strip(c, c.pill_edge()))).collect()
+/// Work area reservations in logical pixels. An attached pill shares the bar's space.
+pub fn reserved(c: &Config, edge: Edge) -> Vec<(Edge, f32)> {
+    let pill = c.pill_at(edge);
+    let mut bands = Vec::new();
+    if !c.bar.auto_hide.enabled() { bands.push((edge, c.reserved_at(edge))); }
+    if edge != pill && c.pill.reserve_space { bands.push((pill, c.bar_height_reserved())); }
+    bands
 }
 
 fn bar_shadow(cx: &Cx) -> Shadow {
@@ -367,7 +357,7 @@ fn side_band(cx: &Cx, w: f32) -> RectF {
 }
 
 fn side_bar(cx: &Cx) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>) {
-    let (cap, places) = view::bar::side_layout(cx);
+    let (cap, mut places) = view::bar::side_layout(cx);
     let pointer = cx.app.dock.filter(|d| d.monitor == cx.monitor).and_then(|d| d.x)
         .zip(places.iter().find(|p| p.0 == Cluster::Apps))
         .map(|(y, (_, r))| y as f32 - r.y - 8.);
@@ -387,6 +377,15 @@ fn side_bar(cx: &Cx) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>) {
             base = bar_background(cx, base);
         }
         out.push(base);
+    }
+    if let Some(s) = cx.app.sorting.as_ref().filter(|s| s.bar == Some(cx.monitor)) {
+        let c = Cluster::of(s.id);
+        if !places.iter().any(|p| p.0 == c) {
+            let w = cx.thickness();
+            let h = layout(cx.ink, &view::cluster(cx, c), w, f32::INFINITY).rect.h;
+            let x = if cx.edge == Edge::Left { cx.bar_gap() } else { cx.screen_w() - band.w };
+            places.push((c, RectF { x, y: 14., w, h }));
+        }
     }
     for &(c, rect) in places.iter().filter(|_| !tucked) {
         let mut content = view::cluster(cx, c);

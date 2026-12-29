@@ -135,8 +135,8 @@ pub fn cluster(cx: &Cx, c: Cluster) -> Node<Action> {
         super::button_feedback(&mut n, None);
     }
     match c {
-        Cluster::Walls => n.on(Gesture::Right, Action::Open(Place::Menu(Menu::Cluster(c.id())))),
-        _ => movable(cx, n, c.id()).on(Gesture::Right, Action::Open(Place::Menu(Menu::Cluster(c.id())))),
+        Cluster::Walls if !cx.edge.vertical() => n.on(Gesture::Right, Action::Open(Place::Menu(Menu::Cluster(c.id())))),
+        _ => movable(cx, c.id()).on(Gesture::Right, Action::Open(Place::Menu(Menu::Cluster(c.id())))),
     }
 }
 
@@ -366,6 +366,7 @@ pub fn bar(cx: &Cx, screen_w: f32, pill_w: f32) -> Vec<(Cluster, RectF)> {
     let cx = &Cx { apps_cap: Some(cap), ..*cx };
     // Cụm nào có mặt là do lúc icon đứng yên quyết định. Xét theo lúc phóng to thì hàng app vừa chạm chuột đã mất chỗ.
     let mut out = still(&Cx { pointer: None, ..*cx }, screen_w, pill_w);
+    align_apps(cx, &mut out, screen_w, pill_w);
     spread(cx, screen_w, &mut out, cx.pointer);
     out
 }
@@ -1067,7 +1068,7 @@ fn cluster_status(cx: &Cx) -> Node<Action> {
         };
         let node = match id {
             "wifi" | "sound" | "battery_percent" | "battery" => stack([row([]).size(28., 28.), node]).center(),
-            "time" | "date" if !cx.app.config.clock.two_lines => row([node]).h(Len::Px(28.)).center(),
+            "time" | "date" if !cx.edge.vertical() && !cx.app.config.clock.two_lines => row([node]).h(Len::Px(28.)).center(),
             _ => node,
         };
         let node = if node.on.iter().any(|(g, _)| *g == Gesture::Click) {
@@ -1157,7 +1158,13 @@ fn cluster_status(cx: &Cx) -> Node<Action> {
     if cx.edge.vertical() {
         outer_kids.extend(info_kids);
         let columns = if cx.thickness() >= 56. { 2 } else { 1 };
-        let mut rows: Vec<_> = outer_kids.chunks(columns).map(|chunk| row(chunk.to_vec()).center()).collect();
+        let mut cells = outer_kids.into_iter();
+        let mut rows = Vec::new();
+        while let Some(first) = cells.next() {
+            let mut pair = vec![first];
+            if columns == 2 && let Some(second) = cells.next() { pair.push(second); }
+            rows.push(row(pair).center());
+        }
         if bar.shows("time") {
             let clock = cx.app.bar_time();
             let time = clock.split([':', ' ']).take(2).map(|s| text(s, 17., 600).color(WHITE)).collect::<Vec<_>>();
@@ -1168,7 +1175,12 @@ fn cluster_status(cx: &Cx) -> Node<Action> {
             rows.push(part(text(format!("{:02}/{:02}", c.day, c.month), 10., 550).color(color).tip(cx.app.bar_date()), "date"));
         }
         if rows.is_empty() { rows.push(icon("f-settings", 17.)); }
-        return col(rows).align(Align::Center).button(t!("Trạng thái", "Status"), Action::StatusClick)
+        let room = (cx.screen_h() - 2. * side_step(cx) - 72.).max(28.);
+        let mut status = col(rows).align(Align::Center);
+        if layout(cx.ink, &status, cx.thickness(), f32::INFINITY).rect.h > room {
+            status = status.max_h(room).key(Key::of("status-scroll"), Motion::Slide).scroll();
+        }
+        return status.button(t!("Trạng thái", "Status"), Action::StatusClick)
             .accept(0, |id, _| Action::TrayDrop { id, pinned: true, before: None });
     }
     if cfg.two_lines && show_date && bar.shows("time") {
@@ -1327,8 +1339,13 @@ fn side_step(cx: &Cx) -> f32 {
 /// Measure the fixed clusters first. Always budget Start and, if needed, More.
 pub(crate) fn side_layout(cx: &Cx) -> (usize, Vec<(Cluster, RectF)>) {
     let (mut top, mut bottom) = sides(cx);
-    if cx.app.config.bar.left.iter().any(|s| s == "wallpaper") && Cluster::Walls.shows(cx) {
-        top.insert(0, Cluster::Walls);
+    if Cluster::Walls.shows(cx) {
+        for (list, shown) in [(&cx.app.config.bar.left, &mut top), (&cx.app.config.bar.right, &mut bottom)] {
+            if let Some(i) = list.iter().position(|s| s == "wallpaper") {
+                let at = shown.iter().take_while(|c| list[..i].iter().any(|s| s == c.id())).count();
+                shown.insert(at, Cluster::Walls);
+            }
+        }
     }
     if !top.contains(&Cluster::Status) && !bottom.contains(&Cluster::Status) && Cluster::Status.shows(cx) {
         bottom.push(Cluster::Status);
@@ -1365,5 +1382,35 @@ pub(crate) fn side_layout(cx: &Cx) -> (usize, Vec<(Cluster, RectF)>) {
         out.push((c, RectF { x, y: at, w, h }));
     }
     out.sort_by(|a, b| a.1.y.total_cmp(&b.1.y));
+    align_apps(cx, &mut out, cx.screen_h(), 0.);
     (cap, out)
+}
+
+/// Keep the configured order. The pill and adjacent clusters bound the free interval.
+fn align_apps(cx: &Cx, places: &mut [(Cluster, RectF)], length: f32, pill: f32) {
+    use pilune_core::config::AppAlignment;
+    let Some(alignment) = cx.app.config.bar.app_alignment else { return };
+    let Some(i) = places.iter().position(|p| p.0 == Cluster::Apps) else { return };
+    let vertical = cx.edge.vertical();
+    let axis = |r: RectF| if vertical { (r.y, r.h) } else { (r.x, r.w) };
+    let (start, size) = axis(places[i].1);
+    let mut lo = 14.;
+    let mut hi = length - 14.;
+    if !cx.apart() {
+        if start < length * 0.5 { hi = (length - pill.ceil()) * 0.5 - 14.; }
+        else { lo = (length + pill.ceil()) * 0.5 + 14.; }
+    }
+    for &(c, r) in places.iter() {
+        if c == Cluster::Apps { continue; }
+        let (pos, span) = axis(r);
+        if pos < start { lo = lo.max(pos + span + CLUSTER_GAP); }
+        else { hi = hi.min(pos - CLUSTER_GAP); }
+    }
+    if hi - lo < size { return; }
+    let at = match alignment {
+        AppAlignment::Start => lo,
+        AppAlignment::Center => (lo + hi - size) * 0.5,
+        AppAlignment::End => hi - size,
+    };
+    if vertical { places[i].1.y = at; } else { places[i].1.x = at; }
 }

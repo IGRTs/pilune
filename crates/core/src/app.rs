@@ -876,8 +876,8 @@ impl App {
             (self.state.bar_show, self.state.bar_hide) = (None, None);
             return;
         }
-        let of_bar = |o: &&Open| !self.config.apart_on(o.monitor) || !matches!(o.place, Place::Chat | Place::Panel(_) | Place::Menu(Menu::Pill));
-        let near = self.state.bar_near.or(self.state.pill_hovered.filter(|&i| !self.config.apart_on(i)));
+        let of_bar = |o: &&Open| !self.apart_on(o.monitor) || !matches!(o.place, Place::Chat | Place::Panel(_) | Place::Menu(Menu::Pill));
+        let near = self.state.bar_near.or(self.state.pill_hovered.filter(|&i| !self.apart_on(i)));
         let held = (self.open.as_ref().filter(of_bar).map(|o| o.monitor))
             .or(self.sorting.as_ref().and_then(|s| s.bar))
             .or(self.app_sorting.as_ref().map(|s| s.monitor))
@@ -910,7 +910,7 @@ impl App {
             AutoHide::Touching => self.monitors.get(mon).is_some_and(|m| {
                 let screen = m.rect;
                 use crate::config::Edge;
-                let edge = self.config.bar.edge(mon);
+                let edge = self.bar_edge(mon);
                 let px = (self.config.reserved_at(edge) * m.scale).round() as i32;
                 let mut band = screen;
                 match edge {
@@ -928,7 +928,7 @@ impl App {
 
     /// Pill đang thu lại còn một vạch trên màn hình này. Nằm giữa thanh thì thanh hiện là nó hiện theo.
     pub fn pill_tucked(&self, mon: MonitorId) -> bool {
-        if self.config.apart_on(mon) {
+        if self.apart_on(mon) {
             !self.config.pill.reserve_space && self.tucked
         } else {
             (self.state.hidden_once == Some(mon) || self.tucked) && self.bar_tucked(mon)
@@ -938,8 +938,9 @@ impl App {
     /// Pill tự ẩn thì hiện khi có thứ mới, khi đang được dùng, rồi tự thu vào mép cho khỏi che app.
     fn sync_tuck(&mut self, now: Ms) {
         let pill = &self.config.pill;
-        let separate = (0..self.monitors.len()).any(|i| self.config.apart_on(i));
-        if !self.config.pill_hides() && !(separate && !pill.reserve_space) && !self.config.bar.auto_hide.enabled() {
+        let separate = (0..self.monitors.len()).any(|i| self.apart_on(i));
+        let attached = (0..self.monitors.len()).any(|i| !self.apart_on(i));
+        if !(separate && !pill.reserve_space || attached && self.config.bar.auto_hide.enabled()) {
             (self.tucked, self.state.tuck_at, self.state.topic) = (false, None, None);
             return;
         }
@@ -3651,6 +3652,15 @@ impl App {
 
     pub fn monitor_key(&self, i: usize) -> &str {
         self.monitor_keys.get(i).map_or("", String::as_str)
+    }
+
+    pub fn bar_edge(&self, i: usize) -> crate::config::Edge {
+        self.config.bar.edge_for(i, self.monitor_key(i))
+    }
+
+    pub fn apart_on(&self, i: usize) -> bool {
+        let edge = self.bar_edge(i);
+        self.config.pill_at(edge) != edge
     }
 
     pub fn bar_enabled(&self, i: usize) -> bool {

@@ -7,7 +7,7 @@ pub struct Row {
     pub advanced: bool,
 }
 pub static ROWS: &[Row] = &[
-    Row { tab: Tab::Bar, title: || crate::t!("Vị trí thanh", "Bar position"), terms: &["Vị trí thanh", "Bar position"], advanced: false }, // 1
+    Row { tab: Tab::Bar, title: || crate::t!("Vị trí thanh", "Bar position"), terms: &["Vị trí thanh", "Bar position", "trái", "phải", "left", "right", "thanh dọc", "vertical bar"], advanced: false }, // 1
     Row { tab: Tab::Bar, title: || crate::t!("Chiều cao thanh", "Bar height"), terms: &["Chiều cao thanh", "Bar height"], advanced: false }, // 2
     Row { tab: Tab::Bar, title: || crate::t!("Độ đục nền thanh", "Bar background opacity"), terms: &["Độ đục nền thanh", "Bar background opacity", "transparent", "trong suot"], advanced: false }, // 3
     Row { tab: Tab::Bar, title: || crate::t!("Tự ẩn thanh", "Auto-hide bar"), terms: &["Tự ẩn thanh", "Auto-hide bar", "an thanh", "hide bar", "tu an thanh"], advanced: false }, // 4
@@ -204,6 +204,9 @@ pub static ROWS: &[Row] = &[
     Row { tab: Tab::About, title: || crate::t!("Tự cập nhật", "Update automatically"), terms: &["Tự cập nhật", "Update automatically"], advanced: false }, // 195
     Row { tab: Tab::About, title: || crate::t!("Báo lỗi", "Bug report"), terms: &["Báo lỗi", "Bug report", "Báo lỗi (Chép thông tin báo lỗi)", "Bug report (Copy bug report details)"], advanced: false }, // 196
     Row { tab: Tab::About, title: || crate::t!("Mã nguồn mở đã dùng", "Open source credits"), terms: &["Mã nguồn mở đã dùng", "Open source credits", "Pilune & Mã nguồn mở đã dùng", "Pilune & Open source credits"], advanced: false }, // 197
+    Row { tab: Tab::Bar, title: || crate::t!("Chiều rộng thanh", "Bar width"), terms: &["Chiều rộng thanh", "Bar width", "thanh dọc", "sidebar width"], advanced: false }, // 198
+    Row { tab: Tab::Bar, title: || crate::t!("Vị trí ứng dụng", "App alignment"), terms: &["Vị trí ứng dụng", "App alignment", "căn giữa", "center apps"], advanced: false }, // 199
+    Row { tab: Tab::Displays, title: || crate::t!("Vị trí thanh", "Bar position"), terms: &["Vị trí từng màn hình", "Bar position per display"], advanced: false }, // 200
 ];
 pub fn row(id: usize) -> &'static Row { &ROWS[id-1] }
 

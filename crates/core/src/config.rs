@@ -60,6 +60,7 @@ pub struct BarConfig {
     pub position: Edge,
     pub screen_edges: Vec<String>,
     pub width: u8,
+    pub app_alignment: Option<AppAlignment>,
     /// Màn hình phụ cũng có thanh.
     pub other_screens: bool,
     pub desktop_corner: bool,
@@ -149,8 +150,18 @@ pub const MIN_ICON_SPACING: u8 = 6;
 pub const MAX_ICON_SPACING: u8 = 18;
 
 impl BarConfig {
-    pub fn edge(&self, monitor: usize) -> Edge {
-        match self.screen_edges.get(monitor).map(String::as_str) {
+    pub fn override_for(&self, i: usize, key: &str) -> Option<&str> {
+        let find = |id: &str| self.screen_edges.iter().find_map(|s| {
+            let (screen, edge) = s.rsplit_once(':')?;
+            (screen == id).then_some(edge)
+        });
+        if !key.is_empty() && let Some(edge) = find(key) { return Some(edge); }
+        if self.screen_edges.is_empty() { return None; }
+        find(&(i + 1).to_string())
+    }
+
+    pub fn edge_for(&self, i: usize, key: &str) -> Edge {
+        match self.override_for(i, key) {
             Some("top") => Edge::Top,
             Some("bottom") => Edge::Bottom,
             Some("left") => Edge::Left,
@@ -190,6 +201,7 @@ impl Default for BarConfig {
             position: Edge::Top,
             screen_edges: vec![],
             width: 52,
+            app_alignment: None,
             other_screens: true,
             desktop_corner: true,
             locked: false,
@@ -403,6 +415,10 @@ pub enum Edge {
     Left,
     Right,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppAlignment { Start, Center, End }
 
 impl Edge {
     pub fn vertical(self) -> bool {
@@ -888,11 +904,6 @@ impl Config {
     }
 
     /// Pill nằm ở mép kia của màn hình, không ở giữa thanh.
-    pub fn apart_on(&self, monitor: usize) -> bool {
-        let bar = self.bar.edge(monitor);
-        self.pill_at(bar) != bar
-    }
-
     pub fn pill_apart(&self) -> bool {
         self.bar.position != self.pill_edge()
     }
@@ -1445,8 +1456,14 @@ pub const DEFAULT: &str = "\
 # Everything here is also in the Settings window: right-click the pill and choose Settings.
 
 [bar]
-# \"top\" or \"bottom\".
+# Top, bottom, left or right.
 position = \"top\"
+# Optional display overrides by screen id or number, for example [\"2:right\"].
+screen_edges = []
+# Side bar width, in px at 100%.
+width = 52
+# Optional alignment in the available space: start, center or end.
+# app_alignment = \"center\"
 # Show the bar on the other screens too.
 other_screens = true
 # Click the end of the bar to show the desktop, and again to bring the windows back.
@@ -2273,6 +2290,24 @@ mod tests {
         assert!(parse("[terminal]\nheight=nan").is_err());
         assert!(parse("[terminal]\nla=true").is_err());
     }
+    #[test]
+    fn side_bar_settings_keep_screen_identity_and_horizontal_height() {
+        let c = parse(r#"[bar]
+position = "left"
+screen_edges = ["m2:right", "3:bottom"]
+app_alignment = "center"
+height = 38
+"#).unwrap();
+        assert_eq!(c.bar.width, 52);
+        assert_eq!(c.bar.height, 38);
+        assert_eq!(c.bar.edge_for(0, "m2"), Edge::Right);
+        assert_eq!(c.bar.edge_for(1, "m1"), Edge::Left);
+        assert_eq!(c.bar.edge_for(2, ""), Edge::Bottom);
+        assert_eq!(c.pill_edge(), Edge::Top);
+        assert!(c.pill_apart());
+        assert_eq!(c.bar.app_alignment, Some(AppAlignment::Center));
+    }
+
     #[test]
     fn the_pill_follows_the_bar_unless_it_has_its_own_edge() {
         let edges = |text: &str| parse(text).map(|c| (c.bar_below(), c.pill_below())).unwrap();

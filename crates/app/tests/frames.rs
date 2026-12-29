@@ -402,9 +402,9 @@ fn the_notch_grows_out_of_the_edge_the_bar_is_on() {
     assert_eq!((panel.rect.y + panel.rect.h, panel.radius[2]), (1080.0, 0.0));
     let band = &frames::bar(&Cx::new(&app, 0, &ink), W).0[0];
     assert_eq!((band.rect.y, band.rect.h), (1048.0, 32.0));
-    assert_eq!(frames::reserved(&app.config), [-34.0]);
+    assert_eq!(frames::reserved(&app.config, app.bar_edge(0)), [(Edge::Bottom, 34.0)]);
     app.config.bar.position = Edge::Top;
-    assert_eq!(frames::reserved(&app.config), [34.0]);
+    assert_eq!(frames::reserved(&app.config, app.bar_edge(0)), [(Edge::Top, 34.0)]);
 }
 
 #[test]
@@ -419,7 +419,7 @@ fn an_auto_hiding_bar_leaves_a_thin_strip_and_takes_no_room() {
     for (shape, edge) in [(Shape::Floating, Edge::Top), (Shape::Floating, Edge::Bottom), (Shape::Notch, Edge::Top), (Shape::Notch, Edge::Bottom)] {
         app.config.pill.shape = shape;
         app.config.bar.position = edge;
-        assert!(frames::reserved(&app.config).is_empty());
+        assert!(frames::reserved(&app.config, app.bar_edge(0)).is_empty());
         let touches = |r: RectF| if edge == Edge::Top { r.y == 0.0 } else { r.y + r.h == 1080.0 };
 
         app.bar_up = None;
@@ -1042,4 +1042,30 @@ fn empty_bar_space_yields_to_apps_on_both_edges() {
     }
     drop(stop);
     other.join().unwrap();
+}
+
+
+#[test]
+fn side_bar_popups_reveal_and_slide_point_inwards() {
+    let ink = Ink::new().unwrap();
+    let mut app = app(&ink);
+    for edge in [Edge::Left, Edge::Right] {
+        app.config.bar.position = edge;
+        app.config.bar.auto_hide = pilune_core::config::AutoHide::Always;
+        app.bar_up = Some(0);
+        let cx = Cx::new(&app, 0, &ink);
+        let w = cx.screen_w();
+        let (frames, places) = frames::bar(&cx, w);
+        let reveal = frames::tucked_strip(&cx, w);
+        assert_eq!(reveal.rect.w, 2.);
+        assert_eq!(reveal.rect.h, cx.screen_h());
+        assert_eq!(reveal.rect.x, if edge == Edge::Left { 0. } else { w - 2. });
+        assert!(frames.iter().filter_map(|f| f.from).any(|r| r.x + r.w < 0. || r.x > w));
+        let anchor = places.iter().find(|p| p.0 == Cluster::Apps).unwrap().1;
+        for place in [Place::Card(Card::Machine(Tab::Cpu)), Place::Menu(Menu::Windows), Place::Card(Card::Windows(String::new()))] {
+            let r = frames::pop(&cx, &place, w, anchor).unwrap().rect;
+            assert!(r.y >= 0. && r.y + r.h <= cx.screen_h());
+            assert!(if edge == Edge::Left { r.x > anchor.x + anchor.w } else { r.x + r.w < anchor.x });
+        }
+    }
 }

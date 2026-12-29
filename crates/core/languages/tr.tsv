@@ -1985,7 +1985,7 @@ Pinned	Sabitlenenler
 Pinned and open apps	Sabitli ve açık uygulamalar
 Pinned apps only	Yalnızca sabitli uygulamalar
 Pins changed in another session	Sabitlenenler başka bir oturumda değişti
-Place the bar top or bottom, adjust size, auto-hide and mouse actions	Çubuğu üste veya alta yerleştir, boyutu, otomatik gizlemeyi ve fare eylemlerini ayarla
+Choose a screen edge, size, auto-hide and mouse actions	Ekran kenarını, boyutu, otomatik gizlemeyi ve fare eylemlerini seç
 Play	Oynat
 Please shorten your question	Lütfen sorunu kısalt
 Plug in or disable battery saver to restore frosted glass	Buzlu camı geri getirmek için şarja tak veya pil tasarrufunu kapat
@@ -3382,3 +3382,17 @@ yields to the active timer	etkin zamanlayıcıya yer verir
 · Click window · F full screen · Esc cancel	· Pencereye tıkla · F tam ekran · Esc iptal
 ↑ Upload	↑ Yükleme
 ↓ Download	↓ İndirme
+Left	Sol
+Right	Sağ
+At start	Başta
+At end	Sonda
+Center	Orta
+App alignment	Uygulama hizalaması
+Bar width	Çubuk genişliği
+Bottom corner	Alt köşe
+upper part	üst bölüm
+lower part	alt bölüm
+Move down	Aşağı taşı
+Move up	Yukarı taşı
+Back to bottom corner	Alt köşeye dön
+Bottom corner shows desktop	Alt köşe masaüstünü gösterir

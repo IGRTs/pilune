@@ -849,15 +849,10 @@ fn with_bar(screens: &[Screen], c: &Config) -> Vec<Screen> {
 fn reservations(screens: &[Screen], c: &Config) -> Vec<Reservation> {
     let mut out = Vec::new();
     for (i, screen) in screens.iter().enumerate() {
-        let edge = c.bar.edge(i);
-        let pill = c.pill_at(edge);
-        let mut reserve = |edge, thickness| out.push(Reservation { display: screen.handle, edge, thickness });
-        if !c.bar.auto_hide.enabled() {
-            reserve(edge, c.reserved_at(edge));
-        }
-        if edge != pill && c.pill.reserve_space {
-            reserve(pill, c.bar_height_reserved());
-        }
+        let edge = c.bar.edge_for(i, &screen.key);
+        out.extend(frames::reserved(c, edge).into_iter().map(|(edge, thickness)| {
+            Reservation { display: screen.handle, edge, thickness }
+        }));
     }
     out
 }
@@ -1519,7 +1514,7 @@ impl Shell {
     }
 
     fn config_changed(&mut self, old: &Config, effects: &mut Vec<Effect>) {
-        if old.terminal != self.app.config.terminal || old.bar.position != self.app.config.bar.position { self.term_config_changed(); }
+        if old.terminal != self.app.config.terminal || old.bar.position != self.app.config.bar.position || old.bar.screen_edges != self.app.config.bar.screen_edges { self.term_config_changed(); }
         let hidden = self.src.hidden.is_some();
         if self.app.config.appearance != old.appearance || self.app.config.color != old.color {
             apply_language(&self.app.config);
@@ -1838,8 +1833,9 @@ impl Shell {
             let open_here = self.app.open.as_ref().is_some_and(|o| o.monitor == i);
             let (at_edge, in_bar) = match apps::fullscreen_cursor_pos(r) {
                 Some((x, y)) if (r.x..r.x + r.w).contains(&x) && (r.y..r.y + r.h).contains(&y) => {
-                    let side = self.app.config.bar.edge(i);
-                    let band = (54.0_f32.max(self.app.config.reserved_at(side)) * info.scale).ceil() as i32;
+                    let side = self.app.bar_edge(i);
+                    let thickness = if side.vertical() { self.app.config.reserved_at(side) } else { 54. };
+                    let band = (54.0_f32.max(thickness) * info.scale).ceil() as i32;
                     let distances = [side, self.app.config.pill_at(side)].map(|edge| match edge {
                         Edge::Top => y - r.y,
                         Edge::Bottom => r.y + r.h - 1 - y,
@@ -1951,9 +1947,9 @@ impl Shell {
                     }
                 }
                 if m.bar_frames != bar {
-                    let crossing = !self.app.config.apart_on(i) && crosses_pill(&m.bar_frames, &bar, w);
+                    let crossing = !self.app.apart_on(i) && crosses_pill(&m.bar_frames, &bar, w);
                     m.bar_frames.clone_from(&bar);
-                    m.bar.bar_edge(self.app.config.bar.edge(i));
+                    m.bar.bar_edge(self.app.bar_edge(i));
                     m.bar.clip_to_cluster(frames::dock_clip(&m.clusters));
                     let tucked = self.app.bar_tucked(i);
                     let changed = std::mem::replace(&mut m.bar_tucked, tucked) != tucked;
@@ -2037,7 +2033,7 @@ impl Shell {
     }
 
     fn render_pill(&mut self, i: MonitorId) {
-        self.monitors[i].pill.compact_overlay(self.app.config.pill_at(self.app.config.bar.edge(i)) == Edge::Bottom || self.app.fullscreen.get(i) == Some(&true));
+        self.monitors[i].pill.compact_overlay(self.app.config.pill_at(self.app.bar_edge(i)) == Edge::Bottom || self.app.fullscreen.get(i) == Some(&true));
         let count = if self.home_open(i) { self.app.config.pill.pages.len() + 1 } else { 0 };
         if self.monitors[i].pill.paging_motion(self.app.page_index(), count, |n| Action::Settings(settings::Do::PillPage(n)), self.app.config.bar.slide != 0) {
             return;
@@ -2051,7 +2047,7 @@ impl Shell {
         if m.pill_frames != pill {
             m.pill_frames.clone_from(&pill);
             let tucked = self.app.pill_tucked(i);
-            if std::mem::replace(&mut m.pill_tucked, tucked) != tucked && !self.app.config.apart_on(i) {
+            if std::mem::replace(&mut m.pill_tucked, tucked) != tucked && !self.app.apart_on(i) {
                 m.pill.set_slide(pill, self.app.config.bar.slide);
             } else {
                 m.pill.set(pill);
@@ -2948,7 +2944,7 @@ impl Shell {
         for h in hops.iter_mut().filter(|h| h.at <= now) {
             for i in (0..self.monitors.len()).filter(|&i| self.bar_visible(i)) {
                 if let Some(key) = self.icon_key(i, &h.app) {
-                    let edge = self.app.config.bar.edge(i);
+                    let edge = self.app.bar_edge(i);
                     let how = if h.jumps.is_some() && !edge.vertical() { Kick::Hop { down: edge == Edge::Top } } else { Kick::Swell };
                     self.monitors[i].bar.kick(key, how);
                 }

@@ -10,6 +10,7 @@
 - Widgets on the bar can be locked in place, so a stray drag does not move or remove them. Right-click a widget to lock or unlock.
 - The icon of an app that you open and close right away stops bouncing sooner.
 - Chromium browser windows and pins can show their profile picture and name. Turn this off in Settings → Apps on the bar.
+- Place the bar on any screen edge, choose a different edge per display, and align apps at the start, center or end. Side bars remember their width and keep the pill horizontal.
 
 ## 0.1.5 (2026-12-29)
 

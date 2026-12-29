@@ -91,6 +91,7 @@ pub struct Settings {
     pub background_opacity: Option<u8>,
     pub icon_spacing: Option<u8>,
     pub bar_size: Option<(bool, u8)>,
+    pub side_width: Option<u8>,
     pub bar_style: Option<(bool, u8)>,
     pub switch_slider: Option<(bool, u8)>,
     /// Chữ đang gõ trong ô "Tìm cài đặt" ở đầu cột trái.
@@ -357,6 +358,7 @@ pub enum Do {
     BackgroundOpacity(u8),
     IconSpacing(u8),
     BarSize(bool, u8),
+    SideWidth(u8),
     BarStyle(bool, u8),
     SwitchSlider(bool, u8),
     FinishSize,
@@ -513,6 +515,10 @@ impl App {
         let saved = if height { bar.height } else { bar.icon_size };
         self.settings.as_ref().and_then(|s| s.bar_size)
             .filter(|&(h, _)| h == height).map_or(saved, |(_, v)| v)
+    }
+
+    pub fn side_width(&self) -> u8 {
+        self.settings.as_ref().and_then(|s| s.side_width).unwrap_or(self.config.bar.width)
     }
 
     pub fn bar_height(&self) -> f32 {
@@ -927,6 +933,9 @@ impl App {
                 }
                 fx.push(Effect::Settings(Ask::Secret(id.into(), key, String::new())));
             }
+            Do::SideWidth(width) => {
+                if let Some(s) = &mut self.settings { s.side_width = Some(width.clamp(40, 64)); }
+            }
             Do::BarSize(height, size) => {
                 if let Some(s) = &mut self.settings {
                     s.bar_size = Some((height, size));
@@ -965,6 +974,9 @@ impl App {
                 }
                 if let Some((gap, value)) = self.settings.as_mut().and_then(|s| s.bar_style.take()) {
                     put(fx, "bar", if gap { "gap" } else { "shadow" }, Value::Int(value.into()));
+                }
+                if let Some(width) = self.settings.as_mut().and_then(|s| s.side_width.take()) {
+                    put(fx, "bar", "width", Value::Int(width.into()));
                 }
                 if let Some((height, size)) = self.settings.as_mut().and_then(|s| s.bar_size.take()) {
                     put(fx, "bar", if height { "height" } else { "icon_size" }, Value::Int(size.into()));
@@ -2100,6 +2112,12 @@ mod tests {
         let mut app = app();
         let mut fx = vec![];
         app.settings_do(0, Do::Open(Tab::Bar), &mut fx);
+        app.settings_do(0, Do::SideWidth(63), &mut fx);
+        assert_eq!(app.side_width(), 63);
+        assert_eq!(app.bar_height(), 34.);
+        app.settings_do(0, Do::FinishSize, &mut fx);
+        assert!(fx.contains(&Effect::EditConfig(Edit::Put("bar".into(), "width".into(), Value::Int(63)))));
+        fx.clear();
         app.settings_do(0, Do::BarSize(true, 50), &mut fx);
         assert_eq!(app.bar_height(), 50.);
         assert_eq!(app.config.bar.height, 34);
