@@ -498,8 +498,14 @@ impl App {
         self.settings.as_ref().and_then(|s| s.background_opacity).unwrap_or(self.config.bar.background_opacity)
     }
 
+    // Keep each app target at least 28 px wide without rewriting the saved gap when icons shrink.
+    pub fn min_icon_spacing(&self) -> u8 {
+        28u8.saturating_sub(self.bar_icon() as u8).max(crate::config::MIN_ICON_SPACING)
+    }
+
     pub fn icon_spacing(&self) -> u8 {
         self.settings.as_ref().and_then(|s| s.icon_spacing).unwrap_or(self.config.bar.icon_spacing)
+            .clamp(self.min_icon_spacing(), crate::config::MAX_ICON_SPACING)
     }
 
     pub fn bar_size(&self, height: bool) -> u8 {
@@ -942,8 +948,9 @@ impl App {
                 }
             }
             Do::IconSpacing(value) => {
+                let min = self.min_icon_spacing();
                 if let Some(s) = &mut self.settings {
-                    s.icon_spacing = Some(value.clamp(6, 18));
+                    s.icon_spacing = Some(value.clamp(min, crate::config::MAX_ICON_SPACING));
                 }
             }
             Do::FinishSize => {
@@ -2067,6 +2074,25 @@ mod tests {
             assert!(fx.contains(&Effect::EditConfig(Edit::Put("start".into(), key.into(), Value::Int(value.into())))));
             assert!(app.settings.as_ref().unwrap().switch_slider.is_none());
         }
+    }
+
+    #[test]
+    fn icon_spacing_tracks_the_visible_gap_without_overwriting_preferences() {
+        let mut app = app();
+        app.config.bar.icon_spacing = 6;
+        let mut fx = vec![];
+        app.settings_do(0, Do::Open(Tab::Bar), &mut fx);
+        for (size, gap) in [(22, 6), (16, 12), (19, 9), (22, 6)] {
+            app.settings_do(0, Do::BarSize(false, size), &mut fx);
+            assert_eq!(app.icon_spacing(), gap);
+            assert_eq!(app.config.bar.icon_spacing, 6);
+        }
+        app.settings_do(0, Do::BarSize(false, 16), &mut fx);
+        app.settings_do(0, Do::IconSpacing(6), &mut fx);
+        assert_eq!(app.icon_spacing(), 12);
+        assert!(!fx.iter().any(|f| matches!(f, Effect::EditConfig(_))));
+        app.settings_do(0, Do::FinishSize, &mut fx);
+        assert!(fx.contains(&Effect::EditConfig(Edit::Put("bar".into(), "icon_spacing".into(), Value::Int(12)))));
     }
 
     #[test]

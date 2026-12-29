@@ -141,6 +141,9 @@ impl BlankAction {
 #[serde(rename_all = "snake_case")]
 pub enum NoticeScreen { All, Main, Active }
 
+pub const MIN_ICON_SPACING: u8 = 6;
+pub const MAX_ICON_SPACING: u8 = 18;
+
 impl BarConfig {
     pub fn enabled_for(&self, i: usize, key: &str) -> bool {
         self.enabled_on(i) && (key.is_empty() || !self.hidden_screens.iter().any(|s| s == key))
@@ -1782,7 +1785,7 @@ pub fn parse(text: &str) -> Result<Config, String> {
     cfg.start.alt_tab_dim = cfg.start.alt_tab_dim.clamp(0, 60);
     cfg.bar.height = cfg.bar.height.clamp(30, 50);
     cfg.bar.background_opacity = cfg.bar.background_opacity.min(100);
-    cfg.bar.icon_spacing = cfg.bar.icon_spacing.clamp(6, 18);
+    cfg.bar.icon_spacing = cfg.bar.icon_spacing.clamp(MIN_ICON_SPACING, MAX_ICON_SPACING);
     cfg.bar.icon_size = cfg.bar.icon_size.clamp(16, 32);
     cfg.bar.reveal_delay = cfg.bar.reveal_delay.min(5000);
     cfg.bar.slide = cfg.bar.slide.min(300);

@@ -1724,6 +1724,35 @@ fn dock_custom_background_all_materials_keep_hits() {
 }
 
 #[test]
+fn dock_icon_spacing_changes_live_across_the_whole_slider() {
+    use pilune_core::settings::Settings;
+    let ink = Ink::new().unwrap();
+    let mut app = sample_app(&ink);
+    app.config.bar.icon_size = 16;
+    app.config.bar.icon_spacing = 6;
+    app.settings = Some(Settings::default());
+    let cx = Cx::new(&app, 0, &ink);
+    let hits = view::settings::search_index_hits(&cx, "Khoảng cách biểu tượng");
+    let tab = hits.first().expect("icon spacing search result").0;
+    let node = view::settings::settings(&cx, &Settings { tab, ..Default::default() });
+    let mut drag = None;
+    walk_nodes(&node, &mut |n| {
+        if n.key == Some(Key::of("icon_spacing")) { drag = n.drag.clone(); }
+    });
+    let drag = drag.expect("icon spacing slider");
+    let mut widths = vec![];
+    for (fraction, gap) in [(0., 12), (0.5, 15), (1., 18)] {
+        app.on(0, Msg::Do(0, (drag.make)(drag.slot, fraction)));
+        assert_eq!(app.icon_spacing(), gap);
+        assert_eq!(app.bar_icon(), 16.);
+        assert_eq!(app.config.bar.icon_spacing, 6);
+        let (bar, _) = pilune::frames::bar(&Cx::new(&app, 0, &ink), 2560.);
+        widths.push(bar.iter().find(|f| f.id == Key::at("cluster", "apps")).unwrap().rect.w);
+    }
+    assert!(widths[0] < widths[1] && widths[1] < widths[2]);
+}
+
+#[test]
 fn dock_custom_controls_and_overflow() {
     use pilune_core::settings::{Settings, Tab};
     use pilune::frames;

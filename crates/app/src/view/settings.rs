@@ -1508,9 +1508,15 @@ fn style_slider(cx: &Cx, gap: bool) -> N {
 }
 
 fn spacing_slider(cx: &Cx) -> N {
+    use pilune_core::config::MAX_ICON_SPACING;
     let value = cx.app.icon_spacing();
-    let bar = track(f32::from(value - 6) / 12., cx.theme().accent)
-        .drag(0, 10., |_, f| act(Do::IconSpacing(6 + (f * 12.).round() as u8)))
+    let min = cx.app.min_icon_spacing();
+    let fraction = f32::from(value - min) / f32::from(MAX_ICON_SPACING - min);
+    let bar = track(fraction, cx.theme().accent)
+        .drag(u64::from(min), 10., |slot, f| {
+            let min = slot as u8;
+            act(Do::IconSpacing(min + (f * f32::from(MAX_ICON_SPACING - min)).round() as u8))
+        })
         .on(Gesture::DragEnd, act(Do::FinishSize))
         .key(Key::of("icon_spacing"), Motion::Slide);
     let num = row([text(format!("{value} px"), 12.5, 600).color(MUTED)]).w(Len::Px(46.)).justify(Align::End);
