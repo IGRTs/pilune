@@ -658,7 +658,7 @@ impl Shared {
                 if !notify || e.kind() != io::ErrorKind::NotFound {
                     self.log("config", &e.to_string());
                 }
-                if !notify {
+                if !notify || e.kind() == io::ErrorKind::InvalidData {
                     let event = if e.kind() == io::ErrorKind::InvalidData {
                         Event::ConfigError(t!("cần mã hoá UTF-8", "UTF-8 required").into())
                     } else {
@@ -1159,6 +1159,18 @@ mod tests {
         // Bản đang giữ trùng với file, nên không báo như người dùng vừa sửa.
         quiet(&rx);
     }
+    #[test]
+    fn invalid_encoding_on_reload_reports_damage_and_keeps_last_good() {
+        let dir = Temp::new();
+        let (f, _, _, rx) = dir.open();
+        let good = f.data.current.lock().unwrap().clone();
+        fs::write(f.config_path(), [0xff, 0xfe]).unwrap();
+        f.data.reload(true);
+        assert!(matches!(rx.try_recv(), Ok(Event::ConfigError(_))));
+        assert_eq!(*f.data.current.lock().unwrap(), good);
+        assert_eq!(fs::read(f.config_path()).unwrap(), [0xff, 0xfe]);
+    }
+
     #[test]
     fn bad_or_missing_keeps_last_good() {
         let dir = Temp::new();
