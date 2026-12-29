@@ -4478,6 +4478,11 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                 earliest = Some(earliest.map_or(d, |b| b.min(d)));
             }
         }
+        // A long travel outlasts the settle time of its spring. Look again soon, or the window keeps the old size
+        // and swallows the mouse there.
+        if earliest.is_none() && !st.frames.iter().all(|f| f.is_settled(now)) {
+            earliest = Some(now + Duration::from_millis(50));
+        }
         if let Some(due) = earliest {
             let ms = due
                 .saturating_duration_since(now)
@@ -9707,6 +9712,39 @@ mod tests {
         assert!(actions.borrow().contains(&Input::Do(())));
         win.visible(false);
         assert_ne!(at(150, 40), strip);
+    }
+
+    /// A long way to travel outlasts the settle time of the spring. The timer must keep going, or the old size
+    /// keeps swallowing the mouse.
+    #[test]
+    fn a_large_panel_that_shrinks_gives_the_mouse_back() {
+        use windows::Win32::Graphics::Gdi::GetWindowRgnBox;
+        use windows::Win32::UI::WindowsAndMessaging::{PM_REMOVE, PeekMessageW};
+        let ui = Ui::new().unwrap();
+        ui.reduced_motion(true);
+        let win: Win<()> = Win::new(&ui, false, |_| {}).unwrap();
+        win.origin(0, 0, 1.);
+        let pill = |w: f32, h: f32| Frame {
+            id: Key::of("pill"), rect: RectF { x: 960. - w / 2., y: 8., w, h }, ..at_origin(row([]), w, h)
+        };
+        win.set(vec![pill(1900., 900.)]);
+        win.visible(true);
+        ui.reduced_motion(false);
+        win.set(vec![pill(200., 34.)]);
+        let end = Instant::now() + Duration::from_millis(2600);
+        while Instant::now() < end {
+            let mut msg = MSG::default();
+            // SAFETY: Only drains messages of windows on this thread.
+            while unsafe { PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE) }.as_bool() {
+                // SAFETY: `msg` was filled by PeekMessageW above.
+                unsafe { DispatchMessageW(&msg) };
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let mut left = RECT::default();
+        // SAFETY: The window belongs to this thread and `left` is writable.
+        unsafe { GetWindowRgnBox(win.hwnd(), &mut left) };
+        assert!(left.right - left.left < 400 && left.bottom - left.top < 200, "still covers {left:?}");
     }
 
     #[test]

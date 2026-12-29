@@ -11,6 +11,7 @@
 - A widget dragged from the right of the pill to the left can be dropped back right next to the pill, no longer only near the corner of the screen.
 - Widgets on the bar can be locked in place, so a stray drag does not move or remove them. Right-click a widget to lock or unlock.
 - The icon of an app that you open and close right away stops bouncing sooner.
+- After the pill or Start closes, the area where it was reacts to the mouse again.
 - Chromium browser windows and pins can show their profile picture and name. Turn this off in Settings → Apps on the bar.
 - Place the bar on any screen edge, choose a different edge per display, and align apps at the start, center or end. Side bars remember their width and keep the pill horizontal.
 - Claude Code can read files, use the web, edit files or run commands in Ask AI. Each tool group starts off. Closing the chat stops an answer that may edit files, run commands or use MCP servers.
