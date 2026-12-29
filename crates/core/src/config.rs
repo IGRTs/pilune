@@ -58,6 +58,8 @@ pub struct Config {
 #[serde(default, deny_unknown_fields)]
 pub struct BarConfig {
     pub position: Edge,
+    pub screen_edges: Vec<String>,
+    pub width: u8,
     /// Màn hình phụ cũng có thanh.
     pub other_screens: bool,
     pub desktop_corner: bool,
@@ -147,6 +149,16 @@ pub const MIN_ICON_SPACING: u8 = 6;
 pub const MAX_ICON_SPACING: u8 = 18;
 
 impl BarConfig {
+    pub fn edge(&self, monitor: usize) -> Edge {
+        match self.screen_edges.get(monitor).map(String::as_str) {
+            Some("top") => Edge::Top,
+            Some("bottom") => Edge::Bottom,
+            Some("left") => Edge::Left,
+            Some("right") => Edge::Right,
+            _ => self.position,
+        }
+    }
+
     pub fn enabled_for(&self, i: usize, key: &str) -> bool {
         self.enabled_on(i) && (key.is_empty() || !self.hidden_screens.iter().any(|s| s == key))
     }
@@ -176,6 +188,8 @@ impl Default for BarConfig {
         let list = |v: &[&str]| v.iter().map(|s| s.to_string()).collect();
         Self {
             position: Edge::Top,
+            screen_edges: vec![],
+            width: 52,
             other_screens: true,
             desktop_corner: true,
             locked: false,
@@ -386,6 +400,14 @@ pub enum Edge {
     #[default]
     Top,
     Bottom,
+    Left,
+    Right,
+}
+
+impl Edge {
+    pub fn vertical(self) -> bool {
+        matches!(self, Self::Left | Self::Right)
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
@@ -852,7 +874,11 @@ pub enum PillEdge {
 
 impl Config {
     pub fn bar_height_reserved(&self) -> f32 {
-        let h = f32::from(self.bar.height);
+        self.reserved_at(Edge::Top)
+    }
+
+    pub fn reserved_at(&self, edge: Edge) -> f32 {
+        let h = f32::from(if edge.vertical() { self.bar.width } else { self.bar.height });
         if self.pill.shape == Shape::Notch { h } else { h + f32::from(self.bar.gap.min(24)) + 4. }
     }
 
@@ -863,7 +889,7 @@ impl Config {
 
     /// Pill nằm ở mép kia của màn hình, không ở giữa thanh.
     pub fn pill_apart(&self) -> bool {
-        self.pill_below() != self.bar_below()
+        self.bar.position != self.pill_edge()
     }
 
     /// Pill tự thu vào mép khi không có gì mới. Nằm giữa thanh thì nó đi theo thanh.
@@ -877,8 +903,13 @@ impl Config {
     }
 
     pub fn pill_edge(&self) -> Edge {
+        self.pill_at(self.bar.position)
+    }
+
+    pub fn pill_at(&self, bar: Edge) -> Edge {
         match self.pill.edge {
-            PillEdge::Bar => self.bar.position,
+            PillEdge::Bar if bar.vertical() => Edge::Top,
+            PillEdge::Bar => bar,
             PillEdge::Top => Edge::Top,
             PillEdge::Bottom => Edge::Bottom,
         }
@@ -1796,6 +1827,7 @@ pub fn parse(text: &str) -> Result<Config, String> {
     }
     cfg.start.alt_tab_size = cfg.start.alt_tab_size.clamp(60, 160);
     cfg.start.alt_tab_dim = cfg.start.alt_tab_dim.clamp(0, 60);
+    cfg.bar.width = cfg.bar.width.clamp(40, 64);
     cfg.bar.height = cfg.bar.height.clamp(30, 50);
     cfg.bar.background_opacity = cfg.bar.background_opacity.min(100);
     cfg.bar.icon_spacing = cfg.bar.icon_spacing.clamp(MIN_ICON_SPACING, MAX_ICON_SPACING);

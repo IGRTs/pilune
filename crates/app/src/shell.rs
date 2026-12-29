@@ -43,7 +43,7 @@ use pilune_platform::screens::{self, Screen};
 use pilune_platform::shelf::{self, Shelf};
 use pilune_platform::sites::Sites;
 use pilune_platform::status::{self, Status};
-use pilune_platform::taskbar::Hidden;
+use pilune_platform::taskbar::{Hidden, Reservation};
 use pilune_platform::taskmgr::{self as platform_taskmgr, TaskMgr};
 use pilune_platform::tokens::TokenCount;
 use pilune_platform::tray::{self, MenuWatch, Step, Tray};
@@ -507,7 +507,7 @@ fn start(opt: Options) -> windows::core::Result<()> {
     #[cfg(feature = "measure")]
     pilune_ui::measure::startup("cấu hình");
     // Ẩn taskbar trước rồi mới nhận khay, để icon khay không nháy trên taskbar cũ.
-    let hidden = opt.take_over.then(|| Hidden::start(&with_bar(&screens, &config), &frames::reserved(&config), emit.clone()));
+    let hidden = opt.take_over.then(|| Hidden::start(&with_bar(&screens, &config), &reservations(&screens, &config), emit.clone()));
     let hidden = match hidden {
         Some(Err(reason)) => {
             files.log("taskbar", &reason);
@@ -844,6 +844,22 @@ fn with_bar(screens: &[Screen], c: &Config) -> Vec<Screen> {
         .filter(|(i, s)| c.bar.enabled_for(*i, &s.key)).map(|(_, s)| s.clone()).collect();
     if shown.is_empty() { shown.extend(screens.first().cloned()); }
     shown
+}
+
+fn reservations(screens: &[Screen], c: &Config) -> Vec<Reservation> {
+    let mut out = Vec::new();
+    for (i, screen) in screens.iter().enumerate() {
+        let edge = c.bar.edge(i);
+        let pill = c.pill_at(edge);
+        let mut reserve = |edge, thickness| out.push(Reservation { display: screen.handle, edge, thickness });
+        if !c.bar.auto_hide.enabled() {
+            reserve(edge, c.reserved_at(edge));
+        }
+        if edge != pill && c.pill.reserve_space {
+            reserve(pill, c.bar_height_reserved());
+        }
+    }
+    out
 }
 
 fn walls(worker: &Worker, files: &Files, config: &Config, screens: &[Screen], emit: &Emit) -> WallLibrary {
@@ -1584,12 +1600,12 @@ impl Shell {
             self.src.taskmgr.set_history_enabled(c.task_manager.history);
         }
         self.src.update.auto(c.updates.auto);
-        let kept = |c: &Config| (c.bar.position, c.bar.other_screens, c.bar.auto_hide, c.bar.height, c.pill.shape, c.pill.edge, c.pill.reserve_space);
-        if (kept(c) != kept(old) || c.bar.hidden_screens != old.bar.hidden_screens || c.bar.gap != old.bar.gap)
+        let kept = |c: &Config| (c.bar.position, c.bar.other_screens, c.bar.auto_hide, c.bar.height, c.bar.width, c.pill.shape, c.pill.edge, c.pill.reserve_space);
+        if (kept(c) != kept(old) || c.bar.screen_edges != old.bar.screen_edges || c.bar.hidden_screens != old.bar.hidden_screens || c.bar.gap != old.bar.gap)
             && let Some(hidden) = &mut self.src.hidden
         {
             let screens: Vec<Screen> = self.monitors.iter().map(|m| m.screen.clone()).collect();
-            hidden.update(&with_bar(&screens, c), &frames::reserved(c));
+            hidden.update(&with_bar(&screens, c), &reservations(&screens, c));
         }
         if c != old {
             self.src.widgets.config(c);
@@ -1688,7 +1704,7 @@ impl Shell {
         self.term_config_changed();
         if let Some(hidden) = &mut self.src.hidden {
             let c = &self.app.config;
-            hidden.update(&with_bar(&screens, c), &frames::reserved(c));
+            hidden.update(&with_bar(&screens, c), &reservations(&screens, c));
         }
         Ok(())
     }
@@ -1715,7 +1731,7 @@ impl Shell {
         effects.extend(self.app.on(now(), Msg::Event(Event::Monitors(infos))));
         if let Some(hidden) = &mut self.src.hidden {
             let c = &self.app.config;
-            hidden.update(&with_bar(&screens, c), &frames::reserved(c));
+            hidden.update(&with_bar(&screens, c), &reservations(&screens, c));
         }
     }
 
@@ -3578,10 +3594,10 @@ impl Shell {
         }
     }
 
-    fn taskbar_targets(&self) -> (Vec<Screen>, Vec<f32>) {
+    fn taskbar_targets(&self) -> (Vec<Screen>, Vec<Reservation>) {
         let screens: Vec<_> = self.monitors.iter().map(|m| m.screen.clone()).collect();
         let c = &self.app.config;
-        (with_bar(&screens, c), frames::reserved(c))
+        (with_bar(&screens, c), reservations(&screens, c))
     }
 
     fn retry_taskbar(&mut self) {
