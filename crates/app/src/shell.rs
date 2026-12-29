@@ -592,7 +592,7 @@ fn start(opt: Options) -> windows::core::Result<()> {
         hidden,
     };
     src.apps.watch_bounds(config.bar.auto_hide.smart());
-    src.apps.pinned(&config.apps.meta_ids());
+    src.apps.configure(&config);
     if !config.apps.icons.is_empty() {
         let icon_dir = files.local().join("icon");
         let entries = config.apps.icons.clone();
@@ -1544,7 +1544,7 @@ impl Shell {
             self.src.repos.count_commits(c.github.enabled);
         }
         self.src.apps.watch_bounds(c.bar.auto_hide.smart());
-        self.src.apps.pinned(&c.apps.meta_ids());
+        self.src.apps.configure(c);
         if c.apps.icons != old.apps.icons {
             let icon_dir = self.files.local().join("icon");
             let entries = c.apps.icons.clone();
@@ -3071,11 +3071,12 @@ impl Shell {
             }
             Effect::Launch(id) => {
                 self.jump_until_open(&id);
+                let launch = self.src.apps.launcher(&id);
                 self.aside("open-app", move || {
                     if let Some(appid) = pilune_platform::steam::app_id(&id) {
                         pilune_platform::steam::launch(appid)
                     } else {
-                        apps::launch(&id)
+                        launch()
                     }
                 });
             }
@@ -3526,7 +3527,7 @@ impl Shell {
             Effect::Save(saved) => self.files.save(&saved),
             Effect::EditConfig(edit) => {
                 self.files.edit(&edit);
-                self.src.apps.pinned(&self.app.config.apps.meta_ids());
+                self.src.apps.configure(&self.app.config);
             }
             Effect::OpenConfig => self.perform(Effect::OpenFile(self.files.config_path().to_string_lossy().into())),
             Effect::OpenLicenses => {

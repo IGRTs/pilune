@@ -47,6 +47,7 @@ pub enum Event {
     FrontIcons(Vec<Option<Pic>>),
     /// Sharper app icons by app id, for places larger than the normal icon.
     LargeIcons(HashMap<String, Pic>),
+    BrowserProfiles(HashMap<String, (String, Pic)>),
     /// Trạng thái treo và quyền buộc tắt cho menu chuột phải của một app.
     AppTasks(String, Vec<String>),
     AppMenuStatus { app_id: String, hung: Vec<WindowId>, can_kill: bool },

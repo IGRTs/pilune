@@ -404,6 +404,7 @@ pub struct App {
     pub bar_up: Option<MonitorId>,
     /// Icon riêng đã nạp theo mã app.
     pub custom_icons: HashMap<String, Pic>,
+    pub browser_profiles: HashMap<String, (String, Pic)>,
     pub large_icons: HashMap<String, Pic>,
     /// Tác vụ trong Jump List của ứng dụng đang mở menu.
     pub menu_tasks: Vec<String>,
@@ -592,6 +593,7 @@ impl App {
             tucked: false,
             bar_up: None,
             custom_icons: HashMap::new(),
+            browser_profiles: HashMap::new(),
             large_icons: HashMap::new(),
             menu_tasks: Vec::new(),
             menu_hung: Vec::new(),
@@ -2022,6 +2024,11 @@ impl App {
             }
             Event::ReducedMotion(on) => {
                 self.reduced_motion = on;
+            }
+            Event::BrowserProfiles(profiles) => {
+                self.browser_profiles = profiles;
+                self.rebuild_apps();
+                self.start_pins();
             }
             Event::LargeIcons(icons) => self.large_icons = icons,
             Event::FrontIcons(icons) => {
@@ -4234,7 +4241,7 @@ impl App {
                 continue;
             }
             used.push(id.clone());
-            let mut entry = if let Some(entry) = self.state.raw_apps.iter().find(|a| a.id == *id) {
+            let entry = if let Some(entry) = self.state.raw_apps.iter().find(|a| a.id == *id) {
                 entry.clone()
             } else if let Some((name, icon)) = self.state.known_apps.get(id) {
                 AppEntry { id: id.clone(), name: name.clone(), icon: icon.clone(), windows: Vec::new() }
@@ -4248,19 +4255,21 @@ impl App {
             } else {
                 AppEntry { id: id.clone(), name: fallback_app_name(id), icon: None, windows: Vec::new() }
             };
-            if let Some(custom) = self.custom_icons.get(&entry.id) {
-                entry.icon = Some(custom.clone());
-            }
             base.push(entry);
         }
         for entry in &self.state.raw_apps {
             if !used.iter().any(|u| u == &entry.id) {
                 used.push(entry.id.clone());
-                let mut entry = entry.clone();
-                if let Some(custom) = self.custom_icons.get(&entry.id) {
-                    entry.icon = Some(custom.clone());
-                }
-                base.push(entry);
+                base.push(entry.clone());
+            }
+        }
+        for entry in &mut base {
+            if let Some((name, icon)) = self.browser_profiles.get(&entry.id) {
+                entry.name.clone_from(name);
+                entry.icon = Some(icon.clone());
+            }
+            if let Some(custom) = self.custom_icons.get(&entry.id) {
+                entry.icon = Some(custom.clone());
             }
         }
         if self.config.apps.order.is_empty() {
@@ -4665,7 +4674,7 @@ impl App {
     /// The icon to draw `px` real pixels wide. The normal one has artwork made for small sizes.
     pub fn icon_at<'a>(&'a self, entry: &'a AppEntry, px: f32) -> Option<&'a Pic> {
         let normal = entry.icon.as_ref();
-        if normal.is_some_and(|p| p.0.w.max(p.0.h) as f32 >= px) || self.custom_icons.contains_key(&entry.id) {
+        if self.browser_profiles.contains_key(&entry.id) || normal.is_some_and(|p| p.0.w.max(p.0.h) as f32 >= px) || self.custom_icons.contains_key(&entry.id) {
             return normal;
         }
         self.large_icons.get(&entry.id).or(normal)
@@ -6762,6 +6771,30 @@ mod tests {
         assert_eq!(app.icon_at(&app.apps[0], 58.0), Some(&large));
         app.on(2, Msg::Event(Event::AppIconPicked("vscode".into(), "deadbeef.png".into(), own.clone())));
         assert_eq!(app.icon_at(&app.apps[0], 58.0), Some(&own));
+    }
+
+    #[test]
+    fn browser_profiles_follow_app_ids_and_restore_plain_icons() {
+        let mut app = mk_app();
+        assert!(app.config.dock.browser_profiles);
+        let plain = Pic(std::sync::Arc::new(Bitmap { w: 1, h: 1, px: vec![255; 4] }));
+        let photo = plain.0.shrunk(1);
+        let mut work = mk_entry("Edge.Work", vec![mk_win(1, false)]);
+        work.icon = Some(plain.clone());
+        app.config.apps.pinned = Some(vec![work.id.clone()]);
+        let home = mk_entry("Edge.Home", vec![mk_win(2, true)]);
+        app.on(0, Msg::Event(Event::Apps(vec![home, work.clone()])));
+        app.on(1, Msg::Event(Event::BrowserProfiles([
+            (work.id.clone(), ("Edge (Work)".into(), photo.clone())),
+            ("Edge.Home".into(), ("Edge (Home)".into(), plain.clone())),
+        ].into())));
+        assert_eq!(app.apps.len(), 2);
+        assert_eq!(app.apps[0].windows[0].id, 1);
+        assert_eq!(app.app_display_name(&work.id), "Edge (Work)");
+        assert_eq!(app.icon_at(&app.apps[0], 96.), Some(&photo));
+        assert_eq!(app.apps[1].name, "Edge (Home)");
+        app.on(2, Msg::Event(Event::BrowserProfiles(Default::default())));
+        assert_eq!(app.apps[0], work);
     }
 
     #[test]

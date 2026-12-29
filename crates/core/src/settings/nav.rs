@@ -146,7 +146,7 @@ impl Tab {
             parent: None, related: &[184, 105, 89],
             @fields
             bar { icon_size, icon_spacing }
-            dock { labels, magnify, middle_click_closes, previews, split_windows }
+            dock { browser_profiles, labels, magnify, middle_click_closes, previews, split_windows }
             apps { hidden, icons }
         },
         Widgets {

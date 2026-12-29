@@ -403,13 +403,14 @@ pub struct DockConfig {
     pub middle_click_closes: bool,
     pub labels: bool,
     pub split_windows: bool,
+    pub browser_profiles: bool,
     /// Dừng chuột trên app thì hiện hình các cửa sổ của nó.
     pub previews: bool,
 }
 
 impl Default for DockConfig {
     fn default() -> Self {
-        Self { magnify: Magnify::Large, previews: true, middle_click_closes: false, labels: false, split_windows: false }
+        Self { magnify: Magnify::Large, previews: true, middle_click_closes: false, labels: false, split_windows: false, browser_profiles: true }
     }
 }
 
@@ -1502,6 +1503,8 @@ middle_click_closes = false
 labels = false
 # One slot on the bar for every window.
 split_windows = false
+# Show profile pictures for browsers with multiple profiles.
+browser_profiles = true
 # Icons grow under the pointer: \"large\", \"medium\" or \"off\".
 magnify = \"large\"
 # Rest the pointer on an app to see its windows.

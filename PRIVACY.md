@@ -10,6 +10,12 @@ Pilune reads Windows notification text, actions and input definitions locally. N
 
 Pilune stores app IDs and prior banner preferences in local `banner.json` for restoration. It remembers app IDs with unsupported call controls in `banner.calls.json` so Windows can show their banners.
 
+## Browser profiles
+
+Pilune uses the window's app ID, profile directory and local icon path to match browser windows and pins. For pinned profiles it keeps the app ID, executable and icon path in local `browser-pins.json` so it can reopen the same profile after a restart. It never runs a command supplied by a window.
+
+When profile icons are enabled, Pilune reads only profile directory keys and display names from `profile.info_cache` in Chromium's local `Local State` file and loads the profile icon or picture under the user's `User Data` folder. Names and pictures stay in memory and are never logged or sent. This feature does not read browsing history, cookies, passwords, email fields or tokens.
+
 ## What leaves the PC
 
 Meeting links open only on request. Reset keeps personal files and previous settings backups. Credential deletion is separate and irreversible.

@@ -1,6 +1,7 @@
 //! Theo dõi ứng dụng đang mở, cửa sổ, toàn màn hình theo từng màn hình và thao tác cửa sổ.
 
 pub mod jump;
+mod profiles;
 
 use pilune_core::t;
 use std::cell::RefCell;
@@ -135,6 +136,7 @@ enum RefreshKind {
 
 #[derive(Clone, Debug)]
 struct WindowIdentity {
+    profile: Option<profiles::Profile>,
     id: String,
     exe: Option<String>,
 }
@@ -156,6 +158,9 @@ enum MetaState {
 }
 
 struct Inner {
+    profiles: Arc<Mutex<profiles::Cache>>,
+    profile_options: Option<(Vec<String>, bool)>,
+    profiles_dirty: bool,
     worker: Worker,
     emit: Emit,
     helper_hwnd: HWND,
@@ -244,6 +249,9 @@ impl Apps {
         }
 
         let inner = Rc::new(RefCell::new(Inner {
+            profiles: Default::default(),
+            profile_options: None,
+            profiles_dirty: false,
             worker: worker.clone(),
             emit,
             helper_hwnd,
@@ -339,6 +347,26 @@ impl Apps {
         let mut st = self.inner.borrow_mut();
         st.own_hwnds = hwnds.to_vec();
         st.scan_and_emit();
+    }
+
+    pub fn configure(&self, config: &pilune_core::config::Config) {
+        let ids = config.apps.meta_ids();
+        let mut pins = ids.clone();
+        pins.extend(config.start.pinned.iter().flatten().cloned());
+        {
+            let mut st = self.inner.borrow_mut();
+            st.profile_options = Some((pins, config.dock.browser_profiles));
+            st.profiles_dirty = true;
+        }
+        self.pinned(&ids);
+    }
+
+    pub fn launcher(&self, id: &str) -> impl FnOnce() -> io::Result<()> + Send + 'static {
+        let st = self.inner.borrow();
+        let profile = st.hwnd_cache.values().find(|(_, w)| w.id == id).and_then(|(_, w)| w.profile.clone());
+        let cache = st.profiles.clone();
+        let id = id.to_owned();
+        move || profiles::launch(&cache, &id, profile).unwrap_or_else(|| launch(&id))
     }
 
     /// Báo danh sách app ghim để đọc tên và icon ngay cả khi app chưa mở.
@@ -577,7 +605,21 @@ impl Inner {
         self.scan_and_emit();
     }
 
+    fn refresh_profiles(&mut self) {
+        // Ignore bounds-only scans during window drags.
+        if !std::mem::take(&mut self.profiles_dirty) { return }
+        let Some((pins, enabled)) = self.profile_options.clone() else { return };
+        let live = self.hwnd_cache.values().filter_map(|(_, w)| Some((w.id.clone(), w.profile.clone()?))).collect();
+        let cache = self.profiles.clone();
+        let emit = self.emit.clone();
+        self.worker.run(move || {
+            ensure_worker_com();
+            cache.lock().unwrap().refresh(live, &pins, enabled, &emit);
+        });
+    }
+
     fn refresh_title(&mut self, id: WindowId) -> bool {
+        self.refresh_profiles();
         let hwnd = HWND(id as _);
         let mut pid = 0;
         // SAFETY: HWND có thể đã biến mất trong lúc chờ timer. Khi đó quét lại.
@@ -711,7 +753,11 @@ impl Inner {
         let live_set: HashSet<WindowId> = hwnds.iter().map(|(h, _)| h.0 as isize).collect();
         self.attention.retain(|wid| live_set.contains(wid));
         self.last_used.retain(|wid, _| live_set.contains(wid));
-        self.hwnd_cache.retain(|wid, _| live_set.contains(wid));
+        self.hwnd_cache.retain(|wid, (_, w)| {
+            let keep = live_set.contains(wid);
+            self.profiles_dirty |= !keep && w.profile.is_some();
+            keep
+        });
         self.tracked_windows = live_set;
 
         let mut live_pids = HashSet::new();
@@ -762,6 +808,7 @@ impl Inner {
         self.steam_parents.retain(|pid, _| live_pids.contains(pid));
         self.pid_cache.retain(|pid, _| live_pids.contains(pid));
         self.ensure_meta_batch(meta_requests);
+        self.refresh_profiles();
 
         // Mã cửa sổ đã giải bí danh, mục ghim giữ cả đích của lối tắt.
         let active = raw_windows.iter().map(|w| w.app_id.as_str())
@@ -886,7 +933,9 @@ impl Inner {
         if exe.as_deref().is_some_and(is_ignored_launcher) || is_ignored_launcher(&id) {
             return None;
         }
-        let ident = WindowIdentity { id, exe };
+        let profile = exe.as_deref().and_then(|path| profiles::Profile::window(hwnd, path));
+        self.profiles_dirty |= profile.is_some();
+        let ident = WindowIdentity { id, exe, profile };
         self.hwnd_cache.insert(wid, (pid, ident.clone()));
         Some((effective_pid, ident))
     }
@@ -901,6 +950,15 @@ impl Inner {
         // Đổi tiêu đề. Không nghe `EVENT_OBJECT_NAMECHANGE`: Windows bắn nó cho mọi nút, tab và mỗi lần con trỏ chuột đổi hình.
         if code == HSHELL_REDRAW as usize {
             if self.tracked_windows.contains(&wid) {
+                if let Some((_, w)) = self.hwnd_cache.get(&wid)
+                    && w.exe.as_deref().is_some_and(profiles::browser)
+                {
+                    // Chromium can set the properties after showing the window.
+                    self.profiles_dirty = true;
+                    if w.profile.is_none() {
+                        self.hwnd_cache.remove(&wid);
+                    }
+                }
                 self.schedule_refresh(RefreshKind::Title(wid));
             }
         } else if code == HSHELL_FLASH {
@@ -934,6 +992,7 @@ impl Inner {
                 }
             }
             EVENT_SYSTEM_FOREGROUND => {
+                self.profiles_dirty |= self.hwnd_cache.get(&wid).is_some_and(|(_, w)| w.profile.is_some());
                 self.sync_fg_location_hook(hwnd, weak);
                 self.mark_used(wid);
                 self.attention.remove(&wid);
@@ -947,7 +1006,7 @@ impl Inner {
                 self.attention.remove(&wid);
                 self.popups.remove(&wid);
                 self.last_used.remove(&wid);
-                self.hwnd_cache.remove(&wid);
+                self.profiles_dirty |= self.hwnd_cache.remove(&wid).is_some_and(|(_, w)| w.profile.is_some());
                 if was_tracked {
                     self.schedule_refresh(RefreshKind::Fast);
                 }
@@ -2960,9 +3019,13 @@ pub(crate) fn window_aumid(hwnd: HWND) -> Option<String> {
 }
 
 fn prop_store_aumid(store: &IPropertyStore) -> Option<String> {
-    // SAFETY: Đọc PKEY_AppUserModel_ID và luôn giải phóng PROPVARIANT bằng PropVariantClear.
+    property(store, &PKEY_AppUserModel_ID)
+}
+
+fn property(store: &IPropertyStore, key: &windows::Win32::Foundation::PROPERTYKEY) -> Option<String> {
+    // SAFETY: release the value after converting the property to a string.
     unsafe {
-        let mut pv: PROPVARIANT = store.GetValue(&PKEY_AppUserModel_ID).ok()?;
+        let mut pv: PROPVARIANT = store.GetValue(key).ok()?;
         let res = PropVariantToStringAlloc(&pv).ok().and_then(take_cotask_pwstr);
         let _ = PropVariantClear(&mut pv);
         res
