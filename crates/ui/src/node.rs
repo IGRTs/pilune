@@ -377,6 +377,8 @@ pub struct Node<A> {
     /// Đặt ở nút gốc của khung: báo chỗ của chuột theo chiều ngang mỗi khi nó đi trên một nút bấm trong khung,
     /// và báo `None` một lần khi nó rời đi.
     pub follow: Option<Follow<A>>,
+    /// Horizontal pointer sample that drove this frame's layout. None lets it settle.
+    pub pointer_x: Option<i32>,
     /// Đặt ở nút gốc của khung không có ô gõ: nhận phím mũi tên, Enter, `Shift+F10` hoặc phím Menu.
     pub on_nav: Option<fn(TrayNav) -> Option<A>>,
     /// Đặt ở nút gốc của khung không có ô gõ: nhận phím điều hướng mở rộng (như Dấu cách, Ctrl+P, Del trong xem trước).
@@ -512,6 +514,7 @@ impl<A> Node<A> {
             zoom: None,
             sweep: None,
             follow: None,
+            pointer_x: None,
             on_nav: None,
             on_keys: None,
             label: None,
@@ -762,6 +765,7 @@ impl<A> Node<A> {
             zoom,
             sweep,
             follow,
+            pointer_x,
             on_nav,
             on_keys,
             label,
@@ -824,6 +828,7 @@ impl<A> Node<A> {
             sweep,
             zoom: zoom.map(|Zoom { by, y }| Zoom { by, y: y * k }),
             follow,
+            pointer_x,
             on_nav,
             on_keys,
             label,
@@ -870,6 +875,7 @@ impl<A> Node<A> {
             zoom: _,
             sweep: _,
             follow: _,
+            pointer_x: _,
             on_nav: _,
             on_keys: _,
             label: _,
@@ -925,6 +931,7 @@ impl<A> Node<A> {
             zoom: None,
             sweep: None,
             follow: None,
+            pointer_x: None,
             on_nav: None,
             on_keys: None,
             label: None,
