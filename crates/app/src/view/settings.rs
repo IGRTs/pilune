@@ -2282,7 +2282,7 @@ fn edge_choices(cx: &Cx) -> [(&'static str, bool, Action); 4] {
 
 fn bar_position(cx: &Cx) -> N {
     let name = t!("Vị trí thanh", "Bar position");
-    setting(name, "", segments(cx, name, &edge_choices(cx)))
+    setting(name, "", segments(cx, t!("Vị trí", "Position"), &edge_choices(cx)))
 }
 
 fn app_alignment(cx: &Cx) -> N {
