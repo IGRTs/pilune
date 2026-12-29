@@ -710,6 +710,7 @@ impl App {
                 }
             }
             Msg::Event(Event::Fullscreen(mon, true)) => {
+                if self.state.hidden_pill == Some(mon) { self.reveal_hidden_pill(); }
                 self.set_fullscreen(mon, true, &mut fx);
                 self.dock = None;
                 self.dock_forget();
@@ -729,11 +730,15 @@ impl App {
                         self.set_open(None, &mut fx);
                     }
                 }
+                if self.config.pill.edge != cfg.pill.edge || self.config.bar.position != cfg.bar.position {
+                    self.reveal_hidden_pill();
+                }
                 self.on_config(now, *cfg);
                 self.sync_open_group(&mut fx);
                 self.advance_timers(now, &mut fx);
             }
             Msg::Event(Event::Monitors(list)) => {
+                self.reveal_hidden_pill();
                 self.on_monitors(list, &mut fx);
                 self.advance_timers(now, &mut fx);
             }
@@ -763,6 +768,7 @@ impl App {
         self.widgets_after(&mut fx);
         self.sync_artwork(&mut fx);
         self.sync_pill(now);
+        if self.pill.is_news() { self.reveal_hidden_pill(); }
         self.sync_bar(now);
         self.sync_tuck(now);
         self.sync_lyrics(&mut fx);
@@ -892,6 +898,7 @@ impl App {
             self.state.bar_settle = None;
         }
         if self.state.hidden_once.is_some() && self.state.hidden_once == self.bar_up {
+            if self.state.hidden_pill == self.bar_up { self.reveal_hidden_pill(); }
             self.state.hidden_once = None;
         }
         if !self.config.bar.auto_hide.enabled() && self.state.hidden_once.is_none() {
@@ -916,6 +923,14 @@ impl App {
             (self.bar_up, *bar_show, *bar_hide) = (near, None, None);
         } else if self.bar_up.is_some() && now >= *bar_hide.get_or_insert(now.saturating_add(BAR_HIDE_MS)) {
             (self.bar_up, *bar_hide) = (None, None);
+        }
+    }
+
+    fn reveal_hidden_pill(&mut self) {
+        if let Some(mon) = self.state.hidden_pill.take()
+            && self.state.hidden_once == Some(mon)
+        {
+            self.state.hidden_once = None;
         }
     }
 
@@ -2426,16 +2441,17 @@ impl App {
                 self.state.pill_hovered = None;
                 self.state.hover_open = None;
                 self.set_open(None, fx);
-                if self.apart_on(mon) {
-                    self.state.hidden_pill = Some(mon);
-                } else {
+                self.state.pill.resume_active(now);
+                self.reveal_hidden_pill();
+                self.state.hidden_pill = Some(mon);
+                if !self.apart_on(mon) {
                     self.hide_bar_once(mon);
                 }
             }
             Action::PillEnter => {
                 let tucked = self.pill_tucked(mon);
                 if self.state.hidden_pill == Some(mon) {
-                    self.state.hidden_pill = None;
+                    self.reveal_hidden_pill();
                 }
                 self.state.pill_hovered = Some(mon);
                 if matches!(self.open, Some(Open { monitor: m, place: Place::Panel(_), held: false }) if m == mon) {
@@ -3554,7 +3570,7 @@ impl App {
         if let Some(Open { monitor, place: Place::Panel(_) | Place::Chat | Place::Start, .. }) = &next
             && self.state.hidden_pill == Some(*monitor)
         {
-            self.state.hidden_pill = None;
+            self.reveal_hidden_pill();
         }
         self.shelf_ui.preview = None;
         if matches!(next, Some(Open { place: Place::Panel(Page::Notices), .. })) {
@@ -4721,7 +4737,9 @@ impl App {
         };
 
         let focus = self.is_focus();
-        self.waiting = raw.iter().any(|a| is_waiting(a.state));
+        let waiting = raw.iter().any(|a| is_waiting(a.state));
+        if waiting && !self.waiting { self.reveal_hidden_pill(); }
+        self.waiting = waiting;
 
         if self.state.seen_agents {
             // Gỡ tin chờ duyệt của những agent không còn chờ.
@@ -5790,6 +5808,29 @@ mod tests {
         assert_eq!(app.pill, Pill::Said("Còn 9% pin".into()));
         app.on(5003, Msg::Event(Event::ChargeTime(1, None)));
         assert_eq!(app.pill, Pill::Said("Còn 9% pin".into()));
+    }
+
+    #[test]
+    fn temporary_hide_yields_to_news_and_display_changes() {
+        for edge in [crate::config::PillEdge::Bar, crate::config::PillEdge::Bottom] {
+            for event in 0..4 {
+                let mut app = mk_app();
+                app.config.bar.position = crate::config::Edge::Top;
+                app.config.pill.edge = edge;
+                app.on(0, Msg::Event(Event::Agents(Some(vec![mk_agent("a", AgentState::Running, 10_000, false)]))));
+                app.on(10, Msg::Do(0, Action::HidePill));
+                assert!(app.pill_tucked(0));
+                let next = match event {
+                    0 => Event::Notice(mk_notice(1, "Test", "A", "B")),
+                    1 => Event::Agents(Some(vec![mk_agent("a", AgentState::WaitingCommand, 10_001, false)])),
+                    2 => Event::Monitors(vec![app.monitors[0].clone()]),
+                    _ => Event::Fullscreen(0, true),
+                };
+                app.on(1000, Msg::Event(next));
+                if event == 3 { app.on(1100, Msg::Event(Event::Fullscreen(0, false))); }
+                assert!(!app.pill_tucked(0), "{event}");
+            }
+        }
     }
 
     #[test]
