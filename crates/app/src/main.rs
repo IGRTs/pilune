@@ -10,6 +10,13 @@ fn needs_guard(keep_taskbar: bool, guarded: bool) -> bool {
 }
 
 fn main() -> ExitCode {
+    if std::env::args_os().nth(1).as_deref() == Some(pilune_platform::snap::qr::WORKER_ARG.as_ref()) {
+        return if pilune_platform::snap::qr::run_worker().is_ok() {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        };
+    }
     #[cfg(feature = "measure")]
     pilune_ui::measure::startup("main");
     let args: Vec<String> = std::env::args().skip(1).collect();

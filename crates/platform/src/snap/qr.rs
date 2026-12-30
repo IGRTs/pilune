@@ -1,4 +1,11 @@
 //! Đọc mã QR trên ảnh BGRA nhân sẵn alpha, không mở liên kết tại đây.
+use std::io::{Read, Write};
+use std::os::windows::{io::AsRawHandle, process::CommandExt};
+use std::process::{Command, Stdio};
+use std::sync::Arc;
+use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
+use windows::Win32::System::Threading::{CREATE_NO_WINDOW, WaitForSingleObject};
+
 use pilune_core::data::{Bitmap, Rect};
 use pilune_core::snap::rect_intersect;
 
@@ -28,7 +35,80 @@ fn add_hit(hits: &mut Vec<QrHit>, text: String, quad: [(f32, f32); 4]) {
     }
 }
 
-pub fn scan_qr(bmp: &Bitmap) -> Vec<QrHit> {
+pub const WORKER_ARG: &str = "--scan-qr";
+const MAX_REPLY: u64 = 4 * 1024 * 1024;
+type Detection = (String, [(f32, f32); 4]);
+
+fn byte_len(w: u32, h: u32) -> Option<usize> {
+    let pixels = u64::from(w) * u64::from(h);
+    (1..=128 * 1024 * 1024).contains(&pixels).then(|| pixels as usize * 4)
+}
+
+pub fn run_worker() -> std::io::Result<()> {
+    let mut input = std::io::stdin().lock();
+    let mut header = [0; 4];
+    input.read_exact(&mut header)?;
+    let w = u32::from_le_bytes(header);
+    input.read_exact(&mut header)?;
+    let h = u32::from_le_bytes(header);
+    let len = byte_len(w, h).ok_or(std::io::ErrorKind::InvalidData)?;
+    let mut px = vec![0; len];
+    input.read_exact(&mut px)?;
+    let hits: Vec<Detection> = scan_qr(&Bitmap { w, h, px }).into_iter()
+        .map(|hit| (hit.text, hit.quad)).collect();
+    let mut output = std::io::stdout().lock();
+    serde_json::to_writer(&mut output, &hits)?;
+    output.flush()
+}
+
+/// A decoder panic aborts release builds. Keep both decoding and the image in a short-lived worker.
+pub fn scan_isolated(bmp: Arc<Bitmap>) -> Option<Vec<QrHit>> {
+    let mut command = Command::new(std::env::current_exe().ok()?);
+    command.arg(WORKER_ARG).env_remove("PILUNE_GUARD_PID").creation_flags(CREATE_NO_WINDOW.0);
+    exchange(&mut command, bmp, 5000)
+}
+
+fn exchange(command: &mut Command, bmp: Arc<Bitmap>, timeout: u32) -> Option<Vec<QrHit>> {
+    let len = byte_len(bmp.w, bmp.h)?;
+    if bmp.px.len() != len { return None; }
+    let (w, h) = (bmp.w as f32, bmp.h as f32);
+    let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
+        .spawn().ok()?;
+    let mut input = child.stdin.take()?;
+    let output = child.stdout.take()?;
+    // Drain concurrently so the deadline also covers full or stalled pipes.
+    let reply = std::thread::scope(|scope| {
+        let io = std::thread::Builder::new().spawn_scoped(scope, move || {
+            input.write_all(&bmp.w.to_le_bytes()).ok()?;
+            input.write_all(&bmp.h.to_le_bytes()).ok()?;
+            input.write_all(&bmp.px).ok()?;
+            drop(bmp);
+            drop(input);
+            let mut bytes = Vec::new();
+            output.take(MAX_REPLY + 1).read_to_end(&mut bytes).ok()?;
+            (bytes.len() as u64 <= MAX_REPLY).then_some(bytes)
+        });
+        // SAFETY: The child owns this handle until after the wait.
+        if io.is_err() || unsafe { WaitForSingleObject(HANDLE(child.as_raw_handle()), timeout) } != WAIT_OBJECT_0 {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+        if !child.wait().ok()?.success() { return None; }
+        io.ok()?.join().ok()?
+    })?;
+    let mut hits = Vec::new();
+    for (text, quad) in serde_json::from_slice::<Vec<Detection>>(&reply).ok()? {
+        if !quad.iter().all(|&(x, y)| (0.0..=w).contains(&x) && (0.0..=h).contains(&y)) {
+            return None;
+        }
+        if hits.len() >= 1024 { return None; }
+        add_hit(&mut hits, text, quad);
+    }
+    Some(hits)
+}
+
+fn scan_qr(bmp: &Bitmap) -> Vec<QrHit> {
     const LIMIT: u32 = 2600;
     if bmp.w.min(bmp.h) == 0 || bmp.w.max(bmp.h) > i32::MAX as u32
         || u64::from(bmp.w) * u64::from(bmp.h) > (bmp.px.len() / 4) as u64
@@ -133,5 +213,31 @@ mod tests {
         assert!(scan_qr(&scene(200, 200, &[])).is_empty());
         assert!(scan_qr(&scene(0, 0, &[])).is_empty());
         assert!(scan_qr(&Bitmap { w: u32::MAX, h: u32::MAX, px: vec![] }).is_empty());
+    }
+
+    #[test]
+    fn thin_images_and_partial_finders_do_not_break_detection() {
+        for (w, h) in [(1, 1), (1, 32000), (32000, 1), (91, 85)] {
+            let mut bmp = scene(w, h, &[]);
+            for (i, pixel) in bmp.px.chunks_exact_mut(4).enumerate() {
+                if MATRIX[i / w / 4 % 7].as_bytes()[i % w / 4 % 7] == b'1' {
+                    pixel[..3].fill(0);
+                }
+            }
+            assert!(scan_qr(&bmp).is_empty());
+        }
+    }
+
+    #[test]
+    fn stalled_reader_is_terminated_even_when_the_input_pipe_is_full() {
+        if std::env::var_os("PILUNE_QR_STALL").is_some() {
+            std::thread::sleep(std::time::Duration::from_secs(30));
+            return;
+        }
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command.arg("stalled_reader_is_terminated").env("PILUNE_QR_STALL", "1");
+        let start = std::time::Instant::now();
+        assert!(exchange(&mut command, Arc::new(scene(800, 600, &[])), 250).is_none());
+        assert!(start.elapsed().as_secs() < 5);
     }
 }

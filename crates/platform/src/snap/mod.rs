@@ -8,7 +8,7 @@ pub mod qr;
 pub mod store;
 
 pub use capture::{Backend, CapturedScreen, ExcludeGuard, capture_all, capture_window_wgc, process_memory_bytes, visible_windows};
-pub use qr::{QrHit, scan_qr};
+pub use qr::QrHit;
 pub use ocr::{OcrError, OcrLine, OcrOut, OcrWord, available_languages, count_words, recognize};
 pub use store::{
     ClipboardImage, HISTORY_LIMIT, build_clipboard_image, copy_image_to_clipboard, decode_png, encode_png,

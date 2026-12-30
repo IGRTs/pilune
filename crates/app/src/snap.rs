@@ -74,7 +74,7 @@ impl ScanJob {
     fn run(self) {
         let Some(base) = self.base.upgrade() else { return };
         if self.dest.strong_count() == 0 { return; }
-        let scan = inspect(&base, self.qr);
+        let scan = inspect(base, self.qr);
         let Some(dest) = self.dest.upgrade() else { return };
         *dest.result.lock().unwrap() = Some(scan);
         // SAFETY: Chỉ gửi mã lượt quét, không gửi con trỏ. Cửa sổ mới bỏ qua mã cũ
@@ -120,16 +120,18 @@ struct Inspection {
     notice: Option<&'static str>,
 }
 
-fn inspect(base: &Bitmap, qr: bool) -> Scan {
+fn inspect(base: Arc<Bitmap>, qr: bool) -> Scan {
     if qr {
-        let hits = recognition::scan_qr(base);
+        let Some(hits) = recognition::qr::scan_isolated(base) else {
+            return Scan::Message(t!("Không thể quét", "Could not scan").into());
+        };
         if hits.is_empty() {
             Scan::Message(t!("Không tìm thấy mã QR", "No QR code found").into())
         } else {
             Scan::Qr { hits, active: 0 }
         }
     } else {
-        match recognition::recognize(base) {
+        match recognition::recognize(&base) {
             Ok(out) if !out.text.is_empty() => Scan::Text {
                 layout: OcrLayout { lines: out.lines },
                 selection: None,
