@@ -3468,8 +3468,8 @@ Turn off Run commands to use servers with keys.	Anahtarlı sunucuları kullanmak
 Turn off MCP	MCP’yi kapat
 MCP server profile	MCP sunucu profili
 Use a public URL. Enter keys only as header values.	Herkese açık bir adres kullanın. Anahtarları yalnızca başlık değeri olarak girin.
-Jalali date	Celali tarihi
-Show Persian dates on the clock and instead of lunar dates in the calendar	Saatte ve takvimde ay tarihleri yerine İran tarihlerini göster
+Calendar system	Takvim sistemi
+For the calendar, home tile and date pill	Takvim, ana ekran kutucuğu ve tarih kapsülü için
 {} {}	{} {}
 {} {} {}	{} {} {}
 Farvardin	Ferverdin

@@ -134,7 +134,7 @@ pub static ROWS: &[Row] = &[
     Row { tab: Tab::Clock, title: || crate::t!("Giờ thế giới", "World clock"), terms: &["Giờ thế giới", "World clock", "Giờ thế giới (Thêm thành phố)", "World clock (Add city)", "Thêm thành phố", "Add city"], advanced: false }, // 125
     Row { tab: Tab::Clock, title: || crate::t!("Mẫu ngày riêng", "Custom date"), terms: &["Mẫu ngày riêng", "Custom date"], advanced: true }, // 126
     Row { tab: Tab::Calendar, title: || crate::t!("Ngày âm lịch", "Lunar date"), terms: &["Ngày âm lịch", "Lunar date", "am lich"], advanced: false }, // 127
-    Row { tab: Tab::Calendar, title: || crate::t!("Ngày bắt đầu tuần", "Week starts"), terms: &["Ngày bắt đầu tuần", "Week starts", "Đầu tuần"], advanced: false }, // 128
+    Row { tab: Tab::Calendar, title: || crate::t!("Ngày bắt đầu tuần", "Week starts"), terms: &["Ngày bắt đầu tuần", "Week starts", "Đầu tuần", "Saturday", "Thứ Bảy"], advanced: false }, // 128
     Row { tab: Tab::Calendar, title: || crate::t!("Chuông nhắc họp", "Meeting chime"), terms: &["Chuông nhắc họp", "Meeting chime"], advanced: false }, // 129
     Row { tab: Tab::Calendar, title: || crate::t!("Nhắc trước (phút)", "First reminder (min)"), terms: &["Nhắc trước (phút)", "First reminder (min)"], advanced: false }, // 130
     Row { tab: Tab::Calendar, title: || crate::t!("Nhắc lần hai (phút)", "Second reminder (min)"), terms: &["Nhắc lần hai (phút)", "Second reminder (min)"], advanced: false }, // 131
@@ -214,7 +214,7 @@ pub static ROWS: &[Row] = &[
     Row { tab: Tab::Chat, title: || crate::t!("Thư mục làm việc", "Working folder"), terms: &["Thư mục làm việc", "Working folder", "Claude Code"], advanced: false }, // 205
     Row { tab: Tab::Chat, title: || crate::t!("Hồ sơ máy chủ MCP", "MCP server profile"), terms: &["MCP", "Hồ sơ máy chủ MCP", "MCP server profile"], advanced: false }, // 206
     Row { tab: Tab::Look, title: || crate::t!("Sáng tối", "Brightness"), terms: &["Sáng tối", "Brightness", "giao diện sáng", "chế độ tối", "light theme", "dark theme"], advanced: false }, // 207
-    Row { tab: Tab::Calendar, title: || crate::t!("Ngày Jalali", "Jalali date"), terms: &["Ngày Jalali", "Jalali date", "Persian", "Solar Hijri", "Ba Tư", "Celali", "Şemsi Hicri"], advanced: false }, // 208
+    Row { tab: Tab::Calendar, title: || crate::t!("Hệ lịch", "Calendar system"), terms: &["Hệ lịch", "Calendar system", "Gregorian", "Jalali", "Both", "Persian", "Solar Hijri", "Jalali date", "Ba Tư", "Celali", "Şemsi Hicri", "Dương lịch", "Cả hai"], advanced: false }, // 208
     Row { tab: Tab::Capture, title: || crate::t!("Chụp cả cửa sổ Cài đặt Pilune", "Include Pilune settings in screenshots"), terms: &["Chụp cả cửa sổ Cài đặt Pilune", "Include Pilune settings in screenshots"], advanced: false }, // 209
     Row { tab: Tab::Music, title: || crate::t!("Chữ hiển thị lời bài hát", "Lyrics script"), terms: &["Chữ hiển thị lời bài hát", "Lyrics script", "Phiên âm", "Romanized", "Romanization", "Original", "Both"], advanced: false }, // 210
 ];

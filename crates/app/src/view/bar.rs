@@ -1194,7 +1194,7 @@ fn cluster_status(cx: &Cx) -> Node<Action> {
     let show_date = bar.shows("date") && (cfg.two_lines || !cfg.pattern.is_empty()
         || !bar.shows("time") || (!panel && !matches!(cx.app.pill, Pill::Date)));
     let color = if notch { WHITE.alpha(0.82) } else { MUTED };
-    let date = |size| super::ellipsis(cx.app.bar_date(), size, 500).color(color).max_w(160.);
+    let date = |size| super::ellipsis(cx.app.bar_date(), size, 500).color(color).max_w(if cx.app.config.calendar.mode == pilune_core::config::CalendarMode::Both { 240. } else { 160. });
     let time = |size| {
         let label = cx.app.bar_time();
         if let Some((value, period)) = label.split_once(' ') {
@@ -1219,7 +1219,17 @@ fn cluster_status(cx: &Cx) -> Node<Action> {
             rows.push(part(col(time).align(Align::Center).tip(clock), "time"));
         }
         if bar.shows("date") {
-            rows.push(part(text(cx.app.compact_date(), 10., 550).color(color).tip(cx.app.bar_date()), "date"));
+            let c = cx.app.clock;
+            let gregorian = format!("{:02}/{:02}", c.day, c.month);
+            let jalali = pilune_core::jalali::from_day(pilune_core::widget::time::day_number(c.year, c.month, c.day))
+                .map(|(_, m, d)| format!("{d:02}/{m:02}"));
+            let labels = match (cx.app.config.calendar.mode, jalali) {
+                (pilune_core::config::CalendarMode::Jalali, Some(j)) => vec![j],
+                (pilune_core::config::CalendarMode::Both, Some(j)) => vec![gregorian, j],
+                _ => vec![gregorian],
+            };
+            rows.push(part(col(labels.into_iter().map(|s| text(s, 10., 550).color(color)).collect::<Vec<_>>())
+                .align(Align::Center).tip(cx.app.bar_date()), "date"));
         }
         if rows.is_empty() { rows.push(icon("f-settings", 17.)); }
         let room = (cx.screen_h() - 2. * side_step(cx) - 72.).max(28.);

@@ -4490,9 +4490,11 @@ fn calendar(cx: &Cx, s: &Settings) -> Vec<N> {
         .collect();
     let week_start = |name, v: WeekStart, key| (name, c.calendar.week_start == v, choose("calendar", "week_start", key));
     let mut rows = vec![
-        toggle(cx, (spec(208).title)(),
-            t!("Hiện lịch Ba Tư trên đồng hồ và thay ngày âm trong lịch tháng", "Show Persian dates on the clock and instead of lunar dates in the calendar"),
-            c.calendar.jalali, "calendar", "jalali"),
+        setting((spec(208).title)(), t!("Áp dụng cho lịch, ô trong bảng và ngày trên pill", "For the calendar, home tile and date pill"), segments(cx, (spec(208).title)(), &[
+            (t!("Dương lịch", "Gregorian"), c.calendar.mode == pilune_core::config::CalendarMode::Gregorian, choose("calendar", "mode", "gregorian")),
+            (t!("Jalali", "Jalali"), c.calendar.mode == pilune_core::config::CalendarMode::Jalali, choose("calendar", "mode", "jalali")),
+            (t!("Cả hai", "Both"), c.calendar.mode == pilune_core::config::CalendarMode::Both, choose("calendar", "mode", "both")),
+        ])),
         toggle(cx, t!("Ngày âm lịch", "Lunar date"), "", c.calendar.lunar, "calendar", "lunar"),
         setting(
             (spec(128).title)(),
@@ -4503,6 +4505,7 @@ fn calendar(cx: &Cx, s: &Settings) -> Vec<N> {
                 &[
                     week_start(t!("Thứ Hai", "Monday"), WeekStart::Monday, "monday"),
                     week_start(t!("Chủ nhật", "Sunday"), WeekStart::Sunday, "sunday"),
+                    week_start(t!("Thứ Bảy", "Saturday"), WeekStart::Saturday, "saturday"),
                 ],
             ),
         ),
@@ -5295,6 +5298,8 @@ fn navigation_and_search_targets_exist() {
         ("mcp", 206),
         ("giao dien sang", 207),
         ("light theme", 207),
+        ("Jalali", 208),
+        ("Saturday", 128),
     ];
     for &(query, id) in QUERIES {
         let target = spec(id);

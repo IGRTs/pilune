@@ -188,6 +188,7 @@ pub struct State {
     pub(crate) meeting_minute: Option<Unix>,
     /// Tháng đang xem trong thẻ Lịch (`None` là tháng hiện tại).
     pub(crate) cal_view: Option<(i32, u8)>,
+    pub(crate) cal_jalali_view: Option<(i32, u8)>,
     /// Ngày đang chọn trong thẻ Lịch (`None` là hôm nay).
     pub(crate) cal_picked: Option<(i32, u8, u8)>,
     /// Ngày đang chọn trong thẻ Hôm nay của bảng chính (`None` là hôm nay).
@@ -357,6 +358,17 @@ pub(crate) fn act(app: &mut App, now: Ms, what: Do, fx: &mut Vec<Effect>) {
     match what {
         Do::Billing(a) => super::billing::act(app, a, fx),
         Do::MonthMove(delta) => {
+            if app.config.calendar.mode == crate::config::CalendarMode::Jalali
+                && let Some((jy,jm,_)) = crate::jalali::from_day(day_number(app.clock.year, app.clock.month, app.clock.day))
+            {
+                let (y,m) = app.widgets.time.cal_jalali_view.unwrap_or((jy,jm));
+                let total = y * 12 + i32::from(m) - 1 + i32::from(delta);
+                let next = (total.div_euclid(12), (total.rem_euclid(12) + 1) as u8);
+                if crate::jalali::to_day(next.0, next.1, 1).is_none() { return; }
+                app.widgets.time.cal_jalali_view = Some(next);
+                app.back = delta < 0;
+                return;
+            }
             let (y, m) = app.widgets.time.cal_view.unwrap_or((app.clock.year, app.clock.month));
             if y == 0 || m == 0 {
                 return;
@@ -367,6 +379,9 @@ pub(crate) fn act(app: &mut App, now: Ms, what: Do, fx: &mut Vec<Effect>) {
             app.widgets.time.cal_view = Some(next);
         }
         Do::PickDay(y, m, d) => {
+            if let Some((jy,jm,_)) = crate::jalali::from_day(day_number(y,m,d)) {
+                app.widgets.time.cal_jalali_view = Some((jy,jm));
+            }
             let cur = app.widgets.time.cal_view.unwrap_or((app.clock.year, app.clock.month));
             if (y, m) != cur {
                 app.back = (y, m) < cur;

@@ -54,7 +54,7 @@ fn original_literal_config_keys_remain_in_the_settings_view() {
         github enabled
         wallpaper folder
         clipboard enabled
-        calendar lunar jalali chime week_start final_reminder early_reminder
+        calendar mode lunar chime week_start final_reminder early_reminder
         color accent follow_app
         music motion_cover cover_quality lyrics album_background
         quick_commands commands

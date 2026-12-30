@@ -1984,3 +1984,126 @@ fn browser_profiles_at_smallest_size() {
         }
     }
 }
+
+#[test]
+fn date_pill_follows_calendar_mode() {
+    use pilune_core::config::CalendarMode;
+    let ink = Ink::new().unwrap();
+    let mut app = sample_app(&ink);
+    app.clock.year = 2026;
+    app.clock.month = 12;
+    app.clock.day = 30;
+    app.clock.weekday = 2;
+    app.pill = Pill::Date;
+    for shape in [Shape::Floating, Shape::Notch] {
+        app.config.pill.shape = shape;
+        for mode in [CalendarMode::Gregorian, CalendarMode::Jalali, CalendarMode::Both] {
+            app.config.calendar.mode = mode;
+            let cx = Cx::new(&app, 0, &ink);
+            let node = view::pill(&cx);
+            let content = collect_text(&node);
+            let expected = match mode {
+                CalendarMode::Gregorian => pilune_core::fmt::date(&app.clock),
+                CalendarMode::Jalali => "9 Dey 1405".to_string(),
+                CalendarMode::Both => app.bar_date(),
+            };
+            assert!(content.contains(&expected), "{shape:?} / {mode:?}: {content:?} does not contain {expected:?}");
+            let laid = layout(&ink, &node, 440.0, 100.0);
+            assert!(laid.rect.w <= 440.0);
+        }
+    }
+}
+
+#[test]
+fn saturday_setting_and_calendar_headers_are_visible() {
+    use pilune_core::config::{CalendarMode, WeekStart};
+    use pilune_core::settings::{Settings, Tab};
+    let ink = Ink::new().unwrap();
+    let mut app = sample_app(&ink);
+    app.config.calendar.week_start = WeekStart::Saturday;
+    let names = WeekStart::Saturday.names();
+    for mode in [CalendarMode::Gregorian, CalendarMode::Jalali, CalendarMode::Both] {
+        app.config.calendar.mode = mode;
+        let cx = Cx::new(&app,0,&ink);
+        for node in [view::card(&cx, &Card::Widget("calendar")), view::panel(&cx, Page::Home)] {
+            let mut texts = Vec::new();
+            walk_nodes(&node, &mut |n| { if let Kind::Text(s, _) = &n.kind { texts.push(s.clone()); } });
+            let mut previous = 0;
+            for (i, name) in names.iter().enumerate() {
+                let at = texts.iter().position(|s| s == name).expect("weekday header missing");
+                if i > 0 { assert!(at > previous, "Saturday must lead the weekday headers"); }
+                previous = at;
+            }
+        }
+        let node = view::settings::settings(&cx, &Settings { tab: Tab::Calendar, ..Settings::default() });
+        let text = collect_text(&node);
+        let saturday = if pilune_core::lang::english() { "Saturday" } else { "Thứ Bảy" };
+        assert!(text.contains(saturday));
+    }
+}
+
+#[test]
+fn vertical_bar_date_follows_calendar_mode() {
+    use pilune_core::config::CalendarMode;
+    let ink = Ink::new().unwrap();
+    let mut app = sample_app(&ink);
+    app.clock.year = 2026; app.clock.month = 12; app.clock.day = 30;
+    app.config.bar.right = vec!["date".into()];
+    for edge in [Edge::Left, Edge::Right] {
+        app.config.bar.position = edge;
+        for mode in [CalendarMode::Gregorian, CalendarMode::Jalali, CalendarMode::Both] {
+            app.config.calendar.mode = mode;
+            let cx = Cx::new(&app,0,&ink);
+            let node = view::cluster(&cx, Cluster::Status);
+            let content = collect_text(&node);
+            assert_eq!(content.contains("30/12"), mode != CalendarMode::Jalali);
+            assert_eq!(content.contains("09/10"), mode != CalendarMode::Gregorian);
+        }
+    }
+}
+
+#[test]
+fn today_week_strip_shows_both_dates_and_keeps_civil_day_actions() {
+    use pilune_core::config::{CalendarMode, WeekStart};
+    use pilune_core::widget::{self, days, time};
+    let ink = Ink::new().unwrap();
+    let mut app = sample_app(&ink);
+    app.config.pill.tiles = vec!["calendar".into()];
+    for (year, month, day) in [(2026, 12, 30), (2026, 12, 22), (2027, 3, 21)] {
+        app.clock.year = year; app.clock.month = month; app.clock.day = day;
+        app.clock.weekday = time::weekday_of(time::day_number(year, month, day));
+        for start in [WeekStart::Monday, WeekStart::Sunday, WeekStart::Saturday] {
+            app.config.calendar.week_start = start;
+            for mode in [CalendarMode::Gregorian, CalendarMode::Jalali, CalendarMode::Both] {
+                app.config.calendar.mode = mode;
+                let cx = Cx::new(&app, 0, &ink);
+                let panel = view::panel(&cx, Page::Home);
+                let mut cells = Vec::new();
+                walk_nodes(&panel, &mut |n| {
+                    for (_, action) in &n.on {
+                        if let Action::Widget(widget::Do::Time(time::Do::HomePickDay(y,m,d))) = action {
+                            let mut texts = Vec::new();
+                            walk_nodes(n, &mut |kid| { if let Kind::Text(s,_) = &kid.kind { texts.push(s.clone()); } });
+                            cells.push(((*y,*m,*d), texts, n.label.clone()));
+                        }
+                    }
+                });
+                assert_eq!(cells.len(), 7);
+                for (index, ((y,m,d), texts, label)) in cells.iter().enumerate() {
+                    let dn = time::day_number(*y,*m,*d);
+                    let (_,jm,jd) = pilune_core::jalali::from_day(dn).unwrap();
+                    assert_eq!(texts[0], start.names()[index]);
+                    assert_eq!(texts[1], if mode == CalendarMode::Jalali { jd.to_string() } else { d.to_string() });
+                    assert_eq!(texts.len(), if mode == CalendarMode::Both { 3 } else { 2 });
+                    if mode == CalendarMode::Both {
+                        assert_eq!(texts[2], if jd == 1 { format!("1/{jm}") } else { jd.to_string() });
+                        assert!(label.as_ref().unwrap().contains(" / "));
+                    }
+                }
+                let (y,m,d) = cells[0].0;
+                app.on(0, Msg::Do(0, Action::Widget(widget::Do::Time(time::Do::HomePickDay(y,m,d)))));
+                assert_eq!(days::home_week_picked(&app).1, (y,m,d));
+            }
+        }
+    }
+}
