@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Mail accounts can now set the IMAP server, port, sign-in name and security (SSL/TLS, STARTTLS or no encryption) manually.
 - Orbit joins the built-in themes: a midnight blue background with mint accents.
 - Lyrics keep their place across delayed seek updates and avoid counting playback twice on stale timestamps.
 - Settings saved in Pilune remain readable if you go back to 0.1.6.

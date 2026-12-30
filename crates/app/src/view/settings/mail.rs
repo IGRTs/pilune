@@ -17,7 +17,23 @@ pub(super) fn privacy_note() -> &'static str {
 }
 
 fn notice(message: &str) -> N {
-    line(vec![text(message, 13., 500).color(WARN).grow()]).h(Len::Px(42.))
+    let style = TextStyle { lines: 4, line: 1.35, ..TextStyle::new(13., 500) };
+    line(vec![Node::new(Kind::Text(message.into(), style)).color(WARN).grow()]).pad(15., 9., 15., 9.)
+}
+
+fn danger_notice(message: &str) -> N {
+    let style = TextStyle { lines: 4, line: 1.35, ..TextStyle::new(13., 600) };
+    let banner = row([
+        icon("f-warning", 16.).color(BAD),
+        Node::new(Kind::Text(message.into(), style)).color(BAD).grow(),
+    ])
+    .gap(10.)
+    .align(Align::Center)
+    .pad(11., 8., 11., 8.)
+    .bg(BAD.alpha(0.10))
+    .radius(10.)
+    .grow();
+    line(vec![banner]).pad(15., 4., 13., 4.)
 }
 
 pub(super) fn accounts(cx: &Cx, s: &Settings) -> N {
@@ -365,10 +381,18 @@ pub(super) fn wizard(cx: &Cx, s: &Settings) -> Vec<N> {
                             .h(Len::Px(50.)),
                         );
                         if m.security == Security::Plain {
-                            rows.push(notice(t!(
-                                "Mật khẩu và thư sẽ gửi không mã hoá. Chỉ dùng trong mạng riêng.",
-                                "Your password and mail are sent unencrypted. Use only on a private network."
-                            )));
+                            let host_trim = host.trim();
+                            if !host_trim.is_empty() && !mail::is_private_imap_host(host_trim) {
+                                rows.push(danger_notice(t!(
+                                    "Máy chủ này nằm ngoài mạng riêng. Không mã hoá sẽ gửi lộ mật khẩu và thư qua Internet; hãy chọn SSL/TLS hoặc STARTTLS.",
+                                    "This server is outside a private network. Without encryption, your password and mail are sent in plain text over the Internet. Choose SSL/TLS or STARTTLS."
+                                )));
+                            } else {
+                                rows.push(notice(t!(
+                                    "Mật khẩu và thư sẽ gửi không mã hoá. Chỉ dùng trong mạng riêng.",
+                                    "Your password and mail are sent unencrypted. Use only on a private network."
+                                )));
+                            }
                         }
                     }
                 }
@@ -377,7 +401,7 @@ pub(super) fn wizard(cx: &Cx, s: &Settings) -> Vec<N> {
                 } else {
                     t!("Kiểm tra và thêm", "Check and add")
                 };
-                rows.push(line(vec![space(), primary(cx, submit)]).h(Len::Px(56.)));
+                rows.push(line(vec![space(), primary(cx, submit)]).h(Len::Px(50.)));
             }
             Step::List => {}
         }

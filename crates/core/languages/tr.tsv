@@ -2612,6 +2612,7 @@ This build has no embedded Pilune binaries	Bu derlemede gömülü Pilune dosyala
 This copy is not installed. Use Pilune-Setup.exe to get updates	Bu kopya kurulu değil. Güncelleme almak için Pilune-Setup.exe kullan
 This game runs as administrator, so Windows keeps Alt+Tab	Bu oyun yönetici olarak çalışıyor, bu yüzden Windows Alt+Tab'ı devralıyor
 This key can spend credits. Pilune only checks the balance.	Bu anahtar kredi harcayabilir. Pilune yalnızca bakiyeyi kontrol eder.
+This server is outside a private network. Without encryption, your password and mail are sent in plain text over the Internet. Choose SSL/TLS or STARTTLS.	Bu sunucu özel bir ağın dışında. Şifreleme olmadan parolan ve postaların İnternet üzerinden düz metin olarak gönderilir. SSL/TLS veya STARTTLS seç.
 Threads	İş parçacıkları
 Three columns	Üç sütun
 Thu	Per

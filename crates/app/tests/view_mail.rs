@@ -234,6 +234,7 @@ fn mail_steps(ink: &Ink, app: &mut App) {
         ("yahoo", Step::Form(Yahoo), 2),
         ("other", Step::Form(Other), 2),
         ("server", Step::Form(Other), 5),
+        ("server-plain-lan", Step::Form(Other), 5),
         ("server-plain", Step::Form(Other), 5),
         ("error", Step::Form(Gmail), 2),
         ("wait", Step::Web(Outlook), 0),
@@ -245,12 +246,16 @@ fn mail_steps(ink: &Ink, app: &mut App) {
         if name == "server" {
             mail.host = Some("imap.example.com".into());
         }
+        if name == "server-plain-lan" {
+            mail.host = Some("nas.local".into());
+            mail.security = pilune_core::widget::mail::Security::Plain;
+        }
         if name == "server-plain" {
             mail.host = Some("imap.example.com".into());
             mail.security = pilune_core::widget::mail::Security::Plain;
         }
         if matches!(name, "wait" | "kiem-tra") { mail.pending = Some(1); }
-        if matches!(name, "error" | "sign-in-again" | "server" | "server-plain") {
+        if matches!(name, "error" | "sign-in-again" | "server" | "server-plain" | "server-plain-lan") {
             mail.email = "an@example.com".into();
             mail.password.0 = "abcd efgh ijkl mnop".into();
             if name == "sign-in-again" { mail.original = Some(mail.email.clone()); }
