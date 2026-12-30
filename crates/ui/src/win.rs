@@ -7812,6 +7812,19 @@ mod tests {
 
     #[test]
     fn a_scroll_area_shows_more_when_the_window_grows() {
+        std::thread::spawn(|| {
+            use windows::Win32::System::StationsAndDesktops::{CreateDesktopW, SetThreadDesktop};
+            let name = windows::core::HSTRING::from(format!("PiluneaTest{}", std::process::id()));
+            // SAFETY: Attach a fresh thread before creating windows. Never switch the input desktop.
+            unsafe {
+                let desk = CreateDesktopW(&name, None, None, Default::default(), 0x1ff, None).unwrap();
+                SetThreadDesktop(desk).unwrap();
+            }
+            a_scroll_area_shows_more_when_the_window_grows_private();
+        }).join().unwrap();
+    }
+
+    fn a_scroll_area_shows_more_when_the_window_grows_private() {
         let ui = Ui::new().unwrap();
         let win: Win<()> = Win::new(&ui, false, |_| {}).unwrap();
         win.origin(0, 0, 1.);

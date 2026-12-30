@@ -23,7 +23,6 @@ mod mail;
 mod overview;
 use pilune_core::settings::mail::Step as MailStep;
 
-/// Cỡ cửa sổ mặc định, chưa nhân tỉ lệ hiển thị.
 thread_local! {
     /// Width right of the side list while a page is being built.
     static PAGE_W: std::cell::Cell<f32> = const { std::cell::Cell::new(SIZE.0 - SIDE_W) };

@@ -3687,6 +3687,19 @@ mod tests {
 
     #[test]
     fn moving_cursor_stops_waking_us_and_frame_changes_still_arrive() {
+        std::thread::spawn(|| {
+            use windows::Win32::System::StationsAndDesktops::{CreateDesktopW, SetThreadDesktop};
+            let name = windows::core::HSTRING::from(format!("PilunemovingTest{}", std::process::id()));
+            // SAFETY: Attach a fresh thread before creating windows. Never switch the input desktop.
+            unsafe {
+                let desk = CreateDesktopW(&name, None, None, Default::default(), 0x1ff, None).unwrap();
+                SetThreadDesktop(desk).unwrap();
+            }
+            moving_cursor_stops_waking_us_and_frame_changes_still_arrive_private();
+        }).join().unwrap();
+    }
+
+    fn moving_cursor_stops_waking_us_and_frame_changes_still_arrive_private() {
         use windows::Win32::UI::WindowsAndMessaging::{SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos};
         let _live = LIVE_HWND_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let win = TestWindow::create(WS_EX_TOOLWINDOW, WS_POPUP, "sample", Rect { x: -32000, y: -32000, w: 200, h: 120 }, None);
