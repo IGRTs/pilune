@@ -97,6 +97,7 @@ const FAST_DELAY_MS: u32 = 16;
 const SLOW_DELAY_MS: u32 = 80;
 const WM_META_READY: u32 = WM_APP + 1;
 const WM_RESCAN_NOW: u32 = WM_APP + 2;
+const WM_PAUSE_LOCATION: u32 = WM_APP + 3;
 const HSHELL_FLASH: usize = (HSHELL_REDRAW | HSHELL_HIGHBIT) as usize;
 const HSHELL_RUDEAPPACTIVATED: usize = (HSHELL_WINDOWACTIVATED | HSHELL_HIGHBIT) as usize;
 const APPS_HOST_CLASS: PCWSTR = w!("Pilune.Apps.Host");
@@ -194,6 +195,7 @@ struct Inner {
     fg_hook: Option<HWINEVENTHOOK>,
     fg_hook_target: (u32, u32),
     frame_watch: Option<FrameWatch>,
+    locations: LocationBurst,
     static_hooks: Vec<HWINEVENTHOOK>,
     pending_refresh: Option<RefreshKind>,
     /// Every docked window while Pilune runs, visible or hidden, still watched for destroy.
@@ -209,6 +211,37 @@ struct FrameWatch {
     frame: Frame,
     cursor: (i32, i32),
     still: u8,
+}
+
+// Windows can scope LOCATIONCHANGE to a thread, but not to OBJID_WINDOW.
+// A playing video or animated accessibility tree can notify hundreds of times per second.
+#[derive(Default)]
+struct LocationBurst {
+    start: u32,
+    count: u8,
+}
+
+impl LocationBurst {
+    fn noisy(&mut self, time: u32) -> bool {
+        if self.count == 0 || time.wrapping_sub(self.start) > 200 {
+            self.start = time;
+            self.count = 0;
+        }
+        self.count = self.count.saturating_add(1);
+        self.active()
+    }
+
+    fn active(&self) -> bool {
+        self.count >= 8
+    }
+}
+
+#[test]
+fn sparse_locations_never_arm_a_timer() {
+    let mut burst = LocationBurst::default();
+    assert_eq!((0..100).filter(|i| burst.noisy(i * 50)).count(), 0);
+    assert_eq!((0..8).filter(|i| burst.noisy((u32::MAX - 4).wrapping_add(*i))).count(), 1);
+    assert!(!burst.noisy(500));
 }
 
 fn frame_of(id: WindowId) -> Frame {
@@ -285,6 +318,7 @@ impl Apps {
             fg_hook: None,
             fg_hook_target: (0, 0),
             frame_watch: None,
+            locations: LocationBurst::default(),
             static_hooks: Vec::new(),
             pending_refresh: None,
             drawer_docked: HashSet::new(),
@@ -489,6 +523,7 @@ impl Inner {
         self.unhook_location();
         self.stop_frame_watch();
         self.fg_hook_target = (0, 0);
+        self.locations = LocationBurst::default();
         if pid == 0 || tid == 0 {
             return;
         }
@@ -514,12 +549,12 @@ impl Inner {
 
     /// Windows gửi mỗi bước đi của con trỏ qua cùng mã với đổi vị trí cửa sổ, hơn 200 lần mỗi giây, và không cho lọc.
     /// Vì vậy lúc chuột đi thì gỡ hook, tự xem khung cửa sổ theo nhịp thưa. Chuột đứng yên thì nghe lại, không còn nhịp nào.
-    fn on_cursor_moved(&mut self) {
+    fn watch_frame(&mut self, interval: u32) {
         if self.frame_watch.is_some() || self.helper_hwnd.0.is_null() {
             return;
         }
         // SAFETY: helper_hwnd thuộc luồng này. Hook được gỡ ở nhịp đầu, không gỡ ngay trong lời gọi của chính nó.
-        if unsafe { SetTimer(Some(self.helper_hwnd), TIMER_FRAME, FRAME_MS, None) } != 0 {
+        if unsafe { SetTimer(Some(self.helper_hwnd), TIMER_FRAME, interval, None) } != 0 {
             self.frame_watch = Some(FrameWatch { frame: frame_of(self.fg_hwnd), cursor: cursor_at(), still: 0 });
         }
     }
@@ -529,7 +564,8 @@ impl Inner {
         let Some(watch) = &mut self.frame_watch else { return };
         watch.still = if cursor == watch.cursor { watch.still + 1 } else { 0 };
         watch.cursor = cursor;
-        let done = watch.still >= STILL_TICKS;
+        // Probe again after about one second of stillness at either sampling rate.
+        let done = watch.still >= if self.locations.active() { 16 } else { STILL_TICKS };
         self.unhook_location();
         if done {
             // Nghe lại trước rồi mới đọc khung, để không lọt thay đổi nào ở giữa.
@@ -538,9 +574,10 @@ impl Inner {
         }
         let frame = frame_of(self.fg_hwnd);
         if self.frame_watch.as_mut().is_some_and(|w| std::mem::replace(&mut w.frame, frame) != frame) {
-            self.schedule_refresh(RefreshKind::Slow);
+            self.schedule_refresh(if self.locations.active() { RefreshKind::Fast } else { RefreshKind::Slow });
         }
         if done {
+            self.locations = LocationBurst::default();
             self.stop_frame_watch();
         }
     }
@@ -1232,6 +1269,12 @@ unsafe extern "system" fn helper_wnd_proc(
                 st.on_frame_tick(&weak, cursor_at());
                 return LRESULT(0);
             }
+            if msg == WM_PAUSE_LOCATION {
+                if st.frame_watch.is_some() && st.locations.active() {
+                    st.unhook_location();
+                }
+                return LRESULT(0);
+            }
             if msg == WM_META_READY {
                 st.drain_meta_inbox();
                 return LRESULT(0);
@@ -1296,7 +1339,7 @@ unsafe extern "system" fn win_event_proc(
     id_object: i32,
     id_child: i32,
     _event_thread: u32,
-    _event_time: u32,
+    event_time: u32,
 ) {
     let bucket = if hwnd.0.is_null() { 0 } else if id_object != OBJID_WINDOW.0 { 1 }
         else if id_child != CHILDID_SELF as i32 { 2 } else { 3 };
@@ -1305,11 +1348,18 @@ unsafe extern "system" fn win_event_proc(
     EVENT_COUNTS.set(counts);
     if bucket != 3 {
         if event == EVENT_OBJECT_LOCATIONCHANGE
-            && id_object == OBJID_CURSOR.0
             && let Some((rc, _)) = lookup_by_hook(hook)
             && let Ok(mut st) = rc.try_borrow_mut()
         {
-            st.on_cursor_moved();
+            if id_object == OBJID_CURSOR.0 {
+                st.watch_frame(FRAME_MS);
+            } else if st.frame_watch.is_none() && st.locations.noisy(event_time) {
+                // Keep frame detection plus refresh within the normal slow refresh interval.
+                st.watch_frame(SLOW_DELAY_MS - FAST_DELAY_MS);
+                // Leave the callback before unhooking. The first timer is also a fallback.
+                // SAFETY: The helper belongs to this thread. No pointers cross the queue.
+                unsafe { let _ = PostMessageW(Some(st.helper_hwnd), WM_PAUSE_LOCATION, WPARAM(0), LPARAM(0)); }
+            }
         }
         return;
     }
@@ -3861,6 +3911,73 @@ pub(crate) mod tests {
         inner().on_frame_tick(&weak, (0, 0));
         inner().sync_fg_location_hook(HWND::default(), &weak);
         assert!(inner().fg_hook.is_none() && inner().frame_watch.is_none());
+    }
+
+    #[test]
+    #[ignore = "five second private desktop WinEvent replay"]
+    fn animated_player_locations() {
+        use windows::Win32::System::StationsAndDesktops::{CreateDesktopW, SetThreadDesktop, HDESK};
+        use windows::Win32::UI::WindowsAndMessaging::{GetMessageW, OBJID_CLIENT};
+        let name = windows::core::HSTRING::from(format!("PilunePlayer{}", std::process::id()));
+        // SAFETY: This fresh test thread and the sender share a non-input desktop.
+        let desk = unsafe {
+            let d = CreateDesktopW(&name, None, None, Default::default(), 0x1ff, None).unwrap();
+            SetThreadDesktop(d).unwrap();
+            d.0 as isize
+        };
+        let worker = Worker::start();
+        worker.pause(true);
+        let apps = Apps::start(&worker, Arc::new(|_| {}));
+        let weak = Rc::downgrade(&apps.inner);
+        let host = apps.inner.borrow().helper_hwnd.0 as isize;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (go, start) = std::sync::mpsc::channel();
+        let sender = std::thread::spawn(move || {
+            // SAFETY: The parent keeps the desktop alive until join.
+            unsafe { SetThreadDesktop(HDESK(desk as _)).unwrap() };
+            let win = TestWindow::create(WS_EX_TOOLWINDOW, WS_POPUP, "player",
+                Rect { x: 40, y: 40, w: 200, h: 120 }, None);
+            tx.send(win.0.0 as isize).unwrap();
+            start.recv().unwrap();
+            let t = Instant::now();
+            for i in 1..=2000 {
+                // SAFETY: Synthetic accessibility notifications for our own test window only.
+                unsafe { windows::Win32::UI::Accessibility::NotifyWinEvent(
+                    EVENT_OBJECT_LOCATIONCHANGE, win.0, OBJID_CLIENT.0, 1,
+                ) };
+                std::thread::sleep(Duration::from_micros(i * 2500).saturating_sub(t.elapsed()));
+            }
+            // SAFETY: The helper outlives the sender.
+            unsafe { PostMessageW(Some(HWND(host as _)), WM_APP + 9, WPARAM(0), LPARAM(0)).unwrap() };
+            start.recv().unwrap();
+        });
+        let hwnd = HWND(rx.recv().unwrap() as _);
+        apps.inner.borrow_mut().sync_fg_location_hook(hwnd, &weak);
+        assert!(apps.inner.borrow().fg_hook.is_some());
+        take_app_costs();
+        let before = app_cycles();
+        let mut timers = 0;
+        let mut pauses = 0;
+        let mut dispatch = Duration::ZERO;
+        go.send(()).unwrap();
+        let mut msg = MSG::default();
+        // SAFETY: Only dispatch messages for this test thread.
+        unsafe {
+            while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
+                if msg.message == WM_APP + 9 { break; }
+                if msg.message == WM_TIMER && msg.wParam.0 == TIMER_FRAME { timers += 1; }
+                if msg.message == WM_PAUSE_LOCATION { pauses += 1; }
+                let t = Instant::now();
+                DispatchMessageW(&msg);
+                dispatch += t.elapsed();
+            }
+        }
+        let cycles = app_cycles() - before;
+        let events = take_app_costs().0[1];
+        go.send(()).unwrap();
+        sender.join().unwrap();
+        eprintln!("5s player: callbacks={events} frame_timers={timers} pauses={pauses} dispatch={dispatch:?} cycles={cycles}");
+        assert!(timers > 0 && pauses > 0 && (1..500).contains(&events));
     }
 
     #[test]
