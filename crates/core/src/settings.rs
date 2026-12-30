@@ -993,7 +993,7 @@ impl App {
             Do::AppPages => {
                 if let Some(s) = &mut self.settings {
                     s.arrange = true;
-                    s.app_pick = true;
+                    s.app_pick = !s.app_pick;
                     s.picked = None;
                 }
             }

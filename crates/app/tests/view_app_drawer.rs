@@ -147,3 +147,31 @@ fn shapes_and_edges() {
         }
     }
 }
+#[test]
+fn drawer_gallery() {
+    use pilune_core::look::{Brightness::{Dark, Light}, Material::{Solid, LiquidGlass}};
+    let ink = Ink::new().unwrap();
+    let render = |name: &str, mut frame: pilune_ui::Frame<Action>| {
+        if frame.content.fill.is_none() {
+            frame.content.fill = Some(frame.fill);
+        }
+        check(&ink, name, &frame.content);
+    };
+    for (language, english) in [("vi", false), ("en", true)] {
+        lang::set_english(english);
+        for (theme, mode, material) in [("dark", Dark, Solid), ("light", Light, Solid), ("glass", Dark, LiquidGlass)] {
+            let mut app = drawer_app(&ink);
+            app.on(10, Msg::Do(0, Action::Settings(Do::SetBrightness(mode))));
+            app.on(11, Msg::Do(0, Action::Settings(Do::SetMaterial(material))));
+            let tag = format!("{language}-{theme}");
+            render(&format!("{tag}-page"), frame(&mut app, &ink, 1));
+            app.on(12, Msg::Do(0, Action::DrawerReturn));
+            render(&format!("{tag}-empty"), frame(&mut app, &ink, 1));
+            app.on(13, Msg::Do(0, Action::Settings(Do::Open(pilune_core::settings::Tab::Pill))));
+            app.on(14, Msg::Do(0, Action::Settings(Do::AppPages)));
+            let cx = Cx::new(&app, 0, &ink);
+            render(&format!("{tag}-settings"), frames::settings(&cx, app.settings.as_ref().unwrap()));
+        }
+    }
+    lang::set_english(false);
+}

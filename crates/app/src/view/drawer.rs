@@ -100,16 +100,17 @@ pub fn page_app(cx: &Cx, max_h: f32) -> Node<Action> {
         .map(|a| a.name.as_str())
         .unwrap_or(app_id);
 
-    let header = row([
-        ellipsis(page_title(cx, page), 19.0, 650).color(WHITE).grow(),
-        small_button(t!("Trả về desktop", "Return to desktop"), Action::DrawerReturn),
-    ])
+    let docked = cx.app.drawer.docked_for(app_id).is_some();
+    let mut controls = vec![ellipsis(page_title(cx, page), 19.0, 650).color(WHITE).grow()];
+    if docked {
+        controls.push(small_button(t!("Trả về desktop", "Return to desktop"), Action::DrawerReturn));
+    }
+    let header = row(controls)
     .align(Align::Center)
     .pad(20.0, 0.0, 16.0, 0.0)
     .gap(12.0)
     .h(Len::Px(HOME_HEADER_H));
 
-    let docked = cx.app.drawer.docked_for(app_id).is_some();
     let body = app_body(cx, w, body_h, app_id, name, docked);
     let mut kids = vec![header, body];
     if count > 1 {
@@ -153,7 +154,7 @@ fn empty_pick(cx: &Cx, _app_id: &str, name: &str, w: f32, h: f32) -> Node<Action
         let open = tf!("Mở {name}", "Open {name}");
         return col([
             space().grow(),
-            row([icon("f-apps", 22.0), ellipsis(name, 15.0, 600).grow()])
+            row([icon("f-apps", 22.0), ellipsis(open.clone(), 15.0, 600).grow()])
                 .gap(10.0)
                 .pad(14.0, 16.0, 14.0, 16.0)
                 .bg(TILE)

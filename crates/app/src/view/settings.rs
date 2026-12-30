@@ -3088,7 +3088,7 @@ fn page_strip(cx: &Cx, s: &Settings) -> N {
         if !pages.iter().any(|p| p.id == "lyrics") {
             kids.push(button(t!("+ Lời bài hát", "+ Lyrics"), act(Do::AddPage(true))));
         }
-        kids.push(button(t!("+ Ứng dụng", "+ App"), act(Do::AppPages)));
+        kids.push(button(if s.app_pick { t!("Các ô", "Tiles") } else { t!("+ Ứng dụng", "+ App") }, act(Do::AppPages)));
     }
     kids.push(space().grow());
     kids.push(button(t!("Đổi tên", "Rename"), act(Do::Edit(Some(Slot::PageName)))));
@@ -3107,10 +3107,10 @@ fn pill_editor(cx: &Cx, s: &Settings, avail_h: f32) -> N {
     let ids = cx.app.tiles();
     let lyrics = cx.app.extra_page().is_some_and(|p| p.id == "lyrics");
     let app_page = cx.app.extra_page().is_some_and(|p| p.app().is_some());
-    let right = if lyrics || app_page {
-        space().grow()
-    } else if s.app_pick {
+    let right = if s.app_pick {
         pill_app_spare(cx, col_h)
+    } else if lyrics || app_page {
+        space().grow()
     } else {
         pill_spare(cx, col_h)
     };
