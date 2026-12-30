@@ -66,6 +66,10 @@ fn long_network_name_wraps_and_keeps_the_detail_action() {
     wifi.connected = true;
     wifi.name = Some(name.into());
     let (node, laid) = view(&ink, &app, ControlPage::Main);
+    if let Some(dir) = std::env::var_os("PILUNE_HOVER_OUT") {
+        std::fs::create_dir_all(&dir).unwrap();
+        save_png(&paint(&ink, &node, &laid, 1.5), &std::path::Path::new(&dir).join("network.png")).unwrap();
+    }
     let nodes = all(&node, &laid);
     let (_, text) = nodes.iter().find(|(n, _)| {
         matches!(&n.kind, Kind::Text(s, style) if s == name && style.lines == 2)

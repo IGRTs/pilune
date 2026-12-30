@@ -99,7 +99,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::Shell::SHLoadIndirectString;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DEVICE_NOTIFY_WINDOW_HANDLE, DefWindowProcW, DestroyWindow,
-    EVENT_SYSTEM_FOREGROUND, EnumWindows, GW_OWNER, GUITHREADINFO, GWL_EXSTYLE, GetForegroundWindow, GetGUIThreadInfo, GetWindow,
+    EVENT_OBJECT_FOCUS, EVENT_SYSTEM_FOREGROUND, EnumWindows, GW_OWNER, GUITHREADINFO, GWL_EXSTYLE, GetForegroundWindow, GetGUIThreadInfo, GetWindow,
     GetWindowLongW, GetWindowThreadProcessId, IsWindowVisible, KillTimer, PBT_APMPOWERSTATUSCHANGE,
     PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, PBT_POWERSETTINGCHANGE, PostMessageW,
     RegisterClassW, SPI_GETCLIENTAREAANIMATION, SPI_SETDESKWALLPAPER,
@@ -221,7 +221,7 @@ struct HostInner {
     status_slots: Vec<Rc<RefCell<StatusUi>>>,
     wallpaper_slots: Vec<(u64, Rc<dyn Fn()>)>,
     resume_slots: Vec<(u64, Rc<dyn Fn()>)>,
-    fg_hook: Option<HWINEVENTHOOK>,
+    layout_hooks: [Option<HWINEVENTHOOK>; 2],
     peak: Option<PeakCache>,
 }
 
@@ -242,7 +242,7 @@ fn ensure_host_hwnd() -> Option<HWND> {
             status_slots: Vec::new(),
             wallpaper_slots: Vec::new(),
             resume_slots: Vec::new(),
-            fg_hook: None,
+            layout_hooks: [None; 2],
             peak: None,
         });
         Some(hwnd)
@@ -298,7 +298,7 @@ fn maybe_destroy_host() {
         let inner = borrow.as_mut()?;
         if inner.status_slots.is_empty() && inner.wallpaper_slots.is_empty() && inner.resume_slots.is_empty() {
             inner.peak = None;
-            if let Some(hook) = inner.fg_hook.take() {
+            for hook in inner.layout_hooks.into_iter().flatten() {
                 // SAFETY: Gỡ WinEventHook do chính luồng này cài.
                 unsafe {
                     let _ = UnhookWinEvent(hook);
@@ -336,32 +336,25 @@ fn sync_fg_hook_on_ui_thread(multiple: bool) -> Option<HWND> {
                 let _ = KillTimer(Some(inner.hwnd), TIMER_KEYBOARD);
             }
         }
-        match (need_hook, inner.fg_hook) {
-            (true, None) => {
-                // SAFETY: Hook out-of-context chỉ chạy trong vòng lặp tin luồng giao diện khi có >= 2 bàn phím.
+        // Focus can move to a different input thread without changing the UWP frame.
+        // Subscribe separately so unrelated accessibility events never wake the host.
+        let events = [EVENT_SYSTEM_FOREGROUND, EVENT_OBJECT_FOCUS];
+        for (slot, event) in inner.layout_hooks.iter_mut().zip(events) {
+            if need_hook && slot.is_none() {
+                // SAFETY: The UI thread owns the callback and removes both hooks before teardown.
                 let hook = unsafe {
                     SetWinEventHook(
-                        EVENT_SYSTEM_FOREGROUND,
-                        EVENT_SYSTEM_FOREGROUND,
-                        None,
-                        Some(fg_win_event_proc),
-                        0,
-                        0,
+                        event, event, None, Some(fg_win_event_proc), 0, 0,
                         WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
                     )
                 };
                 if !hook.is_invalid() {
-                    inner.fg_hook = Some(hook);
+                    *slot = Some(hook);
                 }
+            } else if !need_hook && let Some(hook) = slot.take() {
+                // SAFETY: Installed on this thread and removed exactly once.
+                unsafe { let _ = UnhookWinEvent(hook); }
             }
-            (false, Some(hook)) => {
-                // SAFETY: Gỡ WinEventHook do chính luồng giao diện này cài.
-                unsafe {
-                    let _ = UnhookWinEvent(hook);
-                }
-                inner.fg_hook = None;
-            }
-            _ => {}
         }
         need_hook.then_some(inner.hwnd)
     })
@@ -3721,7 +3714,7 @@ mod tests {
         HOST.with(|c| {
             let host = c.borrow();
             let host = host.as_ref().unwrap();
-            assert!(host.fg_hook.is_none());
+            assert!(host.layout_hooks.iter().all(Option::is_none));
             let mut slot = host.status_slots[0].borrow_mut();
             assert_eq!(slot.last_keyboard, Some(None));
             slot.last_keyboard = None; // A queued tick must not repopulate this cache.
