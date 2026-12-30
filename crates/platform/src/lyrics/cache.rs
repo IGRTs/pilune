@@ -25,7 +25,9 @@ pub(super) fn read(dir: &Path, key: &TrackKey) -> Option<Option<Lyrics>> {
     };
     if age >= Duration::from_secs(7 * 86400) || lines.is_empty() || lines.len() > 4096
         || !lines.is_sorted_by_key(|line| line.at)
-        || lines.iter().any(|l| !l.words.is_sorted() || l.words.last().is_some_and(|w| w.1 > l.text.chars().count()))
+        || lines.iter().any(|l| !l.words.is_sorted_by_key(|w| w.0)
+            || !l.words.is_sorted_by_key(|w| w.1)
+            || l.words.last().is_some_and(|w| w.1 > l.text.chars().count()))
     {
         return None;
     }
@@ -53,7 +55,13 @@ fn hit_miss_collision_and_damage() {
     assert_eq!(read(&d, &key), Some(None));
     let song = pilune_core::lyrics::parse_lrc("[00:02]Paper moon");
     save(&d, &key, Some(&song));
-    assert_eq!(read(&d, &key), Some(Some(song)));
+    assert_eq!(read(&d, &key), Some(Some(song.clone())));
+    let mut damaged = song;
+    for marks in [vec![(2000, 0), (2100, 99), (2200, 4)], vec![(2000, 3), (2100, 1)]] {
+        damaged.lines[0].words = marks;
+        save(&d, &key, Some(&damaged));
+        assert!(read(&d, &key).is_none(), "invalid word offsets were accepted");
+    }
     loop {
         key.duration_s += 1;
         if file == slot(&d, &key) { break; }

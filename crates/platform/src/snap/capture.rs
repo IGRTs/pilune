@@ -261,6 +261,11 @@ fn capture_item_wgc(item: &GraphicsCaptureItem, hdr_white: Option<f32>) -> Resul
     capture_format(item, None)
 }
 
+fn frame_fits(pool: (i32, i32), content: (i32, i32)) -> bool {
+    // A resized frame can have undefined borders or be cropped by the old pool.
+    pool == content && pool.0 > 0 && pool.1 > 0
+}
+
 fn capture_format(item: &GraphicsCaptureItem, hdr_white: Option<f32>) -> Result<Bitmap> {
     let size = item.Size()?;
     if size.Width <= 0 || size.Height <= 0 {
@@ -298,6 +303,10 @@ fn capture_format(item: &GraphicsCaptureItem, hdr_white: Option<f32>) -> Result<
                 session.StartCapture()?;
                 rx.recv_timeout(Duration::from_millis(800)).map_err(|_| Error::from(E_FAIL))?;
                 using(pool.TryGetNextFrame()?, |frame| {
+                    let content = frame.ContentSize()?;
+                    if !frame_fits((size.Width, size.Height), (content.Width, content.Height)) {
+                        return Err(Error::from(E_FAIL));
+                    }
                     let surface = frame.Surface()?;
                     let access: IDirect3DDxgiInterfaceAccess = surface.cast()?;
                     // SAFETY: Bề mặt và khung còn sống trong khi đọc texture D3D11.
@@ -594,6 +603,13 @@ mod tests {
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::WindowsAndMessaging::*;
     use windows::core::w;
+
+    #[test]
+    fn hdr_frame_rejects_resize_during_capture() {
+        assert!(frame_fits((800, 600), (800, 600)));
+        assert!(!frame_fits((800, 600), (799, 600)));
+        assert!(!frame_fits((800, 600), (800, 601)));
+    }
 
     #[test]
     fn hdr_rows_and_stride() {
