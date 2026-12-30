@@ -60,8 +60,8 @@ const SCRIPT_END: &str = "'))) --hook codex | Out-String -Stream; exit $LASTEXIT
 fn bare_path(exe: &str) -> bool {
     Path::new(exe).is_absolute()
         && exe
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b":\\/._-".contains(&b))
+            .chars()
+            .all(|c| c.is_alphanumeric() || ":\\/._-~".contains(c))
 }
 
 fn system_dir() -> io::Result<String> {
@@ -86,18 +86,28 @@ fn codex_command(exe: &str) -> io::Result<String> {
     if bare_path(exe) {
         return Ok(format!(r"{system}\cmd.exe /d /c {exe}{CODEX_ARGS}"));
     }
+    // cmd /C preserves one quoted executable with spaces and no metacharacters.
+    // PowerShell also re-quotes the spaced argument for the native launcher.
+    if exe.contains(' ') && bare_path(&exe.replace(' ', "_")) {
+        return Ok(format!(r#"{system}\cmd.exe /d /c "{exe}"{CODEX_ARGS}"#));
+    }
+    Ok(encoded_command(&system, exe))
+}
+
+fn encoded_command(system: &str, exe: &str) -> String {
     // Keep path data (including PowerShell smart quotes) out of script syntax.
     let script = format!("{SCRIPT_START}{}{SCRIPT_END}", STANDARD.encode(exe));
     let bytes: Vec<_> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
-    Ok(format!(
+    format!(
         r"{system}\WindowsPowerShell\v1.0\powershell.exe{PS_ARGS}{}",
         STANDARD.encode(bytes)
-    ))
+    )
 }
 
 fn codex_exe(cmd: &str) -> Option<String> {
     if let Some(path) = cmd.strip_suffix(CODEX_ARGS) {
-        return Some(path.split_once(" /d /c ")?.1.to_owned());
+        let path = path.split_once(" /d /c ")?.1;
+        return Some(path.trim_matches('"').to_owned());
     }
     let (_, encoded) = cmd.split_once(PS_ARGS)?;
     let bytes = STANDARD.decode(encoded).ok()?;
@@ -147,7 +157,11 @@ fn ours(raw: &str, tool: &str) -> bool {
     {
         return false;
     }
-    if legacy {
+    if legacy
+        || (tool == "codex"
+            && cmd.contains(PS_ARGS)
+            && system_dir().is_ok_and(|system| encoded_command(&system, &exe) == cmd))
+    {
         return v == json!({"hooks":[{"type":"command","command":cmd}]});
     }
     let Ok(expected) = handler(tool, &exe) else {
@@ -190,7 +204,18 @@ fn edit(
     let mut remove = None;
     if let Some(array) = fields.get(key) {
         let list: Vec<&RawValue> = serde_json::from_str(array.get())?;
-        let found = list.iter().find(|v| ours(v.get(), tool));
+        let mut matches = list.iter().filter(|v| ours(v.get(), tool));
+        let found = matches.next();
+        // Remove duplicates from the end so earlier byte offsets stay valid.
+        let mut removed = false;
+        for duplicate in matches.rev() {
+            let pos = offset(duplicate);
+            cut(s, &masked(s)?, pos, pos + duplicate.get().len());
+            removed = true;
+        }
+        if removed {
+            return edit(s, key, tool, command, on);
+        }
         if let Some(v) = found {
             let pos = offset(v);
             if on != Some(false) {
