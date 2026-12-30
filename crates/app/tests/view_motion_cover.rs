@@ -180,7 +180,7 @@ fn media_tile_animated_cover_keeps_exact_size_contrast_and_renders_all_cases() {
     for x in 0..w {
         for &y in &[0usize, h - 1] {
             let i = (y * w + x) * 4;
-            for c in 0..3 {
+            for (c, _) in base_px.iter().enumerate().take(3) {
                 assert!(
                     bg_bmp.px[i + c].abs_diff(base_px[c]) <= 1,
                     "mép trên/dưới ({x},{y}) chưa tan về 0"
@@ -190,7 +190,7 @@ fn media_tile_animated_cover_keeps_exact_size_contrast_and_renders_all_cases() {
     }
     for y in 0..h {
         let i = (y * w + (w - 1)) * 4;
-        for c in 0..3 {
+        for (c, _) in base_px.iter().enumerate().take(3) {
             assert!(
                 bg_bmp.px[i + c].abs_diff(base_px[c]) <= 1,
                 "mép phải ({},{y}) chưa tan về 0",
