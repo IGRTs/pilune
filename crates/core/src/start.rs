@@ -107,7 +107,7 @@ impl Start {
         self.pinned.iter().filter(|id| self.folder_of(id).is_none_or(|i| self.folders[i].apps[0] == **id)).collect()
     }
 
-    fn leave_folder(&mut self) {
+    pub(crate) fn leave_folder(&mut self) {
         self.folder = None;
         self.moving = None;
         self.rename = None;
@@ -1170,6 +1170,24 @@ mod tests {
         act(&mut a, 4, Action::StartPin(id, false));
         assert!(a.config.start.folders.is_empty());
         assert_eq!(a.start.tiles().len(), 6);
+    }
+
+    #[test]
+    fn reload_never_renames_a_replacement_folder() {
+        let mut a = app(1080);
+        act(&mut a, 0, Action::StartButton);
+        act(&mut a, 1, Action::StartFolder(Folder::Join(1, 0)));
+        act(&mut a, 2, Action::StartFolder(Folder::Join(2, 1)));
+        act(&mut a, 3, Action::StartFolder(Folder::Open(0)));
+        act(&mut a, 4, Action::StartFolder(Folder::Rename));
+        act(&mut a, 5, Action::StartFolder(Folder::Draft("Work".into())));
+        let mut cfg = a.config.clone();
+        cfg.start.folders.remove(0);
+        let expected = cfg.start.folders.clone();
+        a.on(6, Msg::Event(Event::Config(Box::new(cfg))));
+        act(&mut a, 7, Action::StartFolder(Folder::Save));
+        assert_eq!(a.config.start.folders, expected);
+        assert!(a.start.folder.is_none());
     }
 
     #[test]

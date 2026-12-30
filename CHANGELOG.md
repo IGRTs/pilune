@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reloading Start folders no longer applies an unfinished rename to a different folder.
+
 - Changing the interface size or display scale no longer leaves buttons out of place and unclickable.
 - Pinned apps in Start can be grouped into folders: drop one icon on another, or use the right-click menu or Ctrl+P.
 - Keep an app window in a page of the pill: add an app page in Settings > Pill > Arrange tiles.

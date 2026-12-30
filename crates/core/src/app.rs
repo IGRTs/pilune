@@ -1734,6 +1734,11 @@ impl App {
         if self.config.pill.pages != cfg.pill.pages && let Some(s) = &mut self.settings {
             s.delete_page = false;
         }
+        if let Some(i) = self.start.folder
+            && self.config.start.folders.get(i) != cfg.start.folders.get(i)
+        {
+            self.start.leave_folder();
+        }
         self.config = cfg;
         self.drawer_config_pages(&old_pages, fx);
         self.pill_page = self.page_index();
