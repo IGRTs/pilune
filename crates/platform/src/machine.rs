@@ -440,6 +440,20 @@ impl Drop for Watch {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SampleNeed {
+    pub active: bool,
+    pub gpu: bool,
+}
+
+fn sample_visible_changed(old: Sample, next: Sample, exact_ram: bool) -> bool {
+    (exact_ram && old != next)
+        || old.cpu != next.cpu
+        || old.gpu != next.gpu
+        || old.ram.total != next.ram.total
+        || old.ram.percent() != next.ram.percent()
+}
+
 /// Trạng thái đọc, dùng chung giữa nhịp 2 giây và lần đọc ngay khi mở thẻ.
 struct Reader {
     emit: Emit,
@@ -447,6 +461,10 @@ struct Reader {
     start: Instant,
     previous: Option<(u64, u64)>,
     last: Option<Sample>,
+    latest: Option<Sample>,
+    need_gpu: bool,
+    has_gpu: Option<bool>,
+    probe_ticks: u8,
     engines: Option<Option<Engines>>,
     cards: Vec<Adapter>,
     known: Known,
@@ -473,9 +491,9 @@ impl Reader {
         let now = self.now();
         self.cards.iter_mut().filter_map(|a| a.sample(now)).max()
     }
-    fn tick(&mut self) {
+    fn tick(&mut self) -> bool {
         let (Some(mut ram), Some(current)) = (ram(), times()) else {
-            return;
+            return self.has_gpu.is_some();
         };
         let cpu = self
             .previous
@@ -484,30 +502,56 @@ impl Reader {
             .unwrap_or_default();
         let now = self.now();
         let (tab, data) = self.watched();
+        let want_gpu = self.need_gpu || tab == Some(Tab::Gpu) || self.has_gpu.is_none();
         // Đọc gộp khi đóng thẻ: truy vấn KMT từng node tốn hơn 20 ms trên máy thử.
-        let fast = self.engines.get_or_insert_with(Engines::new);
-        let gpu = fast.as_mut().and_then(|e| e.sample(now));
-        let fallback = fast.is_none() || (gpu.is_none() && self.last.is_some());
-        let gpu = if tab == Some(Tab::Gpu) || fallback {
-            let peak = self.sample_cards();
-            gpu.or(peak)
+        let gpu = if want_gpu {
+            let fast = self.engines.get_or_insert_with(Engines::new);
+            let gpu = fast.as_mut().and_then(|e| e.sample(now));
+            let fallback = fast.is_none() || (gpu.is_none() && self.probe_ticks > 0);
+            let gpu = if tab == Some(Tab::Gpu) || fallback {
+                let peak = self.sample_cards();
+                gpu.or(peak)
+            } else {
+                self.cards.clear();
+                gpu
+            };
+            self.probe_ticks = self.probe_ticks.saturating_add(1);
+            if gpu.is_some() {
+                self.has_gpu = Some(true);
+            } else if self.probe_ticks >= 2 {
+                self.has_gpu = Some(false);
+            }
+            gpu.or_else(|| (self.has_gpu == Some(true)).then_some(0))
         } else {
+            self.engines = None;
             self.cards.clear();
-            gpu
+            (self.has_gpu == Some(true))
+                .then(|| self.last.and_then(|s| s.gpu).unwrap_or(0))
         };
         ram.cached = data["standby"].as_u64().unwrap_or_default().min(ram.free);
         ram.free -= ram.cached;
         let sample = Sample { cpu, gpu, ram };
-        if self.last != Some(sample) {
+        self.latest = Some(sample);
+        if self
+            .last
+            .is_none_or(|old| sample_visible_changed(old, sample, tab.is_some()))
+        {
             self.last = Some(sample);
             (self.emit)(Event::Sample(sample))
         }
         if let Some(tab) = tab {
             (self.emit)(Event::Detail(detail(tab, &data, &self.cards, &mut self.known)))
         }
+        self.has_gpu.is_some()
     }
     /// Gửi ngay phần chi tiết của ô vừa mở, không chờ nhịp sau.
     fn show(&mut self) {
+        if let Some(sample) = self.latest
+            && self.last != Some(sample)
+        {
+            self.last = Some(sample);
+            (self.emit)(Event::Sample(sample));
+        }
         let (Some(tab), data) = self.watched() else {
             return;
         };
@@ -524,31 +568,96 @@ pub struct Machine {
     state: Arc<Mutex<Watch>>,
     worker: Worker,
     reader: Arc<Mutex<Reader>>,
-    _poll: PollHandle,
+    need: Arc<Mutex<SampleNeed>>,
+    poll: Arc<Mutex<Option<PollHandle>>>,
 }
 impl Machine {
+    fn spawn_poll(
+        worker: &Worker,
+        reader: &Arc<Mutex<Reader>>,
+        state: &Arc<Mutex<Watch>>,
+        need: &Arc<Mutex<SampleNeed>>,
+        slot: &Arc<Mutex<Option<PollHandle>>>,
+    ) -> PollHandle {
+        let reader = reader.clone();
+        let state = state.clone();
+        let need = need.clone();
+        let slot = slot.clone();
+        worker.on_bar(1, move || {
+            let probed = {
+                let want_gpu = need.lock().unwrap().gpu;
+                let mut r = reader.lock().unwrap();
+                r.need_gpu = want_gpu;
+                r.tick()
+            };
+            if probed {
+                let need = need.lock().unwrap();
+                if !need.active && state.lock().unwrap().tab.is_none() {
+                    *slot.lock().unwrap() = None;
+                }
+            }
+        })
+    }
     pub fn start(worker: &Worker, emit: Emit) -> Self {
         let state = Arc::new(Mutex::new(Watch::default()));
+        let need = Arc::new(Mutex::new(SampleNeed { active: true, gpu: true }));
+        let poll = Arc::new(Mutex::new(None));
         let reader = Arc::new(Mutex::new(Reader {
             emit,
             watch: state.clone(),
             start: Instant::now(),
             previous: None,
             last: None,
+            latest: None,
+            need_gpu: true,
+            has_gpu: None,
+            probe_ticks: 0,
             engines: None,
             cards: Vec::new(),
             known: Known::new(),
         }));
-        let each = reader.clone();
-        let poll = worker.on_bar(1, move || each.lock().unwrap().tick());
-        Self { state, worker: worker.clone(), reader, _poll: poll }
+        *poll.lock().unwrap() = Some(Self::spawn_poll(worker, &reader, &state, &need, &poll));
+        Self { state, worker: worker.clone(), reader, need, poll }
+    }
+    pub fn set_need(&self, next: SampleNeed) {
+        let mut need = self.need.lock().unwrap();
+        if *need == next {
+            return;
+        }
+        *need = next;
+        let mut slot = self.poll.lock().unwrap();
+        let mut r = self.reader.lock().unwrap();
+        r.need_gpu = next.gpu;
+        if next.active {
+            if slot.is_none() {
+                r.previous = None;
+                drop(r);
+                *slot = Some(Self::spawn_poll(&self.worker, &self.reader, &self.state, &self.need, &self.poll));
+            }
+        } else if r.has_gpu.is_some() && self.state.lock().unwrap().tab.is_none() {
+            *slot = None;
+        }
     }
     pub fn watch(&self, tab: Option<Tab>) {
-        let mut w = self.state.lock().unwrap();
-        w.tab = tab;
-        if tab.is_none() {
-            return w.stop();
+        {
+            let need = self.need.lock().unwrap();
+            let mut slot = self.poll.lock().unwrap();
+            let mut w = self.state.lock().unwrap();
+            w.tab = tab;
+            if tab.is_none() {
+                w.stop();
+                drop(w);
+                if !need.active && self.reader.lock().unwrap().has_gpu.is_some() {
+                    *slot = None;
+                }
+                return;
+            }
+            if slot.is_none() {
+                self.reader.lock().unwrap().previous = None;
+                *slot = Some(Self::spawn_poll(&self.worker, &self.reader, &self.state, &self.need, &self.poll));
+            }
         }
+        let mut w = self.state.lock().unwrap();
         let show = {
             let (worker, reader) = (self.worker.clone(), self.reader.clone());
             move || {
@@ -839,14 +948,35 @@ fn perf_known() {
 #[test]
 #[ignore]
 fn perf_poll_machine() {
-    let mut reader = Reader {
-        emit: Arc::new(|_| {}), watch: Arc::new(Mutex::new(Watch::default())),
-        start: Instant::now(), previous: None, last: None, engines: None,
-        cards: Vec::new(), known: Known::new(),
-    };
-    crate::worker::measure_poll("machine", 30, 360, || reader.tick());
+    for _ in 0..3 {
+        let mut reader = Reader {
+            emit: Arc::new(|_| {}), watch: Arc::new(Mutex::new(Watch::default())),
+            start: Instant::now(), previous: None, last: None, latest: None,
+            need_gpu: false, has_gpu: Some(true), probe_ticks: 2, engines: None,
+            cards: Vec::new(), known: Known::new(),
+        };
+        crate::worker::measure_poll("machine", 30, 360, || reader.tick());
+        reader.need_gpu = true;
+        crate::worker::measure_poll("machine+gpu", 30, 360, || reader.tick());
+    }
     crate::worker::measure_poll("CPU + RAM", 30, 360, || (times(), ram()));
-    crate::worker::measure_poll("KMT", 30, 30, || reader.sample_cards());
+}
+
+#[test]
+fn sample_ram_jitter_ignored_when_card_closed() {
+    let a = Sample {
+        cpu: 7,
+        gpu: Some(0),
+        ram: Ram { total: 16_000_000_000, used: 8_000_000_000, cached: 0, free: 8_000_000_000 },
+    };
+    let mut b = a;
+    b.ram.used += 64 * 1024;
+    b.ram.free -= 64 * 1024;
+    assert_eq!(a.ram.percent(), b.ram.percent());
+    assert!(!sample_visible_changed(a, b, false));
+    assert!(sample_visible_changed(a, b, true));
+    b.cpu = 8;
+    assert!(sample_visible_changed(a, b, false));
 }
 
 #[test]

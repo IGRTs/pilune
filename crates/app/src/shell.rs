@@ -731,6 +731,7 @@ fn start(opt: Options) -> windows::core::Result<()> {
     };
     let mut effects = Vec::new();
     shell.set_screens(screens, &mut effects)?;
+    shell.sync_machine_need();
     #[cfg(feature = "measure")]
     pilune_ui::measure::startup("cửa sổ thanh");
     shell.render();
@@ -1099,8 +1100,7 @@ impl Shell {
             let old_sample = self.app.sample;
             let old_visibility = (self.app.bar_up, self.app.tucked, self.app.open.is_some());
             let only_samples = items.iter().all(|item| matches!(item, Item::Msg(Msg::Event(Event::Sample(_)))));
-            let quiet = items.iter().all(|item| matches!(item, Item::Msg(Msg::Event(Event::Sample(_) | Event::Wake))))
-                .then(|| QuietBatch::begin(&self.app)).flatten();
+            let quiet = QuietBatch::for_items(&self.app, &items);
             let old_face = items.iter().all(|item| matches!(item, Item::Msg(Msg::Event(Event::Tray(_) | Event::Agents(_)))))
                 .then(|| tray_agent_face(&self.app));
             let titles = matches!(items.as_slice(), [Item::Msg(Msg::Event(Event::Apps(_)))])
@@ -1293,8 +1293,17 @@ impl Shell {
                 self.term_config_changed();
                 if let Some(p) = &self.prompt { p.refresh_theme(); }
             }
+            let visible = (0..self.monitors.len()).any(|i| self.bar_visible(i) && !self.app.bar_tucked(i));
+            let machine_changed = sample_dirty(&self.app, old_sample, visible);
+            let quiet_changes = (!light_changed
+                && !blur_changed
+                && old_visibility == (self.app.bar_up, self.app.tucked, self.app.open.is_some()))
+            .then(|| quiet.and_then(|q| q.changes(&self.app, &effects)))
+            .flatten();
             let redraw = light_changed || blur_changed
-                || if only_glass {
+                || if let Some((lyrics, status)) = quiet_changes {
+                    lyrics || status || machine_changed
+                } else if only_glass {
                     old_glass != (self.app.glass_block, self.app.power_saver)
                 } else if let Some(old) = old_face
                     && effects.is_empty()
@@ -1314,8 +1323,7 @@ impl Shell {
                     && effects.is_empty()
                     && old_visibility == (self.app.bar_up, self.app.tucked, self.app.open.is_some())
                 {
-                    let visible = (0..self.monitors.len()).any(|i| self.bar_visible(i) && !self.app.bar_tucked(i));
-                    sample_dirty(&self.app, old_sample, visible)
+                    machine_changed
                 } else {
                     !only_term || alert != self.app.terminal_alert
                 };
@@ -1329,9 +1337,8 @@ impl Shell {
                         self.switch.takes_keys(false);
                     }
                 }
-                if !blur_changed && old_visibility == (self.app.bar_up, self.app.tucked, self.app.open.is_some())
-                    && let Some((lyrics, clock)) = quiet.and_then(|q| q.changes(&self.app, &effects))
-                    && self.refresh_clusters(clock, old_sample != self.app.sample)
+                if let Some((lyrics, status)) = quiet_changes
+                    && self.refresh_clusters(status, machine_changed)
                 {
                     if lyrics {
                         for i in 0..self.monitors.len() {
@@ -1508,6 +1515,11 @@ impl Shell {
         if let Some(old) = old {
             self.config_changed(&old, effects);
         }
+        self.sync_machine_need();
+    }
+
+    fn sync_machine_need(&self) {
+        self.src.machine.set_need(machine_need(&self.app));
     }
 
     /// Màn hình đang chứa tâm của một cửa sổ thuộc Pilune.
@@ -4442,13 +4454,46 @@ fn screens_changed(app: &mut App, new_ids: &[Option<usize>], effects: &mut Vec<E
     }
 }
 
-// Sample and Wake can share local updates for lyrics, clock seconds and machine stats.
+fn bar_faces(app: &App) -> Vec<Option<widget::Face>> {
+    app.on_bar().map(|id| app.face(id)).collect()
+}
+
+fn machine_need(app: &App) -> pilune_platform::machine::SampleNeed {
+    use pilune_core::msg::{Card, Page};
+    let on_bar = !app.away && app.side_of("machine").is_some();
+    let card = !app.away
+        && matches!(
+            app.open.as_ref().map(|o| &o.place),
+            Some(Place::Card(Card::Machine(_)))
+        );
+    let home = !app.away
+        && matches!(
+            app.open.as_ref().map(|o| &o.place),
+            Some(Place::Panel(Page::Home))
+        )
+        && app.tiles().contains(&"machine");
+    let ui = !app.away && (app.settings.is_some() || app.sorting.is_some());
+    let bar_gpu = on_bar && app.config.machine.show.iter().any(|s| s == "gpu");
+    pilune_platform::machine::SampleNeed {
+        active: app.config.ram.auto || on_bar || card || home || ui,
+        gpu: bar_gpu || card || ui,
+    }
+}
+
+// Idle background events can share local updates for lyrics, status and machine stats.
 // A concurrent deadline such as hover or auto-hide still requires a full layout.
 struct QuietBatch {
-    media: bool,
+    pill: Pill,
     waiting: bool,
+    alert: Option<u64>,
     /// Pill đang rộng theo lời. Đổi thì cả thanh phải xếp lại.
     wide: bool,
+    day: (i32, u8, u8),
+    time: (u8, u8),
+    tray: Option<(Vec<pilune_core::data::TrayIcon>, bool)>,
+    quotas: Option<Vec<pilune_core::data::Quota>>,
+    notices: Option<Vec<pilune_core::data::Notice>>,
+    faces: Option<Vec<Option<widget::Face>>>,
     deadlines: [Option<Ms>; 3],
 }
 
@@ -4461,23 +4506,134 @@ impl QuietBatch {
 
     fn begin(app: &App) -> Option<Self> {
         Self::idle(app).then(|| Self {
-            media: matches!(app.pill, Pill::Media(_)),
+            pill: app.pill.clone(),
             waiting: app.waiting,
+            alert: app.terminal_alert,
             wide: app.lyric_for_width().is_some(),
+            day: (app.clock.year, app.clock.month, app.clock.day),
+            time: (app.clock.hour, app.clock.minute),
+            tray: None,
+            quotas: None,
+            notices: None,
+            faces: None,
             deadlines: app.render_deadlines(app.now),
         })
     }
 
+    fn for_items(app: &App, items: &[Item]) -> Option<Self> {
+        let mut has_tray = false;
+        let mut has_quota = false;
+        let mut has_notices = false;
+        let mut has_clock = false;
+        for item in items {
+            match item {
+                Item::Msg(Msg::Event(Event::Sample(_) | Event::Wake | Event::Agents(_))) => {}
+                Item::Msg(Msg::Event(Event::Tray(_))) => has_tray = true,
+                Item::Msg(Msg::Event(Event::Quota(..))) => has_quota = true,
+                Item::Msg(Msg::Event(Event::Notices(_))) => has_notices = true,
+                Item::Msg(Msg::Event(Event::Clock(_))) => has_clock = true,
+                _ => return None,
+            }
+        }
+        let mut this = Self::begin(app)?;
+        if has_tray {
+            this.tray = Some((app.tray_pinned.clone(), app.tray_hidden.is_empty()));
+        }
+        if has_quota {
+            this.quotas = Some(app.quotas.clone());
+        }
+        if has_notices {
+            this.notices = Some(app.notices.clone());
+        }
+        if has_clock {
+            this.faces = Some(bar_faces(app));
+        }
+        Some(this)
+    }
+
     fn changes(self, app: &App, effects: &[Effect]) -> Option<(bool, bool)> {
         let [lyric, second, other] = self.deadlines;
-        if !Self::idle(app) || self.media != matches!(app.pill, Pill::Media(_)) || self.waiting != app.waiting
+        if !Self::idle(app)
+            || self.pill != app.pill
+            || self.waiting != app.waiting
+            || self.alert != app.terminal_alert
             || self.wide != app.lyric_for_width().is_some()
-            || other.is_some_and(|at| at <= app.now) || effects.iter().any(|e| !matches!(e, Effect::Wake(_)))
+            || self.day != (app.clock.year, app.clock.month, app.clock.day)
+            || other.is_some_and(|at| at <= app.now)
+            || effects.iter().any(|e| !matches!(e, Effect::Wake(_)))
+            || self.quotas.as_ref().is_some_and(|q| *q != app.quotas)
+            || self.notices.as_ref().is_some_and(|n| *n != app.notices)
+            || self.faces.as_ref().is_some_and(|f| *f != bar_faces(app))
         {
             return None;
         }
-        Some((lyric.is_some_and(|at| at <= app.now), second.is_some_and(|at| at <= app.now)))
+        let status = second.is_some_and(|at| at <= app.now)
+            || self.time != (app.clock.hour, app.clock.minute)
+            || self
+                .tray
+                .as_ref()
+                .is_some_and(|(pins, empty)| *pins != app.tray_pinned || *empty != app.tray_hidden.is_empty());
+        Some((lyric.is_some_and(|at| at <= app.now), status))
     }
+}
+
+#[test]
+fn quiet_batch_skips_unchanged_idle_events_and_isolates_minute_ticks() {
+    use pilune_core::data::{Bitmap, Pic, Tool};
+    let mut app = pilune_core::sample::app(&|_| {
+        Pic(Arc::new(Bitmap { w: 4, h: 4, px: vec![255; 64] }))
+    });
+    assert_eq!(
+        machine_need(&App::new(Config::default(), Default::default())),
+        pilune_platform::machine::SampleNeed { active: false, gpu: false }
+    );
+    app.config.machine.show = vec!["cpu".into()];
+    assert_eq!(
+        machine_need(&app),
+        pilune_platform::machine::SampleNeed { active: true, gpu: false }
+    );
+    app.config.machine.show.push("gpu".into());
+    assert_eq!(
+        machine_need(&app),
+        pilune_platform::machine::SampleNeed { active: true, gpu: true }
+    );
+
+    // Settle initial startup effects before testing steady-state idle batches.
+    let mut all_tray = app.tray_pinned.clone();
+    all_tray.extend(app.tray_hidden.clone());
+    app.on(0, Msg::Event(Event::Tray(all_tray.clone())));
+
+    // Mixed idle batch with unchanged visible state produces (false, false).
+    all_tray[1].tip = "updated hidden tooltip".into();
+    let codex = app.quotas.iter().filter(|q| q.tool == Tool::Codex).cloned().collect();
+    let items = vec![
+        Item::Msg(Msg::Event(Event::Tray(all_tray.clone()))),
+        Item::Msg(Msg::Event(Event::Quota(Tool::Codex, codex))),
+        Item::Msg(Msg::Event(Event::Notices(app.notices.clone()))),
+    ];
+    let quiet = QuietBatch::for_items(&app, &items).unwrap();
+    let mut fx = Vec::new();
+    for item in items {
+        let Item::Msg(msg) = item else { unreachable!() };
+        fx.extend(app.on(1000, msg));
+    }
+    assert_eq!(quiet.changes(&app, &fx), Some((false, false)));
+
+    // Minute clock tick refreshes only the status cluster unless the date changes.
+    let mut clock = app.clock;
+    clock.unix += 60;
+    clock.minute += 1;
+    let items = vec![Item::Msg(Msg::Event(Event::Clock(clock)))];
+    let quiet = QuietBatch::for_items(&app, &items).unwrap();
+    let fx = app.on(60_000, Msg::Event(Event::Clock(clock)));
+    assert_eq!(quiet.changes(&app, &fx), Some((false, true)));
+
+    // Pinned tray tooltip change also refreshes only the status cluster.
+    all_tray[0].tip = "updated pinned tooltip".into();
+    let items = vec![Item::Msg(Msg::Event(Event::Tray(all_tray.clone())))];
+    let quiet = QuietBatch::for_items(&app, &items).unwrap();
+    let fx = app.on(61_000, Msg::Event(Event::Tray(all_tray)));
+    assert_eq!(quiet.changes(&app, &fx), Some((false, true)));
 }
 
 // Khi thanh chỉ hiện icon, tiêu đề mới vẫn vào App để mở thẻ sau này.

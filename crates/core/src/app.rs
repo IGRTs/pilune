@@ -4728,15 +4728,18 @@ impl App {
     }
 
     fn on_quota(&mut self, tool: Tool, list: Vec<Quota>, fx: &mut Vec<Effect>) {
-        let pos = self.quotas.iter().position(|q| q.tool == tool);
-        self.quotas.retain(|q| q.tool != tool);
-        match pos {
-            Some(idx) => {
-                for (offset, q) in list.iter().cloned().enumerate() {
-                    self.quotas.insert(idx + offset, q);
+        let same_tool = self.quotas.iter().filter(|q| q.tool == tool).eq(&list);
+        if !same_tool {
+            let pos = self.quotas.iter().position(|q| q.tool == tool);
+            self.quotas.retain(|q| q.tool != tool);
+            match pos {
+                Some(idx) => {
+                    for (offset, q) in list.iter().cloned().enumerate() {
+                        self.quotas.insert(idx + offset, q);
+                    }
                 }
+                None => self.quotas.extend(list.iter().cloned()),
             }
-            None => self.quotas.extend(list.iter().cloned()),
         }
 
         let now_unix = self.unix();
@@ -4752,8 +4755,10 @@ impl App {
             }
         }
 
-        self.saved.quotas = self.quotas.clone();
-        fx.push(Effect::Save(Box::new(self.saved.clone())));
+        if !same_tool && self.saved.quotas != self.quotas {
+            self.saved.quotas = self.quotas.clone();
+            fx.push(Effect::Save(Box::new(self.saved.clone())));
+        }
     }
 
     fn arm_quota_resets(&mut self) {
@@ -7452,8 +7457,11 @@ mod tests {
             state: QuotaState::Ok,
             read_at: 10_000,
         };
-        let fx = app.on(1_000, Msg::Event(Event::Quota(Tool::Claude, vec![quota])));
+        let fx = app.on(1_000, Msg::Event(Event::Quota(Tool::Claude, vec![quota.clone()])));
         assert_eq!(wakes(&fx), vec![Some(60_000)]);
+        assert!(fx.iter().any(|e| matches!(e, Effect::Save(_))));
+        let fx_same = app.on(2_000, Msg::Event(Event::Quota(Tool::Claude, vec![quota])));
+        assert!(!fx_same.iter().any(|e| matches!(e, Effect::Save(_))));
 
         let fx = app.on(60_000, Msg::Event(Event::Wake));
         assert!(fx.contains(&Effect::RefreshQuota(Why::ResetPassed)));

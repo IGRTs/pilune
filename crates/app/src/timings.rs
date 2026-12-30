@@ -241,14 +241,13 @@ fn minute(ui: &Rc<Ui>, music: bool) {
             queue.push(Item::Msg(Msg::Event(event)));
             let items = queue.take();
             drop(_span);
+            let old_sample = app.sample;
+            let quiet = QuietBatch::for_items(&app, &items);
             let Item::Msg(msg) = items.into_iter().next().unwrap() else {
                 unreachable!()
             };
-            let sample = matches!(&msg, Msg::Event(Event::Sample(_))).then_some(app.sample);
-            let quiet = matches!(msg, Msg::Event(Event::Sample(_) | Event::Wake))
-                .then(|| QuietBatch::begin(&app))
-                .flatten();
-            let face = matches!(&msg, Msg::Event(Event::Tray(_) | Event::Agents(_)))
+            let sample = matches!(&msg, Msg::Event(Event::Sample(_))).then_some(old_sample);
+            let face = (quiet.is_none() && matches!(&msg, Msg::Event(Event::Tray(_) | Event::Agents(_))))
                 .then(|| tray_agent_face(&app));
             let _span = span("on");
             let effects = app.on(t, msg);
@@ -258,9 +257,15 @@ fn minute(ui: &Rc<Ui>, music: bool) {
                     wake = *at;
                 }
             }
-            if effects.is_empty()
+            let machine = sample_dirty(&app, old_sample, true);
+            let quiet_changes = quiet.and_then(|q| q.changes(&app, &effects));
+            if let Some((lyrics, status)) = quiet_changes {
+                if !lyrics && !status && !machine {
+                    continue;
+                }
+            } else if effects.is_empty()
                 && (face.is_some_and(|old| !tray_agent_dirty(&app, old))
-                    || sample.is_some_and(|old| !sample_dirty(&app, old, true)))
+                    || (sample.is_some() && !machine))
             {
                 continue;
             }
@@ -270,11 +275,11 @@ fn minute(ui: &Rc<Ui>, music: bool) {
                 lines += 1;
                 last = line.into();
             }
-            if let Some((lyrics, clock)) = quiet.and_then(|q| q.changes(&app, &effects))
-                && (!clock || views.iter_mut().enumerate().all(|(i, v)| {
+            if let Some((lyrics, status)) = quiet_changes
+                && (!status || views.iter_mut().enumerate().all(|(i, v)| {
                     frames::update_clock(&Cx::new(&app, i, ui.ink()), 1920., &v.bar.win, &mut v.bar.prev)
                 }))
-                && (sample.is_none()
+                && (!machine
                     || views.iter_mut().enumerate().all(|(i, v)| {
                         let _span = span("machine");
                         frames::update_machine(

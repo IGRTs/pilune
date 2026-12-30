@@ -663,7 +663,21 @@ fn percent(cx: &Cx, prefix: &str, value: u8) -> Node<Action> {
     if value > 99 {
         return node;
     }
-    node.w(Len::Px(layout(cx.ink, &digits(prefix, "88%", 14.5, 600, WHITE), 200.0, FLOAT_H).rect.w))
+    thread_local! {
+        static WIDTH: std::cell::Cell<(u32, f32)> = const { std::cell::Cell::new((u32::MAX, 0.0)) };
+    }
+    let weight = pilune_ui::text::effective_weight(600);
+    let w = WIDTH.with(|cell| {
+        let (cached_weight, cached_w) = cell.get();
+        if cached_weight == weight {
+            cached_w
+        } else {
+            let measured = layout(cx.ink, &digits("", "88%", 14.5, 600, WHITE), 200.0, FLOAT_H).rect.w;
+            cell.set((weight, measured));
+            measured
+        }
+    });
+    node.w(Len::Px(w))
 }
 
 fn visible_quotas<'a>(cx: &Cx<'a>) -> Vec<&'a Quota> {
