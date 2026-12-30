@@ -164,6 +164,11 @@ fn matches_identity(id: WindowId, pid: u32, start: u64) -> bool {
     window_pid_start(id).is_some_and(|(p, s)| p == pid && s == start)
 }
 
+fn current_window(live: &Mutex<HashMap<WindowId, LiveDock>>, id: WindowId) -> bool {
+    let saved = live.lock().unwrap().get(&id).cloned();
+    saved.is_some_and(|s| matches_identity(id, s.pid, s.start))
+}
+
 fn resizable(h: HWND) -> bool {
     // SAFETY: Read window style only.
     let style = unsafe { GetWindowLongPtrW(h, GWL_STYLE) } as u32;
@@ -576,7 +581,7 @@ pub(crate) fn place_window(
     live: &Mutex<HashMap<WindowId, LiveDock>>,
     hidden: &Mutex<Vec<WindowId>>,
 ) {
-    if !live.lock().unwrap().contains_key(&id) {
+    if !current_window(live, id) {
         return;
     }
     if !window_alive(id) {
@@ -585,6 +590,7 @@ pub(crate) fn place_window(
     }
     let h = hwnd(id);
     unzoom(h);
+    if !current_window(live, id) { return; }
     let Some(r) = fit_rect(h, rect) else {
         refuse(emit, id, DrawerRefuse::NotResizable);
         return;
@@ -612,7 +618,7 @@ pub(crate) fn place_window(
 }
 
 pub(crate) fn hide_window(id: WindowId, _path: &Path, live: &Mutex<HashMap<WindowId, LiveDock>>, hidden: &Mutex<Vec<WindowId>>) {
-    if !live.lock().unwrap().contains_key(&id) {
+    if !current_window(live, id) {
         return;
     }
     if !window_alive(id) {
@@ -1287,6 +1293,23 @@ mod tests {
             dock_window(win.id(), &test_emit().0, &path.join("drawer.json"), &live);
             fs::remove_file(path).unwrap();
             assert!(live.lock().unwrap().is_empty());
+        });
+    }
+
+    #[test]
+    fn stale_process_start_blocks_hide_and_place() {
+        private_desktop(|| {
+            let win = Win::new(100, 100, 360, 260);
+            let id = win.id();
+            let mut saved = remember_live(win.0, id).unwrap();
+            saved.start += 1;
+            let live = Mutex::new(HashMap::from([(id, saved)]));
+            let hidden = Mutex::new(Vec::new());
+            let path = temp_journal("stale");
+            hide_window(id, &path, &live, &hidden);
+            assert!(hidden.lock().unwrap().is_empty());
+            place_window(id, Rect { x: 10, y: 10, w: 300, h: 200 }, 1., 0, &test_emit().0, &path, &live, &hidden);
+            assert!(!ex_topmost(win.0));
         });
     }
 }
