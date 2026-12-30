@@ -167,10 +167,19 @@ fn drawer_gallery() {
             render(&format!("{tag}-page"), frame(&mut app, &ink, 1));
             app.on(12, Msg::Do(0, Action::DrawerReturn));
             render(&format!("{tag}-empty"), frame(&mut app, &ink, 1));
+            let mut apps = sample::app(&|name| pilune_ui::sample_pic(&ink, name)).apps;
+            apps[0].id = "chrome.exe".into();
+            apps[0].name = "Chrome".into();
+            apps[0].icon = None;
+            apps[0].windows[0].title = "Pilune — Chrome".into();
+            app.on(13, Msg::Event(pilune_core::msg::Event::Apps(apps)));
+            render(&format!("{tag}-choose"), frame(&mut app, &ink, 1));
             app.on(13, Msg::Do(0, Action::Settings(Do::Open(pilune_core::settings::Tab::Pill))));
             app.on(14, Msg::Do(0, Action::Settings(Do::AppPages)));
             let cx = Cx::new(&app, 0, &ink);
             render(&format!("{tag}-settings"), frames::settings(&cx, app.settings.as_ref().unwrap()));
+            app.on(15, Msg::Do(0, Action::Settings(Do::AppPages)));
+            assert!(!app.settings.as_ref().unwrap().app_pick);
         }
     }
     lang::set_english(false);

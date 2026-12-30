@@ -3013,6 +3013,9 @@ fn pill_app_spare(cx: &Cx, col_h: f32) -> N {
     while items.peek().is_some() {
         rows.push(row(items.by_ref().take(2).collect::<Vec<_>>()).gap(SPARE_GAP));
     }
+    if rows.is_empty() {
+        rows.push(text(t!("Mở một ứng dụng để thêm vào pill.", "Open an app to add it to the pill."), 13.0, 500).color(MUTED));
+    }
     let grid = col(rows)
         .gap(SPARE_GAP)
         .pad(0.0, 0.0, 0.0, 6.0)
@@ -3089,6 +3092,8 @@ fn page_strip(cx: &Cx, s: &Settings) -> N {
             kids.push(button(t!("+ Lời bài hát", "+ Lyrics"), act(Do::AddPage(true))));
         }
         kids.push(button(if s.app_pick { t!("Các ô", "Tiles") } else { t!("+ Ứng dụng", "+ App") }, act(Do::AppPages)));
+    } else if s.app_pick {
+        kids.push(button(t!("Các ô", "Tiles"), act(Do::AppPages)));
     }
     kids.push(space().grow());
     kids.push(button(t!("Đổi tên", "Rename"), act(Do::Edit(Some(Slot::PageName)))));

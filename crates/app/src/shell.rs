@@ -1516,7 +1516,7 @@ impl Shell {
             self.drawer.on_closed(w);
         }
         let apps_changed = matches!(msg, Msg::Event(Event::Apps(_) | Event::DrawerClosed(_) | Event::Config(_))
-            | Msg::Do(_, Action::Settings(_) | Action::AppPageSort));
+            | Msg::Do(_, Action::Settings(_) | Action::AppPageSort(..)));
         if let Msg::Event(Event::DrawerOverPill(m)) = msg {
             if self.app.pill_tucked(m) {
                 effects.extend(self.app.on(now(), Msg::Do(m, Action::PillEnter)));

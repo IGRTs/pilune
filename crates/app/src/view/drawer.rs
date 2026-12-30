@@ -98,7 +98,7 @@ pub fn page_app(cx: &Cx, max_h: f32) -> Node<Action> {
         .iter()
         .find(|a| a.id == app_id)
         .map(|a| a.name.as_str())
-        .unwrap_or(app_id);
+        .unwrap_or_else(|| cx.app.extra_page().map_or(app_id, |p| p.name.as_str()));
 
     let docked = cx.app.drawer.docked_for(app_id).is_some();
     let mut controls = vec![ellipsis(page_title(cx, page), 19.0, 650).color(WHITE).grow()];
@@ -164,6 +164,7 @@ fn empty_pick(cx: &Cx, _app_id: &str, name: &str, w: f32, h: f32) -> Node<Action
             space().grow(),
         ])
         .size(w, h)
+        .pad(12.0, 0.0, 12.0, 0.0)
         .center();
     }
     let rows: Vec<Node<Action>> = wins.iter().map(|w| window_row(cx, w)).collect();
@@ -263,7 +264,7 @@ pub fn app_page_preview(cx: &Cx, app_id: &str) -> Node<Action> {
         .iter()
         .find(|a| a.id == app_id)
         .map(|a| a.name.as_str())
-        .unwrap_or(app_id);
+        .unwrap_or_else(|| cx.app.extra_page().map_or(app_id, |p| p.name.as_str()));
     let state = if cx.app.drawer.docked_for(app_id).is_some() {
         t!("Đang giữ trong pill", "Docked in pill")
     } else if cx.app.drawer_open_windows().iter().any(|w| {
