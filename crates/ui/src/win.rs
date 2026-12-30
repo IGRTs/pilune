@@ -1897,7 +1897,14 @@ impl<A: Clone + PartialEq> FrameVisual<A> {
                 false,
             )?;
             discarded |= d;
-            if next.content.follow.is_none() && (self.view.width_px - old_w).abs() > 0.5 {
+            let was_following = self.frame.content.follow.is_some();
+            if next.content.follow.is_some() {
+                if !was_following {
+                    // A reused dock frame must stop centering when it starts tracking the pointer.
+                    self.view.root.StopAnimation(h!("Offset"))?;
+                    self.view.root.SetOffset(Vector3::default())?;
+                }
+            } else if was_following || (self.view.width_px - old_w).abs() > 0.5 {
                 attach_top_center_expr(comp, &self.shell_outer, &self.view.root, self.view.width_px)?;
             }
         }
@@ -7937,6 +7944,25 @@ mod tests {
         glass.toggle_maximize();
         assert_eq!(glass.client_size(), (640, 400));
         update(640, 400);
+    }
+
+    #[test]
+    fn reusing_a_centered_frame_for_pointer_follow_resets_its_content_offset() {
+        let ui = Ui::new().unwrap();
+        ui.reduced_motion(true);
+        let win: Win<()> = Win::new(&ui, false, |_| {}).unwrap();
+        win.origin(0, 0, 1.25);
+        win.set(vec![at_origin(row([]).size(0., 40.), 300., 40.)]);
+        let root = win.inner.state.borrow().frames[0].view.root.clone();
+        // Seed a prior centering offset so the assertion can read the base
+        // property without waiting for the compositor to sample the expression.
+        root.SetOffset(Vector3 { x: 25., y: 0., z: 0. }).unwrap();
+
+        let content = col([row([]).size(40., 40.)]).size(40., 200.).follow(|_| ());
+        win.set(vec![at_origin(content, 40., 200.)]);
+
+        assert_eq!(win.inner.state.borrow().frames[0].view.root, root);
+        assert_eq!(root.Offset().unwrap().x, 0.);
     }
 
     #[test]
