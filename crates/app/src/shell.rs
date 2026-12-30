@@ -2726,14 +2726,7 @@ impl Shell {
     // ---- Quyền gõ ----
 
     fn wants_typing(&self) -> Option<Role> {
-        let open = self.app.open.as_ref()?;
-        match open.place {
-            Place::Panel(_) => open.held.then_some(Role::Pill(open.monitor)),
-            Place::Start | Place::Chat => Some(Role::Pill(open.monitor)),
-            // Hình xem trước hoặc hàng nhóm hiện ra lúc rê chuột thì không được cướp chỗ đang gõ của app khác.
-            Place::Card(Card::Windows(_) | Card::Group(_)) if !open.held => None,
-            _ => Some(Role::Pop(open.monitor)),
-        }
+        typing_role(self.app.open.as_ref()?)
     }
 
     /// Ô mật khẩu hoặc ô đổi tên nhóm vừa hiện trong thẻ đang mở thì gõ được ngay, khỏi bấm thêm lần nữa.
@@ -3827,6 +3820,28 @@ fn switch_falls_back_to_game_when_target_refuses_focus() {
     assert_eq!(switch_settled(false, false, ms(16)), Some(false), "đích đã lên trước");
     assert_eq!(switch_settled(false, true, ms(800)), Some(true), "đích không nhận, trả về game");
     assert_eq!(switch_settled(true, true, ms(16)), Some(true), "bảng mở lại vẫn giữ đường về");
+}
+
+/// The window that takes the keyboard for `open`.
+fn typing_role(open: &Open) -> Option<Role> {
+    match open.place {
+        Place::Panel(_) => open.held.then_some(Role::Pill(open.monitor)),
+        Place::Start | Place::Chat => Some(Role::Pill(open.monitor)),
+        // Hình xem trước, hàng nhóm hoặc thẻ Discord hiện ra lúc rê chuột thì không được cướp chỗ đang gõ của app khác.
+        Place::Card(Card::Windows(_) | Card::Group(_) | Card::Widget("discord")) if !open.held => None,
+        _ => Some(Role::Pop(open.monitor)),
+    }
+}
+
+#[test]
+fn a_card_opened_by_pointing_leaves_the_keyboard_alone() {
+    let role = |card, held| typing_role(&Open { monitor: 1, place: Place::Card(card), held });
+    for held in [false, true] {
+        let pop = Some(Role::Pop(1));
+        assert_eq!(role(Card::Widget("discord"), held), pop.filter(|_| held));
+        assert_eq!(role(Card::Windows("a".into()), held), pop.filter(|_| held));
+        assert_eq!(role(Card::Tray, held), pop);
+    }
 }
 
 fn raise_pill(i: MonitorId, want: Option<Role>, had: Option<Role>) -> bool {
