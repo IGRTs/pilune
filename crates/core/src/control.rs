@@ -25,8 +25,43 @@ pub enum Awake {
     Always,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Hotspot {
+    #[default]
+    Loading,
+    Off,
+    Starting,
+    Stopping,
+    On(Option<u32>),
+    Blocked,
+    Offline,
+    Hardware,
+    Policy,
+    Unavailable,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Sharing {
+    pub hotspot: Hotspot,
+    pub name: Option<String>,
+    pub carrier: Option<String>,
+    pub generation: Option<&'static str>,
+    pub signal: Option<u8>,
+    pub mobile_allowed: bool,
+}
+
+impl Control {
+    pub(crate) fn hide_hotspot_key(&mut self) {
+        self.key_request = self.key_request.wrapping_add(1);
+        self.hotspot_key = None;
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Control {
+    pub sharing: Sharing,
+    pub hotspot_key: Option<crate::data::Secret>,
+    pub key_request: u64,
     pub radios: Radios,
     pub wifi: Option<Wifi>,
     pub wifi_ui: crate::wifi::State,
@@ -104,6 +139,18 @@ impl App {
     fn control_set(&mut self, set: Set, fx: &mut Vec<Effect>) {
         let c = &mut self.control;
         match &set {
+            Set::HotspotKey(request) => {
+                if *request != c.key_request || self.away || page(self.open.as_ref()) != Some(ControlPage::Hotspot) { return; }
+                if c.hotspot_key.is_some() {
+                    c.hide_hotspot_key();
+                    return;
+                }
+            }
+            Set::Hotspot(on) => {
+                c.hide_hotspot_key();
+                c.sharing.hotspot = if *on { Hotspot::Starting } else { Hotspot::Stopping };
+            }
+            Set::Mobile(_) => {}
             Set::Wifi(on) => c.radios.wifi = c.radios.wifi.and(Some(*on)),
             Set::Bluetooth(on) => {
                 c.radios.bluetooth = c.radios.bluetooth.and(Some(*on));
@@ -309,6 +356,20 @@ impl App {
         let c = &mut self.control;
         let held = &mut c.private.held;
         match ev {
+            Event::HotspotKey(ticket, key) => {
+                if !self.away && ticket == c.key_request && page(self.open.as_ref()) == Some(ControlPage::Hotspot) {
+                    c.hotspot_key = key;
+                    if c.hotspot_key.is_none() {
+                        c.sharing.hotspot = Hotspot::Blocked;
+                    }
+                }
+            }
+            Event::Sharing(sharing) => {
+                if sharing.name != c.sharing.name || sharing.hotspot != c.sharing.hotspot {
+                    c.hide_hotspot_key();
+                }
+                c.sharing = sharing;
+            }
             Event::Radios(radios) => {
                 c.radios = radios;
                 if radios.bluetooth != Some(true) { c.bt.leave(fx); }
@@ -350,6 +411,7 @@ impl App {
                 self.drop_confirm();
             }
             if page(before) == Some(ControlPage::Bluetooth) { self.control.bt.leave(fx); }
+            if page(before) == Some(ControlPage::Hotspot) { self.control.hide_hotspot_key(); }
             if page(before) == Some(ControlPage::Wifi) {
                 self.wifi_left();
             }
@@ -434,6 +496,25 @@ mod tests {
 
     fn set(app: &mut App, at: Ms, set: Set) -> Vec<Effect> {
         act(app, at, Action::Set(set))
+    }
+
+    #[test]
+    fn hotspot_password_expires_on_exit_and_lock() {
+        let mut a = app();
+        let open = || Action::Open(Place::Card(Card::Control(ControlPage::Hotspot)));
+        act(&mut a, 1, open());
+        let ticket = a.control.key_request;
+        assert!(set(&mut a, 2, Set::HotspotKey(ticket)).contains(&Effect::Set(Set::HotspotKey(ticket))));
+        let reply = |ticket| Msg::Event(Event::HotspotKey(ticket, Some(crate::data::Secret("fake".into()))));
+        a.on(3, reply(ticket));
+        assert!(a.control.hotspot_key.is_some());
+        act(&mut a, 4, Action::Back);
+        act(&mut a, 5, open());
+        a.on(6, reply(ticket));
+        assert!(a.control.hotspot_key.is_none());
+        a.on(7, reply(a.control.key_request));
+        a.on(8, Msg::Event(Event::Away(true)));
+        assert!(a.control.hotspot_key.is_none());
     }
 
     fn brightness(app: &App) -> u8 {
@@ -710,9 +791,9 @@ mod tests {
         let fx = set(&mut app, 3, Set::Quiet(true));
         assert!(fx.contains(&Effect::Sys(Sys::SettingsQuiet)) && !fx.contains(&Effect::Set(Set::Quiet(true))));
         // Máy không có Bluetooth thì máy bay không tạo ra nó.
-        app.control.radios = Radios { wifi: Some(true), bluetooth: None };
+        app.control.radios = Radios { wifi: Some(true), bluetooth: None, mobile: None };
         set(&mut app, 4, Set::Airplane(true));
-        assert_eq!(app.control.radios, Radios { wifi: Some(false), bluetooth: None });
+        assert_eq!(app.control.radios, Radios { wifi: Some(false), bluetooth: None, mobile: None });
     }
 
     #[test]

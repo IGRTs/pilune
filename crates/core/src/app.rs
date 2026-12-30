@@ -698,6 +698,7 @@ impl App {
             }
             Msg::Event(Event::Away(true)) => {
                 self.away = true;
+                self.control.hide_hotspot_key();
                 self.focus_front(&mut fx);
                 self.control.bt.leave(&mut fx);
                 self.code_save(&mut fx);
@@ -1976,6 +1977,8 @@ impl App {
             Event::WifiTried(name, how) => self.wifi_tried(&name, how),
             Event::WifiKey(key) => self.wifi_key(key, fx),
             Event::Radios(_)
+            | Event::Sharing(_)
+            | Event::HotspotKey(..)
             | Event::Bluetooth(_)
             | Event::Sound(_)
             | Event::Displays(_)

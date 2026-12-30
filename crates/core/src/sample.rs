@@ -385,7 +385,7 @@ pub fn control(pic: &dyn Fn(&str) -> Pic, page: ControlPage) -> App {
     };
     app.monitors.push(MonitorInfo { rect: Rect { x: 1920, y: 0, w: 1920, h: 1080 }, scale: 1.0, hz: 60 });
     app.control = Control {
-        radios: Radios { wifi: Some(true), bluetooth: Some(true) },
+        radios: Radios { wifi: Some(true), bluetooth: Some(true), mobile: None },
         wifi: Some(Wifi {
             issue: None,
             adapter: None,

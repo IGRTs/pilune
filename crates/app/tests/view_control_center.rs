@@ -84,6 +84,27 @@ fn long_network_name_wraps_and_keeps_the_detail_action() {
 }
 
 #[test]
+fn hotspot_and_cellular_follow_permissions() {
+    use pilune_core::control::Hotspot;
+    let ink = Ink::new().unwrap();
+    let mut app = app(&ink, ControlPage::Main);
+    let actions = |app: &App| {
+        let (n, l) = view(&ink, app, ControlPage::Main);
+        all(&n, &l).into_iter().flat_map(|(node, _)| node.on.iter().map(|(_, a)| a.clone())).collect::<Vec<_>>()
+    };
+    app.control.sharing.hotspot = Hotspot::Blocked;
+    assert!(actions(&app).contains(&Action::Sys(Sys::SettingsHotspot)));
+    assert!(!actions(&app).contains(&Action::Sys(Sys::SettingsCellular)));
+    app.control.radios.mobile = Some(false);
+    assert!(actions(&app).contains(&Action::Sys(Sys::SettingsCellular)));
+    assert!(!actions(&app).contains(&Action::Set(Set::Mobile(true))));
+    app.control.sharing.mobile_allowed = true;
+    app.control.sharing.hotspot = Hotspot::On(Some(2));
+    assert!(actions(&app).contains(&Action::Set(Set::Mobile(true))));
+    assert!(actions(&app).contains(&Action::Set(Set::Hotspot(false))));
+}
+
+#[test]
 fn pages_match_the_mockup() {
     let ink = Ink::new().unwrap();
     let mut bad = vec![];

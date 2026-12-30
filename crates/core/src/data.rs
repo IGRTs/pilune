@@ -632,6 +632,7 @@ impl std::fmt::Debug for Secret {
 pub struct Radios {
     pub wifi: Option<bool>,
     pub bluetooth: Option<bool>,
+    pub mobile: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

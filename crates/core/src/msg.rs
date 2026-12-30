@@ -103,6 +103,8 @@ pub enum Event {
     Files(u32, Vec<FileHit>),
 
     Radios(Radios),
+    Sharing(crate::control::Sharing),
+    HotspotKey(u64, Option<Secret>),
     Wifi(Option<Wifi>),
     Bluetooth(Vec<BtDevice>),
     Pairing(crate::bluetooth::Update),
@@ -269,6 +271,7 @@ pub enum ControlPage {
     Power,
     /// Chọn cách giữ máy thức.
     Awake,
+    Hotspot,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -431,6 +434,8 @@ pub enum Sys {
     Clipboard,
     Settings,
     SettingsWifi,
+    SettingsHotspot,
+    SettingsCellular,
     SettingsLocation,
     SettingsKnownNetworks,
     SettingsBluetooth,
@@ -452,6 +457,9 @@ pub enum Sys {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Set {
     Wifi(bool),
+    Mobile(bool),
+    Hotspot(bool),
+    HotspotKey(u64),
     Bluetooth(bool),
     /// Tắt mọi sóng rồi nhớ lại, để bật lại đúng những sóng đó.
     Airplane(bool),

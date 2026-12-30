@@ -20,6 +20,38 @@ use pilune_core::settings::{Do, Slot, Tab};
 use pilune_ui::node::{Fill, Key, Kind, Len, Node};
 use pilune_ui::{Frame, Ink, Laid, RectF, layout, load, paint, sample_pic, save_png};
 
+#[test]
+fn hotspot_snapshots() {
+    use pilune_core::{control::{Hotspot, Sharing}, look::Brightness};
+    if std::env::var_os("PILUNE_SHARING_IMAGES").is_none() { return; }
+    let ink = Ink::new().unwrap();
+    for lang in ["en", "vi"] {
+        pilune_core::lang::set_english(lang == "en");
+        for theme in ["light", "dark", "glass"] {
+            let mut app = make_rich_sample(&ink);
+            let brightness = if theme == "light" { Brightness::Light } else { Brightness::Dark };
+            let material = if theme == "glass" { Material::LiquidGlass } else { Material::Solid };
+            app.on(1, Msg::Do(0, Action::Settings(Do::SetBrightness(brightness))));
+            app.on(2, Msg::Do(0, Action::Settings(Do::SetMaterial(material))));
+            for hardware in [false, true] {
+                app.control.radios.mobile = hardware.then_some(true);
+                app.control.sharing = Sharing {
+                    hotspot: if hardware { Hotspot::On(Some(2)) } else { Hotspot::Hardware },
+                    name: hardware.then(|| "Studio 5G".into()),
+                    carrier: hardware.then(|| "Viettel".into()),
+                    generation: hardware.then_some("5G"), signal: hardware.then_some(4), mobile_allowed: hardware,
+                };
+                for page in [ControlPage::Main, ControlPage::Hotspot] {
+                    let frame = frames::pop(&Cx::new(&app, 0, &ink), &Place::Card(Card::Control(page)),
+                        1920., RectF { x: 1700., y: 10., w: 120., h: 34. }).unwrap();
+                    save_out(&format!("{lang}-{theme}-{hardware}-{page:?}"), &paint_frame(&ink, &frame, 1.));
+                }
+            }
+        }
+    }
+    pilune_core::lang::set_english(false);
+}
+
 fn make_rich_sample(ink: &Ink) -> App {
     let pic = |name: &str| sample_pic(ink, name);
     let mut app = sample::app(&pic);
