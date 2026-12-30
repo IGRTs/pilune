@@ -499,6 +499,8 @@ impl Reader {
             .previous
             .replace(current)
             .and_then(|p| percent(p, current))
+            // The first tick after a pause only establishes the baseline.
+            .or_else(|| self.last.map(|s| s.cpu))
             .unwrap_or_default();
         let now = self.now();
         let (tab, data) = self.watched();
@@ -1028,6 +1030,24 @@ mod tests {
         let poll = Arc::downgrade(&machine.poll);
         drop(machine);
         assert!(poll.upgrade().is_none());
+    }
+
+    #[test]
+    fn resumed_poll_keeps_cpu_until_a_valid_delta() {
+        let worker = Worker::start();
+        worker.pause(true);
+        let machine = Machine::start(&worker, Arc::new(|_| {}));
+        {
+            let mut r = machine.reader.lock().unwrap();
+            r.has_gpu = Some(false);
+            r.last = Some(Sample { cpu: 43, ..Default::default() });
+            r.latest = r.last;
+        }
+        machine.set_need(SampleNeed { active: false, gpu: false });
+        machine.set_need(SampleNeed { active: true, gpu: false });
+        let mut r = machine.reader.lock().unwrap();
+        r.tick();
+        assert_eq!(r.latest.unwrap().cpu, 43);
     }
 
     #[test]
