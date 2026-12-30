@@ -4,6 +4,8 @@ Focus keeps the block list and up to 90 days of start times, elapsed seconds and
 
 Pilune has no telemetry and no account of its own. Settings stay in `%APPDATA%\Pilune`, logs and caches in `%LOCALAPPDATA%\Pilune`, and passwords and API keys in Windows Credential Manager.
 
+Screenshot text recognition and QR decoding run locally. Opening a web link from a QR code sends the address to your browser. Choose to remove data during uninstall to delete local caches, including lyrics.
+
 Subscriptions, prices, notes and reminder dates stay in local `state.json`. They are excluded from configuration exports. Logos are bundled. Never enter card numbers or passwords.
 
 Pilune reads Windows notification text, actions and input definitions locally. Notification content and drafts stay in memory and are never logged by Pilune. When you select an action, Pilune can pass the response to the sending app or ask Windows to open a URI. The app or URI handler may send data over the network. A successful handoff does not confirm message delivery.
@@ -47,6 +49,8 @@ Gói đăng ký, số tiền, ghi chú và mốc đã nhắc lưu trong `state.j
 Liên kết họp chỉ mở khi bấm. Đặt lại vẫn giữ file cá nhân và bản sao cấu hình. Xoá khoá là lựa chọn riêng, không thể hoàn tác.
 
 OCR trên máy có thể đưa chữ riêng tư vào tên ảnh. Kiểm tra tên trước khi chia sẻ.
+
+Pilune nhận dạng chữ và đọc mã QR ngay trên máy. Khi bạn mở liên kết trong mã QR, Pilune chuyển địa chỉ cho trình duyệt. Chọn xóa dữ liệu khi gỡ ứng dụng để xóa bộ nhớ đệm, kể cả lời bài hát.
 
 Windows xử lý ảnh trên máy. Bản mới bỏ dữ liệu GPS, lưu cạnh bản gốc hoặc trong Tải xuống với ảnh clipboard.
 

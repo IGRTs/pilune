@@ -223,6 +223,8 @@ Every animation below is Pilune drawing its own interface. Almost everything can
 
 #### Settings
 
+Launch Pilune again to open Settings or return to the page you were using.
+
 <img src="docs/media/settings.webp" width="100%" alt="Moving through Settings and searching for “hide bar”">
 
 - An overview with a small picture of your screen: click a part to change it. The search understands phrases such as “hide bar”.
@@ -317,8 +319,11 @@ Services that support it offer browser sign-in or reuse the official command-lin
 | Win+N | Notifications |
 | Win+V | Clipboard |
 | Win+B | System tray |
+| Win+T | Focus app icons. Use the arrow keys to move, Enter to open, Shift+F10 for the menu and Esc to leave |
 | Win+X | Quick menu |
 | Win+1…9 | Open or switch to an app. Add Shift for a new window |
+| Win+Ctrl+1…9 | Switch to the last active window of an app or group |
+| Win+Alt+1…9 | Open an app or group menu |
 | Win+` | Terminal |
 | Alt+Tab | Switch windows |
 | Alt+C | Ask AI |

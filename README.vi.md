@@ -223,6 +223,8 @@ Mọi đoạn động dưới đây là giao diện do chính Pilune vẽ ra. G�
 
 #### Cài đặt
 
+Mở Pilune lần nữa để vào Cài đặt hoặc quay lại trang đang xem.
+
 <img src="docs/media/settings.webp" width="100%" alt="Đi qua các mục Cài đặt và tìm “hide bar”">
 
 - Trang Tổng quan có hình màn hình thu nhỏ: bấm vào phần nào là tới chỗ chỉnh phần đó. Ô tìm hiểu cả những câu như “ẩn thanh”.
@@ -317,8 +319,11 @@ Dịch vụ nào hỗ trợ thì có đăng nhập qua trình duyệt, hoặc d�
 | Win+N | Thông báo |
 | Win+V | Kho tạm |
 | Win+B | Khay hệ thống |
+| Win+T | Chọn biểu tượng ứng dụng. Dùng phím mũi tên để di chuyển, Enter để mở, Shift+F10 để xem menu và Esc để thoát |
 | Win+X | Menu nhanh |
 | Win+1…9 | Mở hoặc chuyển tới app. Thêm Shift để mở cửa sổ mới |
+| Win+Ctrl+1…9 | Chuyển tới cửa sổ vừa dùng của ứng dụng hoặc nhóm |
+| Win+Alt+1…9 | Mở menu ứng dụng hoặc nhóm |
 | Win+` | Terminal |
 | Alt+Tab | Chuyển cửa sổ |
 | Alt+C | Hỏi AI |

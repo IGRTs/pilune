@@ -4,8 +4,10 @@
 
 - Orbit joins the built-in themes: a midnight blue background with mint accents.
 - Lyrics keep their place across delayed seek updates and avoid counting playback twice on stale timestamps.
+- Settings saved in Pilune remain readable if you go back to 0.1.6.
+- Lyrics stay in sync when you seek or change playback speed.
 - Launch Pilune again to open Settings on the current page. If the interface is stuck, Windows can show its taskbar again.
-- Rapid Alt+Tab stays in Pilune when Windows refuses the menu-masking keystroke.
+- Pressing Alt+Tab rapidly keeps the Pilune switcher open even if Windows blocks a simulated keypress.
 - Screenshots now let you select words or lines of recognized text and scan QR codes.
 - Older Claude Code versions now launch the hook relay even when they ignore command arguments.
 - Codex hooks now work in both PowerShell and cmd.exe, including installation paths with spaces or Unicode.
@@ -15,12 +17,11 @@
 - Win+B keeps the selected tray icon when neighboring icons change.
 - Win+number and Win+Shift+number follow the visible app order on the screen under the pointer.
 - Restoring minimized or maximized windows into a grid keeps the intended size and position.
-- Win+Alt+number and Win+Ctrl+number follow visible pinned icons when other apps overflow.
 - Win+T and arrow keys continue from the app focused by assistive technology.
 - Dock icons track fast sweeps and the Alt+Tab highlight follows keyboard selection immediately.
 - Screenshot shortcuts can be recorded, cancelled or cleared in Settings.
 - Right-click the pill to hide it temporarily and move to the edge to reveal it.
-- Lyrics follow playback speed and use a bounded local cache to avoid repeat lookups.
+- Pilune caches lyrics locally to avoid looking up the same song again.
 - Synced lyrics use Better Lyrics with LRCLIB fallback and offer original, romanized or both scripts.
 - Windows Graphics Capture tone maps HDR screenshots using the display-specific SDR white level.
 - Screenshots can include the visible Pilune Settings window when enabled.
@@ -32,16 +33,15 @@
 - The media waveform stands out against dark album art in light mode.
 - Pressing Win over a fullscreen game shows the bar together with Start, and hides it again when Start closes.
 - Clicking empty space ends Win+T navigation, and a keyboard-focused bar stays active over fullscreen apps.
-- Ctrl-click cycles only through windows on this monitor when per-screen app filtering is enabled.
-- Win+Ctrl+1 through 9 switches to the last active window of the corresponding app or group.
+- Win+Ctrl+1 through 9 switches to the last active window of the corresponding visible app or group.
 - Drop files on an app icon to open them when its Windows Shell drop target accepts them.
 - Dragging files across displays releases the files if the destination bar closes.
 - Win+T focuses app icons. Cycle with Win+T or the arrow keys, press Enter to open, Shift+F10 or Menu for options, and Esc to return.
 - The keyboard badge follows layout shortcuts within the same window and distinguishes Persian (FA) from Persian Standard (FAS).
 - Screen readers can inspect Pilune controls, follow keyboard focus and activate buttons through Windows UI Automation.
-- Win+Alt+1 through 9 opens the menu for the corresponding app or group on the current screen.
+- Win+Alt+1 through 9 opens the menu for the corresponding visible app or group on the current screen.
 - Ctrl+Shift-click a supported app icon to run as administrator through Windows. Cancelling UAC ends the request.
-- Ctrl-click an app icon to cycle through its windows without minimizing the active one.
+- Ctrl-click an app icon to cycle through its windows without minimizing the active one. With per-screen filtering, this stays on the current display.
 - Shift-click an app icon to open another window, even when middle-click closes windows.
 - Turn on Jalali dates in Calendar settings to see Solar Hijri dates on the clock and alongside Gregorian calendar days.
 - Opening Quota falls back to the Antigravity CLI when T3 Code is missing or offline.
