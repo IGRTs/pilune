@@ -214,7 +214,10 @@ pub static ROWS: &[Row] = &[
     Row { tab: Tab::Chat, title: || crate::t!("Thư mục làm việc", "Working folder"), terms: &["Thư mục làm việc", "Working folder", "Claude Code"], advanced: false }, // 205
     Row { tab: Tab::Chat, title: || crate::t!("Hồ sơ máy chủ MCP", "MCP server profile"), terms: &["MCP", "Hồ sơ máy chủ MCP", "MCP server profile"], advanced: false }, // 206
     Row { tab: Tab::Look, title: || crate::t!("Sáng tối", "Brightness"), terms: &["Sáng tối", "Brightness", "giao diện sáng", "chế độ tối", "light theme", "dark theme"], advanced: false }, // 207
-    Row { tab: Tab::Pill, title: || crate::t!("Người trong phòng thoại Discord", "Discord voice channel"), terms: &["Người trong phòng thoại Discord", "Discord voice channel", "Discord voice", "phong thoai discord"], advanced: false }, // 208
+    Row { tab: Tab::Calendar, title: || crate::t!("Ngày Jalali", "Jalali date"), terms: &["Ngày Jalali", "Jalali date", "Persian", "Solar Hijri", "Ba Tư", "Celali", "Şemsi Hicri"], advanced: false }, // 208
+    Row { tab: Tab::Capture, title: || crate::t!("Chụp cả cửa sổ Cài đặt Pilune", "Include Pilune settings in screenshots"), terms: &["Chụp cả cửa sổ Cài đặt Pilune", "Include Pilune settings in screenshots"], advanced: false }, // 209
+    Row { tab: Tab::Music, title: || crate::t!("Chữ hiển thị lời bài hát", "Lyrics script"), terms: &["Chữ hiển thị lời bài hát", "Lyrics script", "Phiên âm", "Romanized", "Romanization", "Original", "Both"], advanced: false }, // 210
+    Row { tab: Tab::Pill, title: || crate::t!("Người trong phòng thoại Discord", "Discord voice channel"), terms: &["Người trong phòng thoại Discord", "Discord voice channel", "Discord voice", "phong thoai discord"], advanced: false }, // 211
 ];
 pub fn row(id: usize) -> &'static Row { &ROWS[id-1] }
 

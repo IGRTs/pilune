@@ -129,17 +129,20 @@ const HOT: &[Hot] = &[
     Hot::Close,
     Hot::Cancel,
     Hot::Commit,
+    Hot::Bar,
 ];
 fn hot_from(n: u8) -> Option<Hot> {
     Some(match n {
         32..=40 => Hot::Number((n - 32).into()),
         41..=49 => Hot::NewWindow((n - 41).into()),
         50..=58 => Hot::Jump((n - 50).into()),
+        59..=67 => Hot::AppMenu((n - 59).into()),
+        68..=76 => Hot::LastActive((n - 68).into()),
         _ => *HOT.get(n as usize)?,
     })
 }
 fn hot_code(h: Hot) -> Option<u8> {
-    (0..=58).find(|&n| hot_from(n) == Some(h))
+    (0..=76).find(|&n| hot_from(n) == Some(h))
 }
 
 fn encode(w: Want) -> [u8; 18] {

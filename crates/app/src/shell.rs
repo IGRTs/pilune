@@ -29,7 +29,7 @@ use pilune_platform::files::Files;
 use pilune_platform::find::Finder;
 use pilune_platform::github::GitHubSource;
 use pilune_platform::hooks::Hooks;
-use pilune_platform::keys::{Keys, UiHealth, Want};
+use pilune_platform::keys::{Keys, ShortcutRecorder, UiHealth, Want};
 use pilune_platform::landing::Landing;
 use pilune_platform::lyrics::LyricsSource;
 use pilune_platform::machine::Machine;
@@ -61,7 +61,7 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::SystemInformation::GetTickCount64;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, ReleaseCapture, SetCapture, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END,
+    GetAsyncKeyState, GetKeyState, ReleaseCapture, SetCapture, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END,
     VK_ESCAPE, VK_F, VK_HOME, VK_LEFT, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -91,6 +91,7 @@ pub struct Options {
 
 const WM_QUEUE: u32 = WM_APP + 1;
 const WM_UI_PING: u32 = WM_APP + 2;
+const WM_OPEN_SETTINGS: u32 = WM_APP + 3;
 const TIMER_WAKE: usize = 1;
 const TIMER_WAVE: usize = 2;
 const TIMER_POP: usize = 3;
@@ -129,9 +130,10 @@ const FS_EDGE_MS: u32 = 50;
 /// Chỉ chạy khi thanh tự ẩn đang trượt ra.
 const BAR_NEAR_MS: u32 = 100;
 
-/// Cửa sổ nào của Pilune: thanh không bao giờ nhận phím, còn pill và thẻ thì có khi mở bằng cách bấm.
+/// The bar takes keyboard focus only during Win+T navigation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Role {
+    Bar(MonitorId),
     Pill(MonitorId),
     Pop(MonitorId),
     /// Cửa sổ Cài đặt: tự nhận phím như mọi cửa sổ thường, nên không nằm trong phần giành và trả quyền gõ.
@@ -179,7 +181,6 @@ enum Item {
     Snap(SnapOut),
     SnapReopen(pilune_core::data::Bitmap),
     Pin(PinEvent),
-    OcrDone(Result<pilune_platform::snap::OcrOut, pilune_platform::snap::OcrError>),
     FocusLost(Role),
     Activated(Role),
     WantKeys(Role),
@@ -189,6 +190,7 @@ enum Item {
     TaskbarStarted(Result<Hidden, String>),
     OverlayReady,
     GlassCheck,
+    OpenSettings,
     ArtReady,
     VideoSource(u64, Option<windows::Media::Core::MediaSource>),
     VideoReady(u64, bool),
@@ -224,6 +226,8 @@ impl Queue {
 }
 
 thread_local! {
+    // Host messages can arrive during initialization or a nested message loop.
+    static HOST_QUEUE: RefCell<std::sync::Weak<Queue>> = const { RefCell::new(std::sync::Weak::new()) };
     static SHELL: RefCell<Option<Shell>> = const { RefCell::new(None) };
 }
 
@@ -343,7 +347,9 @@ struct Shell {
     switch_frames: Vec<Frame<Action>>,
     /// Cửa sổ Cài đặt, chỉ tạo khi mở lần đầu rồi dùng lại.
     settings: Option<Win<Action>>,
+    recorder: Option<ShortcutRecorder>,
     settings_frames: Vec<Frame<Action>>,
+    settings_tab: Option<settings::Tab>,
     /// Cửa sổ Trình quản lý tác vụ: tạo khi mở, đóng là huỷ hẳn để trả toàn bộ bộ nhớ vẽ.
     taskmgr: Option<Win<Action>>,
     taskmgr_frames: Vec<Frame<Action>>,
@@ -456,6 +462,7 @@ pub fn run(opt: Options) -> ExitCode {
     }
     let queue = SHELL.with_borrow(|s| s.as_ref().map(|s| s.queue.clone())).unwrap_or_default();
     let result = pilune_ui::run(move || queue.push(Item::ScreensChanged));
+    HOST_QUEUE.set(std::sync::Weak::new());
     let mut shell = SHELL.with_borrow_mut(Option::take);
     let failed = shell.as_mut().and_then(|s| s.check.take()).map(Check::finish).unwrap_or_default();
     drop(shell);
@@ -487,6 +494,7 @@ fn start(opt: Options) -> windows::core::Result<()> {
     let ui = Ui::new()?;
     #[cfg(feature = "measure")]
     pilune_ui::measure::startup("Ui");
+    HOST_QUEUE.set(Arc::downgrade(&queue));
     let host = host_window()?;
     let raw_screens = match screens::screens() {
         Ok(screens) => screens,
@@ -702,7 +710,9 @@ fn start(opt: Options) -> windows::core::Result<()> {
         screens_pending: false,
         switch_frames: Vec::new(),
         settings: None,
+        recorder: None,
         settings_frames: Vec::new(),
+        settings_tab: None,
         taskmgr: None,
         taskmgr_frames: Vec::new(),
         taskmgr_ui: Rc::new(RefCell::new(TaskMgrUi::default())),
@@ -740,6 +750,7 @@ fn start(opt: Options) -> windows::core::Result<()> {
     };
     let mut effects = Vec::new();
     shell.set_screens(screens, &mut effects)?;
+    shell.sync_machine_need();
     #[cfg(feature = "measure")]
     pilune_ui::measure::startup("cửa sổ thanh");
     shell.render();
@@ -952,6 +963,51 @@ fn hot_keys(queue: &Arc<Queue>, config: &Config, hidden: bool, health: &UiHealth
     Keys::start_with_health(want, Some(health.clone()), move |key| queue.push(Item::Msg(Msg::Do(0, Action::Hot(key)))))
 }
 
+fn launcher(action: &Action) -> bool {
+    matches!(action, Action::AppClick(_) | Action::WindowClick(_) | Action::GroupClick(_))
+}
+
+fn bar_input(input: Input<Action>) -> Input<Action> {
+    let Input::Do(action @ (Action::AppClick(_) | Action::WindowClick(_))) = input else { return input };
+    // SAFETY: Read the modifiers for this click before queuing the action.
+    let (ctrl, shift) = unsafe {
+        (GetKeyState(i32::from(VK_CONTROL.0)) < 0, GetKeyState(i32::from(VK_SHIFT.0)) < 0)
+    };
+    Input::Do(bar_click(action, ctrl, shift))
+}
+
+fn bar_click(action: Action, ctrl: bool, shift: bool) -> Action {
+    use pilune_core::msg::BarTarget;
+    if !ctrl && !shift {
+        return action;
+    }
+    let target = match action {
+        Action::AppClick(id) => BarTarget::App(id),
+        Action::WindowClick(id) => BarTarget::Window(id),
+        _ => return action,
+    };
+    if ctrl && shift {
+        Action::BarAdmin(target)
+    } else if shift {
+        Action::BarNew(target)
+    } else {
+        Action::BarCycle(target)
+    }
+}
+
+#[test]
+fn bar_click_modifiers_only_apply_to_launchers() {
+    use pilune_core::msg::BarTarget;
+    let click = |ctrl, shift| bar_click(Action::WindowClick(7), ctrl, shift);
+    assert_eq!(click(false, false), Action::WindowClick(7));
+    assert_eq!(click(true, false), Action::BarCycle(BarTarget::Window(7)));
+    assert_eq!(click(false, true), Action::BarNew(BarTarget::Window(7)));
+    assert_eq!(click(true, true), Action::BarAdmin(BarTarget::Window(7)));
+    let app = Action::AppClick("test".into());
+    assert_eq!(bar_click(app, true, true), Action::BarAdmin(BarTarget::App("test".into())));
+    assert_eq!(bar_click(Action::StartButton, true, true), Action::StartButton);
+}
+
 fn drag_target(click: Option<&Action>) -> Action {
     match click {
         Some(Action::AppClick(id)) => Action::DragApp(id.clone()),
@@ -1063,8 +1119,7 @@ impl Shell {
             let old_sample = self.app.sample;
             let old_visibility = (self.app.bar_up, self.app.tucked, self.app.open.is_some());
             let only_samples = items.iter().all(|item| matches!(item, Item::Msg(Msg::Event(Event::Sample(_)))));
-            let quiet = items.iter().all(|item| matches!(item, Item::Msg(Msg::Event(Event::Sample(_) | Event::Wake))))
-                .then(|| QuietBatch::begin(&self.app)).flatten();
+            let quiet = QuietBatch::for_items(&self.app, &items);
             let old_face = items.iter().all(|item| matches!(item, Item::Msg(Msg::Event(Event::Tray(_) | Event::Agents(_)))))
                 .then(|| tray_agent_face(&self.app));
             let titles = matches!(items.as_slice(), [Item::Msg(Msg::Event(Event::Apps(_)))])
@@ -1147,29 +1202,12 @@ impl Shell {
                     Item::Pin(PinEvent::Copy(bmp)) => {
                         self.on_snap_out(SnapOut::Copy(bmp));
                     }
-                    Item::OcrDone(res) => match res {
-                        Ok(out) => {
-                            if out.words > 0 {
-                                self.try_to("clipboard", desktop::copy(self.host, &out.text));
-                            }
-                            self.feed(
-                                Msg::Event(Event::Snap(core_snap::SnapEvent::OcrDone { words: out.words })),
-                                &mut effects,
-                            );
-                        }
-                        Err(e) => {
-                            if let pilune_platform::snap::OcrError::Failed(ref msg) = e {
-                                self.files.log("screenshot-ocr", msg);
-                            }
-                            self.feed(
-                                Msg::Event(Event::Snap(core_snap::SnapEvent::Notice(e.user_message()))),
-                                &mut effects,
-                            );
-                        }
-                    },
                     // Đổi từ thẻ sang bảng cũng làm thẻ mất quyền gõ: chỉ đóng khi đúng nơi đang mở bị mất.
                     Item::Activated(Role::Settings) => self.clipboard_key(false),
                     Item::Activated(_) => {}
+                    Item::FocusLost(Role::Settings) if self.recorder.is_some() => {
+                        self.feed(Msg::Do(0, Action::Settings(settings::Do::CancelShortcut)), &mut effects);
+                    }
                     Item::FocusLost(role) => {
                         let role = match role {
                             Role::Pop(_) => Role::Pop(self.pop_on.unwrap_or(0)),
@@ -1235,6 +1273,13 @@ impl Shell {
                             }
                         }
                     }
+                    Item::OpenSettings => {
+                        if self.app.settings.is_some() {
+                            self.app.settings_up = true;
+                        } else {
+                            self.feed(Msg::Do(0, Action::Settings(settings::Do::Open(settings::Tab::Bar))), &mut effects);
+                        }
+                    }
                     Item::GlassCheck => self.app.set_windows_light(pilune_ui::win::windows_light()),
                     Item::OverlayReady | Item::ArtReady => {}
                     Item::VideoSource(id, source) => {
@@ -1257,8 +1302,17 @@ impl Shell {
                 self.term_config_changed();
                 if let Some(p) = &self.prompt { p.refresh_theme(); }
             }
+            let visible = (0..self.monitors.len()).any(|i| self.bar_visible(i) && !self.app.bar_tucked(i));
+            let machine_changed = sample_dirty(&self.app, old_sample, visible);
+            let quiet_changes = (!light_changed
+                && !blur_changed
+                && old_visibility == (self.app.bar_up, self.app.tucked, self.app.open.is_some()))
+            .then(|| quiet.and_then(|q| q.changes(&self.app, &effects)))
+            .flatten();
             let redraw = light_changed || blur_changed
-                || if only_glass {
+                || if let Some((lyrics, status)) = quiet_changes {
+                    lyrics || status || machine_changed
+                } else if only_glass {
                     old_glass != (self.app.glass_block, self.app.power_saver)
                 } else if let Some(old) = old_face
                     && effects.is_empty()
@@ -1278,8 +1332,7 @@ impl Shell {
                     && effects.is_empty()
                     && old_visibility == (self.app.bar_up, self.app.tucked, self.app.open.is_some())
                 {
-                    let visible = (0..self.monitors.len()).any(|i| self.bar_visible(i) && !self.app.bar_tucked(i));
-                    sample_dirty(&self.app, old_sample, visible)
+                    machine_changed
                 } else {
                     !only_term || alert != self.app.terminal_alert
                 };
@@ -1293,9 +1346,8 @@ impl Shell {
                         self.switch.takes_keys(false);
                     }
                 }
-                if !blur_changed && old_visibility == (self.app.bar_up, self.app.tucked, self.app.open.is_some())
-                    && let Some(lyrics) = quiet.and_then(|q| q.lyric_only(&self.app, &effects))
-                    && (old_sample == self.app.sample || self.refresh_sample())
+                if let Some((lyrics, status)) = quiet_changes
+                    && self.refresh_clusters(status, machine_changed)
                 {
                     if lyrics {
                         for i in 0..self.monitors.len() {
@@ -1329,6 +1381,9 @@ impl Shell {
     }
 
     fn feed(&mut self, msg: Msg, effects: &mut Vec<Effect>) {
+        if matches!(&msg, Msg::Do(_, Action::Lyric(pilune_core::lyrics::LyricDo::Retry))) {
+            self.src.lyrics.retry(self.app.media.as_ref().and_then(pilune_core::lyrics::track_key));
+        }
         if let Msg::Event(Event::Fullscreen(i, false)) = &msg
             && self.app.fullscreen.get(*i) == Some(&true)
             && let Some(m) = self.monitors.get_mut(*i)
@@ -1383,6 +1438,30 @@ impl Shell {
                     unsafe { GetForegroundWindow() == w.hwnd() && !IsIconic(w.hwnd()).as_bool() }
                 });
                 Msg::Do(self.under_cursor(), Action::TaskMgr(taskmgr::Do::ToggleHotkey { foreground }))
+            }
+            Msg::Do(_, Action::Hot(Hot::Bar)) => {
+                if let Some(Role::Bar(i)) = self.typing
+                    && self.app.bar_focus == Some(i) && let Some(m) = self.monitors.get(i)
+                {
+                    m.bar.focus_buttons(Some(launcher), true);
+                    return;
+                }
+                Msg::Do(self.under_cursor(), Action::Hot(Hot::Bar))
+            }
+            Msg::Do(_, Action::Hot(key @ (Hot::Number(n) | Hot::NewWindow(n) | Hot::AppMenu(n) | Hot::LastActive(n)))) => {
+                let mon = self.under_cursor();
+                let mut cx = self.cx(mon);
+                let width = cx.screen_w();
+                cx.apps_cap = Some(view::apps_limit(&cx, width, frames::bar_pill_width(&cx, width)));
+                let slot = view::bar::number_slot(&cx, n);
+                let key = match key {
+                    Hot::Number(_) => Hot::Number(slot),
+                    Hot::NewWindow(_) => Hot::NewWindow(slot),
+                    Hot::AppMenu(_) => Hot::AppMenu(slot),
+                    Hot::LastActive(_) => Hot::LastActive(slot),
+                    _ => unreachable!(),
+                };
+                Msg::Do(mon, Action::Hot(key))
             }
             Msg::Do(_, Action::Hot(key @ Hot::Switch { .. })) => Msg::Do(self.cursor_monitor(), Action::Hot(key)),
             Msg::Do(_, Action::Hot(key)) => Msg::Do(self.under_cursor(), Action::Hot(key)),
@@ -1448,6 +1527,11 @@ impl Shell {
         if let Some(old) = old {
             self.config_changed(&old, effects);
         }
+        self.sync_machine_need();
+    }
+
+    fn sync_machine_need(&self) {
+        self.src.machine.set_need(machine_need(&self.app));
     }
 
     /// Màn hình đang chứa tâm của một cửa sổ thuộc Pilune.
@@ -1671,14 +1755,17 @@ impl Shell {
         for (i, screen) in screens.iter().enumerate() {
             if i == self.monitors.len() {
                 let queue = self.queue.clone();
-                let bar = Win::new(&self.ui, false, move |x| queue.push(item(x, Role::Pill(i), i)))?;
+                let bar = Win::new(&self.ui, false, move |x| queue.push(item(bar_input(x), Role::Bar(i), i)))?;
                 // Thanh dưới cùng không cần một HWND cao từ đỉnh đến đáy màn hình.
                 bar.desktop_strip(frames::desktop_spaces())?;
                 bar.compact_overlay(true);
                 bar.drag_room(320.0);
                 let queue = self.queue.clone();
                 let pill = Win::new(&self.ui, false, move |x| queue.push(item(x, Role::Pill(i), i)))?;
-                bar.drag_hover(true, drag_target);
+                bar.drag_hover(true, drag_target, |menu| match menu {
+                    Action::Open(Place::Menu(Menu::App(id))) => Some(id.clone()),
+                    _ => None,
+                });
                 if let Err(e) = bar.accept_files() {
                     self.files.log("drag-app", &e.to_string());
                 }
@@ -1765,9 +1852,7 @@ impl Shell {
         if !self.app.has_bar(i) || self.monitors.get(i).is_some_and(|m| m.wait_for_display) {
             return false;
         }
-        let fs = self.app.fullscreen.get(i).copied().unwrap_or(false);
-        !fs || (self.app.config.bar.fullscreen == FullscreenBar::EdgeTouch
-            && self.monitors.get(i).is_some_and(|m| m.fs_peek.shown))
+        show_bar_on_screen(&self.app, i, self.monitors.get(i).is_some_and(|m| m.fs_peek.shown))
     }
 
     fn set_fs_edge(&mut self) {
@@ -1900,13 +1985,16 @@ impl Shell {
         }
     }
 
-    fn refresh_sample(&mut self) -> bool {
+    fn refresh_clusters(&mut self, clock: bool, sample: bool) -> bool {
+        if !clock && !sample { return true; }
+        if self.app.bar_focus.is_some() { return false; }
         for i in 0..self.monitors.len() {
             if !self.bar_visible(i) { continue; }
             let w = self.logical_width(i);
             let m = &mut self.monitors[i];
             let cx = Cx::new(&self.app, i, self.ui.ink());
-            if !frames::update_machine(&cx, w, &m.bar, &mut m.bar_frames) { return false; }
+            if clock && !frames::update_clock(&cx, w, &m.bar, &mut m.bar_frames) { return false; }
+            if sample && !frames::update_machine(&cx, w, &m.bar, &mut m.bar_frames) { return false; }
         }
         true
     }
@@ -1915,6 +2003,9 @@ impl Shell {
         self.set_fs_edge();
         self.watch_bar_edge();
         // Trả tiêu điểm trước khi ẩn cửa sổ, lúc Windows vẫn biết bảng nào đang ở trước.
+        if self.app.bar_focus.is_some_and(|i| i >= self.monitors.len() || !self.app.has_bar(i)) {
+            self.app.bar_focus = None;
+        }
         let typing = self.wants_typing();
         let entering = self.typing != typing;
         if typing.is_none() && self.typing.is_some() {
@@ -1985,6 +2076,9 @@ impl Shell {
                         m.bar.set_slide(bar, self.app.config.bar.slide);
                     } else {
                         m.bar.set(bar);
+                    }
+                    if typing == Some(Role::Bar(i)) && !m.bar.focus_buttons(Some(launcher), false) {
+                        self.app.bar_focus = None;
                     }
                 }
             } else {
@@ -2266,7 +2360,7 @@ impl Shell {
                 |id, target, after, into_more, capacity| Action::OverflowDrop(pilune_core::msg::OverflowDrop { id, target, after, into_more, capacity }));
         }
         let info = &self.monitors[i].screen.info;
-        self.pop.drag_hover(matches!(open.place, Place::Card(Card::Windows(_))), drag_target);
+        self.pop.drag_hover(matches!(open.place, Place::Card(Card::Windows(_))), drag_target, |_| None);
         self.pop.origin(info.rect.x, info.rect.y, info.scale);
         let kept = self.pop_anchor.take().filter(|(p, _)| frames::same_spot(p, &open.place));
         let anchor = kept.map_or_else(|| self.anchor(i, &open.place), |(_, r)| r);
@@ -2337,6 +2431,9 @@ impl Shell {
     }
 
     fn render_settings(&mut self) {
+        if self.app.settings.as_ref().is_none_or(|s| s.recording.is_none()) {
+            self.recorder = None;
+        }
         if self.app.settings.as_ref().is_some_and(|s| s.tab == settings::Tab::Terminal)
             && self.app.terminal_shells.is_none()
         {
@@ -2353,6 +2450,7 @@ impl Shell {
             // Đóng là bỏ hẳn cửa sổ, để trả lại bộ nhớ vẽ của nó.
             self.settings_frames.clear();
             self.settings = None;
+            self.settings_tab = None;
             return;
         };
         if self.settings.is_none() {
@@ -2366,6 +2464,19 @@ impl Shell {
             }
         }
         let Some(win) = &self.settings else { return };
+        if s.recording.is_some() && self.recorder.is_none() {
+            let queue = self.queue.clone();
+            match ShortcutRecorder::start(win.hwnd(), move |vk, down| {
+                queue.push(Item::Msg(Msg::Do(0, Action::Settings(settings::Do::ShortcutKey { vk, down }))));
+            }) {
+                Ok(recorder) => self.recorder = Some(recorder),
+                Err(e) => {
+                    self.files.log("shortcut", &e.to_string());
+                    self.queue.push(Item::Msg(Msg::Do(0, Action::Settings(settings::Do::CancelShortcut))));
+                    (self.emit)(Event::Say(pilune_core::t!("Không ghi được phím tắt", "Could not record shortcut").into()));
+                }
+            }
+        }
         let Some(i) = window_monitor(s.monitor, self.monitors.len()) else { return };
         let opening = !win.is_visible();
         let mon = if opening { i } else { self.monitor_of_hwnd(win.hwnd()).unwrap_or(i) };
@@ -2383,7 +2494,12 @@ impl Shell {
                 win.set(frames);
             } else {
                 win.rescale(scale, frames);
+                // Release WARP scratch surfaces from previous pages without trimming on open or edits.
+                if self.settings_tab != Some(s.tab) {
+                    self.ui.painter().trim(Duration::from_secs(15));
+                }
             }
+            self.settings_tab = Some(s.tab);
         }
         if opening {
             win.visible(true);
@@ -2543,7 +2659,7 @@ impl Shell {
             out.push(m.bar.hwnd().0 as isize);
             out.push(m.pill.hwnd().0 as isize);
         }
-        if let Some(s) = &self.settings {
+        if !self.app.config.screenshot.include_settings && let Some(s) = &self.settings {
             out.push(s.hwnd().0 as isize);
         }
         if let Some(t) = &self.taskmgr {
@@ -2596,13 +2712,6 @@ impl Shell {
                     Ok(pin) => self.pinned_snaps.push(pin),
                     Err(e) => self.files.log("screenshot-pin", &e.to_string()),
                 }
-            }
-            SnapOut::Ocr(bmp) => {
-                let queue = self.queue.clone();
-                worker::aside(move || {
-                    let res = pilune_platform::snap::recognize(&bmp);
-                    queue.push(Item::OcrDone(res));
-                });
             }
             SnapOut::Copy(bmp) => {
                 match pilune_platform::snap::build_clipboard_image(&bmp) {
@@ -2726,6 +2835,9 @@ impl Shell {
     // ---- Quyền gõ ----
 
     fn wants_typing(&self) -> Option<Role> {
+        if let Some(i) = self.app.bar_focus {
+            return Some(Role::Bar(i));
+        }
         typing_role(self.app.open.as_ref()?)
     }
 
@@ -2773,6 +2885,10 @@ impl Shell {
         }
         let had = std::mem::replace(&mut self.typing, want);
         for (i, m) in self.monitors.iter().enumerate() {
+            m.bar.takes_keys(want == Some(Role::Bar(i)));
+            if had == Some(Role::Bar(i)) {
+                m.bar.focus_buttons(None, false);
+            }
             m.pill.takes_keys(want == Some(Role::Pill(i)));
         }
         // Menu nằm đè lên Start thì không được lấy quyền gõ của ô tìm.
@@ -2786,6 +2902,16 @@ impl Shell {
                     self.focus_back = front;
                 }
                 match role {
+                    Role::Bar(i) => {
+                        let bar = &self.monitors[i].bar;
+                        if bar.focus_buttons(Some(launcher), false) {
+                            bar.focus();
+                            self.claim(bar.hwnd());
+                        } else {
+                            self.app.bar_focus = None;
+                            self.move_typing();
+                        }
+                    }
                     Role::Pop(_) => {
                         self.pop.focus();
                         self.claim(self.pop.hwnd());
@@ -3033,6 +3159,7 @@ impl Shell {
                     | Effect::ShelfAdd(_)
                     | Effect::ShelfRemove(_)
                     | Effect::ShelfClear
+                    | Effect::CancelLyrics
                     | Effect::FetchLyrics(_)
                     | Effect::FetchArtwork(_)
                     | Effect::ForceKillApp(..)
@@ -3481,6 +3608,7 @@ impl Shell {
                 }
             },
             Effect::RevealFile(path) => self.aside("shelf", move || shelf::reveal(&path)),
+            Effect::CancelLyrics => self.src.lyrics.cancel(),
             Effect::FetchLyrics(key) => self.src.lyrics.fetch(key),
             Effect::FetchArtwork(key) => {
                 let cover = self.app.current_cover().cloned();
@@ -3623,6 +3751,7 @@ impl Shell {
             },
             // SAFETY: Kết thúc vòng lặp của chính luồng này.
             Effect::Quit => if self.terminal_quit() {
+                HOST_QUEUE.set(std::sync::Weak::new());
                 // SAFETY: Dừng vòng lặp trên luồng của shell.
                 unsafe { PostQuitMessage(0) }
             },
@@ -3877,9 +4006,10 @@ fn game_focus_on_private_desktop() {
         win
     };
     let (game, dest, panel) = (window(true), window(true), window(false));
+    let bar = window(false);
     // Không dùng Win::focus vì bản liên kết ngoài crate UI còn gửi tin chuột.
     let focus = |win: &Win<Action>| {
-        // SAFETY: Ba cửa sổ nhỏ cùng luồng thử, chỉ đổi tiêu điểm nội bộ.
+        // SAFETY: All windows belong to the same test thread on a private desktop.
         unsafe { let _ = SetFocus(Some(win.hwnd())); }
     };
     game.visible(true);
@@ -3900,11 +4030,20 @@ fn game_focus_on_private_desktop() {
         if end == Hot::Win {
             app.on(2, Msg::Do(0, Action::Hot(Hot::Win)));
             assert_eq!(start_first(app.open.as_ref(), None), Some(0));
+            let cx = Cx::new(&app, 0, ui.ink());
+            panel.set(frames::pill(&cx, 1920.0));
             show(&panel, true);
             focus(&panel);
+            bar.set(frames::bar(&cx, 1920.0).0);
+            if show(&bar, show_bar_on_screen(&app, 0, false)) { raise(&panel); }
+            assert!(bar.is_visible() && panel.is_visible());
+            // SAFETY: Only inspect focus on this test's private desktop.
+            assert_eq!(unsafe { GetFocus() }, panel.hwnd());
             app.on(200, Msg::Do(0, Action::Hot(Hot::Win)));
             assert!(app.open.is_none());
             focus(&game);
+            show(&bar, show_bar_on_screen(&app, 0, false));
+            assert!(!bar.is_visible());
         } else {
             app.on(2, Msg::Do(0, Action::Hot(Hot::Switch { back: false })));
             if held { app.on(150, Msg::Event(Event::Wake)); }
@@ -3937,6 +4076,48 @@ fn game_focus_on_private_desktop() {
         eprintln!("Giữ {held}, {end:?}, cũ {before}, không viền và độc quyền {after:?}");
         assert!(before >= 2);
         assert_eq!(after, [borderless, exclusive]);
+    }
+}
+
+// Start owns the bar on its monitor only while open. Do not latch the edge peek
+// or change the game's fullscreen state when the user presses Win.
+fn show_bar_on_screen(app: &App, i: MonitorId, edge_shown: bool) -> bool {
+    app.fullscreen.get(i) != Some(&true)
+        || app.bar_focus == Some(i)
+        || app.open.as_ref().is_some_and(|o| o.monitor == i && o.place == Place::Start)
+        || (app.config.bar.fullscreen == FullscreenBar::EdgeTouch && edge_shown)
+}
+
+#[test]
+fn fullscreen_bar_focus_counts_as_visible_until_dismissed() {
+    let mut app = App::new(Config::default(), Default::default());
+    app.on(1, Msg::Event(Event::Fullscreen(0, true)));
+    app.on(2, Msg::Event(Event::Fullscreen(1, true)));
+    app.on(3, Msg::Do(1, Action::Hot(Hot::Bar)));
+    assert!(show_bar_on_screen(&app, 1, false));
+    assert!(!show_bar_on_screen(&app, 0, false));
+    app.on(4, Msg::Do(1, Action::Dismiss));
+    assert!(!show_bar_on_screen(&app, 1, false));
+}
+
+#[test]
+fn fullscreen_start_reveals_only_its_bar_until_closed() {
+    for mode in [FullscreenBar::Hidden, FullscreenBar::EdgeTouch] {
+        let mut app = App::new(Config::default(), Default::default());
+        app.config.bar.fullscreen = mode;
+        app.on(1, Msg::Event(Event::Fullscreen(0, true)));
+        app.on(2, Msg::Event(Event::Fullscreen(1, true)));
+        assert!(!show_bar_on_screen(&app, 1, false));
+        app.on(3, Msg::Do(1, Action::Hot(Hot::Win)));
+        assert!(show_bar_on_screen(&app, 1, false));
+        assert!(!show_bar_on_screen(&app, 0, false));
+        app.on(4, Msg::Event(Event::Fullscreen(1, true)));
+        assert!(show_bar_on_screen(&app, 1, false));
+        app.on(5, Msg::Do(1, Action::Hot(Hot::Win)));
+        assert!(!show_bar_on_screen(&app, 1, false));
+        assert_eq!(show_bar_on_screen(&app, 1, true), mode == FullscreenBar::EdgeTouch);
+        app.on(6, Msg::Event(Event::Fullscreen(1, false)));
+        assert!(show_bar_on_screen(&app, 1, false));
     }
 }
 
@@ -4110,11 +4291,76 @@ fn host_window() -> windows::core::Result<HWND> {
     }
 }
 
+#[test]
+fn relaunch_reaches_the_shell_queue_on_a_private_desktop() {
+    use windows::Win32::System::StationsAndDesktops::{CloseDesktop, CreateDesktopW, HDESK, SetThreadDesktop};
+    use windows::Win32::UI::WindowsAndMessaging::DestroyWindow;
+    // SAFETY: The fresh thread creates its own desktop before creating any window.
+    let desktop = std::thread::spawn(|| unsafe {
+        let name = windows::core::HSTRING::from(format!("PiluneRelaunch{}", std::process::id()));
+        let desk = CreateDesktopW(&name, None, None, Default::default(), 0x1ff, None).unwrap();
+        SetThreadDesktop(desk).unwrap();
+        assert!(!request_settings());
+        let queue = Arc::new(Queue::default());
+        HOST_QUEUE.set(Arc::downgrade(&queue));
+        let host = host_window().unwrap();
+        HOST_QUEUE.set(std::sync::Weak::new());
+        assert!(!request_settings(), "a closing host cannot accept a relaunch");
+        HOST_QUEUE.set(Arc::downgrade(&queue));
+        assert!(request_settings());
+        assert!(matches!(queue.take().as_slice(), [Item::OpenSettings]));
+        // Block the host thread without pumping messages, just like a stalled UI.
+        let desktop = desk.0 as isize;
+        std::thread::spawn(move || {
+            SetThreadDesktop(HDESK(desktop as _)).unwrap();
+            assert!(!request_settings());
+        }).join().unwrap();
+        DestroyWindow(host).unwrap();
+        desktop
+    }).join().unwrap();
+    // SAFETY: Both threads have exited and no test windows remain.
+    unsafe { CloseDesktop(HDESK(desktop as _)).unwrap() };
+}
+
+/// Ask an existing bar on this desktop to open or restore Settings.
+pub fn request_settings() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowW, GetWindowThreadProcessId, SendMessageTimeoutW, SMTO_BLOCK, SMTO_ERRORONEXIT,
+    };
+    // SAFETY: Static window class, writable PID and a pointer-free message.
+    unsafe {
+        let Ok(host) = FindWindowW(w!("PiluneShell"), None) else { return false };
+        let mut pid = 0;
+        GetWindowThreadProcessId(host, Some(&mut pid));
+        if pid == 0 { return false; }
+        let _ = AllowSetForegroundWindow(pid);
+        // A posted message can outlive the message loop. Wait for acceptance only,
+        // never for Settings to render or for the shell to finish its current action.
+        let mut accepted = 0;
+        use windows::Win32::Foundation::{ERROR_TIMEOUT, GetLastError, SetLastError, ERROR_SUCCESS};
+        SetLastError(ERROR_SUCCESS);
+        let sent = SendMessageTimeoutW(host, WM_OPEN_SETTINGS, WPARAM(0), LPARAM(0),
+            SMTO_BLOCK | SMTO_ERRORONEXIT, 5000, Some(&mut accepted));
+        if sent.0 == 0 && (GetLastError() == ERROR_TIMEOUT
+            || windows::Win32::UI::WindowsAndMessaging::IsHungAppWindow(host).as_bool()) {
+            pilune_platform::taskbar::release_unresponsive_bar(pid);
+        }
+        sent.0 != 0 && accepted == 1
+    }
+}
+
 unsafe extern "system" fn host_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         // Tắt máy hay đăng xuất thì Windows dừng Pilune ngay, không kịp chạy phần dọn thường lệ.
         WM_ENDSESSION if wp.0 != 0 => {
             pilune_platform::banners::restore();
+            LRESULT(0)
+        }
+        WM_OPEN_SETTINGS => {
+            if let Some(queue) = HOST_QUEUE.with_borrow(std::sync::Weak::upgrade) {
+                queue.push(Item::OpenSettings);
+                return LRESULT(1);
+            }
             LRESULT(0)
         }
         WM_QUEUE | WM_TIMER | WM_UI_PING | WM_SETTINGCHANGE | WM_POWERBROADCAST => {
@@ -4344,14 +4590,47 @@ fn screens_changed(app: &mut App, new_ids: &[Option<usize>], effects: &mut Vec<E
     }
 }
 
-// Chỉ áp dụng cho Sample và Wake. Không đoán nguồn của Wake: nếu trùng
-// hạn khác (kể cả giây đồng hồ, hover và tự ẩn), dùng đường dựng đầy đủ.
+fn bar_faces(app: &App) -> Vec<Option<widget::Face>> {
+    app.on_bar().map(|id| app.face(id)).collect()
+}
+
+fn machine_need(app: &App) -> pilune_platform::machine::SampleNeed {
+    use pilune_core::msg::{Card, Page};
+    let on_bar = !app.away && app.side_of("machine").is_some();
+    let card = !app.away
+        && matches!(
+            app.open.as_ref().map(|o| &o.place),
+            Some(Place::Card(Card::Machine(_)))
+        );
+    let home = !app.away
+        && matches!(
+            app.open.as_ref().map(|o| &o.place),
+            Some(Place::Panel(Page::Home))
+        )
+        && app.tiles().contains(&"machine");
+    let ui = !app.away && (app.settings.is_some() || app.sorting.is_some());
+    let bar_gpu = on_bar && app.config.machine.show.iter().any(|s| s == "gpu");
+    pilune_platform::machine::SampleNeed {
+        active: app.config.ram.auto || on_bar || card || home || ui,
+        gpu: bar_gpu || card || ui,
+    }
+}
+
+// Idle background events can share local updates for lyrics, status and machine stats.
+// A concurrent deadline such as hover or auto-hide still requires a full layout.
 struct QuietBatch {
-    media: bool,
+    pill: Pill,
     waiting: bool,
+    alert: Option<u64>,
     /// Pill đang rộng theo lời. Đổi thì cả thanh phải xếp lại.
     wide: bool,
-    deadlines: [Option<Ms>; 2],
+    day: (i32, u8, u8),
+    time: (u8, u8),
+    tray: Option<(Vec<pilune_core::data::TrayIcon>, bool)>,
+    quotas: Option<Vec<pilune_core::data::Quota>>,
+    notices: Option<Vec<pilune_core::data::Notice>>,
+    faces: Option<Vec<Option<widget::Face>>>,
+    deadlines: [Option<Ms>; 3],
 }
 
 impl QuietBatch {
@@ -4363,23 +4642,134 @@ impl QuietBatch {
 
     fn begin(app: &App) -> Option<Self> {
         Self::idle(app).then(|| Self {
-            media: matches!(app.pill, Pill::Media(_)),
+            pill: app.pill.clone(),
             waiting: app.waiting,
+            alert: app.terminal_alert,
             wide: app.lyric_for_width().is_some(),
-            deadlines: app.wake_deadlines(app.now),
+            day: (app.clock.year, app.clock.month, app.clock.day),
+            time: (app.clock.hour, app.clock.minute),
+            tray: None,
+            quotas: None,
+            notices: None,
+            faces: None,
+            deadlines: app.render_deadlines(app.now),
         })
     }
 
-    fn lyric_only(self, app: &App, effects: &[Effect]) -> Option<bool> {
-        let [lyric, other] = self.deadlines;
-        if !Self::idle(app) || self.media != matches!(app.pill, Pill::Media(_)) || self.waiting != app.waiting
+    fn for_items(app: &App, items: &[Item]) -> Option<Self> {
+        let mut has_tray = false;
+        let mut has_quota = false;
+        let mut has_notices = false;
+        let mut has_clock = false;
+        for item in items {
+            match item {
+                Item::Msg(Msg::Event(Event::Sample(_) | Event::Wake | Event::Agents(_))) => {}
+                Item::Msg(Msg::Event(Event::Tray(_))) => has_tray = true,
+                Item::Msg(Msg::Event(Event::Quota(..))) => has_quota = true,
+                Item::Msg(Msg::Event(Event::Notices(_))) => has_notices = true,
+                Item::Msg(Msg::Event(Event::Clock(_))) => has_clock = true,
+                _ => return None,
+            }
+        }
+        let mut this = Self::begin(app)?;
+        if has_tray {
+            this.tray = Some((app.tray_pinned.clone(), app.tray_hidden.is_empty()));
+        }
+        if has_quota {
+            this.quotas = Some(app.quotas.clone());
+        }
+        if has_notices {
+            this.notices = Some(app.notices.clone());
+        }
+        if has_clock {
+            this.faces = Some(bar_faces(app));
+        }
+        Some(this)
+    }
+
+    fn changes(self, app: &App, effects: &[Effect]) -> Option<(bool, bool)> {
+        let [lyric, second, other] = self.deadlines;
+        if !Self::idle(app)
+            || self.pill != app.pill
+            || self.waiting != app.waiting
+            || self.alert != app.terminal_alert
             || self.wide != app.lyric_for_width().is_some()
-            || other.is_some_and(|at| at <= app.now) || effects.iter().any(|e| !matches!(e, Effect::Wake(_)))
+            || self.day != (app.clock.year, app.clock.month, app.clock.day)
+            || other.is_some_and(|at| at <= app.now)
+            || effects.iter().any(|e| !matches!(e, Effect::Wake(_)))
+            || self.quotas.as_ref().is_some_and(|q| *q != app.quotas)
+            || self.notices.as_ref().is_some_and(|n| *n != app.notices)
+            || self.faces.as_ref().is_some_and(|f| *f != bar_faces(app))
         {
             return None;
         }
-        Some(lyric.is_some_and(|at| at <= app.now))
+        let status = second.is_some_and(|at| at <= app.now)
+            || self.time != (app.clock.hour, app.clock.minute)
+            || self
+                .tray
+                .as_ref()
+                .is_some_and(|(pins, empty)| *pins != app.tray_pinned || *empty != app.tray_hidden.is_empty());
+        Some((lyric.is_some_and(|at| at <= app.now), status))
     }
+}
+
+#[test]
+fn quiet_batch_skips_unchanged_idle_events_and_isolates_minute_ticks() {
+    use pilune_core::data::{Bitmap, Pic, Tool};
+    let mut app = pilune_core::sample::app(&|_| {
+        Pic(Arc::new(Bitmap { w: 4, h: 4, px: vec![255; 64] }))
+    });
+    assert_eq!(
+        machine_need(&App::new(Config::default(), Default::default())),
+        pilune_platform::machine::SampleNeed { active: false, gpu: false }
+    );
+    app.config.machine.show = vec!["cpu".into()];
+    assert_eq!(
+        machine_need(&app),
+        pilune_platform::machine::SampleNeed { active: true, gpu: false }
+    );
+    app.config.machine.show.push("gpu".into());
+    assert_eq!(
+        machine_need(&app),
+        pilune_platform::machine::SampleNeed { active: true, gpu: true }
+    );
+
+    // Settle initial startup effects before testing steady-state idle batches.
+    let mut all_tray = app.tray_pinned.clone();
+    all_tray.extend(app.tray_hidden.clone());
+    app.on(0, Msg::Event(Event::Tray(all_tray.clone())));
+
+    // Mixed idle batch with unchanged visible state produces (false, false).
+    all_tray[1].tip = "updated hidden tooltip".into();
+    let codex = app.quotas.iter().filter(|q| q.tool == Tool::Codex).cloned().collect();
+    let items = vec![
+        Item::Msg(Msg::Event(Event::Tray(all_tray.clone()))),
+        Item::Msg(Msg::Event(Event::Quota(Tool::Codex, codex))),
+        Item::Msg(Msg::Event(Event::Notices(app.notices.clone()))),
+    ];
+    let quiet = QuietBatch::for_items(&app, &items).unwrap();
+    let mut fx = Vec::new();
+    for item in items {
+        let Item::Msg(msg) = item else { unreachable!() };
+        fx.extend(app.on(1000, msg));
+    }
+    assert_eq!(quiet.changes(&app, &fx), Some((false, false)));
+
+    // Minute clock tick refreshes only the status cluster unless the date changes.
+    let mut clock = app.clock;
+    clock.unix += 60;
+    clock.minute += 1;
+    let items = vec![Item::Msg(Msg::Event(Event::Clock(clock)))];
+    let quiet = QuietBatch::for_items(&app, &items).unwrap();
+    let fx = app.on(60_000, Msg::Event(Event::Clock(clock)));
+    assert_eq!(quiet.changes(&app, &fx), Some((false, true)));
+
+    // Pinned tray tooltip change also refreshes only the status cluster.
+    all_tray[0].tip = "updated pinned tooltip".into();
+    let items = vec![Item::Msg(Msg::Event(Event::Tray(all_tray.clone())))];
+    let quiet = QuietBatch::for_items(&app, &items).unwrap();
+    let fx = app.on(61_000, Msg::Event(Event::Tray(all_tray)));
+    assert_eq!(quiet.changes(&app, &fx), Some((false, true)));
 }
 
 // Khi thanh chỉ hiện icon, tiêu đề mới vẫn vào App để mở thẻ sau này.
@@ -4393,7 +4783,7 @@ impl TitleBatch {
     }
 
     fn dirty(mut self, app: &App, effects: &[Effect]) -> bool {
-        if self.0.lyric_only(app, effects) != Some(false) { return true; }
+        if self.0.changes(app, effects) != Some((false, false)) { return true; }
         for (old, new) in self.1.iter_mut().zip(&app.apps) {
             for (a, b) in old.windows.iter_mut().zip(&new.windows) {
                 a.title.clone_from(&b.title);

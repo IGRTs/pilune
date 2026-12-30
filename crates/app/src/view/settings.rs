@@ -227,7 +227,7 @@ fn side(s: &Settings, win_h: f32) -> N {
         }
             .gap(8.).pad(if nested { 19. } else { 5. }, 0., 4., 0.)
             .size(SIDE_W - 24., ROW_H).radius(9.).hover(HOVER)
-            .button(label, act(Do::Open(tab)));
+            .button(label, act(Do::Open(tab))).control(pilune_ui::node::Control::ListItem);
         tabs.push(if active && !searching { item.bg(WHITE.alpha(0.13)).key(Key::of("active-page"), Motion::Jump) } else { item });
     };
     for category in Category::ALL {
@@ -622,7 +622,7 @@ fn admin_switch(cx: &Cx) -> N {
 }
 
 fn onoff(cx: &Cx, name: &str, on: bool, a: Action) -> N {
-    row([switch(cx, &format!("settings/{name}"), on)]).center().size(46.0, 30.0).radius(15.0).button(name, a)
+    row([switch(cx, &format!("settings/{name}"), on)]).center().size(46.0, 30.0).radius(15.0).button(name, a).control(pilune_ui::node::Control::Toggle(on))
 }
 
 fn monitor_options(cx: &Cx, s: &Settings) -> Option<N> {
@@ -1521,19 +1521,20 @@ fn push_blank_choice(
 
 fn opacity_slider(cx: &Cx) -> N {
     let value = cx.app.background_opacity();
-    let bar = track(f32::from(value) / 100., cx.theme().accent)
+    let name = t!("Độ đục nền thanh", "Bar background opacity");
+    let bar = track(name, value, 0, 100, cx.theme().accent)
         .drag(0, 10., |_, f| act(Do::BackgroundOpacity((f * 100.).round() as u8)))
         .on(Gesture::DragEnd, act(Do::FinishSize))
         .key(Key::of("background_opacity"), Motion::Slide);
     let num = row([text(format!("{value}%"), 12.5, 600).color(MUTED)]).w(Len::Px(46.)).justify(Align::End);
-    setting(t!("Độ đục nền thanh", "Bar background opacity"), t!("0% để nền trong suốt", "Set to 0% for a transparent bar"), row([bar, num]).gap(6.).align(Align::Center))
+    setting(name, t!("0% để nền trong suốt", "Set to 0% for a transparent bar"), row([bar, num]).gap(6.).align(Align::Center))
 }
 
 fn style_slider(cx: &Cx, gap: bool) -> N {
     let value = cx.app.bar_style(gap);
     let (name, max, unit) =
-        if gap { (t!("Khoảng hở tới mép", "Edge gap"), 24., " px") } else { (t!("Độ đậm bóng", "Shadow"), 100., "%") };
-    let bar = track(f32::from(value) / max, cx.theme().accent)
+        if gap { (t!("Khoảng hở tới mép", "Edge gap"), 24, " px") } else { (t!("Độ đậm bóng", "Shadow"), 100, "%") };
+    let bar = track(name, value, 0, max, cx.theme().accent)
         .drag(u64::from(gap), 10., |slot, f| act(Do::BarStyle(slot == 1, (f * if slot == 1 { 24. } else { 100. }).round() as u8)))
         .on(Gesture::DragEnd, act(Do::FinishSize))
         .key(Key::at("bar-style", gap), Motion::Slide);
@@ -1545,8 +1546,8 @@ fn spacing_slider(cx: &Cx) -> N {
     use pilune_core::config::MAX_ICON_SPACING;
     let value = cx.app.icon_spacing();
     let min = cx.app.min_icon_spacing();
-    let fraction = f32::from(value - min) / f32::from(MAX_ICON_SPACING - min);
-    let bar = track(fraction, cx.theme().accent)
+    let name = t!("Khoảng cách biểu tượng", "Icon spacing");
+    let bar = track(name, value, min, MAX_ICON_SPACING, cx.theme().accent)
         .drag(u64::from(min), 10., |slot, f| {
             let min = slot as u8;
             act(Do::IconSpacing(min + (f * f32::from(MAX_ICON_SPACING - min)).round() as u8))
@@ -1554,7 +1555,7 @@ fn spacing_slider(cx: &Cx) -> N {
         .on(Gesture::DragEnd, act(Do::FinishSize))
         .key(Key::of("icon_spacing"), Motion::Slide);
     let num = row([text(format!("{value} px"), 12.5, 600).color(MUTED)]).w(Len::Px(46.)).justify(Align::End);
-    setting(t!("Khoảng cách biểu tượng", "Icon spacing"), "", row([bar, num]).gap(6.).align(Align::Center))
+    setting(name, "", row([bar, num]).gap(6.).align(Align::Center))
 }
 
 enum BarSize { Icon, Height, Width }
@@ -1565,8 +1566,7 @@ fn size_slider(cx: &Cx, size: BarSize) -> N {
         BarSize::Height => (1, cx.app.bar_size(true), t!("Chiều cao thanh", "Bar height"), 30, 50),
         BarSize::Width => (2, cx.app.side_width(), t!("Chiều rộng thanh", "Bar width"), 40, 64),
     };
-    let fraction = f32::from(value - min) / f32::from(max - min);
-    let bar = track(fraction, cx.theme().accent)
+    let bar = track(name, value, min, max, cx.theme().accent)
         .drag(slot, 10., |slot, f| {
             if slot == 2 { return act(Do::SideWidth(40 + (f * 24.).round() as u8)); }
             let (min, range) = if slot == 1 { (30, 20.) } else { (16, 16.) };
@@ -1578,20 +1578,24 @@ fn size_slider(cx: &Cx, size: BarSize) -> N {
     setting(name, "", row([bar, num]).gap(6.).align(Align::Center))
 }
 
-fn track(fraction: f32, accent: Color) -> N {
+fn track(name: &str, value: u8, min: u8, max: u8, accent: Color) -> N {
+    let fraction = f32::from(value - min) / f32::from(max - min);
     const TRACK_W: f32 = 188.0;
     let at = 10.0 + (TRACK_W - 20.0) * fraction;
-    stack([
+    let mut bar = stack([
         row([blank(Len::Px(TRACK_W), 6.0).bg(WHITE.alpha(0.18)).radius(3.0)]).pad(0.0, 11.0, 0.0, 0.0),
         row([blank(Len::Px(at), 6.0).bg(accent).radius(3.0)]).pad(0.0, 11.0, 0.0, 0.0),
         row([blank(Len::Px(16.0), 16.0).bg(WHITE).color(WHITE).radius(8.0)]).pad(at - 8.0, 6.0, 0.0, 0.0),
     ])
     .size(TRACK_W, 28.0)
+    .control(pilune_ui::node::Control::Slider { min, max, value });
+    bar.label = Some(name.into());
+    bar
 }
 
 fn glass_slider(name: &str, value: u8, slot: u64, accent: Color) -> N {
     let clamped = value.min(100);
-    let bar = track(f32::from(clamped) / 100., accent)
+    let bar = track(name, clamped, 0, 100, accent)
     .drag(slot, 10.0, |slot, f| {
         let v = (f * 100.0).round().clamp(0.0, 100.0) as u8;
         match slot {
@@ -1600,8 +1604,6 @@ fn glass_slider(name: &str, value: u8, slot: u64, accent: Color) -> N {
             _ => act(Do::SetGlass { blur: None, opacity: None, tint: Some(v) }),
         }
     });
-    let mut bar = bar;
-    bar.label = Some(name.into());
     let num = row([text(format!("{clamped}%"), 12.5, 600).color(MUTED)]).w(Len::Px(38.0)).justify(Align::End);
     row([bar, num]).gap(6.0).align(Align::Center)
 }
@@ -3182,6 +3184,9 @@ fn music(cx: &Cx, s: &Settings) -> Vec<N> {
     let background =
         |label: &'static str, mode, key: &str| (label, c.music.album_background == mode, put("music", "album_background", Value::Text(key.into())));
     use pilune_core::config::AlbumBackground::{AroundTile, Off, WholePanel};
+    use pilune_core::config::LyricsScript::{Both, Original, Romanized};
+    let script =
+        |label: &'static str, mode, key: &str| (label, c.music.lyrics_script == mode, put("music", "lyrics_script", Value::Text(key.into())));
     let quality =
         |label: &'static str, q: CoverQuality| (label, c.music.cover_quality == q, put("music", "cover_quality", Value::Text(q.key().into())));
     let mut out = vec![group(
@@ -3190,10 +3195,23 @@ fn music(cx: &Cx, s: &Settings) -> Vec<N> {
             toggle(
                 cx,
                 (spec(45).title)(),
-                t!("Hiện lời theo nhạc trên pill. Tìm lời qua LRCLIB.", "Show synced lyrics on the pill using LRCLIB."),
+                t!("Hiện lời theo nhạc trên pill. Tìm lời qua Better Lyrics và LRCLIB.", "Show synced lyrics on the pill using Better Lyrics and LRCLIB."),
                 c.music.lyrics,
                 "music",
                 "lyrics",
+            ),
+            setting(
+                (spec(210).title)(),
+                t!("Dùng phiên âm khi có", "Uses romanization when available"),
+                segments(
+                    cx,
+                    (spec(210).title)(),
+                    &[
+                        script(t!("Gốc", "Original"), Original, "original"),
+                        script(t!("Phiên âm", "Romanized"), Romanized, "romanized"),
+                        script(t!("Cả hai", "Both"), Both, "both"),
+                    ],
+                ),
             ),
             toggle(
                 cx,
@@ -3933,6 +3951,23 @@ fn start(cx: &Cx, s: &Settings) -> Vec<N> {
     });
     out
 }
+
+fn screenshot_shortcut(s: &Settings, shortcut: &str) -> N {
+    let (label, action, shown) = if let Some(keys) = &s.recording {
+        let chord = keys.label();
+        let hint = if chord.is_empty() { t!("Nhấn tổ hợp phím", "Press a shortcut").into() } else { chord };
+        (t!("Hủy", "Cancel"), Do::Escape, hint)
+    } else {
+        let value = if shortcut.is_empty() { t!("Tắt", "Off") } else { shortcut };
+        (t!("Ghi", "Record"), Do::RecordShortcut, value.to_owned())
+    };
+    let mut buttons = vec![button(label, act(action))];
+    if !shortcut.is_empty() || s.recording.is_some() {
+        buttons.push(button(t!("Xóa", "Clear"), choose("screenshot", "shortcut", "")));
+    }
+    setting((spec(109).title)(), &shown, row(buttons).gap(6.0))
+}
+
 fn capture(cx: &Cx, s: &Settings) -> Vec<N> {
     let ch = &cx.app.config.screenshot;
     let snap_tool = |name, v: SnapTool, key| (name, ch.tool == v, choose("screenshot", "tool", key));
@@ -3956,14 +3991,8 @@ fn capture(cx: &Cx, s: &Settings) -> Vec<N> {
                 "screenshot",
                 "print_screen",
             ),
-            editable(
-                cx,
-                s,
-                (spec(109).title)(),
-                &ch.shortcut,
-                t!("Ví dụ Ctrl+Shift+S, để trống là tắt", "E.g. Ctrl+Shift+S, blank for off"),
-                Slot::Text("screenshot".into(), "shortcut".into()),
-            ),
+            screenshot_shortcut(s, &ch.shortcut),
+            toggle(cx, (spec(209).title)(), "", ch.include_settings, "screenshot", "include_settings"),
             editable(
                 cx,
                 s,
@@ -4043,15 +4072,14 @@ fn search_engines(cx: &Cx, s: &Settings, custom: bool) -> N {
 }
 
 fn switch_slider(cx: &Cx, dim: bool, value: u8) -> N {
-    let (name, min, range) = if dim { ((spec(93).title)(), 0, 60.) } else { (t!("Cỡ Alt+Tab", "Alt+Tab size"), 60, 100.) };
-    let mut bar = track(f32::from(value - min) / range, cx.theme().accent)
+    let (name, min, range) = if dim { ((spec(93).title)(), 0, 60) } else { (t!("Cỡ Alt+Tab", "Alt+Tab size"), 60, 100) };
+    let bar = track(name, value, min, min + range, cx.theme().accent)
         .drag(u64::from(dim), 10., |slot, f| {
             let value = if slot == 1 { f * 60. } else { 60. + f * 100. };
             act(Do::SwitchSlider(slot == 1, value.round() as u8))
         })
         .on(Gesture::DragEnd, act(Do::FinishSize))
         .key(Key::at("switch-slider", dim), Motion::Slide);
-    bar.label = Some(name.into());
     let num = row([text(format!("{value}%"), 12.5, 600).color(MUTED)]).w(Len::Px(46.)).justify(Align::End);
     setting(name, "", row([bar, num]).gap(6.).align(Align::Center))
 }
@@ -4472,6 +4500,9 @@ fn calendar(cx: &Cx, s: &Settings) -> Vec<N> {
         .collect();
     let week_start = |name, v: WeekStart, key| (name, c.calendar.week_start == v, choose("calendar", "week_start", key));
     let mut rows = vec![
+        toggle(cx, (spec(208).title)(),
+            t!("Hiện lịch Ba Tư trên đồng hồ và thay ngày âm trong lịch tháng", "Show Persian dates on the clock and instead of lunar dates in the calendar"),
+            c.calendar.jalali, "calendar", "jalali"),
         toggle(cx, t!("Ngày âm lịch", "Lunar date"), "", c.calendar.lunar, "calendar", "lunar"),
         setting(
             (spec(128).title)(),
@@ -4674,7 +4705,7 @@ fn privacy(cx: &Cx) -> Vec<N> {
         t!("Phòng thoại Discord", "Discord voice"),
         t!("discord.com để đăng nhập, cdn.discordapp.com để tải avatar", "discord.com to sign in, cdn.discordapp.com for avatars"),
     );
-    add(c.music.lyrics, t!("Lời bài hát", "Lyrics"), t!("lrclib.net: tên bài, ca sĩ và độ dài", "lrclib.net receives title, artist and length"));
+    add(c.music.lyrics, t!("Lời bài hát", "Lyrics"), t!("Better Lyrics nhận tên bài, ca sĩ, thời lượng và album. LRCLIB không nhận album.", "Better Lyrics receives title, artist, length and album. LRCLIB receives the first three on fallback."));
     add(
         c.music.motion_cover,
         t!("Bìa album động", "Animated art"),
@@ -5243,10 +5274,10 @@ fn navigation_and_search_targets_exist() {
     let ink = pilune_ui::Ink::new().unwrap();
     let app = pilune_core::sample::app(&|s| pilune_ui::sample_pic(&ink, s));
     let cx = Cx::new(&app, 0, &ink);
-    assert_eq!(ROWS.len(), 208);
+    assert_eq!(ROWS.len(), 211);
     const QUERIES: &[(&str, usize)] = &[
         ("doi ngon ngu", 175),
-        ("phong thoai discord", 208),
+        ("phong thoai discord", 211),
         ("tu an thanh", 4),
         ("kinh mo", 58),
         ("trong suot", 3),
@@ -5254,7 +5285,9 @@ fn navigation_and_search_targets_exist() {
         ("chu to", 65),
         ("tat thong bao zalo", 76),
         ("am lich", 127),
+        ("Persian", 208),
         ("chup man hinh", 107),
+        ("include pilune settings", 209),
         ("dat lai tu dau", 193),
         ("tiếng anh", 175),
         ("khởi động cùng windows", 176),

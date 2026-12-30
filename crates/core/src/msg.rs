@@ -334,6 +334,9 @@ pub enum Hot {
     TaskManager,
     /// `Win+Shift` + số, đếm từ 0: mở thêm cửa sổ của app đó.
     NewWindow(usize),
+    AppMenu(usize),
+    LastActive(usize),
+    Bar,
     /// Phím tăng, giảm, tắt âm lượng.
     VolumeUp,
     VolumeDown,
@@ -462,6 +465,12 @@ pub enum Set {
     Night(bool),
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub enum BarTarget {
+    App(String),
+    Window(WindowId),
+}
+
 /// Việc người dùng làm trên giao diện. Màn hình nằm trong [`Msg::Do`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
@@ -470,6 +479,7 @@ pub enum Action {
     Image(snap::Source),
     Resize(snap::Preset),
     Term(crate::term::Cmd),
+    HidePill,
     PillEnter,
     PillLeave,
     VoiceEnter,
@@ -489,6 +499,9 @@ pub enum Action {
     /// Bấm ra ngoài hoặc cửa sổ mất quyền gõ.
     Dismiss,
 
+    BarNew(BarTarget),
+    BarAdmin(BarTarget),
+    BarCycle(BarTarget),
     AppClick(String),
     /// Bấm giữa, hoặc "Cửa sổ mới".
     AppTask(String, String),
@@ -807,6 +820,7 @@ pub enum Effect {
     /// Mở thư mục chứa file và chọn sẵn file đó.
     RevealFile(String),
     FetchLyrics(TrackKey),
+    CancelLyrics,
     /// Tìm và tải bìa album động cho bài đang phát (`None` là huỷ yêu cầu đang chờ).
     FetchArtwork(Option<ArtKey>),
     /// Giữ máy và màn hình không tự ngủ.
