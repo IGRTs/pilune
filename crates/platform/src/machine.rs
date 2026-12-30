@@ -652,6 +652,8 @@ impl Machine {
                 }
                 return;
             }
+            // A running tick holds the reader and then asks for the state.
+            drop(w);
             if slot.is_none() {
                 self.reader.lock().unwrap().previous = None;
                 *slot = Some(Self::spawn_poll(&self.worker, &self.reader, &self.state, &self.need, &self.poll));
