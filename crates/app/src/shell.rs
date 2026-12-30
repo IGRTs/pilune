@@ -2774,7 +2774,8 @@ impl Shell {
             return;
         }
         let want = self.wants_typing();
-        if want == self.typing {
+        // Giving the focus back takes the mouse away from the bar and ends the drag, so it waits for the drop.
+        if want == self.typing || want.is_none() && self.app.dragging_on_bar() {
             return;
         }
         let had = std::mem::replace(&mut self.typing, want);
@@ -3759,7 +3760,8 @@ impl Shell {
             // KillTimer không rút tin đã xếp hàng. Đừng mở lại bộ đo vừa trả.
             TIMER_WAVE if self.wave_on => self.wave_tick(),
             // Thẻ đã thu xong thì ẩn cửa sổ, 15 giây sau mặt vẽ của nó được bỏ.
-            TIMER_POP if self.pop.settled() => {
+            // Hiding the card while it still has the focus would end a drag too.
+            TIMER_POP if self.pop.settled() && !self.app.dragging_on_bar() => {
                 self.timer(TIMER_POP, None);
                 self.pop.visible(false);
                 self.pop_on = None;

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - A Discord item on the bar shows who is in your voice channel and who is talking. Point at it to mute, change volumes or leave. Turning Discord on in Settings adds the item once; you can move or hide it like any other widget. The setup guide is under Settings → Pill and panel → Discord.
+- Dragging something on the bar while its card is open no longer stops as soon as it starts.
 
 ## 0.1.6 (2026-12-30)
 
