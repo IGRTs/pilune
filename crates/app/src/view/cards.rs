@@ -44,6 +44,12 @@ pub fn card(cx: &Cx, c: &Card) -> Node<Action> {
         Card::Walls(tab) => sheet(cx, 380.0, [15.0, 13.0, 15.0, 15.0], library::walls(cx, *tab)),
         Card::Widget(id) => sheet(cx, 380.0, [15.0, 13.0, 15.0, 15.0], super::widget::card(cx, id)),
     };
+    if matches!(c, Card::Widget("calendar")) && cx.app.config.bar.slide != 0
+        && let Kind::Col(kids) = &mut card.kind
+        && let Some(body) = kids.first_mut()
+    {
+        body.spring_wheel = body.scroll;
+    }
     if matches!(c, Card::Widget(_) | Card::Windows(_) | Card::Group(_) | Card::Tray) {
         super::button_feedback(&mut card, None);
     }

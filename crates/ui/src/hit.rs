@@ -63,6 +63,7 @@ pub struct Target<A> {
     pub input_live: Option<Live<A>>,
     pub input_pad: [f32; 4],
     pub scroll_key: Option<Key>,
+    pub spring_wheel: bool,
     pub scroll_max: f32,
 }
 
@@ -277,6 +278,7 @@ fn collect<A: Clone>(
             input_live,
             input_pad: n.pad,
             scroll_key,
+            spring_wheel: n.spring_wheel,
             scroll_max,
         });
     }

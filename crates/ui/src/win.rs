@@ -6059,11 +6059,11 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
             if !hit::rect_contains(f.frame.rect, lx, ly) {
                 return None;
             }
-            hit::at_wheel(&f.hit, lx, ly).map(|t| (f.id, t.wheel.clone(), t.scroll_key, t.scroll_max))
+            hit::at_wheel(&f.hit, lx, ly).map(|t| (f.id, t.wheel.clone(), t.scroll_key, t.scroll_max, t.spring_wheel))
         });
 
         if st.pages.is_some() {
-            let owns = wheel_hit.as_ref().is_some_and(|(_, wheel, _, max)| {
+            let owns = wheel_hit.as_ref().is_some_and(|(_, wheel, _, max, _)| {
                 *max > 0. || matches!(wheel, Some(crate::node::Wheel::Plain(_) | crate::node::Wheel::Named(..)))
             });
             if st.pages.as_ref().is_some_and(paging::Pages::busy) || !owns {
@@ -6072,7 +6072,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
             }
             st.page_wheel.reserve();
         }
-        let Some((fid, wheel_fn, scroll_key, scroll_max)) = wheel_hit else {
+        let Some((fid, wheel_fn, scroll_key, scroll_max, spring_wheel)) = wheel_hit else {
             return out;
         };
 
@@ -6094,7 +6094,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
             if (next - cur).abs() > 0.1
                 && let Some(i) = st.frames.iter().position(|f| f.id == fid)
             {
-                self.scroll(&mut st, i, sk, next, false);
+                self.scroll(&mut st, i, sk, next, spring_wheel);
                 self.sync_thumbs(&mut st);
             }
         }
@@ -8757,6 +8757,32 @@ mod tests {
         assert!(w.state.borrow().tip_overlay.is_some());
         assert!(w.handle_mouse_move(45, 32).is_empty());
         assert!(w.state.borrow().tip_overlay.is_none());
+    }
+
+    #[test]
+    fn wheel_turn_passes_the_destination_and_stops_exactly() {
+        use windows::Win32::System::StationsAndDesktops::{CreateDesktopW, SetThreadDesktop};
+        // SAFETY: Attach only the test thread to a private desktop.
+        unsafe {
+            let desk = CreateDesktopW(w!("PiluneWheelBounce"), None, None, Default::default(), 0x1ff, None).unwrap();
+            SetThreadDesktop(desk).unwrap();
+        }
+        let ui = Ui::new().unwrap();
+        ui.reduced_motion(false);
+        let win = Win::new(&ui, false, |_| {}).unwrap();
+        let w = &win.inner;
+        let frame = || at_origin(row([]).size(400., 100.), 400., 100.);
+        win.set(vec![frame()]);
+        win.paging(0, 2, |n| n);
+        assert_eq!(w.handle_wheel(50, 50, -120), [Input::PreparePage(1)]);
+        win.prepare_page(1, frame).unwrap();
+        let now = Instant::now();
+        assert!(w.tick_page(now + Duration::from_millis(260)).is_empty());
+        assert!(w.state.borrow().pages.as_ref().unwrap().dx < -400.);
+        assert_eq!(w.tick_page(now + Duration::from_secs(1)), [Input::Do(1)]);
+        assert!(!w.state.borrow().pages.as_ref().unwrap().busy());
+        assert_eq!(w.state.borrow().pages.as_ref().unwrap().dx, 0.);
+        assert!(w.tick_page(now + Duration::from_secs(2)).is_empty());
     }
 
     #[test]

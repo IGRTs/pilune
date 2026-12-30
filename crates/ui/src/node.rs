@@ -352,6 +352,8 @@ pub struct Node<A> {
     pub motion: Motion,
     /// Cuộn dọc khi nội dung cao hơn khung. Nút phải có `key` để nhớ vị trí cuộn.
     pub scroll: bool,
+    /// Animate wheel steps using the compositor scroll spring.
+    pub spring_wheel: bool,
     /// Chỉ cho nút `scroll`: cuộn tới một con.
     pub reveal: Option<Reveal>,
     /// Lún xuống còn tỉ lệ này khi nhấn.
@@ -502,6 +504,7 @@ impl<A> Node<A> {
             key: None,
             motion: Motion::Slide,
             scroll: false,
+            spring_wheel: false,
             reveal: None,
             press: 1.0,
             on: vec![],
@@ -754,6 +757,7 @@ impl<A> Node<A> {
             key,
             motion,
             scroll,
+            spring_wheel,
             reveal,
             press,
             on,
@@ -816,6 +820,7 @@ impl<A> Node<A> {
             key,
             motion,
             scroll,
+            spring_wheel,
             reveal,
             press,
             on,
@@ -866,6 +871,7 @@ impl<A> Node<A> {
             key: _,
             motion: _,
             scroll: _,
+            spring_wheel: _,
             reveal: _,
             press: _,
             on: _,
@@ -923,6 +929,7 @@ impl<A> Node<A> {
             key: None,
             motion: Motion::Slide,
             scroll: false,
+            spring_wheel: false,
             reveal: None,
             press: 1.0,
             on: vec![],

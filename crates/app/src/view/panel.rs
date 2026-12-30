@@ -424,11 +424,12 @@ fn page_home(cx: &Cx, max_h: f32) -> Node<Action> {
     let footer = if count > 1 { 38.0 } else { 0.0 };
     let lyrics = cx.app.extra_page().is_some_and(|p| p.id == "lyrics");
     let mut kids = if lyrics { vec![super::lyrics(cx, PANEL_W, max_h - footer)] } else {
-        let body = home_grid(cx)
+        let mut body = home_grid(cx)
             .pad(18.0, 0.0, 18.0, if count > 1 { 3.0 } else { 14.0 })
             .max_h((max_h - home_header_h(cx) - footer).max(0.0))
             .scroll()
             .key(Key::at("home-scroll", page), Motion::Slide);
+        body.spring_wheel = cx.app.config.bar.slide != 0;
         vec![home_header(cx), body]
     };
     if count > 1 {
