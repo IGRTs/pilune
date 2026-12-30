@@ -206,6 +206,9 @@ impl App {
     }
 
     pub(crate) fn drawer_release_page(&mut self, app_id: &str, fx: &mut Vec<Effect>) {
+        if self.drawer.waiting_launch.as_ref().is_some_and(|(id, _)| id == app_id) {
+            self.drawer.waiting_launch = None;
+        }
         if let Some(d) = self.drawer.docked.remove(app_id) {
             self.drawer.clear_window(d.window);
             fx.push(Effect::DrawerRelease { window: d.window, at_cursor: false });
@@ -826,6 +829,20 @@ mod tests {
             Effect::DrawerRelease { window: w, at_cursor: true } if *w == WIN
         )));
         assert!(!app.drawer.docked.contains_key(APP));
+    }
+
+    #[test]
+    fn deleting_a_page_cancels_a_pending_launch() {
+        let mut app = app();
+        let apps = std::mem::take(&mut app.state.raw_apps);
+        app.drawer_add_app_page(APP, &mut Vec::new());
+        open_home(&mut app);
+        app.select_page(1);
+        assert!(app.on(5, Msg::Do(0, Action::DrawerOpenApp)).contains(&Effect::Launch(APP.into())));
+        app.on(6, Msg::Do(0, Action::Settings(Do::DeletePage(false))));
+        assert!(app.config.pill.pages.is_empty());
+        let fx = app.on(7, Msg::Event(Event::Apps(apps)));
+        assert!(!has_dock(&fx, WIN));
     }
 
     #[test]

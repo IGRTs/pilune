@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Deleting a pill page leaves an app that is still launching on the desktop.
+
 - The hotspot switch stays available when Windows cannot return the password.
 
 - The hotspot name is cleared along with the password when you leave the page or lock the PC.
