@@ -249,23 +249,23 @@ impl CliSearch {
             .filter(|dir| dir.is_absolute())
             .flat_map(move |dir| ["exe", "cmd"].map(|ext| dir.join(format!("{name}.{ext}"))))
             .filter(move |path| {
-                if !path.is_file() || desktop_path(path, self.home.as_deref()) || app_alias(path) {
+                if !path.is_file() || desktop_path(path) || app_alias(path) {
                     return false;
                 }
                 let Ok(target) = path.canonicalize() else { return false };
-                !desktop_path(&target, self.home.as_deref())
+                !desktop_path(&target)
             })
     }
 }
 
-fn desktop_path(path: &Path, home: Option<&Path>) -> bool {
-    let raw = path.to_string_lossy();
-    let path = Path::new(raw.strip_prefix(r"\\?\").unwrap_or(&raw));
-    let relative = home.and_then(|h| path.strip_prefix(h).ok()).unwrap_or(path);
-    // The Claude Code installer keeps its versions in .local/share/claude.
-    !relative.starts_with(".local") && relative.iter().any(|part| {
-        ["AnthropicClaude", "Claude", "Antigravity", "WindowsApps", "Antigravity.exe"]
-            .iter().any(|name| part.eq_ignore_ascii_case(std::ffi::OsStr::new(name)))
+/// Whether a program lies where a desktop app is installed. A folder that only happens to be called "claude" does not count.
+fn desktop_path(path: &Path) -> bool {
+    let is = |part: &std::ffi::OsStr, names: &[&str]| names.iter().any(|name| part.eq_ignore_ascii_case(name));
+    let mut parent = std::ffi::OsStr::new("");
+    path.iter().any(|part| {
+        let installed = is(parent, &["Programs", "Local", "Program Files", "Program Files (x86)"]);
+        parent = part;
+        is(part, &["AnthropicClaude", "WindowsApps", "Antigravity.exe"]) || installed && is(part, &["Claude", "Antigravity"])
     })
 }
 

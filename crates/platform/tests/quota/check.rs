@@ -55,14 +55,16 @@ fn quota_017_skip_desktop_on_path() {
 
 #[test]
 fn quota_017_desktop_folders_do_not_include_the_claude_code_installer() {
-    let home = Path::new(r"C:\Users\Claude");
     for (path, desktop) in [
         (r"C:\Users\Claude\.local\share\claude\versions\2.1.0", false),
         (r"\\?\C:\Users\Claude\.local\bin\claude.exe", false),
+        (r"D:\tools\claude\claude.exe", false),
         (r"C:\Users\Claude\AppData\Local\AnthropicClaude\claude.exe", true),
+        (r"\\?\C:\Program Files\Claude\claude.exe", true),
+        (r"C:\Users\a\AppData\Local\Programs\Antigravity\bin\agy.cmd", true),
         (r"C:\Program Files\WindowsApps\Claude_1\claude.exe", true),
     ] {
-        assert_eq!(desktop_path(Path::new(path), Some(home)), desktop, "{path}");
+        assert_eq!(desktop_path(Path::new(path)), desktop, "{path}");
     }
 }
 
