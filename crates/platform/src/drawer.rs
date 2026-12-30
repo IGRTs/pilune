@@ -117,22 +117,26 @@ pub fn journal_path(local_dir: &Path) -> PathBuf {
     local_dir.join("drawer.json")
 }
 
-fn save_journal(path: &Path, entries: &[JournalEntry]) {
+fn save_journal(path: &Path, entries: &[JournalEntry]) -> bool {
     if entries.is_empty() {
-        let _ = fs::remove_file(path);
-        return;
+        return fs::remove_file(path).is_ok() || !path.exists();
     }
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    if let Ok(bytes) = serde_json::to_vec(entries) {
-        let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
-        if fs::write(&tmp, &bytes).is_ok() {
-            let _ = fs::rename(&tmp, path);
-        } else {
-            let _ = fs::remove_file(&tmp);
-        }
+    let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
+    let write = || -> std::io::Result<()> {
+        let mut file = fs::File::create(&tmp)?;
+        serde_json::to_writer(&mut file, entries)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&tmp, path)
+    };
+    if write().is_err() {
+        let _ = fs::remove_file(tmp);
+        return false;
     }
+    true
 }
 
 fn load_journal(path: &Path) -> Vec<JournalEntry> {
@@ -553,12 +557,12 @@ pub(crate) fn dock_window(id: WindowId, emit: &Emit, path: &Path, live: &Mutex<H
         refuse(emit, id, DrawerRefuse::Gone);
         return;
     };
-    let entries = {
-        let mut map = live.lock().unwrap();
-        map.insert(id, saved);
-        journal_entries(&map)
-    };
-    save_journal(path, &entries);
+    let mut map = live.lock().unwrap();
+    map.insert(id, saved);
+    if !save_journal(path, &journal_entries(&map)) {
+        map.remove(&id);
+        refuse(emit, id, DrawerRefuse::Recovery);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1271,5 +1275,18 @@ mod tests {
         drawer.on_closed(id);
         assert!(!journal.exists() || load_journal(&journal).is_empty());
         drawer.quit();
+    }
+
+    #[test]
+    fn no_dock_without_a_recovery_record() {
+        private_desktop(|| {
+            let win = Win::new(100, 100, 360, 260);
+            let path = temp_journal("blocked");
+            fs::write(&path, b"file").unwrap();
+            let live = Mutex::new(HashMap::new());
+            dock_window(win.id(), &test_emit().0, &path.join("drawer.json"), &live);
+            fs::remove_file(path).unwrap();
+            assert!(live.lock().unwrap().is_empty());
+        });
     }
 }

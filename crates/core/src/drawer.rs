@@ -628,6 +628,10 @@ impl App {
 
 fn drawer_refuse_text(reason: DrawerRefuse) -> String {
     match reason {
+        DrawerRefuse::Recovery => crate::t!(
+            "Kh?ng l?u ???c v? tr? c?a s?. H?y ki?m tra quy?n ghi.",
+            "Could not save the window position. Check write access."
+        ).to_string(),
         DrawerRefuse::Administrator => crate::t!(
             "Ứng dụng chạy quyền quản trị, Pilune không đưa vào pill được",
             "This app runs as administrator, Pilune cannot move it"
