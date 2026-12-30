@@ -4,9 +4,9 @@
 
 - Mail accounts can now set the IMAP server, port, sign-in name and security (SSL/TLS, STARTTLS or no encryption) manually.
 - Invalid settings no longer expose rejected values in the log.
-
 - Orbit joins the built-in themes: a midnight blue background with mint accents.
 - Lyrics keep their place across delayed seek updates and avoid counting playback twice on stale timestamps.
+- Before returning to 0.1.6, restore your previous settings or remove `music.lyrics_script`, `calendar.jalali` and `screenshot.include_settings` from the TOML file.
 - Lyrics stay in sync when you seek or change playback speed.
 - Launch Pilune again to open Settings on the current page. If the interface is stuck, Windows can show its taskbar again.
 - Pressing Alt+Tab rapidly keeps the Pilune switcher open even if Windows blocks a simulated keypress.
