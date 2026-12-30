@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Rapid Alt+Tab stays in Pilune when Windows refuses the menu-masking keystroke.
 - Screenshots now let you select words or lines of recognized text and scan QR codes.
 - Older Claude Code versions now launch the hook relay even when they ignore command arguments.
 - Codex hooks now work in both PowerShell and cmd.exe, including installation paths with spaces or Unicode.

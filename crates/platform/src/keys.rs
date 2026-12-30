@@ -247,8 +247,6 @@ struct Machine {
     win: Option<(u64, WinTap)>,
     /// Đang giữ Alt để chọn cửa sổ.
     choosing: bool,
-    /// Đã nhường lượt Alt này cho Windows do phím che bị từ chối.
-    alt_pass: bool,
     /// Alt vật lý vừa đến nhưng Windows chưa cập nhật trạng thái phím.
     alt_at: [Option<u64>; 2],
     /// Phím nào đang giữ và lần nhấn đó đã chặn hay đã cho qua. Quyết định một lần lúc nhấn: tin lặp và tin nhả theo
@@ -338,7 +336,6 @@ impl Machine {
             layout_picker: false,
             win: None,
             choosing: false,
-            alt_pass: false,
             alt_at: [None; 2],
             eaten: Keyset::default(),
             passed: Keyset::default(),
@@ -371,12 +368,7 @@ impl Machine {
         }
         if is_alt(vk) {
             let side = usize::from(vk == VK_RMENU);
-            let was_down = self.alt_at[side].is_some();
             self.alt_at[side] = down.then_some(ms);
-            // Nhấn Alt mới, hoặc nhả Alt: lần giữ trước đã hết.
-            if !down || (!was_down && !self.choosing) {
-                self.alt_pass = false;
-            }
             if down {
                 self.spoil();
             } else if std::mem::take(&mut self.choosing) {
@@ -386,17 +378,16 @@ impl Machine {
         }
         // Tin nhả Alt đã mất: chốt như thể vừa thả, phím này thì xét như thường.
         let mut mods = mods;
-        if vk == VK_TAB && mods.alt {
+        if vk == VK_TAB && down && mods.alt {
             // Windows đã thấy Alt, mất cờ từ đây là dấu hiệu đã nhả.
             self.alt_at = [None; 2];
-        } else if vk == VK_TAB && self.want.tab {
+        } else if vk == VK_TAB && !mods.alt && self.want.tab {
             mods.alt = self.alt_at.iter().flatten().any(|&at| ms.saturating_sub(at) <= 200);
         }
         let lost = self.choosing && !mods.alt;
         if lost {
             self.alt_at = [None; 2];
             self.choosing = false;
-            self.alt_pass = false;
         }
         let out = if is_win(vk) {
             if down { self.win_down(repeat, ms, mods, full) } else { self.win_up(ms) }
@@ -552,7 +543,6 @@ impl Machine {
             && mods.alt
             && !mods.ctrl
             && !mods.win
-            && !self.alt_pass
         {
             self.choosing = true;
             return Out {
@@ -620,10 +610,6 @@ impl Machine {
     fn give_back(&mut self, vk: VIRTUAL_KEY) {
         if self.eaten.set(vk, false) {
             self.passed.set(vk, true);
-        }
-        if vk == VK_TAB && self.choosing {
-            // Đã nhường lượt Alt này cho Windows, kể cả khi Tab được nhấn lại.
-            self.alt_pass = true;
         }
         self.choosing = false;
     }
@@ -729,6 +715,16 @@ impl State {
     }
 
     /// Gửi phím qua kênh. Với âm lượng và lệnh một lần, hàng chờ đầy hoặc bên nhận đóng thì trả `false` để nhường lại cho Windows.
+    fn finish(&mut self, vk: VIRTUAL_KEY, out: Out, masked: bool) -> bool {
+        // The mask only prevents menu activation. UIPI can reject it even
+        // when the hook received Tab and can still suppress the switcher.
+        if !masked && !matches!(out.hot, Some(Hot::Switch { .. })) {
+            self.machine.give_back(vk);
+            return false;
+        }
+        self.deliver(vk, out)
+    }
+
     fn deliver(&mut self, vk: VIRTUAL_KEY, out: Out) -> bool {
         if let Some(hot) = out.hot {
             if return_on_failure(hot) {
@@ -870,11 +866,7 @@ fn handle(k: &KBDLLHOOKSTRUCT, down: bool) -> bool {
         Mask::Key => send(None),
         Mask::KeyThenWinUp => send(Some(vk)),
     };
-    if !masked {
-        with(|s| s.machine.give_back(vk));
-        return false;
-    }
-    let block = with(|s| s.deliver(vk, out)).unwrap_or(false);
+    let block = with(|s| s.finish(vk, out, masked)).unwrap_or(false);
     watch_clicks(vk);
     if before != with(|s| s.waiting()) {
         // SAFETY: gửi vào hàng đợi của chính luồng này.
@@ -1084,7 +1076,6 @@ fn release_choosing() {
             s.push(hot);
         }
         if !held && std::mem::take(&mut s.machine.choosing) {
-            s.machine.alt_pass = false;
             s.machine.alt_at = [None; 2];
             s.tell(Hot::Commit);
         }
@@ -1970,16 +1961,32 @@ mod tests {
     }
 
     #[test]
-    fn a_refused_mask_gives_the_key_back() {
+    fn previous_tab_release_does_not_clear_a_new_physical_alt() {
         let mut b = Board::new(ALL);
         b.down(VK_LMENU);
-        b.down(VK_TAB);
-        b.m.give_back(VK_TAB);
-        assert_eq!(b.up(VK_TAB), PASS);
-        assert_eq!(b.down(VK_TAB), PASS);
-        assert_eq!(b.up(VK_TAB), PASS);
-        assert_eq!(b.up(VK_LMENU), PASS);
+        assert_eq!(b.down(VK_TAB).hot, NEXT);
+        assert_eq!(b.up(VK_LMENU).hot, Some(Hot::Commit));
+        b.down(VK_LMENU);
+        assert_eq!(b.up(VK_TAB), BLOCK);
+        b.mods.alt = false;
+        assert_eq!(b.hot(VK_TAB), NEXT);
+        assert_eq!(b.up(VK_LMENU).hot, Some(Hot::Commit));
         b.idle();
+    }
+
+    #[test]
+    fn rapid_switches_survive_a_refused_mask_and_a_busy_ui() {
+        let (tx, _rx) = mpsc::sync_channel(1);
+        let mut s = State { machine: Machine::new(ALL), seen: 0, tx, owed: None, dead: false, mouse: None, health: None };
+        for i in 0..3 {
+            for (j, (vk, down, alt)) in [
+                (VK_LMENU, true, false), (VK_TAB, true, true), (VK_LMENU, false, true), (VK_TAB, false, false)
+            ].into_iter().enumerate() {
+                let mods = Mods { alt, ..Mods::default() };
+                let out = s.machine.on(vk, down, 100 + i * 40 + j as u64 * 10, mods, || false, || true, || false, || None);
+                assert_eq!(s.finish(vk, out, out.mask != Mask::Key), vk == VK_TAB);
+            }
+        }
     }
 
     #[test]
