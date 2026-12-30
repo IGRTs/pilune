@@ -180,6 +180,17 @@ impl WinRtTlsStream {
                 .map_err(|_| io::Error::other("không mở được kết nối IMAP"))?,
         };
         wait_action(&op, deadline, &socket)?;
+        if security == Security::Tls {
+            let level = socket
+                .Information()
+                .map_err(|_| io::Error::other("không đọc được mức TLS"))?
+                .ProtectionLevel()
+                .map_err(|_| io::Error::other("không đọc được mức TLS"))?;
+            if !matches!(level, SocketProtectionLevel::Tls12 | SocketProtectionLevel::Tls13) {
+                let _ = socket.Close();
+                return Err(io::Error::other("TLS chưa được bật"));
+            }
+        }
 
         let input = socket.InputStream().map_err(|_| io::Error::other("không mở được luồng đọc"))?;
         let output = socket.OutputStream().map_err(|_| io::Error::other("không mở được luồng ghi"))?;
@@ -198,7 +209,7 @@ impl WinRtTlsStream {
 
     /// Nâng cấp kết nối STARTTLS lên TLS 1.2+ sau khi lệnh STARTTLS thành công.
     fn upgrade(&mut self, host: &str) -> io::Result<()> {
-        if self.has_pending() {
+        if self.has_pending() || self.reader.UnconsumedBufferLength().unwrap_or(0) > 0 {
             return Err(io::Error::other("dữ liệu thừa trước STARTTLS"));
         }
         let _ = self.reader.DetachStream();
@@ -304,7 +315,7 @@ pub(crate) fn fetch_imap(spec: &BoxSpec, password: &str) -> Result<MailboxSnapsh
     let login = spec.login_name();
     let greeted = match spec.security {
         Security::StartTls => {
-            start_tls(&mut stream, MAX_SESSION_BYTES)?;
+            start_tls(&mut stream, mail::MAX_STARTTLS_BYTES)?;
             stream.upgrade(host).map_err(|e| MailError::Io(e.to_string()))?;
             true
         }
@@ -562,12 +573,14 @@ impl Mail {
         let cancel = Arc::new(AtomicBool::new(false));
         self.pending = Some((id, cancel.clone()));
         worker::aside(move || {
-            let result = match job {
-                Job::Web(provider, expected) => web::login(&config, provider, expected, &cancel),
-                Job::Imap { email, password, server } => discovery::check(email, password.0, server, &cancel),
-                Job::Remove(entry) => Ok(Verified { entry, ..Verified::default() }),
+            let (replace, result) = match job {
+                Job::Web(provider, expected) => (None, web::login(&config, provider, expected, &cancel)),
+                Job::Imap { email, password, server, replace } => {
+                    (replace, discovery::check(email, password.0, server, &cancel))
+                }
+                Job::Remove(entry) => (None, Ok(Verified { entry, ..Verified::default() })),
             };
-            done(result.and_then(|verified| persist(&shared, verified, &cancel, edit)));
+            done(result.and_then(|verified| persist(&shared, verified, replace.as_deref(), &cancel, edit)));
         });
     }
 }
@@ -576,7 +589,27 @@ fn is_web(entry: &str) -> bool {
     matches!(parse_box(entry), ParseBox::Ok(spec) if matches!(spec.host.as_str(), mail::GOOGLE | mail::MICROSOFT))
 }
 
-fn persist(shared: &Shared, verified: Verified, cancel: &AtomicBool,
+fn replace_or_insert_account(list: &mut Vec<String>, entry: &str, replace: Option<&str>) -> Option<String> {
+    let key = mail::entry_key(entry);
+    if list.iter().any(|e| mail::entry_key(e) == key) {
+        return None;
+    }
+    if let Some(orig) = replace {
+        let orig_key = mail::entry_key(orig);
+        if let Some(prev) = list.iter_mut().find(|e| mail::entry_key(e) == orig_key) {
+            return Some(std::mem::replace(prev, entry.into()));
+        }
+    }
+    let email = mail::email_of_entry(entry);
+    if let Some(prev) = list.iter_mut().find(|e| mail::email_of_entry(e).eq_ignore_ascii_case(&email)) {
+        Some(std::mem::replace(prev, entry.into()))
+    } else {
+        list.push(entry.into());
+        None
+    }
+}
+
+fn persist(shared: &Shared, verified: Verified, replace: Option<&str>, cancel: &AtomicBool,
     edit: impl FnOnce(&dyn Fn(&Config) -> pilune_core::config::Edit) -> bool) -> Result<(), Failure> {
     use pilune_core::config::{Edit, Value};
     let Verified { entry, secret, snapshot, access } = verified;
@@ -603,13 +636,8 @@ fn persist(shared: &Shared, verified: Verified, cancel: &AtomicBool,
             if removing {
                 list.retain(|e| mail::entry_key(e) != key);
                 *old.borrow_mut() = Some(entry.clone());
-            } else if !list.iter().any(|e| mail::entry_key(e) == key) {
-                let email = mail::email_of_entry(&entry);
-                if let Some(prev) = list.iter_mut().find(|e| mail::email_of_entry(e).eq_ignore_ascii_case(&email)) {
-                    *old.borrow_mut() = Some(std::mem::replace(prev, entry.clone()));
-                } else {
-                    list.push(entry.clone());
-                }
+            } else {
+                *old.borrow_mut() = replace_or_insert_account(&mut list, &entry, replace);
             }
             Edit::Put("mail".into(), "accounts".into(), Value::List(list))
         }),
@@ -631,7 +659,7 @@ fn persist(shared: &Shared, verified: Verified, cancel: &AtomicBool,
     if let Some(prev) = old.into_inner() {
         let old_key = mail::entry_key(&prev);
         let revoke_token = if removing { removed } else { revoke(&prev) };
-        if !removing {
+        if !removing && old_key != key {
             secrets::set(settings::MAIL, &old_key, "").map_err(|_| t!("Không xoá được khoá cũ trong Windows.", "Could not remove old Windows credentials."))?;
         }
         drop(guard);
@@ -738,7 +766,7 @@ fn run_one(entry: &str, config: &MailConfig, access: &mut oauth::Access) -> BoxO
         ParseBox::Invalid(reason) => BoxOutcome::Static(
             BoxReport {
                 key: mail::entry_key(entry),
-                email: entry.into(),
+                email: mail::email_of_entry(entry),
                 provider: String::new(),
                 webmail: None,
                 unread: 0,
@@ -964,5 +992,26 @@ mod tests {
         source.want(&ctx, true, true);
         assert!(source.shared.inner.lock().unwrap().trackers[0].halted);
         assert!(matches!(rx.try_recv(), Ok(Event::Widget(Data::Mail(mail::Data::Report(Some(r))))) if r.boxes.len() == 1));
+    }
+
+    #[test]
+    fn editing_manual_account_preserves_sibling_account_and_invalid_entry_hides_trailing_tokens() {
+        let mut list = vec!["a@gmail.com @google".into(), "a@gmail.com custom.test:1993".into()];
+        let replaced = replace_or_insert_account(
+            &mut list,
+            "a@gmail.com custom.test:2993 starttls",
+            Some("a@gmail.com custom.test:1993"),
+        );
+        assert_eq!(replaced.as_deref(), Some("a@gmail.com custom.test:1993"));
+        assert_eq!(list, ["a@gmail.com @google", "a@gmail.com custom.test:2993 starttls"]);
+
+        let mut access = oauth::Access::default();
+        let BoxOutcome::Static(rep, true) =
+            run_one("u@corp.example mail.corp.example AccidentalSecret123", &MailConfig::default(), &mut access)
+        else {
+            panic!()
+        };
+        assert_eq!(rep.email, "u@corp.example");
+        assert!(!format!("{rep:?}").contains("AccidentalSecret123"));
     }
 }

@@ -24,6 +24,12 @@ pub const GOOGLE: &str = "@google";
 pub const MICROSOFT: &str = "@microsoft";
 pub const MAX_PREVIEW: usize = 8;
 pub const MAX_SESSION_BYTES: usize = 2 * 1024 * 1024;
+pub const MAX_STARTTLS_BYTES: usize = 16 * 1024;
+pub const MAX_LINE_BYTES: usize = 64 * 1024;
+const MAX_STARTTLS_LINE_BYTES: usize = 4 * 1024;
+const MAX_LITERAL_BYTES: usize = 64 * 1024;
+const MAX_RESPONSE_BYTES: usize = 256 * 1024;
+const MAX_RESPONSE_LITERALS: usize = 16;
 const MAX_TOKENS: usize = 65_536;
 const MAX_NESTING: usize = 16;
 
@@ -250,7 +256,11 @@ fn parse_entry_options<'a>(
                 return Err(bad_entry());
             }
         } else if let Some(rest) = word.get(5..).filter(|_| word.len() > 5 && word[..5].eq_ignore_ascii_case("user=")) {
-            if rest.is_empty() || rest.chars().any(|c| c.is_whitespace() || c.is_control()) || login.is_some() {
+            if rest.is_empty()
+                || rest.len() > 254
+                || rest.chars().any(|c| c.is_whitespace() || c.is_control())
+                || login.is_some()
+            {
                 return Err(bad_entry());
             }
             login = Some(rest.to_string());
@@ -390,6 +400,13 @@ pub fn is_valid_email(s: &str) -> bool {
     !local.is_empty() && !domain.contains('@') && is_valid_host(domain)
 }
 
+fn is_valid_dns_label(label: &str) -> bool {
+    (1..=63).contains(&label.len())
+        && !label.starts_with('-')
+        && !label.ends_with('-')
+        && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
 fn is_valid_host(host: &str) -> bool {
     is_valid_imap_host(host) && host.contains('.')
 }
@@ -398,12 +415,30 @@ fn is_valid_imap_host(host: &str) -> bool {
     if host.is_empty() || host.len() > 253 {
         return false;
     }
-    host.split('.').all(|label| {
-        !label.is_empty()
-            && !label.starts_with('-')
-            && !label.ends_with('-')
-            && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-    })
+    if host.rsplit('.').next().unwrap_or("").bytes().all(|b| b.is_ascii_digit()) {
+        return host
+            .parse::<std::net::Ipv4Addr>()
+            .is_ok_and(|ip| !ip.is_unspecified() && !ip.is_broadcast() && !ip.is_multicast());
+    }
+    host.split('.').all(is_valid_dns_label)
+}
+
+pub fn is_private_imap_host(raw: &str) -> bool {
+    let name = raw.trim();
+    let name = name.split_once(':').map_or(name, |(h, _)| h).trim().trim_end_matches('.');
+    if !is_valid_imap_host(name) {
+        return false;
+    }
+    if let Ok(ip) = name.parse::<std::net::Ipv4Addr>() {
+        let [a, b, ..] = ip.octets();
+        return ip.is_loopback() || ip.is_private() || ip.is_link_local() || (a == 100 && (b & 0xc0) == 64);
+    }
+    let low = name.to_ascii_lowercase();
+    !low.contains('.')
+        || low == "localhost"
+        || [".localhost", ".local", ".internal", ".home.arpa", ".lan", ".localdomain", ".intranet", ".home", ".corp"]
+            .iter()
+            .any(|s| low.ends_with(s))
 }
 
 fn is_microsoft_domain(domain: &str) -> bool {
@@ -919,15 +954,19 @@ enum WirePiece {
 
 /// Đọc một dòng/phản hồi IMAP hoàn chỉnh từ lát byte (dùng cho test và bộ đọc thuần).
 pub fn parse_imap_line(raw: &[u8]) -> Option<ImapResponse> {
-    if raw.len() > MAX_SESSION_BYTES {
+    if raw.len() > MAX_RESPONSE_BYTES {
         return None;
     }
     let mut cur = raw;
     let mut pieces = Vec::new();
     let mut is_untagged = None;
+    let mut literals = 0usize;
     while !cur.is_empty() {
         let line_end = cur.iter().position(|&b| b == b'\n').map_or(cur.len(), |p| p + 1);
         let line_with_nl = &cur[..line_end];
+        if line_with_nl.len() > MAX_LINE_BYTES {
+            return None;
+        }
         cur = &cur[line_end..];
         let line = strip_crlf(line_with_nl);
         if is_untagged.is_none() {
@@ -940,10 +979,14 @@ pub fn parse_imap_line(raw: &[u8]) -> Option<ImapResponse> {
             && let Some((prefix, lit_len)) = trailing_literal_len(line)
             && cur.len() >= lit_len
         {
-            pieces.push(WirePiece::Text(prefix.to_vec()));
-            if pieces.len() > MAX_TOKENS * 2 {
+            if lit_len > MAX_LITERAL_BYTES {
                 return None;
             }
+            literals += 1;
+            if literals > MAX_RESPONSE_LITERALS {
+                return None;
+            }
+            pieces.push(WirePiece::Text(prefix.to_vec()));
             pieces.push(WirePiece::Literal(cur[..lit_len].to_vec()));
             cur = &cur[lit_len..];
             continue;
@@ -1169,11 +1212,34 @@ struct ImapConn<'a, S> {
     pos: usize,
     total_read: usize,
     max_bytes: usize,
+    max_line: usize,
+    allow_literals: bool,
 }
 
 impl<'a, S: Read + Write> ImapConn<'a, S> {
     fn new(stream: &'a mut S, max_bytes: usize) -> Self {
-        Self { stream, buf: Vec::new(), pos: 0, total_read: 0, max_bytes }
+        Self {
+            stream,
+            buf: Vec::new(),
+            pos: 0,
+            total_read: 0,
+            max_bytes,
+            max_line: MAX_LINE_BYTES.min(max_bytes),
+            allow_literals: true,
+        }
+    }
+
+    fn pre_tls(stream: &'a mut S, max_bytes: usize) -> Self {
+        let cap = max_bytes.min(MAX_STARTTLS_BYTES);
+        Self {
+            stream,
+            buf: Vec::new(),
+            pos: 0,
+            total_read: 0,
+            max_bytes: cap,
+            max_line: MAX_STARTTLS_LINE_BYTES.min(cap),
+            allow_literals: false,
+        }
     }
 
     fn fill(&mut self) -> Result<usize, MailError> {
@@ -1205,27 +1271,30 @@ impl<'a, S: Read + Write> ImapConn<'a, S> {
             if let Some(nl) = avail.iter().position(|&b| b == b'\n') {
                 line.extend_from_slice(&avail[..=nl]);
                 self.pos += nl + 1;
-                if line.len() > self.max_bytes {
+                if line.len() > self.max_line {
                     return Err(MailError::TooLarge);
                 }
                 return Ok(line);
             }
             line.extend_from_slice(avail);
             self.pos = self.buf.len();
-            if line.len() > self.max_bytes {
+            if line.len() > self.max_line {
                 return Err(MailError::TooLarge);
             }
         }
     }
 
     fn read_exact_bytes(&mut self, len: usize) -> Result<Vec<u8>, MailError> {
+        if !self.allow_literals || len > MAX_LITERAL_BYTES.min(self.max_bytes) {
+            return Err(MailError::TooLarge);
+        }
         // Kiểm tra trước để không cấp phát bộ nhớ lớn khi máy chủ gửi `{n}` giả.
         let buffered = self.buf.len().saturating_sub(self.pos);
         let need_from_net = len.saturating_sub(buffered);
         if self.total_read.saturating_add(need_from_net) > self.max_bytes {
             return Err(MailError::TooLarge);
         }
-        let mut out = Vec::with_capacity(len);
+        let mut out = Vec::with_capacity(len.min(4096));
         while out.len() < len {
             if self.pos >= self.buf.len() && self.fill()? == 0 {
                 return Err(MailError::Io(crate::t!("máy chủ ngắt kết nối giữa dữ liệu", "server disconnected during transfer").into()));
@@ -1240,8 +1309,15 @@ impl<'a, S: Read + Write> ImapConn<'a, S> {
     fn read_response(&mut self) -> Result<ImapResponse, MailError> {
         let mut pieces = Vec::new();
         let mut is_untagged = None;
+        let mut resp_bytes = 0usize;
+        let mut literals = 0usize;
+        let max_resp = MAX_RESPONSE_BYTES.min(self.max_bytes);
         loop {
             let raw_line = self.read_line_bytes()?;
+            resp_bytes = resp_bytes.saturating_add(raw_line.len());
+            if resp_bytes > max_resp {
+                return Err(MailError::TooLarge);
+            }
             let line = strip_crlf(&raw_line);
             if is_untagged.is_none() {
                 if line.is_empty() {
@@ -1252,10 +1328,17 @@ impl<'a, S: Read + Write> ImapConn<'a, S> {
             if is_untagged == Some(true)
                 && let Some((prefix, lit_len)) = trailing_literal_len(line)
             {
-                pieces.push(WirePiece::Text(prefix.to_vec()));
-                if pieces.len() > MAX_TOKENS * 2 {
+                if !self.allow_literals {
+                    return Err(MailError::Protocol(
+                        crate::t!("phản hồi IMAP không hợp lệ", "invalid IMAP response").into(),
+                    ));
+                }
+                literals += 1;
+                resp_bytes = resp_bytes.saturating_add(lit_len);
+                if literals > MAX_RESPONSE_LITERALS || resp_bytes > max_resp {
                     return Err(MailError::TooLarge);
                 }
+                pieces.push(WirePiece::Text(prefix.to_vec()));
                 let data = self.read_exact_bytes(lit_len)?;
                 pieces.push(WirePiece::Literal(data));
                 continue;
@@ -1305,7 +1388,7 @@ impl<'a, S: Read + Write> ImapConn<'a, S> {
 
 /// Nâng cấp kết nối IMAP sang TLS bằng lệnh STARTTLS (đọc lời chào rồi gửi `STARTTLS`).
 pub fn start_tls<S: Read + Write>(stream: &mut S, max_bytes: usize) -> Result<(), MailError> {
-    let mut conn = ImapConn::new(stream, max_bytes);
+    let mut conn = ImapConn::pre_tls(stream, max_bytes);
     let greeting = conn.read_response()?;
     let ImapResponse::Untagged(toks) = greeting else {
         return Err(MailError::Protocol(crate::t!("máy chủ thư không gửi lời chào hợp lệ", "invalid server greeting").into()));
@@ -1324,21 +1407,50 @@ pub fn start_tls<S: Read + Write>(stream: &mut S, max_bytes: usize) -> Result<()
             return Err(MailError::Protocol(crate::t!("máy chủ thư không gửi lời chào hợp lệ", "invalid server greeting").into()));
         }
     }
+    if conn.has_buffered() {
+        return Err(MailError::Protocol(
+            crate::t!("dữ liệu thừa trước khi mã hoá TLS", "unexpected data before TLS encryption").into(),
+        ));
+    }
     conn.write_all(b"S001 STARTTLS\r\n")?;
-    let (status, _, _) = conn.read_until_tag("S001")?;
-    match status {
-        TagStatus::Ok => {
-            if conn.has_buffered() {
+    for _ in 0..16 {
+        match conn.read_response()? {
+            ImapResponse::Untagged(toks) => {
+                if matches!(toks.first(), Some(ImapToken::Atom(a))
+                    if a.eq_ignore_ascii_case("BYE")
+                        || a.eq_ignore_ascii_case("PREAUTH")
+                        || a.eq_ignore_ascii_case("BAD")
+                        || a.eq_ignore_ascii_case("NO"))
+                {
+                    return Err(MailError::Protocol(
+                        crate::t!("phản hồi IMAP không hợp lệ", "invalid IMAP response").into(),
+                    ));
+                }
+            }
+            ImapResponse::Tagged { tag, status, .. } if tag == "S001" => {
+                return match status {
+                    TagStatus::Ok => {
+                        if conn.has_buffered() {
+                            Err(MailError::Protocol(
+                                crate::t!("dữ liệu thừa trước khi mã hoá TLS", "unexpected data before TLS encryption").into(),
+                            ))
+                        } else {
+                            Ok(())
+                        }
+                    }
+                    TagStatus::No | TagStatus::Bad => Err(MailError::Io(
+                        crate::t!("máy chủ không hỗ trợ STARTTLS", "the server does not support STARTTLS").into(),
+                    )),
+                };
+            }
+            ImapResponse::Tagged { .. } | ImapResponse::Continuation(_) => {
                 return Err(MailError::Protocol(
-                    crate::t!("dữ liệu thừa trước khi mã hoá TLS", "unexpected data before TLS encryption").into(),
+                    crate::t!("phản hồi IMAP không hợp lệ", "invalid IMAP response").into(),
                 ));
             }
-            Ok(())
         }
-        TagStatus::No | TagStatus::Bad => Err(MailError::Io(
-            crate::t!("máy chủ không hỗ trợ STARTTLS", "the server does not support STARTTLS").into(),
-        )),
     }
+    Err(MailError::TooLarge)
 }
 
 /// Thực hiện một lượt đọc IMAP chỉ đọc (`LOGIN`, `EXAMINE INBOX`, `UID SEARCH UNSEEN`, `UID FETCH`, `LOGOUT`).
@@ -1358,8 +1470,14 @@ pub fn fetch_mailbox<S: Read + Write>(
         let ImapResponse::Untagged(toks) = greeting else {
             return Err(MailError::Protocol(crate::t!("máy chủ thư không gửi lời chào hợp lệ", "invalid server greeting").into()));
         };
-        if matches!(toks.first(), Some(ImapToken::Atom(a)) if a.eq_ignore_ascii_case("BYE")) {
-            return Err(MailError::Protocol(crate::t!("máy chủ thư từ chối kết nối", "mail server refused connection").into()));
+        match toks.first() {
+            Some(ImapToken::Atom(a)) if a.eq_ignore_ascii_case("OK") => {}
+            Some(ImapToken::Atom(a)) if a.eq_ignore_ascii_case("BYE") => {
+                return Err(MailError::Protocol(crate::t!("máy chủ thư từ chối kết nối", "mail server refused connection").into()));
+            }
+            _ => {
+                return Err(MailError::Protocol(crate::t!("máy chủ thư không gửi lời chào hợp lệ", "invalid server greeting").into()));
+            }
         }
     }
 
@@ -2278,5 +2396,89 @@ mod tests {
         drop(client);
         server.join().unwrap();
         assert_eq!(snap.unread, 0);
+    }
+
+    struct MemDuplex {
+        rx: std::io::Cursor<Vec<u8>>,
+        tx: Vec<u8>,
+    }
+
+    impl MemDuplex {
+        fn new(input: &[u8]) -> Self {
+            Self { rx: std::io::Cursor::new(input.to_vec()), tx: Vec::new() }
+        }
+    }
+
+    impl Read for MemDuplex {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            self.rx.read(buf)
+        }
+    }
+
+    impl Write for MemDuplex {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.tx.extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn rejects_pipelined_starttls_non_ok_greeting_oversized_lines_and_ambiguous_hosts() {
+        // Pipelined S001 OK sent together with greeting before STARTTLS is issued.
+        let mut s = MemDuplex::new(b"* OK Ready\r\nS001 OK Fake\r\n");
+        assert!(start_tls(&mut s, MAX_SESSION_BYTES).is_err());
+
+        // Untagged BYE or unexpected continuation after STARTTLS must abort.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let srv = thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            sock.write_all(b"* OK Ready\r\n").unwrap();
+            let mut r = BufReader::new(sock.try_clone().unwrap());
+            let mut line = String::new();
+            let _ = r.read_line(&mut line);
+            sock.write_all(b"* BYE closing\r\nS001 OK Begin\r\n").unwrap();
+        });
+        let mut client = TcpStream::connect(addr).unwrap();
+        assert!(start_tls(&mut client, MAX_SESSION_BYTES).is_err());
+        srv.join().unwrap();
+
+        // Non-OK greeting (e.g. PREAUTH or BAD) must never send password.
+        for bad_greeting in [&b"* PREAUTH already\r\n"[..], &b"* BAD nope\r\n"[..], &b"* NO down\r\n"[..]] {
+            let mut s = MemDuplex::new(bad_greeting);
+            assert!(fetch_mailbox(&mut s, "u@x.test", "u@x.test", "TopSecretPw!", MAX_SESSION_BYTES, false).is_err());
+            assert!(s.tx.is_empty(), "must not send LOGIN on non-OK greeting: {:?}", String::from_utf8_lossy(&s.tx));
+        }
+
+        // Per-line limit (even when total session cap is 2 MiB) and pre-TLS limit.
+        let huge_line = format!("* OK {}\r\n", "A".repeat(70 * 1024));
+        assert!(parse_imap_line(huge_line.as_bytes()).is_none());
+        let mut s = MemDuplex::new(huge_line.as_bytes());
+        assert_eq!(
+            fetch_mailbox(&mut s, "u@x.test", "u@x.test", "TopSecretPw!", MAX_SESSION_BYTES, false),
+            Err(MailError::TooLarge)
+        );
+        assert!(s.tx.is_empty());
+
+        // Numeric/octal/unspecified/broadcast hosts rejected; valid private/public IPv4 allowed for manual IMAP only.
+        for bad_host in ["0", "12345", "2130706433", "0177.0.0.1", "999.999.999.999", "0.0.0.0", "255.255.255.255", "224.0.0.1", "foo.123"] {
+            assert_eq!(imap_endpoint(bad_host), None, "{bad_host}");
+            assert!(matches!(parse_box(&format!("u@x.test {bad_host}")), ParseBox::Invalid(_)), "{bad_host}");
+        }
+        assert_eq!(imap_endpoint("192.168.1.10:143"), Some(("192.168.1.10", 143)));
+        assert_eq!(imap_endpoint("127.0.0.1"), Some(("127.0.0.1", 993)));
+        assert!(matches!(parse_box("u@x.test 192.168.1.10:143 plain"), ParseBox::Ok(spec) if spec.endpoint() == Some(("192.168.1.10", 143))));
+        assert!(matches!(parse_box("u@x.test 127.0.0.1 starttls"), ParseBox::Ok(spec) if spec.endpoint() == Some(("127.0.0.1", 143))));
+        assert!(matches!(parse_box("u@192.168.1.10 192.168.1.10 plain"), ParseBox::Ok(_)));
+
+        for local in ["localhost", "nas", "nas:1143", "nas.local", "mail.home.arpa", "mail.internal", "127.0.0.1", "10.0.0.5", "172.16.0.1", "192.168.1.20:143", "100.64.1.2"] {
+            assert!(is_private_imap_host(local), "{local}");
+        }
+        for public in ["imap.gmail.com", "imap.example.com:143", "mail.congty.vn", "203.0.113.10", "8.8.8.8", "172.32.0.1", ""] {
+            assert!(!is_private_imap_host(public), "{public}");
+        }
     }
 }

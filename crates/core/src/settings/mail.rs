@@ -94,7 +94,7 @@ impl From<&'static str> for Failure {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Job {
     Web(Provider, Option<String>),
-    Imap { email: String, password: Secret, server: Option<String> },
+    Imap { email: String, password: Secret, server: Option<String>, replace: Option<String> },
     Remove(String),
 }
 
@@ -283,26 +283,29 @@ impl Settings {
                     }
                     let server = if p == Provider::Other && m.host.is_some() {
                         let host_raw = m.host.as_deref().unwrap_or("").trim();
-                        if host_raw.is_empty() {
-                            m.error = Some(t!("Kiểm tra lại tên máy chủ.", "Check the server name."));
-                            return;
-                        }
-                        if matches!(host_raw, mail::GOOGLE | mail::MICROSOFT) {
+                        if host_raw.is_empty()
+                            || host_raw.chars().any(|c| c.is_whitespace() || c.is_control())
+                            || matches!(host_raw, mail::GOOGLE | mail::MICROSOFT)
+                        {
                             m.error = Some(t!("Kiểm tra lại tên máy chủ.", "Check the server name."));
                             return;
                         }
                         let (host_name, host_inline_port) = match host_raw.split_once(':') {
-                            Some((h, p)) => (h.to_string(), Some(p.to_string())),
+                            Some((h, p)) => (h.to_ascii_lowercase(), Some(p)),
                             None => (host_raw.to_ascii_lowercase(), None),
                         };
                         if !m.port.trim().is_empty() && host_inline_port.is_some() {
                             m.error = Some(t!("Chỉ nhập cổng ở một chỗ.", "Enter the port in one place only."));
                             return;
                         }
+                        if host_inline_port == Some("") {
+                            m.error = Some(t!("Cổng phải từ 1 đến 65535.", "The port must be from 1 to 65535."));
+                            return;
+                        }
                         let port_str = if m.port.trim().is_empty() {
                             host_inline_port.unwrap_or_default()
                         } else {
-                            m.port.trim().to_string()
+                            m.port.trim()
                         };
                         let port = if port_str.is_empty() {
                             None
@@ -319,6 +322,10 @@ impl Settings {
                                 "Tên đăng nhập không được có dấu cách.",
                                 "The sign-in name cannot contain spaces."
                             ));
+                            return;
+                        }
+                        if login_trim.len() > 254 || login_trim.chars().any(char::is_control) {
+                            m.error = Some(t!("Kiểm tra lại tên đăng nhập.", "Check the sign-in name."));
                             return;
                         }
                         let login = (!login_trim.is_empty()).then(|| login_trim.to_string());
@@ -345,11 +352,11 @@ impl Settings {
                     {
                         password.0.retain(|c| !c.is_whitespace());
                     }
-                    if password.0.is_empty() {
+                    if password.0.is_empty() || password.0.len() > 4096 {
                         m.error = Some(t!("Hãy nhập mật khẩu.", "Enter a password."));
                         return;
                     }
-                    Some(Job::Imap { email: email.into(), password, server })
+                    Some(Job::Imap { email: email.into(), password, server, replace: m.original.clone() })
                 }
                 _ => return,
             },
@@ -401,6 +408,21 @@ mod tests {
             run_mail(&mut app, Do::Port(port.into()));
             assert!(run_mail(&mut app, Do::Submit).is_empty());
             assert!(app.settings.as_ref().unwrap().mail.error.is_some(), "{port}");
+        }
+
+        // Trailing colon without port in host field must fail rather than silently using default port.
+        run_mail(&mut app, Do::Port(String::new()));
+        run_mail(&mut app, Do::Host("mail.corp.example:".into()));
+        assert!(run_mail(&mut app, Do::Submit).is_empty());
+        assert!(app.settings.as_ref().unwrap().mail.error.is_some());
+
+        // Private and loopback IPv4 addresses entered by hand stay allowed.
+        for (host, expected) in [("192.168.1.10", "192.168.1.10 starttls user=bill"), ("127.0.0.1:1143", "127.0.0.1:1143 starttls user=bill")] {
+            app.settings.as_mut().unwrap().mail.pending = None;
+            run_mail(&mut app, Do::Host(host.into()));
+            let fx = run_mail(&mut app, Do::Submit);
+            let [Effect::Settings(Ask::Mail(_, Job::Imap { server, .. }))] = &fx[..] else { panic!("{host}") };
+            assert_eq!(server.as_deref(), Some(expected));
         }
     }
 

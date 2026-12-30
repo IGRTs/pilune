@@ -7,8 +7,12 @@ use windows_sys::Win32::NetworkManagement::Dns::{
 
 fn endpoint(host: &str, port: u16) -> Option<String> {
     let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
-    // Tên không có dấu chấm chỉ dùng khi người dùng tự nhập, không nhận từ mạng.
-    if !matches!(mail::imap_endpoint(&host), Some((name, _)) if name == host) || !host.contains('.') || port == 0 {
+    // Tên không có dấu chấm hoặc địa chỉ IP chỉ dùng khi người dùng tự nhập, không nhận từ mạng.
+    if !matches!(mail::imap_endpoint(&host), Some((name, _)) if name == host)
+        || !host.contains('.')
+        || host.parse::<std::net::Ipv4Addr>().is_ok()
+        || port == 0
+    {
         return None;
     }
     Some(if port == 993 { host } else { format!("{host}:{port}") })
@@ -123,7 +127,7 @@ pub(super) fn check(
     let mut entry = server.as_ref().map_or_else(|| email.clone(), |tail| format!("{email} {tail}"));
     let snapshot = match parse_box(&entry) {
         ParseBox::Ok(spec) if spec.endpoint().is_some() => fetch_imap(&spec, &password).map_err(|e| {
-            if server.is_some() && matches!(e, MailError::Io(_)) && !offline() {
+            if server.is_some() && matches!(e, MailError::Io(_) | MailError::Protocol(_)) && !offline() {
                 t!(
                     "Không kết nối được. Kiểm tra máy chủ, cổng và kiểu bảo mật.",
                     "Can't connect. Check the server, port and security."
@@ -174,6 +178,8 @@ mod tests {
     fn discovery_refuses_dotless_srv_targets() {
         assert!(endpoint("localhost", 993).is_none());
         assert!(endpoint("nas", 993).is_none());
+        assert!(endpoint("127.0.0.1", 993).is_none());
+        assert!(endpoint("192.168.1.10", 993).is_none());
         assert!(endpoint("mail.example.org", 993).is_some());
     }
 
