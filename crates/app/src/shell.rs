@@ -458,6 +458,7 @@ pub fn run(opt: Options) -> ExitCode {
     }
     let queue = SHELL.with_borrow(|s| s.as_ref().map(|s| s.queue.clone())).unwrap_or_default();
     let result = pilune_ui::run(move || queue.push(Item::ScreensChanged));
+    HOST_QUEUE.set(std::sync::Weak::new());
     let mut shell = SHELL.with_borrow_mut(Option::take);
     let failed = shell.as_mut().and_then(|s| s.check.take()).map(Check::finish).unwrap_or_default();
     drop(shell);
@@ -3715,6 +3716,7 @@ impl Shell {
             },
             // SAFETY: Kết thúc vòng lặp của chính luồng này.
             Effect::Quit => if self.terminal_quit() {
+                HOST_QUEUE.set(std::sync::Weak::new());
                 // SAFETY: Dừng vòng lặp trên luồng của shell.
                 unsafe { PostQuitMessage(0) }
             },
@@ -4234,10 +4236,10 @@ fn host_window() -> windows::core::Result<HWND> {
 
 #[test]
 fn relaunch_reaches_the_shell_queue_on_a_private_desktop() {
-    use windows::Win32::System::StationsAndDesktops::{CreateDesktopW, SetThreadDesktop};
-    use windows::Win32::UI::WindowsAndMessaging::{DestroyWindow, DispatchMessageW, MSG, PM_REMOVE, PeekMessageW};
+    use windows::Win32::System::StationsAndDesktops::{CloseDesktop, CreateDesktopW, HDESK, SetThreadDesktop};
+    use windows::Win32::UI::WindowsAndMessaging::DestroyWindow;
     // SAFETY: The fresh thread creates its own desktop before creating any window.
-    std::thread::spawn(|| unsafe {
+    let desktop = std::thread::spawn(|| unsafe {
         let name = windows::core::HSTRING::from(format!("PiluneRelaunch{}", std::process::id()));
         let desk = CreateDesktopW(&name, None, None, Default::default(), 0x1ff, None).unwrap();
         SetThreadDesktop(desk).unwrap();
@@ -4245,18 +4247,29 @@ fn relaunch_reaches_the_shell_queue_on_a_private_desktop() {
         let queue = Arc::new(Queue::default());
         HOST_QUEUE.set(Arc::downgrade(&queue));
         let host = host_window().unwrap();
+        HOST_QUEUE.set(std::sync::Weak::new());
+        assert!(!request_settings(), "a closing host cannot accept a relaunch");
+        HOST_QUEUE.set(Arc::downgrade(&queue));
         assert!(request_settings());
-        let mut msg = MSG::default();
-        assert!(PeekMessageW(&mut msg, Some(host), WM_OPEN_SETTINGS, WM_OPEN_SETTINGS, PM_REMOVE).as_bool());
-        DispatchMessageW(&msg);
         assert!(matches!(queue.take().as_slice(), [Item::OpenSettings]));
+        // Block the host thread without pumping messages, just like a stalled UI.
+        let desktop = desk.0 as isize;
+        std::thread::spawn(move || {
+            SetThreadDesktop(HDESK(desktop as _)).unwrap();
+            assert!(!request_settings());
+        }).join().unwrap();
         DestroyWindow(host).unwrap();
+        desktop
     }).join().unwrap();
+    // SAFETY: Both threads have exited and no test windows remain.
+    unsafe { CloseDesktop(HDESK(desktop as _)).unwrap() };
 }
 
 /// Ask an existing bar on this desktop to open or restore Settings.
 pub fn request_settings() -> bool {
-    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetWindowThreadProcessId};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowW, GetWindowThreadProcessId, SendMessageTimeoutW, SMTO_BLOCK, SMTO_ERRORONEXIT,
+    };
     // SAFETY: Static window class, writable PID and a pointer-free message.
     unsafe {
         let Ok(host) = FindWindowW(w!("PiluneShell"), None) else { return false };
@@ -4264,7 +4277,18 @@ pub fn request_settings() -> bool {
         GetWindowThreadProcessId(host, Some(&mut pid));
         if pid == 0 { return false; }
         let _ = AllowSetForegroundWindow(pid);
-        PostMessageW(Some(host), WM_OPEN_SETTINGS, WPARAM(0), LPARAM(0)).is_ok()
+        // A posted message can outlive the message loop. Wait for acceptance only,
+        // never for Settings to render or for the shell to finish its current action.
+        let mut accepted = 0;
+        use windows::Win32::Foundation::{ERROR_TIMEOUT, GetLastError, SetLastError, ERROR_SUCCESS};
+        SetLastError(ERROR_SUCCESS);
+        let sent = SendMessageTimeoutW(host, WM_OPEN_SETTINGS, WPARAM(0), LPARAM(0),
+            SMTO_BLOCK | SMTO_ERRORONEXIT, 5000, Some(&mut accepted));
+        if sent.0 == 0 && (GetLastError() == ERROR_TIMEOUT
+            || windows::Win32::UI::WindowsAndMessaging::IsHungAppWindow(host).as_bool()) {
+            pilune_platform::taskbar::release_unresponsive_bar(pid);
+        }
+        sent.0 != 0 && accepted == 1
     }
 }
 
@@ -4278,6 +4302,7 @@ unsafe extern "system" fn host_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
         WM_OPEN_SETTINGS => {
             if let Some(queue) = HOST_QUEUE.with_borrow(std::sync::Weak::upgrade) {
                 queue.push(Item::OpenSettings);
+                return LRESULT(1);
             }
             LRESULT(0)
         }

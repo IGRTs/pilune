@@ -4,7 +4,7 @@
 
 - Orbit joins the built-in themes: a midnight blue background with mint accents.
 - Lyrics keep their place across delayed seek updates and avoid counting playback twice on stale timestamps.
-- Launching Pilune again opens Settings or restores the existing window on its current page.
+- Launch Pilune again to open Settings on the current page. If the interface is stuck, Windows can show its taskbar again.
 - Rapid Alt+Tab stays in Pilune when Windows refuses the menu-masking keystroke.
 - Screenshots now let you select words or lines of recognized text and scan QR codes.
 - Older Claude Code versions now launch the hook relay even when they ignore command arguments.
