@@ -220,6 +220,7 @@ pub struct Media {
     pub playing: bool,
     /// Vị trí tại thời điểm `at`. Đang phát thì vị trí hiện tại là `position + (now - at)`.
     pub position: Ms,
+    /// A future anchor holds a confirmed stationary timeline until extrapolation resumes.
     pub at: Ms,
     /// 0 là không biết.
     pub length: Ms,

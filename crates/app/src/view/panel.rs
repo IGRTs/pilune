@@ -787,7 +787,7 @@ pub(super) fn home_media(cx: &Cx, media: &Media, lyrics: bool) -> Node<Action> {
         let elapsed = pilune_core::lyrics::media_position(media, cx.app.now);
         let frac = elapsed as f32 / media.length as f32;
         let remaining = lyrics.then(|| {
-            if media.playing && super::lyrics::animating(cx) && !cx.app.seeking() {
+            if media.playing && cx.app.now >= media.at && super::lyrics::animating(cx) && !cx.app.seeking() {
                 (media.length - elapsed).min(u32::MAX as u64) as u32
             } else { 0 }
         });

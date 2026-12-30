@@ -637,6 +637,24 @@ mod tests {
     }
 
     #[test]
+    fn stationary_lyrics_wait_for_the_anchor_before_resuming() {
+        use crate::msg::{Action, Page, Place};
+        let mut app = App::new(Config::default(), Saved::default());
+        let media = sample_media("Track", 0, 6000, true);
+        let key = track_key(&media).unwrap();
+        app.on(1000, Msg::Event(Event::Media(Some(media))));
+        app.on(1000, Msg::Event(Event::Lyrics(key, Some(parse_lrc("[00:00]First\n[00:01]Second")))));
+        assert_eq!(app.render_deadlines(1000)[0], Some(7000));
+        app.on(2000, Msg::Do(0, Action::Open(Place::Panel(Page::Lyrics))));
+        assert_eq!(app.render_deadlines(2000)[0], Some(6000));
+        app.on(6000, Msg::Event(Event::Wake));
+        assert_eq!(app.current_lyric(), Some("First"));
+        assert_eq!(app.render_deadlines(6000)[0], Some(7000));
+        app.on(7000, Msg::Event(Event::Wake));
+        assert_eq!(app.current_lyric(), Some("Second"));
+    }
+
+    #[test]
     fn lyrics_speed_and_skip_keep_the_correct_timeline() {
         let mut app = App::new(Config::default(), Saved::default());
         let mut media = sample_media("Paper", 0, 0, true);

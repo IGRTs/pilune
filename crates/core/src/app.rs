@@ -1187,13 +1187,15 @@ impl App {
         let page = page && self.lyrics.preview.is_none();
         if !pill && !page { return None; }
         let m = self.media.as_ref().filter(|m| m.playing)?;
+        // Restart the compositor sweep when a temporary SMTC hold expires.
+        if page && now < m.at { return Some(m.at); }
         let key = lyrics::track_key(m)?;
         let lyr = self.lyrics.get(&key)?.as_ref()?;
         if lyr.plain { return None; }
         let pos = lyrics::media_position(m, now);
         let idx = lyr.lines.partition_point(|l| l.at <= pos);
         let at = lyr.lines.get(idx)?.at;
-        (m.length == 0 || at <= m.length).then(|| now.saturating_add((at - pos).saturating_mul(1000).div_ceil(u64::from(m.rate_milli.max(1)))))
+        (m.length == 0 || at <= m.length).then(|| now.max(m.at).saturating_add((at - pos).saturating_mul(1000).div_ceil(u64::from(m.rate_milli.max(1)))))
     }
 
     fn lyric_action(&mut self, action: lyrics::LyricDo, fx: &mut Vec<Effect>) {
@@ -1592,7 +1594,7 @@ impl App {
                 let position = lyrics::media_position(m, now);
                 if position < m.length {
                     let remaining = 1000 - position % 1000;
-                    consider(now.saturating_add((remaining * 1000).div_ceil(u64::from(m.rate_milli.max(1)))));
+                    consider(now.max(m.at).saturating_add((remaining * 1000).div_ceil(u64::from(m.rate_milli.max(1)))));
                 }
             }
             if let Some(at) = self.lyrics.resume && self.lyric_views().1 { consider(at); }
