@@ -7837,6 +7837,34 @@ mod tests {
         assert_eq!(shown(300., 200.), Some((300., 200.)));
         assert_eq!(shown(500., 400.), Some((500., 400.)), "wider and higher");
         assert_eq!(shown(260., 150.), Some((260., 150.)), "and back");
+
+        if ui.build < 22000 { return; }
+        ui.set_liquid(true);
+        let glass = Win::<()>::resizable(&ui, "Resize test", |_| {}).unwrap();
+        glass.origin(0, 0, 1.);
+        let update = |w: i32, h: i32| {
+            let mut frame = at_origin(text("Settings", 14., 600), w as f32, h as f32);
+            frame.fill = Fill::Glass(Box::new(Fill::Color(BLACK.alpha(0.6))));
+            glass.rescale(1., vec![frame]);
+            assert!(glass.inner.state.borrow().frames[0].glass_visual.is_some());
+        };
+        update(600, 420);
+        glass.visible(true);
+        for (w, h) in [(480, 320), (800, 540), (640, 400)] {
+            // SAFETY: Only resize our synthetic window on the private desktop.
+            unsafe {
+                SetWindowPos(glass.hwnd(), None, 0, 0, w, h, SWP_NOACTIVATE | SWP_NOZORDER).unwrap();
+            }
+            assert_eq!(glass.client_size(), (w, h));
+            update(w, h);
+        }
+        glass.toggle_maximize();
+        let (w, h) = glass.client_size();
+        assert!(w > 0 && h > 0);
+        update(w, h);
+        glass.toggle_maximize();
+        assert_eq!(glass.client_size(), (640, 400));
+        update(640, 400);
     }
 
     #[test]

@@ -192,6 +192,7 @@ enum Item {
     OpenSettings,
     /// The Settings window got another size.
     SettingsSized,
+    SettingsMoved,
     ArtReady,
     VideoSource(u64, Option<windows::Media::Core::MediaSource>),
     VideoReady(u64, bool),
@@ -836,6 +837,23 @@ fn window_monitor(requested: usize, count: usize) -> Option<usize> {
     Some(requested.min(count.checked_sub(1)?))
 }
 
+fn fit_settings_rect([x, y, w, h]: [i32; 4], room: Rect) -> [i32; 4] {
+    let w = w.max(480).min(room.w.max(1));
+    let h = h.max(320).min(room.h.max(1));
+    let x = x.clamp(room.x, room.x + (room.w - w).max(0));
+    let y = y.clamp(room.y, room.y + (room.h - h).max(0));
+    [x, y, w, h]
+}
+
+#[test]
+fn settings_fits_after_monitor_removal() {
+    let room = Rect { x: -800, y: 40, w: 800, h: 560 };
+    assert_eq!(fit_settings_rect([2200, 200, 1500, 900], room), [-800, 40, 800, 560]);
+    let valid = [-750, 51, 500, 410];
+    assert_eq!(fit_settings_rect(valid, room), valid);
+    assert_eq!(fit_settings_rect([0, 0, 0, 0], room), [-480, 40, 480, 320]);
+}
+
 #[test]
 fn other_pc_first_run_waits_for_a_screen_before_placing_settings() {
     assert_eq!(window_monitor(0, 0), None);
@@ -1277,7 +1295,23 @@ impl Shell {
                         }
                     }
                     Item::GlassCheck => self.app.set_windows_light(pilune_ui::win::windows_light()),
-                    Item::SettingsSized => {}
+                    Item::SettingsSized => self.settings_frames.clear(),
+                    Item::SettingsMoved => {
+                        if let Some(win) = &self.settings {
+                            let mut r = windows::Win32::Foundation::RECT::default();
+                            // SAFETY: Only read normal bounds from our Settings window after a move or resize.
+                            if unsafe { !IsIconic(win.hwnd()).as_bool()
+                                && !windows::Win32::UI::WindowsAndMessaging::IsZoomed(win.hwnd()).as_bool()
+                                && GetWindowRect(win.hwnd(), &mut r).is_ok() }
+                            {
+                                let rect = [r.left, r.top, r.right - r.left, r.bottom - r.top];
+                                if self.app.saved.settings_rect != Some(rect) {
+                                    self.app.saved.settings_rect = Some(rect);
+                                    effects.push(Effect::Save(Box::new(self.app.saved.clone())));
+                                }
+                            }
+                        }
+                    }
                     Item::OverlayReady | Item::ArtReady => {}
                     Item::VideoSource(id, source) => {
                         let queue = self.queue.clone();
@@ -1788,6 +1822,25 @@ impl Shell {
             // Đổi tỉ lệ thì phải dựng lại dù cây giao diện không đổi.
             m.bar_frames.clear();
             m.pill_frames.clear();
+        }
+        if let Some(win) = &self.settings
+            && !win.is_minimized()
+            && let Some(m) = self.monitors.get(self.monitor_of_hwnd(win.hwnd()).unwrap_or(0))
+        {
+            let mut r = windows::Win32::Foundation::RECT::default();
+            // SAFETY: Refit only our own normal window when the work area changes.
+            unsafe {
+                if !windows::Win32::UI::WindowsAndMessaging::IsZoomed(win.hwnd()).as_bool()
+                    && GetWindowRect(win.hwnd(), &mut r).is_ok()
+                {
+                    let rect = [r.left, r.top, r.right - r.left, r.bottom - r.top];
+                    let [x, y, w, h] = fit_settings_rect(rect, usable_rect(&m.screen));
+                    if rect != [x, y, w, h] {
+                        let _ = SetWindowPos(win.hwnd(), None, x, y, w, h,
+                            SWP_NOACTIVATE | windows::Win32::UI::WindowsAndMessaging::SWP_NOZORDER);
+                    }
+                }
+            }
         }
         self.settings_frames.clear();
         self.app.monitor_keys = screens.iter().map(|s| s.key.clone()).collect();
@@ -2449,7 +2502,9 @@ impl Shell {
             match Win::resizable(&self.ui, pilune_core::t!("Cài đặt Pilune", "Pilune settings"), move |x| queue.push(item(x, Role::Settings, 0))) {
                 Ok(win) => {
                     win.raw_input(move |msg, how, _| {
-                        if msg == WM_SIZE && how != SIZE_MINIMIZED as usize {
+                        if msg == WM_EXITSIZEMOVE {
+                            sized.push(Item::SettingsMoved);
+                        } else if msg == WM_SIZE && how != SIZE_MINIMIZED as usize {
                             sized.push(Item::SettingsSized);
                         }
                         false
@@ -2478,8 +2533,20 @@ impl Shell {
         }
         let Some(i) = window_monitor(s.monitor, self.monitors.len()) else { return };
         let opening = !win.is_visible();
-        let mon = if opening { i } else { self.monitor_of_hwnd(win.hwnd()).unwrap_or(i) };
-        let fitted = (!opening).then(|| view::settings::fit_window(win.client_size(), self.monitors[mon].screen.info.scale));
+        let saved = self.app.saved.settings_rect.filter(|_| opening);
+        let mon = if opening {
+            saved.and_then(|[x, y, w, h]| self.monitors.iter().position(|m| {
+                let r = m.screen.info.rect;
+                (r.x..r.x + r.w).contains(&x.saturating_add(w / 2))
+                    && (r.y..r.y + r.h).contains(&y.saturating_add(h / 2))
+            })).unwrap_or(i)
+        } else {
+            self.monitor_of_hwnd(win.hwnd()).unwrap_or(i)
+        };
+        let room = usable_rect(&self.monitors[mon].screen);
+        let restored = saved.map(|r| fit_settings_rect(r, room));
+        let px = restored.map(|[_, _, w, h]| (w, h)).or_else(|| (!opening).then(|| win.client_size()));
+        let fitted = px.map(|size| view::settings::fit_window(size, self.monitors[mon].screen.info.scale));
         if let Some(s) = self.app.settings.as_mut().filter(|_| opening || !win.is_minimized()) {
             s.window = fitted.map(|f| f.0);
         }
@@ -2491,7 +2558,8 @@ impl Shell {
         let scale = fitted.filter(|_| !win.is_minimized()).map_or(placed, |f| f.1);
         if opening {
             // Giữa màn hình đang mở. Sau đó người dùng kéo đi đâu thì nằm đó.
-            win.origin(ox, oy, scale);
+            let [x, y, ..] = restored.unwrap_or([ox, oy, 0, 0]);
+            win.origin(x, y, scale);
         }
         if self.settings_frames != frames {
             self.settings_frames.clone_from(&frames);
