@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Lyrics keep their place across delayed seek updates and avoid counting playback twice on stale timestamps.
 - Launching Pilune again opens Settings or restores the existing window on its current page.
 - Rapid Alt+Tab stays in Pilune when Windows refuses the menu-masking keystroke.
 - Screenshots now let you select words or lines of recognized text and scan QR codes.
