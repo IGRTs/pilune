@@ -2,14 +2,11 @@
 
 ## Unreleased
 
+- A failed window drop no longer removes another app's pill page.
 - Deleting a pill page leaves an app that is still launching on the desktop.
-
 - The hotspot switch stays available when Windows cannot return the password.
-
 - The hotspot name is cleared along with the password when you leave the page or lock the PC.
-
 - Reloading Start folders no longer applies an unfinished rename to a different folder.
-
 - Changing the interface size or display scale no longer leaves buttons out of place and unclickable.
 - Pinned apps in Start can be grouped into folders: drop one icon on another, or use the right-click menu or Ctrl+P.
 - Keep an app window in a page of the pill: add an app page in Settings > Pill > Arrange tiles.

@@ -52,7 +52,7 @@ pub struct State {
     /// After [`Action::DrawerOpenApp`], dock the first new window of this app id before the deadline.
     waiting_launch: Option<(String, crate::data::Ms)>,
     /// App page added for an in-flight dock; removed again on [`Event::DrawerRefused`].
-    pending_new_page: Option<String>,
+    pending_new_pages: HashSet<WindowId>,
     /// Windows that must be placed again even when the rect did not change.
     force_place: Vec<WindowId>,
     /// App id carried in settings Arrange drag onto page strip.
@@ -100,6 +100,7 @@ impl State {
     }
 
     fn clear_window(&mut self, window: WindowId) {
+        self.pending_new_pages.remove(&window);
         self.by_window.remove(&window);
         self.last.remove(&window);
     }
@@ -233,6 +234,7 @@ impl App {
         }
         self.drawer.docked.clear();
         self.drawer.by_window.clear();
+        self.drawer.pending_new_pages.clear();
         self.drawer.last.clear();
         self.drawer.dock_drag = None;
         fx.push(Effect::DrawerReleaseAll);
@@ -466,7 +468,7 @@ impl App {
                         self.select_page(page);
                         self.drawer_clear_pending();
                         if !had_page {
-                            self.drawer.pending_new_page = Some(drag.app_id.clone());
+                            self.drawer.pending_new_pages.insert(window);
                         }
                         self.drawer_dock_window(drag.app_id, window, fx);
                         self.drawer.drag = None;
@@ -476,7 +478,7 @@ impl App {
                 }
             }
             Event::DrawerPlaced { window, min_w, min_h } => {
-                self.drawer.pending_new_page = None;
+                self.drawer.pending_new_pages.remove(&window);
                 if let Some(app_id) = self.drawer.by_window.get(&window).cloned()
                     && let Some(d) = self.drawer.docked.get_mut(&app_id)
                 {
@@ -494,13 +496,13 @@ impl App {
                 fx.push(Effect::DrawerRelease { window, at_cursor: false });
                 if let Some(app_id) = self.drawer.by_window.remove(&window) {
                     self.drawer.docked.remove(&app_id);
+                    if self.drawer.pending_new_pages.contains(&window) {
+                        self.drawer_remove_app_page(&app_id, fx);
+                    }
                 }
                 self.drawer.clear_window(window);
                 self.drawer.dock_drag = None;
                 self.drawer.drag = None;
-                if let Some(app_id) = self.drawer.pending_new_page.take() {
-                    self.drawer_remove_app_page(&app_id, fx);
-                }
                 self.drawer.pending = Some(drawer_refuse_text(reason));
                 self.drawer.pending_at = Some(self.now.saturating_add(5_000));
                 self.rebuild_apps();
@@ -843,6 +845,18 @@ mod tests {
         assert!(app.config.pill.pages.is_empty());
         let fx = app.on(7, Msg::Event(Event::Apps(apps)));
         assert!(!has_dock(&fx, WIN));
+    }
+
+    #[test]
+    fn a_late_refusal_cannot_delete_another_windows_page() {
+        let mut app = app();
+        open_home(&mut app);
+        drop_on_pill(&mut app);
+        app.on(5, Msg::Event(Event::DrawerMoveStart { window: WIN2, app_id: "editor.exe".into() }));
+        app.on(6, Msg::Event(Event::DrawerDropped { window: WIN2, in_panel: true }));
+        app.on(7, Msg::Event(Event::DrawerRefused { window: WIN, reason: DrawerRefuse::Administrator }));
+        assert!(app.config.pill.pages.iter().any(|p| p.app() == Some("editor.exe")));
+        assert!(!app.config.pill.pages.iter().any(|p| p.app() == Some(APP)));
     }
 
     #[test]
