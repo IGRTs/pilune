@@ -258,10 +258,10 @@ fn read_placement(h: HWND) -> Option<WINDOWPLACEMENT> {
     unsafe { GetWindowPlacement(h, &mut p).is_ok().then_some(p) }
 }
 
-fn apply_placement(h: HWND, mut p: WINDOWPLACEMENT) {
+fn apply_placement(h: HWND, mut p: WINDOWPLACEMENT) -> bool {
     p.flags |= WPF_ASYNCWINDOWPLACEMENT;
     // SAFETY: Restores a placement snapshot taken from the same hwnd.
-    unsafe { let _ = SetWindowPlacement(h, &p); }
+    unsafe { SetWindowPlacement(h, &p).is_ok() }
 }
 
 fn topmost_on(h: HWND) {
@@ -358,13 +358,17 @@ fn remember_live(h: HWND, id: WindowId) -> Option<LiveDock> {
     })
 }
 
-fn restore_live(h: HWND, live: &LiveDock) {
+fn restore_live(h: HWND, live: &LiveDock) -> bool {
     if live.topmost {
         topmost_on(h);
     } else {
         topmost_off(h);
     }
-    apply_placement(h, live.placement);
+    if !apply_placement(h, live.placement) {
+        // SAFETY: Keep the snapshot for retry even if the fallback makes the window visible.
+        unsafe { let _ = ShowWindowAsync(h, SW_SHOWNA); }
+        return false;
+    }
     if live.frame.snapped {
         let [left, top, right, bottom] = live.frame.bounds;
         let work = work_area_nearest(left, top);
@@ -376,6 +380,7 @@ fn restore_live(h: HWND, live: &LiveDock) {
             }
         }
     }
+    true
 }
 
 fn work_area_nearest(x: i32, y: i32) -> RECT {
@@ -464,7 +469,12 @@ pub fn restore_drawer_windows() {
 pub fn restore_from_journal(path: &Path) -> usize {
     let entries = load_journal(path);
     let count = entries.len();
+    let mut retry = Vec::new();
     for e in entries {
+        if window_alive(e.window) && window_pid_start(e.window).is_none() {
+            retry.push(e);
+            continue;
+        }
         if !matches_identity(e.window, e.pid, e.start) {
             continue;
         }
@@ -477,11 +487,15 @@ pub fn restore_from_journal(path: &Path) -> usize {
             start: e.start,
             placement: e.placement.to_win(),
             topmost: e.topmost,
-            frame: e.frame,
+            frame: e.frame.clone(),
         };
-        restore_live(h, &live);
+        if !restore_live(h, &live) {
+            retry.push(e);
+        }
     }
-    let _ = fs::remove_file(path);
+    if count > 0 {
+        save_journal(path, &retry);
+    }
     count
 }
 
@@ -571,6 +585,11 @@ pub(crate) fn dock_window(id: WindowId, emit: &Emit, path: &Path, live: &Mutex<H
         return;
     };
     let mut map = live.lock().unwrap();
+    // Never overwrite an unresolved journal from an earlier session.
+    if map.is_empty() && path.exists() {
+        refuse(emit, id, DrawerRefuse::Recovery);
+        return;
+    }
     map.insert(id, saved);
     if !save_journal(path, &journal_entries(&map)) {
         map.remove(&id);
@@ -640,34 +659,27 @@ pub(crate) fn release_window(
     hidden: &Mutex<Vec<WindowId>>,
 ) {
     hidden.lock().unwrap().retain(|w| *w != id);
-    let saved = live.lock().unwrap().remove(&id);
-    let Some(saved) = saved.filter(|s| matches_identity(id, s.pid, s.start)) else {
-        return;
-    };
-    if !window_alive(id) {
-        save_journal(path, &journal_entries(&live.lock().unwrap()));
-        return;
+    let Some(saved) = live.lock().unwrap().get(&id).cloned() else { return };
+    if window_alive(id) {
+        let Some(identity) = window_pid_start(id) else { return };
+        if identity == (saved.pid, saved.start) {
+            if at_cursor {
+                release_at_cursor(hwnd(id), &saved);
+            } else if !restore_live(hwnd(id), &saved) {
+                return;
+            }
+        }
     }
-    let h = hwnd(id);
-    if at_cursor {
-        release_at_cursor(h, &saved);
-    } else {
-        restore_live(h, &saved);
-    }
-    save_journal(path, &journal_entries(&live.lock().unwrap()));
+    let mut map = live.lock().unwrap();
+    map.remove(&id);
+    save_journal(path, &journal_entries(&map));
 }
 
 fn release_all(path: &Path, live: &Mutex<HashMap<WindowId, LiveDock>>, hidden: &Mutex<Vec<WindowId>>) {
-    let drained: Vec<_> = live.lock().unwrap().drain().collect();
-    hidden.lock().unwrap().clear();
-    for (id, saved) in drained {
-        if !matches_identity(id, saved.pid, saved.start) || !window_alive(id) {
-            continue;
-        }
-        let h = hwnd(id);
-        restore_live(h, &saved);
+    let ids: Vec<_> = live.lock().unwrap().keys().copied().collect();
+    for id in ids {
+        release_window(id, false, path, live, hidden);
     }
-    let _ = fs::remove_file(path);
 }
 
 pub struct Drawer {
@@ -1351,5 +1363,14 @@ mod tests {
         let recovered = PlacementSer::from_win(&p).to_win();
         assert_eq!(recovered.flags, p.flags);
         assert_eq!(recovered.showCmd, p.showCmd);
+    }
+
+    #[test]
+    fn unreadable_journal_is_preserved() {
+        let path = temp_journal("unreadable");
+        fs::write(&path, b"[").unwrap();
+        assert_eq!(restore_from_journal(&path), 0);
+        assert_eq!(fs::read(&path).unwrap(), b"[");
+        fs::remove_file(path).unwrap();
     }
 }
