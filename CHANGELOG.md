@@ -8,6 +8,7 @@
 - Lyrics stay in sync when you seek or change playback speed.
 - Launch Pilune again to open Settings on the current page. If the interface is stuck, Windows can show its taskbar again.
 - Pressing Alt+Tab rapidly keeps the Pilune switcher open even if Windows blocks a simulated keypress.
+- The hover light on bar items follows their round shape instead of showing a rectangle.
 - Screenshots now let you select words or lines of recognized text and scan QR codes.
 - Older Claude Code versions now launch the hook relay even when they ignore command arguments.
 - Codex hooks now work in both PowerShell and cmd.exe, including installation paths with spaces or Unicode.
