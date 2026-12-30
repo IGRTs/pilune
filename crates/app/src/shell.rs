@@ -1204,7 +1204,10 @@ impl Shell {
                             role => role,
                         };
                         if self.wants_typing() == Some(role) && !self.tray_menu_opens() {
-                            self.feed(Msg::Do(0, Action::Dismiss), &mut effects);
+                            let action = if self.app.start.folder.is_some() || self.app.start.moving.is_some() {
+                                Action::Back
+                            } else { Action::Dismiss };
+                            self.feed(Msg::Do(0, action), &mut effects);
                         }
                     }
                     // Bấm ô gõ trong bảng mở bằng rê chuột: giữ bảng lại để `move_typing` cấp quyền gõ ngay.
