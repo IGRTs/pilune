@@ -105,6 +105,12 @@ const TIMER_SWITCH: usize = 11;
 const TIMER_DISPLAY: usize = 12;
 const TIMER_BAR_NEAR: usize = 13;
 const TIMER_TASKBAR: usize = 14;
+const TIMER_DRAWER_MOVE: usize = 15;
+const TIMER_DRAWER_HOVER: usize = 16;
+const TIMER_DRAWER_BODY: usize = 17;
+const DRAWER_MOVE_MS: u32 = 30;
+const DRAWER_BODY_MS: u32 = 30;
+const DRAWER_HOVER_MS: u32 = 100;
 
 fn retry_delay(attempt: u8) -> u32 {
     (500_u32 << attempt.min(6)).min(30_000)
@@ -236,6 +242,7 @@ struct Monitor {
     pill: Win<Action>,
     clusters: Vec<(Cluster, RectF)>,
     pill_rect: RectF,
+    last_pill_page: usize,
     bar_tucked: bool,
     pill_tucked: bool,
     bar_frames: Vec<Frame<Action>>,
@@ -392,6 +399,10 @@ struct Shell {
     hops: Vec<Hop>,
     opt: Options,
     check: Option<Check>,
+    drawer: pilune_platform::drawer::Drawer,
+    drawer_move: Option<pilune_platform::drawer_move::DrawerMove>,
+    window_apps: Arc<Mutex<HashMap<WindowId, String>>>,
+    drawer_hover_on: bool,
 }
 
 /// Giữ dấu album sau khi trả bộ giải mã để lần vẽ sau không mở lại.
@@ -461,6 +472,7 @@ pub fn run(opt: Options) -> ExitCode {
     let result = pilune_ui::run(move || queue.push(Item::ScreensChanged));
     HOST_QUEUE.set(std::sync::Weak::new());
     let mut shell = SHELL.with_borrow_mut(Option::take);
+    if let Some(s) = &shell { s.drawer.quit(); }
     let failed = shell.as_mut().and_then(|s| s.check.take()).map(Check::finish).unwrap_or_default();
     drop(shell);
     for f in &failed {
@@ -672,6 +684,8 @@ fn start(opt: Options) -> windows::core::Result<()> {
     src.repos.count_commits(app.config.github.enabled);
     #[cfg(feature = "measure")]
     pilune_ui::measure::startup("App");
+    let drawer = pilune_platform::drawer::Drawer::new(emit.clone(), files.local().to_path_buf());
+    let window_apps = Arc::new(Mutex::new(HashMap::<WindowId, String>::new()));
     let mut shell = Shell {
         taskbar_attempt: 0,
         taskbar_starting: false,
@@ -737,6 +751,10 @@ fn start(opt: Options) -> windows::core::Result<()> {
         hops: Vec::new(),
         opt,
         check: opt.check.then(Check::new),
+        drawer,
+        drawer_move: None,
+        window_apps,
+        drawer_hover_on: false,
     };
     let mut effects = Vec::new();
     shell.set_screens(screens, &mut effects)?;
@@ -1204,10 +1222,7 @@ impl Shell {
                             role => role,
                         };
                         if self.wants_typing() == Some(role) && !self.tray_menu_opens() {
-                            let action = if self.app.start.folder.is_some() || self.app.start.moving.is_some() {
-                                Action::Back
-                            } else { Action::Dismiss };
-                            self.feed(Msg::Do(0, action), &mut effects);
+                            self.feed(Msg::Do(0, Action::DismissFocusLost), &mut effects);
                         }
                     }
                     // Bấm ô gõ trong bảng mở bằng rê chuột: giữ bảng lại để `move_typing` cấp quyền gõ ngay.
@@ -1497,7 +1512,57 @@ impl Shell {
         let shown: Option<HashSet<WindowId>> = matches!(msg, Msg::Event(Event::Apps(_))).then(|| {
             self.app.apps.iter().flat_map(|a| &a.windows).filter(|w| !w.minimized).map(|w| w.id).collect()
         });
+        if let Msg::Event(Event::DrawerClosed(w)) = msg {
+            self.drawer.on_closed(w);
+        }
+        let apps_changed = matches!(msg, Msg::Event(Event::Apps(_) | Event::DrawerClosed(_) | Event::Config(_))
+            | Msg::Do(_, Action::Settings(_) | Action::AppPageSort(..)));
+        if let Msg::Event(Event::DrawerOverPill(m)) = msg {
+            if self.app.pill_tucked(m) {
+                effects.extend(self.app.on(now(), Msg::Do(m, Action::PillEnter)));
+            }
+            self.sync_drawer_move_ctx();
+        }
+        if crate::drawer_shell::move_timer_on(&msg) {
+            self.timer(TIMER_DRAWER_MOVE, Some(DRAWER_MOVE_MS));
+        }
+        if crate::drawer_shell::move_timer_off(&msg) {
+            self.timer(TIMER_DRAWER_MOVE, None);
+        }
+        let drawer_restack = matches!(&msg, Msg::Do(_, Action::PillClick | Action::PillEnter));
+        let drawer_active = self.app.drawer_active_app().is_some();
+        let drawer_hover_start =
+            crate::drawer_shell::hover_timer_on(&msg, drawer_active);
+        let drawer_hover_stop = crate::drawer_shell::hover_timer_off(&msg);
         effects.extend(self.app.on(now(), msg));
+        let was_enabled = self.drawer_move.is_some();
+        self.sync_drawer_enabled();
+        if self.drawer_move.is_some() && (apps_changed || !was_enabled) {
+            self.sync_drawer_apps();
+        }
+        if self.drawer_move.is_some() {
+            let drawer_mon = crate::drawer_shell::drawer_monitor(&self.app);
+            if drawer_restack {
+                self.drawer_restack(drawer_mon, effects);
+            }
+            if drawer_hover_start {
+                self.drawer_hover_tick(drawer_mon);
+                self.timer(TIMER_DRAWER_HOVER, Some(DRAWER_HOVER_MS));
+            }
+            if drawer_hover_stop {
+                self.timer(TIMER_DRAWER_HOVER, None);
+            }
+            self.sync_drawer_body(drawer_mon);
+            let settled = self
+                .monitors
+                .get(drawer_mon)
+                .is_some_and(|m| m.pill.settled());
+            if crate::drawer_shell::body_timer_want(&self.app, drawer_mon, settled) {
+                self.timer(TIMER_DRAWER_BODY, Some(DRAWER_BODY_MS));
+            } else {
+                self.timer(TIMER_DRAWER_BODY, None);
+            }
+        }
         if self
             .focus_read
             .as_ref()
@@ -1765,6 +1830,7 @@ impl Shell {
                     pill,
                     clusters: Vec::new(),
                     pill_rect: RectF::default(),
+                    last_pill_page: 0,
                     bar_tucked: false,
                     pill_tucked: false,
                     bar_frames: Vec::new(),
@@ -2093,8 +2159,14 @@ impl Shell {
             if on && typing != Some(Role::Pill(i)) && !self.overlay_ready(&m.bar) { continue; }
             // Thanh vừa hiện lên đầu nhóm: đưa pill và bảng đang mở trở lại trên thanh, không thì chúng mất chuột.
             if show(&m.bar, on) {
-                if m.pill.is_visible() { raise(&m.pill); }
-                if self.pop.is_visible() { raise(&self.pop); }
+                let pill_vis = m.pill.is_visible();
+                let pop_vis = self.pop.is_visible();
+                if pill_vis {
+                    raise(&self.monitors[i].pill);
+                }
+                if pop_vis {
+                    raise(&self.pop);
+                }
             }
             if waiting_pill != Some(i) && !show(&m.pill, pill_on) && raise_pill(i, typing, self.typing) {
                 raise(&m.pill);
@@ -2142,7 +2214,11 @@ impl Shell {
     fn render_pill(&mut self, i: MonitorId) {
         self.monitors[i].pill.compact_overlay(self.app.config.pill_at(self.app.bar_edge(i)) == Edge::Bottom || self.app.fullscreen.get(i) == Some(&true));
         let count = if self.home_open(i) { self.app.config.pill.pages.len() + 1 } else { 0 };
-        if self.monitors[i].pill.paging_motion(self.app.page_index(), count, |n| Action::Settings(settings::Do::PillPage(n)), self.app.config.bar.slide != 0) {
+        let from = self.monitors[i].last_pill_page;
+        let to = self.app.page_index();
+        let slide = self.app.config.bar.slide != 0
+            && !view::drawer::skip_page_slide(&self.app, from, to);
+        if self.monitors[i].pill.paging_motion(self.app.page_index(), count, |n| Action::Settings(settings::Do::PillPage(n)), slide) {
             return;
         }
         let art_surf = self.art_surface_for(i);
@@ -2159,6 +2235,12 @@ impl Shell {
             } else {
                 m.pill.set(pill);
             }
+        }
+        self.monitors[i].last_pill_page = self.app.page_index();
+        self.sync_drawer_move_ctx();
+        if self.app.drawer_active_app().is_some() {
+            // The page may have a new size: place the app again once the panel stands still.
+            self.timer(TIMER_DRAWER_BODY, Some(DRAWER_BODY_MS));
         }
     }
 
@@ -3140,6 +3222,125 @@ impl Shell {
 
     // ---- Việc phải làm ----
 
+    fn sync_drawer_apps(&self) {
+        let docked: Vec<_> = self.app.drawer_skip_windows().into_iter().collect();
+        self.src.apps.drawer_set_docked(&docked);
+        if let Ok(mut m) = self.window_apps.lock() {
+            m.clear();
+            for app in &self.app.apps {
+                if self.app.config.pill.pages.iter().any(|p| p.app() == Some(app.id.as_str())) {
+                    m.extend(app.windows.iter().map(|w| (w.id, app.id.clone())));
+                }
+            }
+            m.extend(self.app.drawer.docked_ids().map(|(w, id)| (w, id.clone())));
+        }
+        self.sync_drawer_move_ctx();
+    }
+
+    fn sync_drawer_enabled(&mut self) {
+        let enabled = self.app.config.pill.pages.iter().any(|p| p.app().is_some());
+        if enabled && self.drawer_move.is_none() {
+            let map = self.window_apps.clone();
+            self.drawer_move = Some(pilune_platform::drawer_move::DrawerMove::new(
+                self.emit.clone(), std::process::id(), move |wid| map.lock().ok()?.get(&wid).cloned(),
+            ));
+            self.sync_drawer_move_ctx();
+        } else if !enabled && self.drawer_move.take().is_some() {
+            self.window_apps.lock().unwrap().clear();
+            for timer in [TIMER_DRAWER_MOVE, TIMER_DRAWER_BODY, TIMER_DRAWER_HOVER] {
+                self.timer(timer, None);
+            }
+        }
+    }
+
+    fn sync_drawer_move_ctx(&self) {
+        let Some(drawer_move) = &self.drawer_move else { return };
+        use pilune_platform::drawer_move::MonitorRects;
+        let mut rects = Vec::new();
+        for (i, m) in self.monitors.iter().enumerate() {
+            let pill = self.to_screen(i, m.pill_rect);
+            let panel = if matches!(
+                self.app.open,
+                Some(Open {
+                    monitor,
+                    place: Place::Panel(pilune_core::msg::Page::Home),
+                    ..
+                }) if monitor == i
+            ) {
+                Some(self.to_screen(i, m.pill_rect))
+            } else {
+                None
+            };
+            rects.push(MonitorRects { monitor: i, pill, panel });
+        }
+        drawer_move.set_monitors(rects);
+    }
+
+    fn sync_drawer_body(&mut self, monitor: MonitorId) {
+        if self.app.drawer_active_app().is_none() {
+            return;
+        }
+        let open_mon = match &self.app.open {
+            Some(Open {
+                monitor,
+                place: Place::Panel(pilune_core::msg::Page::Home),
+                ..
+            }) => *monitor,
+            _ => return,
+        };
+        if open_mon != monitor {
+            return;
+        }
+        let m = &self.monitors[monitor];
+        if !m.pill.settled() {
+            return;
+        }
+        let rect = m
+            .pill
+            .rect_of(view::BODY_KEY)
+            .map(|r| self.to_screen(monitor, r));
+        let Some(rect) = rect else { return };
+        if self.app.drawer.placed_body() != Some((monitor, rect)) {
+            // Through the queue, so the new state is drawn and the next wake-up is set.
+            self.queue.push(Item::Msg(Msg::Do(monitor, Action::DrawerBody(monitor, rect))));
+        }
+    }
+
+    fn drawer_hover_tick(&mut self, monitor: MonitorId) {
+        let Some(app_id) = self.app.drawer_active_app() else {
+            self.timer(TIMER_DRAWER_HOVER, None);
+            self.drawer_hover_on = false;
+            return;
+        };
+        let Some(d) = self.app.drawer.docked_for(app_id) else { return };
+        let window = d.window;
+        let mut pt = windows::Win32::Foundation::POINT::default();
+        // SAFETY: Reads the cursor position.
+        if unsafe { windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut pt) }.is_err() {
+            return;
+        }
+        let mut rc = windows::Win32::Foundation::RECT::default();
+        let hwnd = windows::Win32::Foundation::HWND(window as *mut std::ffi::c_void);
+        // SAFETY: Reads the window frame.
+        let ok = unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowRect(hwnd, &mut rc) }.is_ok();
+        let on = ok && pt.x >= rc.left && pt.x < rc.right && pt.y >= rc.top && pt.y < rc.bottom;
+        if on != self.drawer_hover_on {
+            self.drawer_hover_on = on;
+            self.queue.push(Item::Msg(Msg::Do(monitor, Action::DrawerAppHover(on))));
+        }
+        if on {
+            self.timer(TIMER_DRAWER_HOVER, Some(DRAWER_HOVER_MS));
+        } else {
+            self.timer(TIMER_DRAWER_HOVER, None);
+        }
+    }
+
+    fn drawer_restack(&mut self, monitor: MonitorId, effects: &mut Vec<Effect>) {
+        if self.app.drawer_active_app().is_some() {
+            effects.extend(self.app.on(self.app.now, Msg::Do(monitor, Action::DrawerRestack)));
+        }
+    }
+
     fn perform(&mut self, effect: Effect) {
         // Kiểm tra thì không được đổi gì của người dùng.
         if self.opt.check
@@ -3723,11 +3924,28 @@ impl Shell {
             Effect::CheckUpdate => self.src.update.check(),
             // Bộ cài tự dừng Pilune, nên hỏi về lệnh đang chạy trước.
             Effect::InstallUpdate => if self.terminal_quit() {
+                self.drawer.quit();
                 self.src.update.install();
             },
+            Effect::DrawerDock(_)
+            | Effect::DrawerPlace { .. }
+            | Effect::DrawerHide(_)
+            | Effect::DrawerRelease { .. }
+            | Effect::DrawerReleaseAll => {
+                let ctx = match &effect {
+                    Effect::DrawerPlace { monitor, .. } => self
+                        .monitors
+                        .get(*monitor)
+                        .map(|m| (m.screen.info.scale, m.pill.hwnd().0 as isize)),
+                    _ => None,
+                };
+                self.drawer.apply(&effect, ctx);
+                self.sync_drawer_apps();
+            }
             // SAFETY: Kết thúc vòng lặp của chính luồng này.
             Effect::Quit => if self.terminal_quit() {
                 HOST_QUEUE.set(std::sync::Weak::new());
+                self.drawer.quit();
                 // SAFETY: Dừng vòng lặp trên luồng của shell.
                 unsafe { PostQuitMessage(0) }
             },
@@ -3891,6 +4109,29 @@ impl Shell {
             TIMER_DISPLAY => {
                 self.timer(TIMER_DISPLAY, None);
                 self.queue.push(Item::DisplaySettled);
+            }
+            TIMER_DRAWER_MOVE => {
+                pilune_platform::drawer_move::poll_active_move();
+                if self.drawer_move.as_ref().is_some_and(|m| m.active()) {
+                    self.timer(TIMER_DRAWER_MOVE, Some(DRAWER_MOVE_MS));
+                }
+            }
+            TIMER_DRAWER_HOVER => {
+                let mon = crate::drawer_shell::drawer_monitor(&self.app);
+                self.drawer_hover_tick(mon);
+            }
+            TIMER_DRAWER_BODY => {
+                let mon = crate::drawer_shell::drawer_monitor(&self.app);
+                self.sync_drawer_body(mon);
+                let settled = self
+                    .monitors
+                    .get(mon)
+                    .is_some_and(|m| m.pill.settled());
+                if crate::drawer_shell::body_timer_want(&self.app, mon, settled) {
+                    self.timer(TIMER_DRAWER_BODY, Some(DRAWER_BODY_MS));
+                } else {
+                    self.timer(TIMER_DRAWER_BODY, None);
+                }
             }
             _ => {}
         }
@@ -4307,6 +4548,13 @@ unsafe extern "system" fn host_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
     match msg {
         // Tắt máy hay đăng xuất thì Windows dừng Pilune ngay, không kịp chạy phần dọn thường lệ.
         WM_ENDSESSION if wp.0 != 0 => {
+            SHELL.with(|slot| {
+                if let Ok(shell) = slot.try_borrow()
+                    && let Some(shell) = shell.as_ref()
+                {
+                    shell.drawer.quit();
+                }
+            });
             pilune_platform::banners::restore();
             LRESULT(0)
         }

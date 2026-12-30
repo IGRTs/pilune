@@ -63,7 +63,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     EVENT_OBJECT_CLOAKED, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_OBJECT_LOCATIONCHANGE,
     EVENT_OBJECT_SHOW, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND,
     EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, EnumChildWindows, EnumWindows, FLASHW_STOP,
-    FLASHWINFO, FlashWindowEx, GA_ROOT,
+    FLASHWINFO, FlashWindowEx, GA_ROOT, GA_ROOTOWNER,
     GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW, GetClipCursor, GetCursorInfo,
     GetCursorPos, GetDesktopWindow, GetForegroundWindow, GetLastActivePopup, GetShellWindow,
     GetWindow, GetWindowLongW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
@@ -196,6 +196,9 @@ struct Inner {
     frame_watch: Option<FrameWatch>,
     static_hooks: Vec<HWINEVENTHOOK>,
     pending_refresh: Option<RefreshKind>,
+    /// Every docked window while Pilune runs, visible or hidden, still watched for destroy.
+    drawer_docked: HashSet<WindowId>,
+    drawer_docked_fs: HashSet<WindowId>,
 }
 
 /// Khung và kiểu của cửa sổ đang dùng. Vào hay ra toàn màn hình, phóng to, kéo đi đều làm nó đổi.
@@ -284,6 +287,8 @@ impl Apps {
             frame_watch: None,
             static_hooks: Vec::new(),
             pending_refresh: None,
+            drawer_docked: HashSet::new(),
+            drawer_docked_fs: HashSet::new(),
         }));
 
         if !helper_hwnd.0.is_null() {
@@ -367,6 +372,22 @@ impl Apps {
         let cache = st.profiles.clone();
         let id = id.to_owned();
         move || profiles::launch(&cache, &id, profile).unwrap_or_else(|| launch(&id))
+    }
+
+    pub fn drawer_set_docked(&self, docked: &[WindowId]) {
+        let mut st = self.inner.borrow_mut();
+        let next: HashSet<WindowId> = docked.iter().copied().collect();
+        let changed = st.drawer_docked != next;
+        st.drawer_docked = next;
+        if changed {
+            st.schedule_refresh(RefreshKind::Fast);
+        }
+        st.sync_docked_fullscreen();
+    }
+
+    /// Notify core whether the foreground window belongs to a docked app page.
+    pub fn drawer_sync_foreground(&self) {
+        self.inner.borrow().emit_drawer_foreground();
     }
 
     /// Báo danh sách app ghim để đọc tên và icon ngay cả khi app chưa mở.
@@ -559,6 +580,23 @@ impl Inner {
 
     fn is_own(&self, wid: WindowId) -> bool {
         wid == self.helper_hwnd.0 as isize || self.own_hwnds.contains(&wid)
+    }
+
+    fn emit_drawer_foreground(&self) {
+        if self.drawer_docked.is_empty() {
+            return;
+        }
+        // SAFETY: Reads the foreground window on the UI thread.
+        let fg = unsafe { GetForegroundWindow() };
+        let wid = fg.0 as isize;
+        if wid == 0 || self.is_own(wid) {
+            return;
+        }
+        // Dialogs of the docked window count as inside. Other windows of the same browser do not.
+        // SAFETY: Reads the owner chain of a window, a closed one gives a null handle.
+        let owner = unsafe { GetAncestor(fg, GA_ROOTOWNER) }.0 as isize;
+        let inside = self.drawer_docked.contains(&wid) || self.drawer_docked.contains(&owner);
+        (self.emit)(Event::DrawerForeground { inside });
     }
 
     fn schedule_refresh(&mut self, kind: RefreshKind) {
@@ -767,6 +805,9 @@ impl Inner {
 
         for (z_order, (hwnd, minimized)) in hwnds.into_iter().enumerate() {
             let wid = hwnd.0 as isize;
+            if self.drawer_docked.contains(&wid) {
+                continue;
+            }
             let Some((pid, mut ident)) = self.identify_window(hwnd) else {
                 continue;
             };
@@ -870,6 +911,36 @@ impl Inner {
         }
 
         self.update_fullscreen(&all_own);
+        self.sync_docked_fullscreen();
+    }
+
+    fn sync_docked_fullscreen(&mut self) {
+        if self.drawer_docked.is_empty() {
+            self.drawer_docked_fs.clear();
+            return;
+        }
+        let rects: Vec<Rect> = self.screens.iter().map(|s| s.info.rect).collect();
+        // SAFETY: Desktop and shell handles are always valid on this thread.
+        let desktop = unsafe { GetDesktopWindow() };
+        // SAFETY: Shell window handle is always valid on this thread.
+        let shell = unsafe { GetShellWindow() };
+        let docked: Vec<WindowId> = self.drawer_docked.iter().copied().collect();
+        for wid in docked {
+            let hwnd = HWND(wid as *mut std::ffi::c_void);
+            let on = probe_window(hwnd, &[], desktop, shell, false)
+                .is_some_and(|p| rects.iter().any(|mon| is_fullscreen_candidate(&p, *mon)));
+            let was = self.drawer_docked_fs.contains(&wid);
+            if on == was {
+                continue;
+            }
+            if on {
+                self.drawer_docked_fs.insert(wid);
+            } else {
+                self.drawer_docked_fs.remove(&wid);
+            }
+            (self.emit)(Event::DrawerDockedFullscreen { window: wid, on });
+        }
+        self.drawer_docked_fs.retain(|w| self.drawer_docked.contains(w));
     }
 
     fn update_fullscreen(&mut self, all_own: &[WindowId]) {
@@ -877,7 +948,7 @@ impl Inner {
             self.last_fullscreen.resize(self.screens.len(), false);
         }
         let rects: Vec<Rect> = self.screens.iter().map(|s| s.info.rect).collect();
-        let next = detect_monitors_fullscreen(&rects, all_own);
+        let next = detect_monitors_fullscreen(&rects, all_own, &self.drawer_docked);
         let mut changes = Vec::new();
         for (idx, fs) in next.into_iter().enumerate() {
             if self.last_fullscreen[idx] != fs {
@@ -1000,9 +1071,13 @@ impl Inner {
                 self.mark_used(wid);
                 self.attention.remove(&wid);
                 self.popups.remove(&wid);
+                self.emit_drawer_foreground();
                 self.schedule_refresh(RefreshKind::Fast);
             }
             EVENT_OBJECT_DESTROY => {
+                if self.drawer_docked.remove(&wid) {
+                    (self.emit)(Event::DrawerClosed(wid));
+                }
                 let was_tracked = self.tracked_windows.contains(&wid)
                     || wid == self.fg_hwnd
                     || self.any_fullscreen();
@@ -2699,6 +2774,7 @@ pub fn fullscreen_cursor_pos(monitor: Rect) -> Option<(i32, i32)> {
 struct MultiFsSearch<'a> {
     monitors: &'a [Rect],
     own: &'a [WindowId],
+    skip: &'a HashSet<WindowId>,
     desktop: HWND,
     shell: HWND,
     done: Vec<bool>,
@@ -2710,6 +2786,10 @@ struct MultiFsSearch<'a> {
 unsafe extern "system" fn enum_fs_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
     // SAFETY: lparam trỏ tới MultiFsSearch trên stack của detect_monitors_fullscreen suốt lời gọi đồng bộ.
     let search = unsafe { &mut *(lparam.0 as *mut MultiFsSearch<'_>) };
+    let wid = hwnd.0 as isize;
+    if search.skip.contains(&wid) {
+        return BOOL(1);
+    }
     let Some(mut probe) = probe_window(hwnd, search.own, search.desktop, search.shell, false) else {
         return BOOL(1);
     };
@@ -2730,7 +2810,7 @@ unsafe extern "system" fn enum_fs_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
     BOOL(if search.remaining == 0 { 0 } else { 1 })
 }
 
-fn detect_monitors_fullscreen(monitors: &[Rect], own: &[WindowId]) -> Vec<bool> {
+fn detect_monitors_fullscreen(monitors: &[Rect], own: &[WindowId], skip: &HashSet<WindowId>) -> Vec<bool> {
     let mut done = Vec::with_capacity(monitors.len());
     let mut remaining = 0usize;
     for r in monitors {
@@ -2758,6 +2838,7 @@ fn detect_monitors_fullscreen(monitors: &[Rect], own: &[WindowId]) -> Vec<bool> 
         exclusive,
         monitors,
         own,
+        skip,
         desktop,
         shell,
         done,
@@ -3205,7 +3286,7 @@ fn perf_poll_apps() {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     use pilune_core::data::MonitorInfo;
@@ -3674,7 +3755,7 @@ mod tests {
     }
 
     // Tuần tự hoá các bài test tạo HWND thật để sự kiện SHOW/DESTROY giữa hai test chạy song song không nhiễu nhau.
-    static LIVE_HWND_LOCK: Mutex<()> = Mutex::new(());
+    pub(crate) static LIVE_HWND_LOCK: Mutex<()> = Mutex::new(());
 
     fn cursor_event(win: HWND) {
         // SAFETY: Chỉ phát sự kiện giả, không di chuyển con trỏ. Sự kiện thật không kèm cửa sổ, nhưng Windows không cho giả vậy.
