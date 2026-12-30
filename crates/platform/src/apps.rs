@@ -196,8 +196,6 @@ struct Inner {
     frame_watch: Option<FrameWatch>,
     static_hooks: Vec<HWINEVENTHOOK>,
     pending_refresh: Option<RefreshKind>,
-    /// Docked windows hidden by the app drawer: still watched for destroy, omitted from enumeration.
-    drawer_hidden: HashSet<WindowId>,
     /// Every docked window while Pilune runs, visible or hidden, still watched for destroy.
     drawer_docked: HashSet<WindowId>,
     drawer_docked_fs: HashSet<WindowId>,
@@ -289,7 +287,6 @@ impl Apps {
             frame_watch: None,
             static_hooks: Vec::new(),
             pending_refresh: None,
-            drawer_hidden: HashSet::new(),
             drawer_docked: HashSet::new(),
             drawer_docked_fs: HashSet::new(),
         }));
@@ -375,10 +372,6 @@ impl Apps {
         let cache = st.profiles.clone();
         let id = id.to_owned();
         move || profiles::launch(&cache, &id, profile).unwrap_or_else(|| launch(&id))
-    }
-
-    pub fn drawer_set_hidden(&self, hidden: &[WindowId]) {
-        self.inner.borrow_mut().drawer_hidden = hidden.iter().copied().collect();
     }
 
     pub fn drawer_set_docked(&self, docked: &[WindowId]) {
@@ -812,7 +805,7 @@ impl Inner {
 
         for (z_order, (hwnd, minimized)) in hwnds.into_iter().enumerate() {
             let wid = hwnd.0 as isize;
-            if self.drawer_docked.contains(&wid) || self.drawer_hidden.contains(&wid) {
+            if self.drawer_docked.contains(&wid) {
                 continue;
             }
             let Some((pid, mut ident)) = self.identify_window(hwnd) else {
@@ -922,6 +915,10 @@ impl Inner {
     }
 
     fn sync_docked_fullscreen(&mut self) {
+        if self.drawer_docked.is_empty() {
+            self.drawer_docked_fs.clear();
+            return;
+        }
         let rects: Vec<Rect> = self.screens.iter().map(|s| s.info.rect).collect();
         // SAFETY: Desktop and shell handles are always valid on this thread.
         let desktop = unsafe { GetDesktopWindow() };
@@ -1078,7 +1075,7 @@ impl Inner {
                 self.schedule_refresh(RefreshKind::Fast);
             }
             EVENT_OBJECT_DESTROY => {
-                if self.drawer_docked.remove(&wid) || self.drawer_hidden.remove(&wid) {
+                if self.drawer_docked.remove(&wid) {
                     (self.emit)(Event::DrawerClosed(wid));
                 }
                 let was_tracked = self.tracked_windows.contains(&wid)

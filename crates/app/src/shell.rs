@@ -400,7 +400,7 @@ struct Shell {
     opt: Options,
     check: Option<Check>,
     drawer: pilune_platform::drawer::Drawer,
-    drawer_move: pilune_platform::drawer_move::DrawerMove,
+    drawer_move: Option<pilune_platform::drawer_move::DrawerMove>,
     window_apps: Arc<Mutex<HashMap<WindowId, String>>>,
     drawer_hover_on: bool,
 }
@@ -685,12 +685,6 @@ fn start(opt: Options) -> windows::core::Result<()> {
     pilune_ui::measure::startup("App");
     let drawer = pilune_platform::drawer::Drawer::new(emit.clone(), files.local().to_path_buf());
     let window_apps = Arc::new(Mutex::new(HashMap::<WindowId, String>::new()));
-    let map = window_apps.clone();
-    // SAFETY: Reads the current process id for move-size hook filtering.
-    let pid = unsafe { windows::Win32::System::Threading::GetCurrentProcessId() };
-    let drawer_move = pilune_platform::drawer_move::DrawerMove::new(emit.clone(), pid, move |wid| {
-        map.lock().ok()?.get(&wid).cloned()
-    });
     let mut shell = Shell {
         taskbar_attempt: 0,
         taskbar_starting: false,
@@ -757,7 +751,7 @@ fn start(opt: Options) -> windows::core::Result<()> {
         opt,
         check: opt.check.then(Check::new),
         drawer,
-        drawer_move,
+        drawer_move: None,
         window_apps,
         drawer_hover_on: false,
     };
@@ -1521,18 +1515,7 @@ impl Shell {
             self.drawer.on_closed(w);
             self.sync_drawer_apps();
         }
-        if let Msg::Event(Event::Apps(list)) = &msg {
-            if let Ok(mut m) = self.window_apps.lock() {
-                m.clear();
-                for a in list {
-                    for w in &a.windows {
-                        m.insert(w.id, a.id.clone());
-                    }
-                }
-                m.extend(self.app.drawer.docked_ids().map(|(w, id)| (w, id.clone())));
-            }
-            self.sync_drawer_move_ctx();
-        }
+        let apps_changed = matches!(msg, Msg::Event(Event::Apps(_)));
         if let Msg::Event(Event::DrawerOverPill(m)) = msg {
             if self.app.pill_tucked(m) {
                 effects.extend(self.app.on(now(), Msg::Do(m, Action::PillEnter)));
@@ -1551,26 +1534,33 @@ impl Shell {
             crate::drawer_shell::hover_timer_on(&msg, drawer_active);
         let drawer_hover_stop = crate::drawer_shell::hover_timer_off(&msg);
         effects.extend(self.app.on(now(), msg));
-        let drawer_mon = crate::drawer_shell::drawer_monitor(&self.app);
-        if drawer_restack {
-            self.drawer_restack(drawer_mon, effects);
+        let was_enabled = self.drawer_move.is_some();
+        self.sync_drawer_enabled();
+        if self.drawer_move.is_some() && (apps_changed || !was_enabled) {
+            self.sync_drawer_apps();
         }
-        if drawer_hover_start {
-            self.drawer_hover_tick(drawer_mon);
-            self.timer(TIMER_DRAWER_HOVER, Some(DRAWER_HOVER_MS));
-        }
-        if drawer_hover_stop {
-            self.timer(TIMER_DRAWER_HOVER, None);
-        }
-        self.sync_drawer_body(drawer_mon);
-        let settled = self
-            .monitors
-            .get(drawer_mon)
-            .is_some_and(|m| m.pill.settled());
-        if crate::drawer_shell::body_timer_want(&self.app, drawer_mon, settled) {
-            self.timer(TIMER_DRAWER_BODY, Some(DRAWER_BODY_MS));
-        } else {
-            self.timer(TIMER_DRAWER_BODY, None);
+        if self.drawer_move.is_some() {
+            let drawer_mon = crate::drawer_shell::drawer_monitor(&self.app);
+            if drawer_restack {
+                self.drawer_restack(drawer_mon, effects);
+            }
+            if drawer_hover_start {
+                self.drawer_hover_tick(drawer_mon);
+                self.timer(TIMER_DRAWER_HOVER, Some(DRAWER_HOVER_MS));
+            }
+            if drawer_hover_stop {
+                self.timer(TIMER_DRAWER_HOVER, None);
+            }
+            self.sync_drawer_body(drawer_mon);
+            let settled = self
+                .monitors
+                .get(drawer_mon)
+                .is_some_and(|m| m.pill.settled());
+            if crate::drawer_shell::body_timer_want(&self.app, drawer_mon, settled) {
+                self.timer(TIMER_DRAWER_BODY, Some(DRAWER_BODY_MS));
+            } else {
+                self.timer(TIMER_DRAWER_BODY, None);
+            }
         }
         if self
             .focus_read
@@ -3233,15 +3223,37 @@ impl Shell {
 
     fn sync_drawer_apps(&self) {
         let docked: Vec<_> = self.app.drawer_skip_windows().into_iter().collect();
-        self.src.apps.drawer_set_hidden(&self.drawer.hidden_windows());
         self.src.apps.drawer_set_docked(&docked);
         if let Ok(mut m) = self.window_apps.lock() {
+            m.clear();
+            for app in &self.app.apps {
+                if self.app.config.pill.pages.iter().any(|p| p.app() == Some(app.id.as_str())) {
+                    m.extend(app.windows.iter().map(|w| (w.id, app.id.clone())));
+                }
+            }
             m.extend(self.app.drawer.docked_ids().map(|(w, id)| (w, id.clone())));
         }
         self.sync_drawer_move_ctx();
     }
 
+    fn sync_drawer_enabled(&mut self) {
+        let enabled = self.app.config.pill.pages.iter().any(|p| p.app().is_some());
+        if enabled && self.drawer_move.is_none() {
+            let map = self.window_apps.clone();
+            self.drawer_move = Some(pilune_platform::drawer_move::DrawerMove::new(
+                self.emit.clone(), std::process::id(), move |wid| map.lock().ok()?.get(&wid).cloned(),
+            ));
+            self.sync_drawer_move_ctx();
+        } else if !enabled && self.drawer_move.take().is_some() {
+            self.window_apps.lock().unwrap().clear();
+            for timer in [TIMER_DRAWER_MOVE, TIMER_DRAWER_BODY, TIMER_DRAWER_HOVER] {
+                self.timer(timer, None);
+            }
+        }
+    }
+
     fn sync_drawer_move_ctx(&self) {
+        let Some(drawer_move) = &self.drawer_move else { return };
         use pilune_platform::drawer_move::MonitorRects;
         let mut rects = Vec::new();
         for (i, m) in self.monitors.iter().enumerate() {
@@ -3260,7 +3272,7 @@ impl Shell {
             };
             rects.push(MonitorRects { monitor: i, pill, panel });
         }
-        self.drawer_move.set_monitors(rects);
+        drawer_move.set_monitors(rects);
     }
 
     fn sync_drawer_body(&mut self, monitor: MonitorId) {
@@ -4099,7 +4111,7 @@ impl Shell {
             }
             TIMER_DRAWER_MOVE => {
                 pilune_platform::drawer_move::poll_active_move();
-                if self.drawer_move.active() {
+                if self.drawer_move.as_ref().is_some_and(|m| m.active()) {
                     self.timer(TIMER_DRAWER_MOVE, Some(DRAWER_MOVE_MS));
                 }
             }

@@ -237,6 +237,7 @@ impl App {
     }
 
     pub(crate) fn drawer_sync(&mut self, fx: &mut Vec<Effect>, force_place: &[WindowId]) {
+        if self.drawer.docked.is_empty() { return; }
         let active = self.drawer_active_app().map(str::to_string);
         let body = self.drawer.body_rect;
         let dock_drag = self.drawer.dock_drag;

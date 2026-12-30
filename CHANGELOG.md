@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Drag an app window onto the pill to keep it in a page of its own. Hide YouTube or Netflix there and watch it from the bar. The page widens to the smallest size the app allows. You can also add an app in Settings > Pill > Arrange tiles.
+- Add an app page in Pill > Arrange tiles to keep a window in the pill and return it to the desktop.
 
 ## 0.1.7 (2026-12-30)
 

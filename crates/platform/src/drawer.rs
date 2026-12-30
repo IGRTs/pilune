@@ -671,8 +671,7 @@ fn release_all(path: &Path, live: &Mutex<HashMap<WindowId, LiveDock>>, hidden: &
 
 pub struct Drawer {
     path: PathBuf,
-    lane: Lane,
-    #[allow(dead_code)]
+    lane: std::sync::OnceLock<Lane>,
     emit: Emit,
     live: Arc<Mutex<HashMap<WindowId, LiveDock>>>,
     hidden: Arc<Mutex<Vec<WindowId>>>,
@@ -684,7 +683,7 @@ impl Drawer {
         let _ = restore_from_journal(&path);
         let live = Arc::new(Mutex::new(HashMap::new()));
         let hidden = Arc::new(Mutex::new(Vec::new()));
-        let lane = Lane::start(path.clone(), emit.clone(), live.clone(), hidden.clone());
+        let lane = std::sync::OnceLock::new();
         Self {
             path,
             lane,
@@ -692,6 +691,10 @@ impl Drawer {
             live,
             hidden,
         }
+    }
+
+    fn lane(&self) -> &Lane {
+        self.lane.get_or_init(|| Lane::start(self.path.clone(), self.emit.clone(), self.live.clone(), self.hidden.clone()))
     }
 
     pub fn hidden_windows(&self) -> Vec<WindowId> {
@@ -712,25 +715,25 @@ impl Drawer {
 
     pub fn apply(&self, effect: &Effect, place_ctx: Option<(f32, WindowId)>) {
         match effect {
-            Effect::DrawerDock(w) => self.lane.push(Cmd::Dock(*w)),
+            Effect::DrawerDock(w) => self.lane().push(Cmd::Dock(*w)),
             Effect::DrawerPlace { window, monitor: _, rect } => {
                 let (scale, pill) = place_ctx.unwrap_or((1.0, 0));
-                self.lane.push(Cmd::Place {
+                self.lane().push(Cmd::Place {
                     id: *window,
                     rect: *rect,
                     scale,
                     pill,
                 });
             }
-            Effect::DrawerHide(w) => self.lane.push(Cmd::Hide(*w)),
-            Effect::DrawerRelease { window, at_cursor } => self.lane.push(Cmd::Release { id: *window, at_cursor: *at_cursor }),
-            Effect::DrawerReleaseAll => self.lane.push(Cmd::ReleaseAll),
+            Effect::DrawerHide(w) => self.lane().push(Cmd::Hide(*w)),
+            Effect::DrawerRelease { window, at_cursor } => self.lane().push(Cmd::Release { id: *window, at_cursor: *at_cursor }),
+            Effect::DrawerReleaseAll => if let Some(lane) = self.lane.get() { lane.push(Cmd::ReleaseAll); },
             _ => {}
         }
     }
 
     pub fn place(&self, window: WindowId, rect: Rect, scale: f32, pill: WindowId) {
-        self.lane.push(Cmd::Place {
+        self.lane().push(Cmd::Place {
             id: window,
             rect,
             scale,
@@ -740,9 +743,10 @@ impl Drawer {
 
     pub fn quit(&self) {
         let (tx, rx) = mpsc::channel();
-        self.lane.push(Cmd::Quit(tx));
+        let Some(lane) = self.lane.get() else { return };
+        lane.push(Cmd::Quit(tx));
         if rx.recv_timeout(QUIT_RELEASE_BUDGET).is_ok()
-            && let Some(join) = self.lane.join.lock().unwrap().take()
+            && let Some(join) = lane.join.lock().unwrap().take()
         {
             let _ = join.join();
         }
@@ -1261,6 +1265,7 @@ mod tests {
         let _ = fs::remove_file(&journal);
         let (emit, _rx) = test_emit();
         let drawer = Drawer::new(emit, local);
+        assert!(drawer.lane.get().is_none());
         drawer.apply(&Effect::DrawerDock(id), None);
         drawer.place(id, Rect { x: 20, y: 20, w: 340, h: 240 }, 1.0, 0);
         pump(400);
