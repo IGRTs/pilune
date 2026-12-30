@@ -169,6 +169,18 @@ fn current_window(live: &Mutex<HashMap<WindowId, LiveDock>>, id: WindowId) -> bo
     saved.is_some_and(|s| matches_identity(id, s.pid, s.start))
 }
 
+fn unsupported_window(h: HWND) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindow, GW_OWNER, GW_ENABLEDPOPUP, IsHungAppWindow};
+    // SAFETY: Query only, without dispatching messages to the target.
+    unsafe {
+        IsHungAppWindow(h).as_bool()
+            || GetWindow(h, GW_OWNER).is_ok()
+            || GetWindow(h, GW_ENABLEDPOPUP).is_ok_and(|popup| popup != h)
+            || crate::apps::is_class(h, "ApplicationFrameWindow")
+            || crate::apps::is_class(h, "Windows.UI.Core.CoreWindow")
+    }
+}
+
 fn resizable(h: HWND) -> bool {
     // SAFETY: Read window style only.
     let style = unsafe { GetWindowLongPtrW(h, GWL_STYLE) } as u32;
@@ -536,7 +548,7 @@ pub(crate) fn dock_window(id: WindowId, emit: &Emit, path: &Path, live: &Mutex<H
         refuse(emit, id, DrawerRefuse::Administrator);
         return;
     }
-    if !resizable(h) {
+    if !resizable(h) || unsupported_window(h) {
         refuse(emit, id, DrawerRefuse::NotResizable);
         return;
     }
@@ -1302,6 +1314,20 @@ mod tests {
             run_lane(rx, path.clone(), test_emit().0, live.clone(), Arc::default());
             assert!(live.lock().unwrap().is_empty());
             assert!(!path.exists());
+        });
+    }
+
+    #[test]
+    fn owned_dialog_prevents_docking() {
+        private_desktop(|| {
+            let win = Win::new(100, 100, 360, 260);
+            let dialog = Win::new(120, 120, 260, 160);
+            use windows::Win32::UI::WindowsAndMessaging::{SetWindowLongPtrW, GWLP_HWNDPARENT};
+            // SAFETY: Both windows belong to this test thread.
+            unsafe { SetWindowLongPtrW(dialog.0, GWLP_HWNDPARENT, win.id()); }
+            let live = Mutex::new(HashMap::new());
+            dock_window(win.id(), &test_emit().0, &temp_journal("dialog"), &live);
+            assert!(live.lock().unwrap().is_empty());
         });
     }
 }
