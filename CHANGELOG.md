@@ -1,12 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.1.7 (2026-12-30)
 
 - AI usage finds newly installed command-line tools and skips desktop app shortcuts.
 - AI usage now checks each missing tool directly when T3 Code returns partial or unusable limits.
 - Mail accounts can now set the IMAP server, port, sign-in name and security (SSL/TLS, STARTTLS or no encryption) manually.
 - Invalid settings no longer expose rejected values in the log.
-- Compact bars space status icons evenly while keeping their hover targets separate.
+- Status icons on compact bars no longer share overlapping hover areas.
 - Orbit joins the built-in themes: a midnight blue background with mint accents.
 - Lyrics keep their place across delayed seek updates and avoid counting playback twice on stale timestamps.
 - Before returning to 0.1.6, restore your previous settings or remove `music.lyrics_script`, `calendar.jalali` and `screenshot.include_settings` from the TOML file.
