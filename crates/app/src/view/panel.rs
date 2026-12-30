@@ -368,8 +368,12 @@ fn wrap_panel(cx: &Cx, page: Page, content: Node<Action>, max_h: f32) -> Node<Ac
         .w(Len::Px(pw))
         .key(Key::at("panel-page", page_slug(page)), page_motion);
     let aura = if matches!(page, Page::Home | Page::Lyrics) { home_art_aura(cx) } else { None };
+    // The wallpaper, fades and notch cap belong to the viewport. Only page_node slides.
+    let shell = if page == Page::Home && !cx.app.config.pill.pages.is_empty() {
+        Motion::PageShell
+    } else { Motion::Slide };
     let mut root = panel_shell_with(cx, page_node, aura, pw, max_h, 1.0, !cx.glass())
-        .key(Key::of("panel"), Motion::Slide)
+        .key(Key::of("panel"), shell)
         .on(Gesture::Right, Action::Open(Place::Menu(Menu::Pill)));
     if let Some(overlay) = super::drawer::panel_drop_overlay(cx) {
         root = stack([root, overlay]).w(Len::Px(pw));

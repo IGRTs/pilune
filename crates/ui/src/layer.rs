@@ -1431,7 +1431,7 @@ impl LayerSet {
     /// Đặt nền trang nguồn theo khung nhìn, bù độ trượt ngang hoặc dọc của gốc.
     /// Nền trang kề chỉ hiện sau khi thay gốc, tránh hai mép video gặp nhau.
     pub(crate) fn page_backdrop(&self, (x, y): (f32, f32), height: f32, visible: bool) {
-        let Some(last) = self.tree.layers.iter().position(|l| l.motion == Motion::PageBackdrop) else { return };
+        let Some(last) = self.backdrop_end() else { return };
         for spec in &self.tree.layers[..=last] {
             let Some(live) = self.layers.get(&spec.key) else { continue };
             let _ = live.holder.SetIsVisible(visible);
@@ -1442,7 +1442,7 @@ impl LayerSet {
                 });
                 // Chỉ kéo nền đặc. Bìa và lớp phủ có thể tình cờ cao đúng bằng bảng.
                 if (spec.rect.h * self.scale - self.height_px).abs() < 2.
-                    && (matches!(live.body, LayerBody::Stretch(_)) || spec.key == self.root_key)
+                    && (matches!(live.body, LayerBody::Stretch(_)) || spec.key == self.root_key || spec.motion == Motion::PageShell)
                 {
                     let y = height / spec.rect.h.max(1.);
                     let _ = live.holder.SetScale(Vector3 { x: 1., y, z: 1. });
@@ -1451,8 +1451,10 @@ impl LayerSet {
         }
     }
 
-    pub(crate) fn has_page_backdrop(&self) -> bool {
-        self.tree.layers.iter().any(|l| l.motion == Motion::PageBackdrop)
+    fn backdrop_end(&self) -> Option<usize> {
+        // Artwork can extend the fixed background above the shell, up to the page body.
+        self.tree.layers.iter().take_while(|l| l.motion != Motion::PageBack)
+            .enumerate().filter_map(|(i, l)| matches!(l.motion, Motion::PageShell | Motion::PageBackdrop).then_some(i)).last()
     }
 
     /// Windows giữ mặt vẽ một lúc sau khi ẩn. Không để vòng lặp chạy trong thời gian đó.
@@ -3249,6 +3251,7 @@ mod tests {
         let ui = crate::win::Ui::new().unwrap();
         let (comp, painter, ink) = (ui.compositor(), ui.painter(), ui.ink());
         let n = stack::<()>([
+            space().size(110., 110.).fill(Fill::Fade(vec![(0., WHITE), (1., WARN)])).key(Key(6), Motion::PageShell),
             space().size(110., 110.).bg(WHITE).key(Key(2), Motion::Jump),
             space().size(110., 110.).bg(WHITE).key(Key(3), Motion::Cover { playing: false }),
             space().size(110., 110.).bg(WARN).key(Key(4), Motion::PageBackdrop),
@@ -3258,14 +3261,20 @@ mod tests {
         let set = LayerSet::new(comp, painter, ink, Key(1), &n, &l, 1., &HashMap::new()).unwrap();
         for (x, y) in [(24., 0.), (0., -30.)] {
             set.page_backdrop((x, y), 165., true);
-            for key in [Key(2), Key(3), Key(4)] {
+            for key in [Key(6), Key(2), Key(3), Key(4)] {
                 let v = &set.layers[&key].holder;
                 let offset = v.Offset().unwrap();
                 assert_eq!((offset.x, offset.y), (-x, -y));
-                assert_eq!(v.Scale().unwrap().y, if key == Key(2) { 1.5 } else { 1. });
+                assert_eq!(v.Scale().unwrap().y, if key == Key(2) || key == Key(6) { 1.5 } else { 1. });
             }
             assert_eq!(set.layers[&Key(5)].holder.Offset().unwrap(), Vector3::zero());
         }
+        set.page_backdrop((0., 0.), 110., false);
+        assert!(!set.layers[&Key(6)].holder.IsVisible().unwrap());
+        assert!(set.layers[&Key(5)].holder.IsVisible().unwrap());
+        set.page_backdrop((0., 0.), 110., true);
+        assert!(set.layers[&Key(6)].holder.IsVisible().unwrap());
+        assert_eq!(set.layers[&Key(6)].holder.Scale().unwrap().y, 1.);
         set.close(&comp.CreateContainerVisual().unwrap());
     }
 

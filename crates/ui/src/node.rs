@@ -93,6 +93,8 @@ pub enum Motion {
     Cover { playing: bool },
     /// Lớp cuối của nền chung đứng yên phía dưới nội dung lật trang.
     PageBackdrop,
+    /// A full-height background that follows the viewport during page turns.
+    PageShell,
     /// Chấm nhạc dạo sáng dần sau khoảng chờ, đơn vị mili giây.
     Interlude { delay: u32, duration: u32 },
 }
