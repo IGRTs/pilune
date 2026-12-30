@@ -360,7 +360,7 @@ impl App {
                 if !self.away && ticket == c.key_request && page(self.open.as_ref()) == Some(ControlPage::Hotspot) {
                     c.hotspot_key = key;
                     if c.hotspot_key.is_none() {
-                        c.sharing.hotspot = Hotspot::Blocked;
+                        self.coding_event(self.now, Event::Say(crate::t!("Không đọc được mật khẩu điểm phát", "Could not read the hotspot password").into()));
                     }
                 }
             }
@@ -524,6 +524,17 @@ mod tests {
         act(&mut a, 7, Action::Back);
         a.on(8, update());
         assert!(a.control.sharing.name.is_none());
+    }
+
+    #[test]
+    fn hotspot_key_failure_keeps_the_off_switch_available() {
+        let mut a = app();
+        act(&mut a, 1, Action::Open(Place::Card(Card::Control(ControlPage::Hotspot))));
+        a.on(2, Msg::Event(Event::Sharing(Sharing { hotspot: Hotspot::On(None), name: Some("Studio".into()), ..Default::default() })));
+        let ticket = a.control.key_request;
+        set(&mut a, 3, Set::HotspotKey(ticket));
+        a.on(4, Msg::Event(Event::HotspotKey(ticket, None)));
+        assert_eq!(a.control.sharing.hotspot, Hotspot::On(None));
     }
 
     #[test]
