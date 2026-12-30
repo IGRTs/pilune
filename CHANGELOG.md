@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Orbit joins the built-in themes: a midnight blue background with mint accents.
 - Lyrics keep their place across delayed seek updates and avoid counting playback twice on stale timestamps.
 - Launching Pilune again opens Settings or restores the existing window on its current page.
 - Rapid Alt+Tab stays in Pilune when Windows refuses the menu-masking keystroke.
