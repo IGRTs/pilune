@@ -219,7 +219,7 @@ mod tests {
     fn thin_images_and_partial_finders_do_not_break_detection() {
         for (w, h) in [(1, 1), (1, 32000), (32000, 1), (91, 85)] {
             let mut bmp = scene(w, h, &[]);
-            for (i, pixel) in bmp.px.chunks_exact_mut(4).enumerate() {
+            for (i, pixel) in bmp.px.as_chunks_mut::<4>().0.iter_mut().enumerate() {
                 if MATRIX[i / w / 4 % 7].as_bytes()[i % w / 4 % 7] == b'1' {
                     pixel[..3].fill(0);
                 }
