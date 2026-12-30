@@ -235,19 +235,31 @@ fn two_columns(cells: Vec<Node<Action>>) -> Node<Action> {
     col(cells.chunks(2).map(|line| row(line.to_vec()).gap(8.0)).collect::<Vec<_>>()).gap(8.0)
 }
 
+fn pin_icon(cx: &Cx, id: &str, size: f32) -> Node<Action> {
+    let icon = app_icon(cx, id, size);
+    if cx.theme().surface.light && let Kind::Pic(p) = &icon.kind {
+        // Transparent white glyphs disappear against a light Start surface.
+        let mut pixels = p.0.px.chunks_exact(4).filter(|px| px[3] >= 192);
+        if pixels.clone().next().is_some() && pixels.all(|px| px[..3].iter().all(|&c| c >= px[3] - 32)) {
+            return icon.bg(Color::rgb(0x465266)).radius(size * 0.25);
+        }
+    }
+    icon
+}
+
 fn pinned(cx: &Cx, i: usize, id: &str, hot: bool) -> Node<Action> {
     let s = &cx.app.start;
     let folder = s.folder_of(id).filter(|_| s.folder.is_none());
     let (name, image, action, spoken) = if let Some(index) = folder {
         let g = &s.folders[index];
-        let tiles = g.apps.iter().take(4).map(|a| app_icon(cx, a, 14.)).collect::<Vec<_>>();
+        let tiles = g.apps.iter().take(4).map(|a| pin_icon(cx, a, 14.)).collect::<Vec<_>>();
         let rows = tiles.chunks(2).map(|icons| row(icons.to_vec()).gap(2.)).collect::<Vec<_>>();
         let image = col(rows).gap(2.).pad(2., 2., 2., 2.).size(34., 34.).radius(9.).bg(WHITE.alpha(0.16));
         let spoken = tf!("Thư mục {}, {} ứng dụng", "Folder {}, {} apps", g.name, g.apps.len());
         (g.name.as_str(), image, Action::StartFolder(Folder::Open(index)), spoken)
     } else {
         let name = app_name(cx, id);
-        (name, app_icon(cx, id, 34.), Action::AppOpen(id.into()), name.to_string())
+        (name, pin_icon(cx, id, 34.), Action::AppOpen(id.into()), name.to_string())
     };
     let action = if let Some(from) = s.moving.as_ref().and_then(|p| s.tiles().iter().position(|t| *t == p)) {
         Action::StartFolder(Folder::Join(from, i))

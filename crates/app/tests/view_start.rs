@@ -427,3 +427,22 @@ fn render_start_folders() {
         }
     }
 }
+
+#[test]
+fn white_folder_icons_have_contrast_on_light_surfaces() {
+    use pilune_core::{look::Brightness, settings::Do, start::Folder};
+    let ink = Ink::new().unwrap();
+    let mut a = app(&ink);
+    a.config.start.pinned = Some(a.start.pinned.clone());
+    act(&mut a, Action::Settings(Do::SetBrightness(Brightness::Light)));
+    act(&mut a, Action::StartFolder(Folder::Join(7, 0)));
+    for size in [14., 34.] {
+        let (n, l) = view(&ink, &a);
+        let github = &a.start.icons["m-github"];
+        let (icon, _) = all(&n, &l).into_iter().find(|(node, r)| {
+            r.w == size && matches!(&node.kind, Kind::Pic(p) if p == github)
+        }).unwrap();
+        assert!(icon.fill.is_some());
+        act(&mut a, Action::StartFolder(Folder::Open(0)));
+    }
+}
