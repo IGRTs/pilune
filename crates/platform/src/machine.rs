@@ -473,6 +473,14 @@ impl Reader {
     fn now(&self) -> u64 {
         (self.start.elapsed().as_nanos() / 100) as u64
     }
+    fn reset_after_pause(&mut self) {
+        // A queued show can run before the first poll. Discard the old snapshot
+        // and GPU deltas spanning the hidden interval.
+        self.latest = None;
+        self.previous = None;
+        self.engines = None;
+        self.cards.clear();
+    }
     fn watched(&self) -> (Option<Tab>, Value) {
         let w = self.watch.lock().unwrap();
         let data = w.data.lock().unwrap().clone();
@@ -634,7 +642,7 @@ impl Machine {
         r.need_gpu = next.gpu;
         if next.active {
             if slot.is_none() {
-                r.previous = None;
+                r.reset_after_pause();
                 drop(r);
                 *slot = Some(Self::spawn_poll(&self.worker, &self.reader, &self.state, &self.need, &self.poll));
             }
@@ -659,7 +667,7 @@ impl Machine {
             // A running tick holds the reader and then asks for the state.
             drop(w);
             if slot.is_none() {
-                self.reader.lock().unwrap().previous = None;
+                self.reader.lock().unwrap().reset_after_pause();
                 *slot = Some(Self::spawn_poll(&self.worker, &self.reader, &self.state, &self.need, &self.poll));
             }
         }
@@ -1048,6 +1056,27 @@ mod tests {
         let mut r = machine.reader.lock().unwrap();
         r.tick();
         assert_eq!(r.latest.unwrap().cpu, 43);
+    }
+
+    #[test]
+    fn reopening_does_not_publish_a_hidden_sample_before_the_first_tick() {
+        let worker = Worker::start();
+        worker.pause(true);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let machine = Machine::start(&worker, Arc::new(move |e| tx.send(e).unwrap()));
+        {
+            let mut r = machine.reader.lock().unwrap();
+            r.has_gpu = Some(true);
+            r.last = Some(Sample::default());
+            r.latest = Some(Sample { ram: Ram { used: 1, ..Default::default() }, ..Default::default() });
+            r.engines = Some(None);
+        }
+        machine.set_need(SampleNeed { active: false, gpu: false });
+        machine.set_need(SampleNeed { active: true, gpu: true });
+        let mut r = machine.reader.lock().unwrap();
+        r.show();
+        assert!(rx.try_recv().is_err());
+        assert!(r.engines.is_none());
     }
 
     #[test]
