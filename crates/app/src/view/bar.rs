@@ -1104,7 +1104,7 @@ fn cluster_status(cx: &Cx) -> Node<Action> {
                 stack([row([]).size(28., 28.), node]).center()
             }
             "battery" => {
-                let w = if cx.edge.vertical() { 30. } else if compact { 31. } else { 37. };
+                let w = if cx.edge.vertical() { 30. } else if compact { 33. } else { 37. };
                 row([node]).size(w, 28.).center()
             }
             "time" | "date" if !cx.edge.vertical() && !cx.app.config.clock.two_lines => row([node]).h(Len::Px(28.)).center(),
@@ -1125,7 +1125,7 @@ fn cluster_status(cx: &Cx) -> Node<Action> {
         let mut node = node.on(Gesture::Right, Action::Open(Place::Menu(Menu::StatusIcon(id))));
         node.radius = if id == "battery" { 9. } else { 11. };
         if !cx.edge.vertical() && matches!(id, "time" | "date") {
-            let gap = if compact && id == "time" { 8. } else if compact { 8.5 } else { 4. };
+            let gap = if compact { 8. } else { 4. };
             row([node]).pad(gap, 0., 0., 0.)
         } else {
             node
@@ -1166,11 +1166,11 @@ fn cluster_status(cx: &Cx) -> Node<Action> {
 
     if !cx.app.privacy.mic.is_empty() {
         let tip = tf!("{} đang dùng micro", "{} is using the mic", cx.app.privacy.mic.join(", "));
-        info_kids.push(row([icon("f-mic", 16.0).color(WARN)]).size(if compact { 17. } else { 24. }, 24.).center().tip(tip));
+        info_kids.push(row([icon("f-mic", 16.0).color(WARN)]).size(if compact { 28. } else { 24. }, 24.).center().tip(tip));
     }
     if !cx.app.privacy.camera.is_empty() {
         let tip = tf!("{} đang dùng camera", "{} is using the camera", cx.app.privacy.camera.join(", "));
-        info_kids.push(row([icon("k-camera", 16.0)]).size(if compact { 17. } else { 24. }, 24.).center().tip(tip));
+        info_kids.push(row([icon("k-camera", 16.0)]).size(if compact { 28. } else { 24. }, 24.).center().tip(tip));
     }
 
     if bar.shows("input") && let Some(kb) = &cx.app.keyboard {
@@ -1238,9 +1238,9 @@ fn cluster_status(cx: &Cx) -> Node<Action> {
     }
     if info_kids.is_empty() { info_kids.push(row([icon("f-settings", 17.)]).size(28., 28.).center()); }
 
-    // Khoảng cách từ phần khay sang phần trạng thái theo CSS `.trb` (`-7`) và `.pins` (`-3`).
+    // Compact tray and status cells already include the full 28 px hit width.
     let info_pad_l = match (has_arrow, has_pins) {
-        (_, true) => if compact { 1. } else { 5. },
+        (_, true) => if compact { 0. } else { 5. },
         (true, false) => 1.0,
         (false, false) => 0.0,
     };
