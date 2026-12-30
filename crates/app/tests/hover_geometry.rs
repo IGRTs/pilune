@@ -79,6 +79,8 @@ fn adjacent_status_indicators_keep_separate_hover_plates_and_actions() {
         for edge in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right] {
             for (scale, percent, width) in [(1.0, 9, 52), (1.2, 80, 58), (1.25, 84, 60), (1.5, 100, 52), (2.0, 84, 60)] {
                 let mut app = status_app(edge, scale, 900, theme);
+                // Exercise compact and full-size targets at fractional DPI.
+                app.config.bar.height = if width < 58 { 34 } else { 42 };
                 app.battery.as_mut().unwrap().percent = percent;
                 app.config.bar.width = width;
                 let frame = status_frame(&app, &ink);
