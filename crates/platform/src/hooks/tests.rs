@@ -203,16 +203,22 @@ fn codex_shells() {
         fn main() {
             assert!(std::env::args().skip(1).eq(["--hook", "codex"]));
             let event = std::io::read_to_string(std::io::stdin()).unwrap();
-            assert!(matches!(event.as_str(), "ok" | "fail"));
+            assert!(event.contains("Việt"));
             println!("received");
-            std::process::exit(i32::from(event == "fail"));
+            std::process::exit(if event.contains("fail") { 7 } else { 0 });
         }
     "#,
     )
     .unwrap();
     let exe = root.join("pilune.exe");
+    // Cargo records the toolchain path even when CI runs the test without rustc on PATH.
+    let rustc = Path::new(env!("CARGO")).with_file_name("rustc.exe");
     assert!(
-        Command::new("rustc")
+        Command::new(if rustc.is_file() {
+            &rustc
+        } else {
+            Path::new("rustc")
+        })
             .arg(&probe)
             .arg("-o")
             .arg(&exe)
@@ -221,7 +227,7 @@ fn codex_shells() {
             .success()
     );
     let cfg = root.join("hooks.json");
-    for dir in ["plain", "O'Brien & $test (1) %TEMP% ’ Việt"] {
+    for dir in ["plain", "Việt Nam", "O'Brien & $test (1) %TEMP% ’ Việt"] {
         let folder = root.join(dir);
         fs::create_dir(&folder).unwrap();
         let target = folder.join("pilune.exe");
@@ -232,12 +238,16 @@ fn codex_shells() {
             .as_str()
             .unwrap();
         let mut ps = Command::new("powershell.exe");
-        ps.args(["-NoProfile", "-NonInteractive", "-Command", line]);
+        ps.args(["-NoProfile", "-NonInteractive", "-Command"]).arg(format!(
+            "{line}\nif ($?) {{ exit 0 }}\nif ($LASTEXITCODE) {{ exit $LASTEXITCODE }}\nexit 1"
+        ));
         let mut cmd = Command::new("cmd.exe");
-        cmd.args(["/d", "/c"]).raw_arg(format!(r#""{line}""#));
-        for (event, code) in [("ok", 0), ("fail", 1)] {
+        cmd.arg("/C").raw_arg(format!(r#""{line}""#));
+        for (event, code) in [("ok", 0), ("fail", 7)] {
+            let event = format!(r#"{{"status":"{event}","text":"Việt"}}"#);
             for shell in [&mut ps, &mut cmd] {
                 let mut child = shell
+                    .creation_flags(windows::Win32::System::Threading::CREATE_NO_WINDOW.0)
                     .stdin(Stdio::piped())
                     .stdout(Stdio::piped())
                     .stderr(Stdio::piped())
@@ -267,19 +277,34 @@ fn codex_shells() {
 }
 
 #[test]
+fn codex_launcher_selection() {
+    let root = temp("launcher");
+    let cfg = root.join("hooks.json");
+    for path in [r"C:\Việt\pilune.exe", r"C:\Việt Nam\pilune.exe"] {
+        config::update(&cfg, "codex", path, Some(true)).unwrap();
+        let contents = fs::read_to_string(&cfg).unwrap();
+        assert!(contents.contains("cmd.exe /d /c "));
+        config::update(&cfg, "codex", path, None).unwrap();
+        assert_eq!(fs::read_to_string(&cfg).unwrap(), contents);
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn codex_migrates_without_enabling_missing_events() {
     let root = temp("migration");
     let cfg = root.join("hooks.json");
     let legacy =
         r#"{"hooks":[{"type":"command","command":"\"C:\\old\\pilune.exe\" --hook codex"}]}"#;
     let other = legacy.replace("pilune.exe", "another.exe");
-    let original = format!(r#"{{"hooks":{{"Stop":[{other},{legacy}]}}}}"#);
+    let original = format!(r#"{{"hooks":{{"Stop":[{other},{legacy},{legacy}]}}}}"#);
     fs::write(&cfg, &original).unwrap();
     let exe = r"C:\old\pilune.exe";
     assert!(config::update(&cfg, "codex", exe, None).unwrap());
     let updated = fs::read_to_string(&cfg).unwrap();
     assert_ne!(updated, original);
     assert!(updated.contains(&other));
+    assert_eq!(updated.matches("--hook").count(), 2);
     assert!(!updated.contains("PostToolUse"));
     config::update(&cfg, "codex", exe, None).unwrap();
     assert_eq!(fs::read_to_string(&cfg).unwrap(), updated);
@@ -290,6 +315,10 @@ fn codex_migrates_without_enabling_missing_events() {
         fs::read_to_string(&cfg).unwrap().matches("--hook").count(),
         EVENTS.len() + 1
     );
+    let mixed = fs::read_to_string(&cfg)
+        .unwrap()
+        .replace(&other, &format!("{other},{legacy}"));
+    fs::write(&cfg, mixed).unwrap();
     config::update(&cfg, "codex", "", Some(false)).unwrap();
     assert_eq!(
         fs::read_to_string(&cfg).unwrap(),
