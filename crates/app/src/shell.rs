@@ -1543,7 +1543,10 @@ impl Shell {
                     self.term_agents(agents);
                 }
             }
-            Msg::Event(Event::Away(on)) => self.worker.pause(*on),
+            Msg::Event(Event::Away(on)) => {
+                self.worker.pause(*on);
+                self.src.apps.pause_locations(*on);
+            }
             _ => {}
         }
         let old = matches!(msg, Msg::Event(Event::Config(_))).then(|| self.app.config.clone());

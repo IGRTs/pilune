@@ -196,6 +196,7 @@ struct Inner {
     fg_hook_target: (u32, u32),
     frame_watch: Option<FrameWatch>,
     locations: LocationBurst,
+    away: bool,
     static_hooks: Vec<HWINEVENTHOOK>,
     pending_refresh: Option<RefreshKind>,
     /// Every docked window while Pilune runs, visible or hidden, still watched for destroy.
@@ -319,6 +320,7 @@ impl Apps {
             fg_hook_target: (0, 0),
             frame_watch: None,
             locations: LocationBurst::default(),
+            away: false,
             static_hooks: Vec::new(),
             pending_refresh: None,
             drawer_docked: HashSet::new(),
@@ -365,6 +367,17 @@ impl Apps {
             }
         });
         Self { inner, _com: com, _links: links }
+    }
+
+    /// Keep foreground and shell notifications, but stop tracking geometry while locked or asleep.
+    pub fn pause_locations(&self, away: bool) {
+        let mut st = self.inner.borrow_mut();
+        if st.away == away { return; }
+        st.away = away;
+        // SAFETY: Read the current foreground again after unlock, even if activation was missed.
+        let fg = if away { HWND::default() } else { unsafe { GetForegroundWindow() } };
+        st.sync_fg_location_hook(fg, &Rc::downgrade(&self.inner));
+        if !away { st.schedule_refresh(RefreshKind::Fast); }
     }
 
     pub fn watch_bounds(&self, on: bool) {
@@ -509,6 +522,7 @@ impl Inner {
     }
 
     fn sync_fg_location_hook(&mut self, fg: HWND, weak: &Weak<RefCell<Inner>>) {
+        let fg = if self.away { HWND::default() } else { fg };
         self.fg_hwnd = fg.0 as isize;
         let mut pid = 0u32;
         let tid = if fg.0.is_null() {
@@ -3911,6 +3925,14 @@ pub(crate) mod tests {
         inner().on_frame_tick(&weak, (0, 0));
         inner().sync_fg_location_hook(HWND::default(), &weak);
         assert!(inner().fg_hook.is_none() && inner().frame_watch.is_none());
+        inner().sync_fg_location_hook(win.0, &weak);
+        inner().watch_frame(FRAME_MS);
+        apps.pause_locations(true);
+        inner().sync_fg_location_hook(win.0, &weak);
+        assert!(inner().fg_hook.is_none() && inner().frame_watch.is_none());
+        apps.pause_locations(false);
+        inner().sync_fg_location_hook(win.0, &weak);
+        assert!(inner().fg_hook.is_some());
     }
 
     #[test]
