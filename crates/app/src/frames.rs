@@ -673,12 +673,21 @@ fn bar_background(cx: &Cx, mut frame: Frame<Action>) -> Frame<Action> {
 
 /// Sample the cached wallpaper thumbnail at the cluster, never the desktop.
 fn bar_dark_ink(cx: &Cx, rect: RectF) -> bool {
+    let Some(here) = bar_ground(cx, rect) else { return cx.theme().surface.light };
+    // Both inks read at about 3:1 on a middle tone. The whole bar picks one there, so neighbors never differ.
+    if !(0.10..0.30).contains(&here) { return here > 0.19; }
+    let bar = RectF { x: 0., y: 0., w: cx.screen_w(), h: cx.screen_h() };
+    bar_ground(cx, bar).is_some_and(|all| all > 0.24)
+}
+
+/// Luminance under a part of the bar, or None when the theme alone decides.
+fn bar_ground(cx: &Cx, rect: RectF) -> Option<f32> {
     let t = cx.theme();
     let opacity = f32::from(cx.app.background_opacity()) / 100.;
-    if opacity >= 1. { return t.surface.light; }
-    let Some(pic) = &t.thumb else { return t.surface.light };
+    if opacity >= 1. { return None; }
+    let pic = t.thumb.as_ref()?;
     let (w, h) = (pic.0.w as usize, pic.0.h as usize);
-    if w == 0 || h == 0 || pic.0.px.len() / 4 < w * h { return t.surface.light; }
+    if w == 0 || h == 0 || pic.0.px.len() / 4 < w * h { return None; }
     let mut rgb = [0u32; 3];
     for i in 0..12 {
         let fraction = (i as f32 + 0.5) / 12.;
@@ -697,7 +706,7 @@ fn bar_dark_ink(cx: &Cx, rect: RectF) -> bool {
         0.72 + f32::from(t.surface.glass.opacity.min(100)) * 0.0024
     } else { t.surface.glass.wash_alpha() };
     let ground = pilune_core::look::blend_over(t.deep.alpha(opacity * wash), Color { r, g, b, a: 1. });
-    pilune_core::look::luminance(ground) > 0.19
+    Some(pilune_core::look::luminance(ground))
 }
 
 fn cluster_frame(cx: &Cx, c: Cluster, rect: RectF, mut content: Node<Action>, fill: Fill, radius: f32) -> Frame<Action> {

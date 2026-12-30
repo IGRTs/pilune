@@ -8,6 +8,7 @@
 - Hover highlights follow the rounded ends of the tray and other button groups.
 - Alt+Tab glides between windows and keeps up with rapid key presses.
 - The volume indicator shows all three digits at 100%.
+- A transparent bar keeps one text color on wallpapers of medium brightness instead of mixing black and white.
 - Changing the interface size or display scale no longer leaves buttons out of place and unclickable.
 - Pinned apps in Start can be grouped into folders: drop one icon on another, or use the right-click menu or Ctrl+P.
 - Keep an app window in a page of the pill: add an app page in Settings > Pill > Arrange tiles.

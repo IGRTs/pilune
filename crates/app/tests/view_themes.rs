@@ -251,6 +251,35 @@ fn transparent_bar_uses_the_wallpaper_even_with_fixed_brightness() {
 }
 
 #[test]
+fn a_transparent_bar_keeps_one_ink_on_a_middle_tone_wallpaper() {
+    use pilune_core::color::{LIGHT_INK, WHITE};
+    use pilune_core::{config::Edge, data::Pic};
+    let ink = Ink::new().unwrap();
+    let mut app = make_rich_sample(&ink);
+    app.config.bar.background_opacity = 0;
+    // Bands on both sides of the old cutoff, like brush strokes in a painting.
+    let px = (0..64).flat_map(|i| { let v = if (i % 8 + i / 8) % 2 == 0 { 111 } else { 132 }; [v, v, v, 255] }).collect();
+    app.themes[0].thumb = Some(Pic(std::sync::Arc::new(Bitmap { w: 8, h: 8, px })));
+    for edge in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right] {
+        app.config.bar.position = edge;
+        let (mut light, mut dark) = (0, 0);
+        for f in frames::bar(&Cx::new(&app, 0, &ink), 1920.).0 {
+            let laid = layout(&ink, &f.content, f.rect.w, f.rect.h);
+            walk(&f.content, &laid, &mut |n, _| {
+                if matches!(n.kind, Kind::Text(..)) && n.outline {
+                    match n.color.or(f.content.color).unwrap_or(WHITE) {
+                        c if c == WHITE => light += 1,
+                        c if c == LIGHT_INK => dark += 1,
+                        _ => {}
+                    }
+                }
+            });
+        }
+        assert!(light > 0 && dark == 0, "{edge:?}: {light} light, {dark} dark");
+    }
+}
+
+#[test]
 fn brightness_follows_windows_only_when_requested() {
     use pilune_core::look::Brightness::{Dark, Light, System};
     let ink = Ink::new().unwrap();
