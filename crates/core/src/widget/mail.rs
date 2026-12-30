@@ -25,10 +25,11 @@ pub const MICROSOFT: &str = "@microsoft";
 pub const MAX_PREVIEW: usize = 8;
 pub const MAX_SESSION_BYTES: usize = 2 * 1024 * 1024;
 pub const MAX_STARTTLS_BYTES: usize = 16 * 1024;
-pub const MAX_LINE_BYTES: usize = 64 * 1024;
+// `SEARCH UNSEEN` lists every unread message on one line, so a full mailbox needs far more than a header does.
+pub const MAX_LINE_BYTES: usize = 1024 * 1024;
 const MAX_STARTTLS_LINE_BYTES: usize = 4 * 1024;
 const MAX_LITERAL_BYTES: usize = 64 * 1024;
-const MAX_RESPONSE_BYTES: usize = 256 * 1024;
+const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
 const MAX_RESPONSE_LITERALS: usize = 16;
 const MAX_TOKENS: usize = 65_536;
 const MAX_NESTING: usize = 16;
@@ -2398,6 +2399,23 @@ mod tests {
         assert_eq!(snap.unread, 0);
     }
 
+    #[test]
+    fn a_mailbox_with_many_unread_messages_is_still_counted() {
+        let ids: String = (1..=20_000).map(|n| format!(" {}", 100_000 + n)).collect();
+        let head = "From: A <a@x.test>\r\nSubject: Hi\r\n\r\n";
+        let mut wire = MemDuplex::new(
+            format!(
+                "A001 OK in\r\n* 20000 EXISTS\r\nA002 OK open\r\n* SEARCH{ids}\r\nA003 OK done\r\n\
+                 * 20000 FETCH (UID 120000 INTERNALDATE \"25-Dec-2026 07:00:00 +0000\" BODY[HEADER.FIELDS (FROM SUBJECT DATE)] {{{}}}\r\n{head})\r\n\
+                 A004 OK done\r\nA005 OK bye\r\n",
+                head.len()
+            )
+            .as_bytes(),
+        );
+        let snap = fetch_mailbox(&mut wire, "a@x.test", "a@x.test", "pw", MAX_SESSION_BYTES, true).unwrap();
+        assert_eq!(snap.unread, 20_000);
+    }
+
     struct MemDuplex {
         rx: std::io::Cursor<Vec<u8>>,
         tx: Vec<u8>,
@@ -2454,7 +2472,7 @@ mod tests {
         }
 
         // Per-line limit (even when total session cap is 2 MiB) and pre-TLS limit.
-        let huge_line = format!("* OK {}\r\n", "A".repeat(70 * 1024));
+        let huge_line = format!("* OK {}\r\n", "A".repeat(MAX_LINE_BYTES));
         assert!(parse_imap_line(huge_line.as_bytes()).is_none());
         let mut s = MemDuplex::new(huge_line.as_bytes());
         assert_eq!(
