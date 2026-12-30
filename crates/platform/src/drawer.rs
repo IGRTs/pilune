@@ -764,6 +764,16 @@ pub(crate) fn private_desktop(run: fn()) {
         run();
     }).join();
     // SAFETY: The test thread has exited.
+    // Windows may still be detaching the test thread after join.
+    for _ in 0..50 {
+        // SAFETY: Retry only until the first successful close.
+        if unsafe { CloseDesktop(desk) }.is_ok() {
+            result.unwrap();
+            return;
+        }
+        thread::sleep(STABLE_POLL);
+    }
+    // SAFETY: All preceding attempts failed.
     unsafe { CloseDesktop(desk).unwrap() };
     result.unwrap();
 }
