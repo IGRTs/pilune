@@ -86,7 +86,14 @@ fn sample_now(monitors: &[MonitorRects]) -> DragSample {
         .iter()
         .map(|m| MonitorRects { pill: work_area_at(m.pill).map_or(m.pill, |work| reachable(m.pill, work)), ..m.clone() })
         .collect();
-    sample_drag(cursor_at(), &zones)
+    let cursor = cursor_at();
+    let mut sample = sample_drag(cursor, &zones);
+    // The edge can reveal the panel, but releasing on the snap boundary belongs to Windows.
+    if zones.iter().any(|m| rect_contains(m.pill, cursor) && work_area_at(m.pill)
+        .is_some_and(|work| on_snap_edge(cursor, work))) {
+        sample.over_panel = false;
+    }
+    sample
 }
 
 /// Holds the pill back until the pointer has rested on it. An open panel answers at once.
@@ -118,8 +125,12 @@ pub fn sample_drag(cursor: (i32, i32), monitors: &[MonitorRects]) -> DragSample 
     DragSample { over_pill, over_panel }
 }
 
+fn on_snap_edge((x, y): (i32, i32), work: Rect) -> bool {
+    y <= work.y + REACH || y >= work.y + work.h - REACH || x <= work.x || x >= work.x + work.w - 1
+}
+
 pub fn drop_in_panel(sample: &DragSample) -> bool {
-    sample.over_pill.is_some() || sample.over_panel
+    sample.over_panel
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -305,6 +316,7 @@ unsafe extern "system" fn move_event_proc(
     }
     match event {
         x if x == EVENT_SYSTEM_MOVESIZESTART => {
+            if (st.resolve)(window).is_none() { return; }
             let Some(start) = win_rect(hwnd) else { return };
             (st.emit)(Event::DrawerMoveBegin { window });
             st.phase = Phase::Pending { window, start, grabbed: cursor_at() };
@@ -521,6 +533,9 @@ mod tests {
         let work = Rect { x: 0, y: 48, w: 1920, h: 1032 };
         let pill = Rect { x: 826, y: 10, w: 268, h: 34 };
         assert!(!rect_contains(pill, (960, 48)));
+        assert!(on_snap_edge((960, 48), work));
+        assert!(!on_snap_edge((960, 90), work));
+        assert!(!drop_in_panel(&DragSample { over_pill: Some(0), over_panel: false }));
         let zone = reachable(pill, work);
         assert!(rect_contains(zone, (960, 48)) && rect_contains(zone, (960, 20)));
         assert!(!rect_contains(zone, (960, 60)) && !rect_contains(zone, (500, 48)));
@@ -610,6 +625,7 @@ mod tests {
         poll_active_move();
         std::thread::sleep(REST);
         poll_active_move();
+        set_test_cursor(Some((160, 190)));
         fire_move(hwnd, false);
         let mut events = Vec::new();
         while let Ok(ev) = rx.try_recv() {
@@ -646,7 +662,7 @@ mod tests {
         let (emit, rx) = emit_channel();
         // SAFETY: Reads the current process id for hook filtering.
         let pid = unsafe { windows::Win32::System::Threading::GetCurrentProcessId() };
-        let _dm = DrawerMove::new(emit, pid.saturating_add(1), |_| None);
+        let _dm = DrawerMove::new(emit, pid.saturating_add(1), |_| Some("test.exe".into()));
         // SAFETY: Test window for resize simulation.
         let hwnd = unsafe { test_top_level("drawer-resize", 50, 50, 400, 300) };
         let wid = hwnd.0 as isize;
