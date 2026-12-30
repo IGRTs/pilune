@@ -392,6 +392,28 @@ impl App {
     }
 
     fn start_nav(&mut self, mon: MonitorId, nav: Nav, fx: &mut Vec<Effect>) {
+        if self.start.view == View::Home && self.start.query.is_empty() {
+            let s = &self.start;
+            let tiles = s.tiles();
+            if s.folder.is_some() && matches!(nav, Nav::Enter { ctrl: false, shift: true }) {
+                return self.folder_action(Folder::Rename, fx);
+            }
+            if let Some(i) = s.picked && let Some(&id) = tiles.get(i) {
+                match nav {
+                    Nav::Pin => return self.folder_action(Folder::Pick(id.clone()), fx),
+                    Nav::Delete if s.folder.is_some() => return self.folder_action(Folder::Take(id.clone()), fx),
+                    Nav::Enter { ctrl, .. } => {
+                        if let Some(from) = s.moving.as_ref().and_then(|p| tiles.iter().position(|t| *t == p)) {
+                            return self.move_pins(from, i, !ctrl, fx);
+                        }
+                        if s.folder.is_none() && let Some(g) = s.folder_of(id) {
+                            return self.folder_action(Folder::Open(g), fx);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
         if !matches!(nav, Nav::Up | Nav::Down | Nav::Left | Nav::Right | Nav::Enter { .. }) {
             return;
         }
@@ -1160,6 +1182,25 @@ mod tests {
         act(&mut a, 4, Action::StartFolder(Folder::Take("a2".into())));
         assert!(a.start.folder.is_none());
         assert_eq!(a.start.folders[0].apps, ["a3", "a4"]);
+    }
+
+    #[test]
+    fn keyboard_can_manage_and_launch_folder_apps() {
+        let mut a = app(1080);
+        act(&mut a, 0, Action::StartButton);
+        nav(&mut a, &[Nav::Down, Nav::Pin, Nav::Right, ENTER, ENTER]);
+        assert_eq!(a.start.folder, Some(0));
+        nav(&mut a, &[Nav::Enter { ctrl: false, shift: true }]);
+        assert!(a.start.rename.is_some());
+        act(&mut a, 2, Action::Back);
+        nav(&mut a, &[Nav::Pin, Nav::Right, ENTER]);
+        assert_eq!(a.start.folders[0].apps, ["a1", "a2"]);
+        nav(&mut a, &[Nav::Delete]);
+        assert!(a.start.folder.is_none());
+        nav(&mut a, &[Nav::Down, Nav::Pin, Nav::Right, Nav::Enter { ctrl: true, shift: false }]);
+        assert_eq!(a.start.picked, Some(1));
+        let id = a.start.tiles()[1].clone();
+        assert!(act(&mut a, 3, Action::StartNav(ENTER)).contains(&Effect::Launch(id)));
     }
 
     #[test]
