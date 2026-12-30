@@ -624,7 +624,16 @@ fn card_quotas(list: &[Quota]) -> Vec<&Quota> {
 pub fn quotas(cx: &Cx) -> Vec<Node<Action>> {
     let visible = card_quotas(&cx.app.quotas);
     if visible.is_empty() {
-        let mut out = vec![note(t!("Chưa thấy công cụ AI nào trên máy", "No AI tools found"))];
+        let style = TextStyle { lines: 4, line: 1.4, ..TextStyle::new(13.0, 500) };
+        let help = t!(
+            "Chưa thấy công cụ AI nào. Cài Claude Code, Codex hoặc agy (công cụ dòng lệnh của Antigravity) rồi đăng nhập.",
+            "No AI tools found. Install Claude Code, Codex or agy (Antigravity's command-line tool), then sign in."
+        );
+        let open = Action::Settings(settings::Do::Open(settings::Tab::Ai));
+        let mut out = vec![
+            Node::new(Kind::Text(help.into(), style)).color(MUTED).w(FULL),
+            row([super::small_button(t!("Cài đặt AI", "AI settings"), open), space()]).pad(0.0, 12.0, 0.0, 0.0),
+        ];
         if let Some(tokens) = cx.app.coding.tokens {
             out.extend(token_block(cx, tokens));
         }
