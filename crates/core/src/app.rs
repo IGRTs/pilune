@@ -709,6 +709,11 @@ impl App {
                     self.state.idle_quota_at = now.saturating_add(IDLE_QUOTA_MS);
                 }
             }
+            // A queued fullscreen event can outlive its screen. Before the first
+            // monitor snapshot, fullscreen events may still establish the indices.
+            Msg::Event(Event::Fullscreen(mon, _)) if !self.monitors.is_empty() && mon >= self.monitors.len() => {
+                self.advance_timers(now, &mut fx);
+            }
             Msg::Event(Event::Fullscreen(mon, true)) => {
                 if self.state.hidden_pill == Some(mon) { self.reveal_hidden_pill(); }
                 self.set_fullscreen(mon, true, &mut fx);
@@ -7901,6 +7906,17 @@ mod tests {
         let fx = app.on(30, Msg::Do(0, Action::Hot(Hot::Control)));
         assert_eq!(app.open, None);
         assert!(fx.contains(&Effect::WatchControl(None)));
+    }
+
+    #[test]
+    fn late_fullscreen_after_unplug_does_not_hide_reconnected_screen() {
+        let mut app = mk_app();
+        let both = app.monitors.clone();
+        app.on(1, Msg::Event(Event::Monitors(vec![both[0].clone()])));
+        app.on(2, Msg::Event(Event::Fullscreen(1, true)));
+        assert!(!app.any_fullscreen());
+        app.on(3, Msg::Event(Event::Monitors(both)));
+        assert_eq!(app.fullscreen, [false, false]);
     }
 
     #[test]
