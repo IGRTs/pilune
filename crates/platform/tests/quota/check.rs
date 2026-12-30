@@ -1,6 +1,59 @@
 use super::*;
 
 #[test]
+fn quota_017_skip_desktop_on_path() {
+    let root = empty_dir().unwrap();
+    let home = root.join("Users/Claude");
+    let local = home.join("AppData/Local");
+    let roaming = home.join("AppData/Roaming");
+    let desktop = [
+        local.join("AnthropicClaude/app-1"),
+        local.join("Programs/Claude"),
+        local.join("Microsoft/WindowsApps"),
+        local.join("Programs/ANTIGRAVITY/bin"),
+    ];
+    let process = root.join("process");
+    let user = root.join("user");
+    let machine = root.join("machine");
+    let mut path = desktop.to_vec();
+    path.push(process.clone());
+    let search = CliSearch::new(
+        [Some(env::join_paths(path).unwrap()), Some(user.clone().into()), Some(machine.clone().into())],
+        Some(home.clone()), Some(local.clone()), Some(roaming.clone()),
+    );
+    for dir in desktop {
+        fs::create_dir_all(&dir).unwrap();
+        for name in ["claude.exe", "agy.cmd"] {
+            fs::write(dir.join(name), b"not a CLI").unwrap();
+        }
+    }
+    assert!(search.candidates("claude").next().is_none());
+    assert!(search.candidates("agy").next().is_none());
+    let dirs = [process, user, machine, roaming.join("npm"), local.join("Microsoft/WinGet/Links"), home.join(".local/bin")];
+    for dir in &dirs {
+        fs::create_dir_all(dir).unwrap();
+        fs::write(dir.join("claude.cmd"), "@echo fake").unwrap();
+    }
+    assert_eq!(search.candidates("claude").collect::<Vec<_>>(), dirs.map(|d| d.join("claude.cmd")));
+    let agy = local.join("agy/bin/agy.cmd");
+    let t3 = home.join(".t3/bin/t3.cmd");
+    for path in [&agy, &t3] {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+    }
+    fs::write(&t3, "@echo connect ECONNREFUSED").unwrap();
+    fs::write(&agy, concat!("@echo off\r\necho private diagnostic 1>&2\r\necho ",
+        r#"{"status":"SUCCESS","command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","window":"weekly","remaining_fraction":0.6}]}]}}}"#,
+        "\r\n")).unwrap();
+    assert_eq!(search.candidates("t3").next(), Some(t3));
+    let path = search.candidates("agy").next().unwrap();
+    assert_eq!(path, agy);
+    assert!(!invoke(&path, &["usage", "--json"], "").unwrap().contains("private diagnostic"));
+    let rows = native(Tool::Antigravity, Some(&path), &[], now());
+    assert_eq!(rows[0].windows[0].used, 40);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn quota_017_t3_coverage_is_per_tool() {
     let partial = r#"{"accounts":[{"driver":"codex","limits":{"windows":[{"kind":"weekly","usedPercent":12}]}},{"driver":"claudeAgent","error":"not signed in"}]}"#;
     for (output, expected) in [

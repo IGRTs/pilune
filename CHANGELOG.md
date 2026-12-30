@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- AI usage finds newly installed command-line tools and skips desktop app shortcuts.
 - AI usage now checks each missing tool directly when T3 Code returns partial or unusable limits.
 - Mail accounts can now set the IMAP server, port, sign-in name and security (SSL/TLS, STARTTLS or no encryption) manually.
 - Invalid settings no longer expose rejected values in the log.

@@ -208,22 +208,79 @@ pub(crate) fn empty_dir() -> Option<PathBuf> {
     Some(path)
 }
 
+struct CliSearch {
+    dirs: Vec<PathBuf>,
+    home: Option<PathBuf>,
+    local: Option<PathBuf>,
+    roaming: Option<PathBuf>,
+}
+
+impl CliSearch {
+    fn system() -> Self {
+        use windows::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+        use crate::status::read_reg_string;
+        Self::new(
+            [
+                env::var_os("PATH"),
+                read_reg_string(HKEY_CURRENT_USER, "Environment", "Path").map(Into::into),
+                read_reg_string(HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment", "Path").map(Into::into),
+            ],
+            env::home_dir(),
+            env::var_os("LOCALAPPDATA").map(PathBuf::from),
+            env::var_os("APPDATA").map(PathBuf::from),
+        )
+    }
+
+    fn new(paths: [Option<std::ffi::OsString>; 3], home: Option<PathBuf>, local: Option<PathBuf>, roaming: Option<PathBuf>) -> Self {
+        let dirs = paths.iter().flatten().flat_map(env::split_paths).collect();
+        Self { dirs, home, local, roaming }
+    }
+
+    fn candidates(&self, name: &str) -> impl Iterator<Item = PathBuf> {
+        let fallback = [
+            self.roaming.as_ref().map(|p| p.join("npm")),
+            self.local.as_ref().map(|p| p.join("Microsoft/WinGet/Links")),
+            self.home.as_ref().map(|p| p.join(".local/bin")),
+            self.local.as_ref().filter(|_| name == "agy").map(|p| p.join("agy/bin")),
+            self.home.as_ref().filter(|_| name == "t3").map(|p| p.join(".t3/bin")),
+        ];
+        self.dirs.iter().cloned().chain(fallback.into_iter().flatten())
+            .filter(|dir| dir.is_absolute())
+            .flat_map(move |dir| ["exe", "cmd"].map(|ext| dir.join(format!("{name}.{ext}"))))
+            .filter(move |path| {
+                if !path.is_file() || desktop_path(path, self.home.as_deref()) || app_alias(path) {
+                    return false;
+                }
+                let Ok(target) = path.canonicalize() else { return false };
+                !desktop_path(&target, self.home.as_deref())
+            })
+    }
+}
+
+fn desktop_path(path: &Path, home: Option<&Path>) -> bool {
+    let raw = path.to_string_lossy();
+    let path = Path::new(raw.strip_prefix(r"\\?\").unwrap_or(&raw));
+    let relative = home.and_then(|h| path.strip_prefix(h).ok()).unwrap_or(path);
+    relative.iter().any(|part| {
+        ["AnthropicClaude", "Claude", "Antigravity", "WindowsApps", "Antigravity.exe"]
+            .iter().any(|name| part.eq_ignore_ascii_case(std::ffi::OsStr::new(name)))
+    })
+}
+
+fn app_alias(path: &Path) -> bool {
+    use windows::Win32::{Storage::FileSystem::{FindClose, FindFirstFileW, WIN32_FIND_DATAW},
+        System::SystemServices::IO_REPARSE_TAG_APPEXECLINK};
+    let mut data = WIN32_FIND_DATAW::default();
+    // SAFETY: The search uses a live UTF-16 path and a writable result. Close the search handle once.
+    unsafe {
+        let Ok(handle) = FindFirstFileW(&windows::core::HSTRING::from(path.as_os_str()), &mut data) else { return true };
+        let _ = FindClose(handle);
+    }
+    data.dwReserved0 == IO_REPARSE_TAG_APPEXECLINK
+}
+
 pub(crate) fn find(name: &str) -> Option<PathBuf> {
-    if name == "t3" {
-        let path = env::home_dir()?.join(".t3/bin/t3.cmd");
-        if path.is_file() {
-            return Some(path);
-        }
-    }
-    for dir in env::split_paths(&env::var_os("PATH")?).filter(|d| d.is_absolute()) {
-        for ext in ["exe", "cmd"] {
-            let path = dir.join(format!("{name}.{ext}"));
-            if path.is_file() {
-                return Some(path);
-            }
-        }
-    }
-    None
+    CliSearch::system().candidates(name).next()
 }
 
 fn scan_sessions(dir: &Path, latest: &mut Option<(SystemTime, PathBuf)>) {
@@ -543,6 +600,8 @@ impl State {
     }
 
     fn refresh_tools(&mut self, why: Why) {
+        let search = std::cell::OnceCell::new();
+        let find = |name: &str| search.get_or_init(CliSearch::system).candidates(name).next();
         self.refresh_tools_with(
             why,
             || find("t3").and_then(|path| invoke(&path, &["usage", "limits"], "")),
