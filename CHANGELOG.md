@@ -1,13 +1,7 @@
 # Changelog
 
-## Unreleased
+## 0.1.8 (2026-12-31)
 
-- An unresponsive hotspot switch no longer blocks other radio controls indefinitely.
-- A failed window drop no longer removes another app's pill page.
-- Deleting a pill page leaves an app that is still launching on the desktop.
-- The hotspot switch stays available when Windows cannot return the password.
-- The hotspot name is cleared along with the password when you leave the page or lock the PC.
-- Reloading Start folders no longer applies an unfinished rename to a different folder.
 - Changing the interface size or display scale no longer leaves buttons out of place and unclickable.
 - Pinned apps in Start can be grouped into folders: drop one icon on another, or use the right-click menu or Ctrl+P.
 - Keep an app window in a page of the pill: add an app page in Settings > Pill > Arrange tiles.
@@ -17,6 +11,7 @@
 - Copying the same image, files or text again moves the existing clipboard item to the top, even when apps store it differently.
 - Tracks longer than an hour no longer show a false LRCLIB connection error, and their lyrics can still be found.
 - Lyrics load on metered connections such as a phone hotspot, and are searched again when the internet comes back.
+- Pilune wakes up far less often while the app in front plays a video or animates.
 - Battery percentage follows every change Windows reports instead of lagging behind.
 
 ## 0.1.7 (2026-12-30)
