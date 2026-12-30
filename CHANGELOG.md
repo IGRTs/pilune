@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Pinned apps in Start can be grouped into folders: drop one icon on another, or use the right-click menu or Ctrl+P.
+- Tracks longer than an hour no longer show a false LRCLIB connection error, and their lyrics can still be found.
 
 ## 0.1.7 (2026-12-30)
 
