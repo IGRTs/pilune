@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Mail accounts can now set the IMAP server, port, sign-in name and security (SSL/TLS, STARTTLS or no encryption) manually.
+- Invalid settings no longer expose rejected values in the log.
+
 - Orbit joins the built-in themes: a midnight blue background with mint accents.
 - Lyrics keep their place across delayed seek updates and avoid counting playback twice on stale timestamps.
 - Lyrics stay in sync when you seek or change playback speed.

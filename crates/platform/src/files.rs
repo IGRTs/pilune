@@ -684,7 +684,8 @@ impl Shared {
             }
             Ok(_) => None,
             Err(err) => {
-                self.log("config", &err);
+                // Deserialization errors can include the user's input.
+                self.log("config", "Invalid settings");
                 Some(Event::ConfigError(err))
             }
         };
@@ -1179,15 +1180,13 @@ mod tests {
         let good = "[t3code]\nenabled=true";
         fs::write(p, good).unwrap();
         assert!(matches!(next(&rx), Event::Config(_)));
-        let bad = "[t3code]\nenabled=7";
+        let bad = "[t3code]\nenabled='synthetic-private-value'";
         fs::write(p, bad).unwrap();
         let error = config::parse(bad).unwrap_err();
         assert!(matches!(next(&rx),Event::ConfigError(e) if e==error));
-        assert!(
-            fs::read_to_string(dir.0.join("pilune.log"))
-                .unwrap()
-                .contains(&error)
-        );
+        let log = fs::read_to_string(dir.0.join("pilune.log")).unwrap();
+        assert!(log.contains("[config]"));
+        assert!(!log.contains("synthetic-private-value"));
         f.data.edit(|_| Edit::AutoClean(true));
         assert_eq!(fs::read_to_string(p).unwrap(), bad);
         fs::remove_file(p).unwrap();
