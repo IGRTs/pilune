@@ -631,7 +631,7 @@ pub fn quotas(cx: &Cx) -> Vec<Node<Action>> {
         );
         let open = Action::Settings(settings::Do::Open(settings::Tab::Ai));
         let mut out = vec![
-            Node::new(Kind::Text(help.into(), style)).color(MUTED).w(FULL),
+            Node::new(Kind::Text(help.into(), style)).color(MUTED).w(Len::Fill(1.0)),
             row([super::small_button(t!("Cài đặt AI", "AI settings"), open), space()]).pad(0.0, 12.0, 0.0, 0.0),
         ];
         if let Some(tokens) = cx.app.coding.tokens {
