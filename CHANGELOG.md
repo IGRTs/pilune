@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Launching Pilune again opens Settings or restores the existing window on its current page.
 - Rapid Alt+Tab stays in Pilune when Windows refuses the menu-masking keystroke.
 - Screenshots now let you select words or lines of recognized text and scan QR codes.
 - Older Claude Code versions now launch the hook relay even when they ignore command arguments.

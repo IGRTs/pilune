@@ -90,6 +90,7 @@ pub struct Options {
 
 const WM_QUEUE: u32 = WM_APP + 1;
 const WM_UI_PING: u32 = WM_APP + 2;
+const WM_OPEN_SETTINGS: u32 = WM_APP + 3;
 const TIMER_WAKE: usize = 1;
 const TIMER_WAVE: usize = 2;
 const TIMER_POP: usize = 3;
@@ -189,6 +190,7 @@ enum Item {
     TaskbarStarted(Result<Hidden, String>),
     OverlayReady,
     GlassCheck,
+    OpenSettings,
     ArtReady,
     VideoSource(u64, Option<windows::Media::Core::MediaSource>),
     VideoReady(u64, bool),
@@ -224,6 +226,8 @@ impl Queue {
 }
 
 thread_local! {
+    // Host messages can arrive during initialization or a nested message loop.
+    static HOST_QUEUE: RefCell<std::sync::Weak<Queue>> = const { RefCell::new(std::sync::Weak::new()) };
     static SHELL: RefCell<Option<Shell>> = const { RefCell::new(None) };
 }
 
@@ -481,6 +485,7 @@ fn start(opt: Options) -> windows::core::Result<()> {
     let ui = Ui::new()?;
     #[cfg(feature = "measure")]
     pilune_ui::measure::startup("Ui");
+    HOST_QUEUE.set(Arc::downgrade(&queue));
     let host = host_window()?;
     let raw_screens = match screens::screens() {
         Ok(screens) => screens,
@@ -1274,6 +1279,13 @@ impl Shell {
                                 diagnostics::record(&e);
                                 self.files.log("screens", &e.to_string());
                             }
+                        }
+                    }
+                    Item::OpenSettings => {
+                        if self.app.settings.is_some() {
+                            self.app.settings_up = true;
+                        } else {
+                            self.feed(Msg::Do(0, Action::Settings(settings::Do::Open(settings::Tab::Bar))), &mut effects);
                         }
                     }
                     Item::GlassCheck => self.app.set_windows_light(pilune_ui::win::windows_light()),
@@ -4246,11 +4258,31 @@ fn host_window() -> windows::core::Result<HWND> {
     }
 }
 
+/// Ask an existing bar on this desktop to open or restore Settings.
+pub fn request_settings() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetWindowThreadProcessId};
+    // SAFETY: Static window class, writable PID and a pointer-free message.
+    unsafe {
+        let Ok(host) = FindWindowW(w!("PiluneShell"), None) else { return false };
+        let mut pid = 0;
+        GetWindowThreadProcessId(host, Some(&mut pid));
+        if pid == 0 { return false; }
+        let _ = AllowSetForegroundWindow(pid);
+        PostMessageW(Some(host), WM_OPEN_SETTINGS, WPARAM(0), LPARAM(0)).is_ok()
+    }
+}
+
 unsafe extern "system" fn host_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         // Tắt máy hay đăng xuất thì Windows dừng Pilune ngay, không kịp chạy phần dọn thường lệ.
         WM_ENDSESSION if wp.0 != 0 => {
             pilune_platform::banners::restore();
+            LRESULT(0)
+        }
+        WM_OPEN_SETTINGS => {
+            if let Some(queue) = HOST_QUEUE.with_borrow(std::sync::Weak::upgrade) {
+                queue.push(Item::OpenSettings);
+            }
             LRESULT(0)
         }
         WM_QUEUE | WM_TIMER | WM_UI_PING | WM_SETTINGCHANGE | WM_POWERBROADCAST => {
