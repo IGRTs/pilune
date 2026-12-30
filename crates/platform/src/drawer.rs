@@ -14,10 +14,10 @@ use pilune_core::data::{Rect, WindowId};
 use pilune_core::msg::{DrawerRefuse, Effect, Emit, Event};
 use serde::{Deserialize, Serialize};
 use windows::Win32::Foundation::{HWND, RECT};
-use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_TRANSITIONS_FORCEDISABLED, DwmGetWindowAttribute, DwmSetWindowAttribute};
+use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect, GetWindowThreadProcessId, HWND_NOTOPMOST,
-    HWND_TOPMOST, IsIconic, IsWindow, IsWindowVisible, IsZoomed, SW_HIDE, SW_MAXIMIZE, SW_SHOWNOACTIVATE, SW_SHOWNA,
+    HWND_TOPMOST, IsIconic, IsWindow, IsWindowVisible, IsZoomed, SW_HIDE, SW_SHOWNOACTIVATE, SW_SHOWNA,
     SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
     SetWindowPlacement, SetWindowPos, ShowWindowAsync, WINDOWPLACEMENT, WS_EX_TOPMOST, WS_THICKFRAME, WPF_ASYNCWINDOWPLACEMENT,
 };
@@ -25,8 +25,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::apps::query_exe_and_start;
 use crate::clips::{is_self_elevated, is_window_elevated};
 
-const TRANSITIONS_ON: u32 = 1;
-const TRANSITIONS_OFF: u32 = 0;
 const STABLE_POLL: Duration = Duration::from_millis(10);
 const STABLE_UNCHANGED: Duration = Duration::from_millis(120);
 const STABLE_MAX: Duration = Duration::from_millis(400);
@@ -34,6 +32,7 @@ const QUIT_RELEASE_BUDGET: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct PlacementSer {
+    flags: u32,
     show: u32,
     min_x: i32,
     min_y: i32,
@@ -48,6 +47,7 @@ struct PlacementSer {
 impl PlacementSer {
     fn from_win(p: &WINDOWPLACEMENT) -> Self {
         Self {
+            flags: p.flags.0,
             show: p.showCmd,
             min_x: p.ptMinPosition.x,
             min_y: p.ptMinPosition.y,
@@ -63,6 +63,7 @@ impl PlacementSer {
     fn to_win(&self) -> WINDOWPLACEMENT {
         WINDOWPLACEMENT {
             length: size_of::<WINDOWPLACEMENT>() as u32,
+            flags: windows::Win32::UI::WindowsAndMessaging::WINDOWPLACEMENT_FLAGS(self.flags),
             showCmd: self.show,
             ptMinPosition: windows::Win32::Foundation::POINT { x: self.min_x, y: self.min_y },
             ptMaxPosition: windows::Win32::Foundation::POINT { x: self.max_x, y: self.max_y },
@@ -72,9 +73,18 @@ impl PlacementSer {
                 right: self.norm_right,
                 bottom: self.norm_bottom,
             },
-            ..Default::default()
         }
     }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+struct FrameState {
+    style: u32,
+    ex_style: u32,
+    owner: WindowId,
+    monitor: [i32; 4],
+    bounds: [i32; 4],
+    snapped: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -84,7 +94,7 @@ struct JournalEntry {
     start: u64,
     placement: PlacementSer,
     topmost: bool,
-    transitions_forced: bool,
+    frame: FrameState,
 }
 
 #[derive(Clone, Debug)]
@@ -93,7 +103,7 @@ pub(crate) struct LiveDock {
     start: u64,
     placement: WINDOWPLACEMENT,
     topmost: bool,
-    transitions_forced: bool,
+    frame: FrameState,
 }
 
 enum Cmd {
@@ -271,14 +281,6 @@ fn ex_topmost(h: HWND) -> bool {
     unsafe { (GetWindowLongPtrW(h, GWL_EXSTYLE) as u32) & WS_EX_TOPMOST.0 != 0 }
 }
 
-fn set_transitions(h: HWND, disable: bool) {
-    let v = if disable { TRANSITIONS_ON } else { TRANSITIONS_OFF };
-    // SAFETY: Writes one DWM BOOL (0 or 1); the attribute cannot be read back reliably.
-    unsafe {
-        let _ = DwmSetWindowAttribute(h, DWMWA_TRANSITIONS_FORCEDISABLED, (&raw const v).cast(), size_of::<u32>() as u32);
-    }
-}
-
 fn wait_stable_size(h: HWND, target: Option<(i32, i32)>) -> Option<(i32, i32)> {
     let deadline = Instant::now() + STABLE_MAX;
     // SAFETY: Uses visible-window geometry only.
@@ -317,7 +319,7 @@ fn journal_entries(map: &HashMap<WindowId, LiveDock>) -> Vec<JournalEntry> {
             start: live.start,
             placement: PlacementSer::from_win(&live.placement),
             topmost: live.topmost,
-            transitions_forced: live.transitions_forced,
+            frame: live.frame.clone(),
         })
         .collect()
 }
@@ -329,33 +331,49 @@ fn refuse(emit: &Emit, window: WindowId, reason: DrawerRefuse) {
 fn remember_live(h: HWND, id: WindowId) -> Option<LiveDock> {
     let (pid, start) = window_pid_start(id)?;
     let placement = read_placement(h)?;
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindow, GW_OWNER, IsWindowArranged};
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITOR_DEFAULTTONEAREST, MONITORINFO};
+    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let mut r = RECT::default();
+    // SAFETY: Only query the window. Never rewrite application-owned styles or ownership.
+    let frame = unsafe {
+        GetWindowRect(h, &mut r).ok()?;
+        GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut info).ok().ok()?;
+        let m = info.rcMonitor;
+        FrameState {
+            style: GetWindowLongPtrW(h, GWL_STYLE) as u32,
+            ex_style: GetWindowLongPtrW(h, GWL_EXSTYLE) as u32,
+            owner: GetWindow(h, GW_OWNER).map_or(0, |w| w.0 as isize),
+            monitor: [m.left, m.top, m.right, m.bottom],
+            bounds: [r.left, r.top, r.right, r.bottom],
+            snapped: IsWindowArranged(h).as_bool(),
+        }
+    };
     Some(LiveDock {
         pid,
         start,
         placement,
         topmost: ex_topmost(h),
-        transitions_forced: false,
+        frame,
     })
 }
 
 fn restore_live(h: HWND, live: &LiveDock) {
-    set_transitions(h, false);
     if live.topmost {
         topmost_on(h);
     } else {
         topmost_off(h);
     }
     apply_placement(h, live.placement);
-}
-
-fn show_restored(h: HWND, live: &LiveDock) {
-    let cmd = live.placement.showCmd;
-    // SAFETY: Shows asynchronously using the saved show command when not maximized.
-    unsafe {
-        if cmd == SW_MAXIMIZE.0 as u32 {
-            let _ = ShowWindowAsync(h, SW_MAXIMIZE);
-        } else {
-            let _ = ShowWindowAsync(h, SW_SHOWNA);
+    if live.frame.snapped {
+        let [left, top, right, bottom] = live.frame.bounds;
+        let work = work_area_nearest(left, top);
+        if left < work.right && top < work.bottom && right > work.left && bottom > work.top {
+            // SAFETY: Restore the visible snapped bounds when the original screen is still reachable.
+            unsafe {
+                let _ = SetWindowPos(h, None, left, top, right - left, bottom - top,
+                    SWP_ASYNCWINDOWPOS | SWP_NOACTIVATE | windows::Win32::UI::WindowsAndMessaging::SWP_NOZORDER);
+            }
         }
     }
 }
@@ -380,7 +398,6 @@ fn work_area_nearest(x: i32, y: i32) -> RECT {
 }
 
 fn release_at_cursor(h: HWND, live: &LiveDock) {
-    set_transitions(h, false);
     if live.topmost {
         topmost_on(h);
     } else {
@@ -397,7 +414,6 @@ fn release_at_cursor(h: HWND, live: &LiveDock) {
     // SAFETY: Reads cursor position for release target.
     if unsafe { windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut pt) }.is_err() {
         apply_placement(h, live.placement);
-        show_restored(h, live);
         return;
     }
     let work = work_area_nearest(pt.x, pt.y);
@@ -461,11 +477,9 @@ pub fn restore_from_journal(path: &Path) -> usize {
             start: e.start,
             placement: e.placement.to_win(),
             topmost: e.topmost,
-            transitions_forced: e.transitions_forced,
+            frame: e.frame,
         };
         restore_live(h, &live);
-        show_restored(h, &live);
-        set_transitions(h, false);
     }
     let _ = fs::remove_file(path);
     count
@@ -569,9 +583,9 @@ pub(crate) fn place_window(
     id: WindowId,
     rect: Rect,
     scale: f32,
-    pill: WindowId,
+    _pill: WindowId,
     emit: &Emit,
-    path: &Path,
+    _path: &Path,
     live: &Mutex<HashMap<WindowId, LiveDock>>,
     hidden: &Mutex<Vec<WindowId>>,
 ) {
@@ -593,16 +607,7 @@ pub(crate) fn place_window(
         refuse(emit, id, DrawerRefuse::NotResizable);
         return;
     }
-    set_transitions(h, true);
     topmost_on(h);
-    let _ = pill;
-    {
-        let mut map = live.lock().unwrap();
-        if let Some(entry) = map.get_mut(&id) {
-            entry.transitions_forced = true;
-        }
-        save_journal(path, &journal_entries(&map));
-    }
     // SAFETY: Unhide after the placement rect is known.
     unsafe { let _ = ShowWindowAsync(h, SW_SHOWNOACTIVATE); }
     hidden.lock().unwrap().retain(|w| *w != id);
@@ -648,9 +653,7 @@ pub(crate) fn release_window(
         release_at_cursor(h, &saved);
     } else {
         restore_live(h, &saved);
-        show_restored(h, &saved);
     }
-    set_transitions(h, false);
     save_journal(path, &journal_entries(&live.lock().unwrap()));
 }
 
@@ -663,8 +666,6 @@ fn release_all(path: &Path, live: &Mutex<HashMap<WindowId, LiveDock>>, hidden: &
         }
         let h = hwnd(id);
         restore_live(h, &saved);
-        show_restored(h, &saved);
-        set_transitions(h, false);
     }
     let _ = fs::remove_file(path);
 }
@@ -1031,9 +1032,13 @@ mod tests {
             start: saved.start,
             placement: PlacementSer::from_win(&saved.placement),
             topmost: saved.topmost,
-            transitions_forced: saved.transitions_forced,
+            frame: saved.frame,
         }]);
+        // SAFETY: Simulate a crash after hiding this test window.
+        unsafe { let _ = ShowWindow(h, SW_HIDE); }
         assert_eq!(restore_from_journal(&path), 1);
+        // SAFETY: The test window still belongs to this thread.
+        assert!(unsafe { IsWindowVisible(h).as_bool() });
         assert!(!path.exists());
         pump(100);
         let after = norm_rect(id);
@@ -1056,7 +1061,7 @@ mod tests {
                 ..Default::default()
             }),
             topmost: false,
-            transitions_forced: false,
+            frame: FrameState::default(),
         }]);
         assert_eq!(restore_from_journal(&path), 1);
         assert!(!path.exists());
@@ -1334,5 +1339,17 @@ mod tests {
             dock_window(win.id(), &test_emit().0, &temp_journal("dialog"), &live);
             assert!(live.lock().unwrap().is_empty());
         });
+    }
+
+    #[test]
+    fn minimized_placement_flags_survive_recovery() {
+        let p = WINDOWPLACEMENT {
+            flags: windows::Win32::UI::WindowsAndMessaging::WPF_RESTORETOMAXIMIZED,
+            showCmd: 2,
+            ..Default::default()
+        };
+        let recovered = PlacementSer::from_win(&p).to_win();
+        assert_eq!(recovered.flags, p.flags);
+        assert_eq!(recovered.showCmd, p.showCmd);
     }
 }
