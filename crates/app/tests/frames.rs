@@ -282,6 +282,7 @@ fn dock_entry_ramps_through_motion_then_tracks_exactly() {
     let ink = Ink::new().unwrap();
     let mut app = app(&ink);
     let start = app.now;
+    app.dock = Some(pilune_core::dock::Dock { monitor: 0, x: None });
     let (rest, icons) = dock_icons(&app, &ink);
     let center = |r: RectF| (r.x + r.w * 0.5).round() as i32;
     let mut prev = (rest.x, 1.0);
