@@ -1100,13 +1100,11 @@ fn cluster_status(cx: &Cx) -> Node<Action> {
         // A hover plate uses the hit rectangle. Negative margins here make
         // neighboring buttons overlap, even though their icons still fit.
         let node = match id {
-            "wifi" | "sound" if compact => row([node]).size(25., 28.).center(),
-            "battery_percent" if compact => stack([row([]).size(24., 28.), node]).center(),
             "wifi" | "sound" | "battery_percent" => {
                 stack([row([]).size(28., 28.), node]).center()
             }
             "battery" => {
-                let w = if cx.edge.vertical() { 30. } else if compact { 33. } else { 37. };
+                let w = if cx.edge.vertical() { 30. } else if compact { 31. } else { 37. };
                 row([node]).size(w, 28.).center()
             }
             "time" | "date" if !cx.edge.vertical() && !cx.app.config.clock.two_lines => row([node]).h(Len::Px(28.)).center(),
@@ -1126,10 +1124,8 @@ fn cluster_status(cx: &Cx) -> Node<Action> {
         };
         let mut node = node.on(Gesture::Right, Action::Open(Place::Menu(Menu::StatusIcon(id))));
         node.radius = if id == "battery" { 9. } else { 11. };
-        if compact && id == "battery_percent" {
-            row([node]).pad(0., 0., 2., 0.)
-        } else if !cx.edge.vertical() && matches!(id, "time" | "date") {
-            let gap = if compact { 8. } else { 4. };
+        if !cx.edge.vertical() && matches!(id, "time" | "date") {
+            let gap = if compact && id == "time" { 8. } else if compact { 8.5 } else { 4. };
             row([node]).pad(gap, 0., 0., 0.)
         } else {
             node
@@ -1138,17 +1134,16 @@ fn cluster_status(cx: &Cx) -> Node<Action> {
 
     let mut outer_kids = Vec::new();
 
-    // The arrow and pinned icons share an edge, never a hit area.
+    // Phần khay: mũi tên (28 px) và các icon ghim (28×28, gap 2).
     if cx.edge.vertical() {
         if has_arrow { outer_kids.push(part(tray_arrow(cx, 28.), "tray")); }
         outer_kids.extend(cx.app.tray_pinned.iter().map(tray_pin_cell));
     } else { match (has_arrow, has_pins) {
         (true, true) => {
-            let width = if compact { 24. } else { 28. };
-            let arrow = part(tray_arrow(cx, h).w(Len::Px(width)), "tray");
+            let arrow = part(tray_arrow(cx, h), "tray");
             let pins = row(cx.app.tray_pinned.iter().map(tray_pin_cell).collect::<Vec<_>>())
                 .gap(2.0)
-                .pad(width, 0.0, 0.0, 0.0);
+                .pad(28.0, 0.0, 0.0, 0.0);
             outer_kids.push(
                 stack([arrow, pins])
                     .h(Len::Px(h))
@@ -1171,11 +1166,11 @@ fn cluster_status(cx: &Cx) -> Node<Action> {
 
     if !cx.app.privacy.mic.is_empty() {
         let tip = tf!("{} đang dùng micro", "{} is using the mic", cx.app.privacy.mic.join(", "));
-        info_kids.push(row([icon("f-mic", 16.0).color(WARN)]).size(24., 24.).center().tip(tip));
+        info_kids.push(row([icon("f-mic", 16.0).color(WARN)]).size(if compact { 17. } else { 24. }, 24.).center().tip(tip));
     }
     if !cx.app.privacy.camera.is_empty() {
         let tip = tf!("{} đang dùng camera", "{} is using the camera", cx.app.privacy.camera.join(", "));
-        info_kids.push(row([icon("k-camera", 16.0)]).size(24., 24.).center().tip(tip));
+        info_kids.push(row([icon("k-camera", 16.0)]).size(if compact { 17. } else { 24. }, 24.).center().tip(tip));
     }
 
     if bar.shows("input") && let Some(kb) = &cx.app.keyboard {
@@ -1259,7 +1254,6 @@ fn cluster_status(cx: &Cx) -> Node<Action> {
     outer_kids.push(status_btn);
 
     let pad_l = match (has_arrow, has_pins, notch) {
-        (true, true, _) if compact => if notch { 2. } else { 4. },
         (true, _, false) => 2.0,
         (true, _, true) => 0.0,
         (false, true, false) => 10.0,
