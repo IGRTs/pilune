@@ -2555,7 +2555,7 @@ fn find_node_by_rect_rec<'a, A>(
 struct HoverOverlay {
     root: ContainerVisual,
     // Source visual, snapped destination and width of the centered content.
-    follow: Option<(ContainerVisual, Vector2, f32)>,
+    follow: Option<(ContainerVisual, Vector2, Option<f32>)>,
     plates: [HoverPlate; 2],
     fade_in: windows::UI::Composition::ScalarKeyFrameAnimation,
     fade_out: windows::UI::Composition::ScalarKeyFrameAnimation,
@@ -2659,7 +2659,8 @@ impl HoverOverlay {
     fn follow_frame<A>(&mut self, comp: &Compositor, frame: &FrameVisual<A>) -> windows::core::Result<()> {
         let outer = &frame.shell_outer;
         let pos = frame.pos_track.target;
-        let width = frame.view.width_px;
+        // Pointer-follow content stays at the leading edge while the shell resizes.
+        let width = frame.frame.content.follow.is_none().then_some(frame.view.width_px);
         if let Some((source, dest, w)) = &self.follow {
             if source == outer && *dest == pos && *w == width {
                 return Ok(());
@@ -2668,23 +2669,26 @@ impl HoverOverlay {
                 self.hide(comp, true);
             }
         }
+        let center = if width.is_some() { 0.5 } else { 0.0 };
         let expr = comp.CreateExpressionAnimationWithExpression(h!(
-            "Vector3(shell.Offset.X - tx + (shell.Size.X - vw) * 0.5, shell.Offset.Y - ty, 0.0)"
+            "Vector3(shell.Offset.X - tx + (shell.Size.X - vw) * center, shell.Offset.Y - ty, 0.0)"
         ))?;
         expr.SetReferenceParameter(h!("shell"), outer)?;
         expr.SetScalarParameter(h!("tx"), pos.x)?;
         expr.SetScalarParameter(h!("ty"), pos.y)?;
-        expr.SetScalarParameter(h!("vw"), width)?;
+        expr.SetScalarParameter(h!("vw"), width.unwrap_or_default())?;
+        expr.SetScalarParameter(h!("center"), center)?;
         // Both hover plates share the frame's animated corners. Undo the content
         // centering in clip coordinates so the mask stays on the outer edge.
         let clip = comp.CreateGeometricClipWithGeometry(&frame.clip_geom)?;
         let offset = comp.CreateExpressionAnimationWithExpression(h!(
-            "Vector2(tx - (shell.Size.X - vw) * 0.5, ty)"
+            "Vector2(tx - (shell.Size.X - vw) * center, ty)"
         ))?;
         offset.SetReferenceParameter(h!("shell"), outer)?;
         offset.SetScalarParameter(h!("tx"), pos.x)?;
         offset.SetScalarParameter(h!("ty"), pos.y)?;
-        offset.SetScalarParameter(h!("vw"), width)?;
+        offset.SetScalarParameter(h!("vw"), width.unwrap_or_default())?;
+        offset.SetScalarParameter(h!("center"), center)?;
         clip.StartAnimation(h!("Offset"), &offset)?;
         self.root.SetClip(&clip)?;
         self.root.StartAnimation(h!("Offset"), &expr)?;
@@ -10151,6 +10155,32 @@ mod tests {
         assert_eq!(win.inner.state.borrow().tip_overlay.as_ref().unwrap().label, "Different");
         win.inner.handle_mouse_leave();
         assert!(win.inner.state.borrow().tip_overlay.is_none());
+    }
+
+    #[test]
+    fn hover_rebinds_when_a_frame_switches_pointer_follow_at_the_same_width() {
+        use windows::Win32::System::StationsAndDesktops::{CreateDesktopW, SetThreadDesktop};
+        // SAFETY: Only this test thread uses the private desktop.
+        unsafe {
+            let desk = CreateDesktopW(w!("PiluneHoverBinding"), None, None, Default::default(), 0x1ff, None).unwrap();
+            SetThreadDesktop(desk).unwrap();
+        }
+        let ui = Ui::new().unwrap();
+        let win: Win<()> = Win::new(&ui, true, |_| {}).unwrap();
+        win.origin(-32000, -32000, 1.25);
+        let bind = |follow| {
+            let item = row([]).size(120., 40.);
+            let item = if follow { item.follow(|_| ()) } else { item };
+            win.inner.apply_frames(vec![at_origin(item, 120., 40.)], false);
+            let mut st = win.inner.state.borrow_mut();
+            let id = st.frames[0].id;
+            win.inner.hover_overlay(&mut st, id).unwrap().follow.as_ref().unwrap().2
+        };
+        let centered = bind(false);
+        let tracking = bind(true);
+        assert_eq!(centered, Some(150.));
+        assert_eq!(tracking, None);
+        assert_eq!(centered, bind(false));
     }
 
     #[test]
