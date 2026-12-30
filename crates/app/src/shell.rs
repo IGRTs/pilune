@@ -23,6 +23,7 @@ use pilune_platform::catalog::{self, Catalog};
 use pilune_platform::clips::Clips;
 use pilune_platform::control::{self, ControlCenter};
 use pilune_platform::dev::Dev;
+use pilune_platform::discord::{self, Discord, SignIn};
 use pilune_platform::downloads::Downloads;
 use pilune_platform::files::Files;
 use pilune_platform::find::Finder;
@@ -285,6 +286,8 @@ struct Sources {
     artwork: ArtworkSource,
     /// `None` khi người dùng tắt báo tải file trên pill.
     downloads: Option<Downloads>,
+    discord: Option<Discord>,
+    discord_sign_in: Option<SignIn>,
     _idle: PollHandle,
     quiet: Option<QuietWindows>,
     hidden: Option<Hidden>,
@@ -462,6 +465,11 @@ pub fn run(opt: Options) -> ExitCode {
     if result.is_ok() && failed.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
+fn discord_source(config: &Config, emit: &Emit) -> Option<Discord> {
+    let d = &config.discord;
+    d.enabled.then(|| Discord::start(discord::Env::real(), d.client_id.clone(), pilune_ui::load_cover, emit.clone()))?
+}
+
 fn start(opt: Options) -> windows::core::Result<()> {
     let queue = Arc::new(Queue::default());
     let emit: Emit = {
@@ -585,6 +593,8 @@ fn start(opt: Options) -> windows::core::Result<()> {
         lyrics: LyricsSource::start(emit.clone()),
         artwork: ArtworkSource::start(files.local().join("motion-cover"), emit.clone()),
         downloads: config.pill.download_notices.then(|| Downloads::start(emit.clone())),
+        discord: discord_source(&config, &emit),
+        discord_sign_in: None,
         _idle: idle::watch(&worker, emit.clone()),
         quiet: (!opt.check && config.ram.quiet_windows && hidden.is_some())
             .then(|| QuietWindows::start(platform_procs::quiet_state_path(files.local()))),
@@ -1622,6 +1632,12 @@ impl Shell {
         }
         let quiet_changed = c.ram.quiet_windows != old.ram.quiet_windows;
         let t3 = c.t3code.enabled;
+        let discord_on = c.discord.enabled;
+        if discord_on != old.discord.enabled
+            || (discord_on && c.discord.client_id != old.discord.client_id)
+        {
+            self.src.discord = discord_source(c, &self.emit);
+        }
         if t3 != old.t3code.enabled {
             self.src.t3 = t3.then(|| T3::start(&self.worker, self.emit.clone())).flatten();
             if !t3 {
@@ -3265,6 +3281,24 @@ impl Shell {
                 self.aside("secrets", move || secrets::set(&owner, &entry, &password));
             }
             Effect::Settings(settings::Ask::CancelMail(id)) => self.src.widgets.cancel_mail(id),
+            Effect::Settings(settings::Ask::CancelDiscordSignIn(id)) => {
+                self.src.discord_sign_in.take_if(|s| s.attempt == id);
+            }
+            Effect::Settings(settings::Ask::DiscordSignIn(id, client_id)) => {
+                self.src.discord_sign_in = SignIn::start(discord::Env::real(), id, client_id, self.emit.clone());
+            }
+            Effect::Settings(settings::Ask::DiscordForget(client_id)) => {
+                let env = discord::Env::real();
+                self.aside("discord-forget", move || {
+                    discord::forget(&env, &client_id);
+                    Ok::<(), String>(())
+                });
+            }
+            Effect::Discord(ask) => {
+                if let Some(d) = &self.src.discord {
+                    d.ask(ask);
+                }
+            }
             Effect::Settings(settings::Ask::Mail(id, job)) => {
                 let queue = self.queue.clone();
                 self.src.widgets.save_mail(&self.files, id, job, move |result| {

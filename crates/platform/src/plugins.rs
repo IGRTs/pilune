@@ -397,6 +397,7 @@ impl Plugins {
                 self.shared.1.notify_one();
             }
             Ask::Mcp(..) | Ask::Mail(..) | Ask::CancelMail(_)
+            | Ask::DiscordSignIn(..) | Ask::CancelDiscordSignIn(_) | Ask::DiscordForget(_)
             | Ask::Minimize
             | Ask::KeyPage
             | Ask::UseKey

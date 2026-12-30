@@ -377,6 +377,7 @@ pub struct App {
     pub lyrics: LyricsState,
     /// Trạng thái bìa album động đang đệm trong RAM.
     pub artwork: ArtworkState,
+    pub discord: crate::discord::State,
     /// Cửa sổ Cài đặt đang mở.
     pub settings: Option<Settings>,
     pub recent_settings: Vec<crate::config::page::Change>,
@@ -448,6 +449,8 @@ pub(crate) struct State {
     has_volume: bool,
     pill_hovered: Option<MonitorId>,
     hover_open: Option<(MonitorId, Ms)>,
+    /// The pointer is on the voice avatars, so hovering opens their page.
+    hover_voice: bool,
     hover_close: Option<Ms>,
     /// Đang kéo thanh tua: lúc này thì gửi chỗ mới cho app nhạc.
     seek_send: Option<Ms>,
@@ -494,6 +497,11 @@ pub(crate) struct State {
 }
 
 impl App {
+    /// People to draw on the pill cluster; empty when the feature is off or not in a channel.
+    pub fn voice_people(&self) -> &[crate::discord::Person] {
+        self.discord.voice_people(self.config.discord.enabled)
+    }
+
     pub fn new(config: Config, saved: Saved) -> Self {
         let quotas = saved.quotas.clone();
         let timer_restored = saved.timer.is_some();
@@ -581,6 +589,7 @@ impl App {
             layout: Default::default(),
             lyrics: LyricsState::default(),
             artwork: ArtworkState::default(),
+            discord: Default::default(),
             settings: None,
             recent_settings: Vec::new(),
             taskmgr: None,
@@ -613,6 +622,7 @@ impl App {
                 has_volume: false,
                 pill_hovered: None,
                 hover_open: None,
+                hover_voice: false,
                 hover_close: None,
                 seek_send: None,
                 seek_hold: 0,
@@ -1240,6 +1250,8 @@ impl App {
             self.state.hover_open = None;
             if self.open.is_none() && let Pill::Notice(n) = &self.pill && !n.toast.buttons.is_empty() {
                 self.set_open(Some(Open { monitor: mon, place: Place::Panel(Page::Reply(n.id)), held: false }), fx);
+            } else if self.state.hover_voice && !self.voice_people().is_empty() {
+                self.set_open(Some(Open { monitor: mon, place: Place::Panel(Page::Voice), held: false }), fx);
             } else if self.config.pill.open_by == OpenBy::Hover && !self.pill.is_news() {
                 self.set_open(Some(Open { monitor: mon, place: Place::Panel(Page::Home), held: false }), fx);
             }
@@ -1652,6 +1664,9 @@ impl App {
         if self.config.pill.pages != cfg.pill.pages && let Some(s) = &mut self.settings {
             s.delete_page = false;
         }
+        if !cfg.discord.enabled {
+            self.discord.on_disabled();
+        }
         self.config = cfg;
         self.pill_page = self.page_index();
         self.config.apps.sanitize_groups();
@@ -1989,6 +2004,20 @@ impl App {
                 }
             }
             Event::Mcp(id, data) => crate::settings::mcp_result(self, id, data, fx),
+            Event::Discord(update) => {
+                use crate::discord::Update;
+                if let Update::SignedIn(attempt, result) = update.clone() {
+                    if let Some(s) = &mut self.settings {
+                        s.discord_do(
+                            &self.config.discord,
+                            crate::settings::discord::Do::Done(attempt, result),
+                            fx,
+                        );
+                    }
+                } else if self.config.discord.enabled {
+                    self.discord.apply(self.config.discord.enabled, update);
+                }
+            }
             Event::Chat(u) => self.chat.update(u),
             Event::Snap(ev) => self.on_snap_event(now, ev, fx),
             Event::Copied(code, true) => {
@@ -2394,12 +2423,36 @@ impl App {
                     self.state.pill_hovered = None;
                 }
                 self.state.hover_open = None;
+                self.state.hover_voice = false;
                 if self.reply_id().is_none() { self.state.pill.resume_active(now); }
                 // Kéo một ô ra ngoài để bỏ thì bảng vẫn phải mở tới lúc thả tay.
                 if self.tile_sorting.is_none()
                     && matches!(self.open, Some(Open { monitor: m, place: Place::Panel(_), held: false }) if m == mon)
                 {
                     self.state.hover_close = Some(now.saturating_add(HOVER_CLOSE_MS));
+                }
+            }
+            Action::VoiceEnter => {
+                self.state.hover_voice = true;
+                if self.open.is_none() {
+                    self.state.hover_open = Some((mon, now.saturating_add(HOVER_OPEN_MS)));
+                }
+            }
+            Action::VoiceLeave => {
+                self.state.hover_voice = false;
+                if self.config.pill.open_by != OpenBy::Hover {
+                    self.state.hover_open = None;
+                }
+            }
+            Action::Voice(ask) => {
+                if !self.config.discord.enabled {
+                    return;
+                }
+                self.discord.apply_voice_action(&ask);
+                fx.push(Effect::Discord(ask));
+                // Same as [`Action::Seek`]: keep a hover-opened panel up while a slider moves.
+                if let Some(at) = &mut self.state.hover_close {
+                    *at = now.saturating_add(HOVER_CLOSE_MS);
                 }
             }
             Action::BlankBar(middle) => {

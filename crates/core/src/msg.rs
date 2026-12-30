@@ -169,6 +169,7 @@ pub enum Event {
     Chat(crate::ask::Update),
     Mcp(u64, crate::settings::McpData),
     Snap(snap::SnapEvent),
+    Discord(crate::discord::Update),
 }
 
 /// Nơi đang mở. Mỗi lúc chỉ mở một nơi, trên một màn hình.
@@ -210,6 +211,8 @@ pub enum Page {
     Layouts,
     /// Sắp xếp file trong thư mục theo luật.
     Sort,
+    /// Mọi người trong phòng thoại Discord (chỉ từ cụm avatar trên pill).
+    Voice,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -471,7 +474,10 @@ pub enum Action {
     Term(crate::term::Cmd),
     PillEnter,
     PillLeave,
+    VoiceEnter,
+    VoiceLeave,
     PillClick,
+    Voice(crate::discord::Ask),
     /// Chuột vào hoặc rời mép màn hình có thanh tự ẩn, hay chính thanh đó.
     BarNear(bool),
     /// Bấm vào mép màn hình: thanh hiện ngay, khỏi chờ.
@@ -789,6 +795,7 @@ pub enum Effect {
     Sort(crate::sort::Ask),
     Widget(widget::Ask),
     Settings(settings::Ask),
+    Discord(crate::discord::Ask),
     ShelfAdd(Vec<String>),
     ShelfRemove(String),
     ShelfClear,

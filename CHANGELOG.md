@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The pill can show the people in your Discord voice channel and who is talking. Point at them to mute, change volumes or leave. Turn it on in Settings > Pill and panel, where a guide walks through the setup.
+
 ## 0.1.6 (2026-12-30)
 
 - Choose light or dark colors, or follow Windows. Liquid glass adds a softly lit rim and a lighter blur. Transparent bars adjust text and status marks to the wallpaper.

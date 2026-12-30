@@ -18,6 +18,7 @@ use pilune_ui::node::{
 
 use pilune_ui::layout;
 
+use super::voice::{people_w, with_people};
 use super::{Cx, digits, ellipsis, single_line, speaker_icon, tool_logo};
 
 /// Chiều cao viên pill ở trạng thái thu gọn: luôn khớp với chiều cao thanh đang đặt (Nổi và Notch).
@@ -120,7 +121,7 @@ fn pill_content(cx: &Cx) -> Node<Action> {
 
     let pill = if cx.app.pill_visible_on(cx.monitor) { &cx.app.pill } else { &Pill::Date };
     let (name, content, fixed_w, edge) = match pill {
-        Pill::Date => ("date", pill_date(cx, h), None, None),
+        Pill::Date => ("date", with_people(cx, pill_date(cx, h), h), None, None),
         Pill::Media(media) => {
             let w = lyric_pill_w(cx, media, show_wait, h);
             max_w = w;
@@ -161,12 +162,16 @@ fn pill_content(cx: &Cx) -> Node<Action> {
         Pill::Code { code, ends, .. } => ("code", pill_code(cx, code, *ends, h), Some(226.0), None),
         Pill::Timer(timer) => {
             let (node, left) = pill_timer(cx, timer, h);
-            ("timer", node, Some(288.0), Some(left))
+            ("timer", with_people(cx, node.w(Len::Px(288.0)), h), Some(288.0 + people_w(cx)), Some(left))
         }
         Pill::Renewal(id, due) => ("renewal", super::billing::pill(cx, *id, *due, h), None, None),
-        Pill::Calendar(ev) => ("calendar", pill_calendar(cx, ev, show_wait, h), None, None),
+        Pill::Calendar(ev) => {
+            ("calendar", with_people(cx, pill_calendar(cx, ev, show_wait, h).max_w(max_w - people_w(cx)), h), None, None)
+        }
         Pill::Headset(headset) => ("headset", pill_headset(cx, headset, h), None, None),
-        Pill::Download(list) => ("download", pill_download(cx, list, show_wait, max_w, h), None, None),
+        Pill::Download(list) => {
+            ("download", with_people(cx, pill_download(cx, list, show_wait, max_w - people_w(cx), h), h), None, None)
+        }
         Pill::DownloadDone(done) => ("download-done", pill_download_done(cx, done, show_wait, max_w, h), None, None),
         Pill::Converted(label) => ("converted",row([text(label.clone(),14.,600),icon("f-folder-open",16.),text(t!("Mở thư mục","Open folder"),13.,500)]).gap(8.).h(Len::Px(h)).pad(14.,0.,20.,0.),None,None),
         Pill::SnapCopied(_) => ("snap-copied", pill_snap_copied(show_wait, h), None, None),
@@ -260,9 +265,10 @@ fn around_lyric(show_wait: bool) -> f32 {
 /// Đủ rộng cho phần lớn câu hát của bài, và giữ nguyên lúc đang hát để các cụm hai bên không xê dịch theo từng câu.
 fn lyric_pill_w(cx: &Cx, media: &Media, show_wait: bool, h: f32) -> f32 {
     let need = |s: &str| (layout(cx.ink, &ellipsis(s, 14.5, 600), f32::INFINITY, h).rect.w + around_lyric(show_wait)).ceil();
-    let Some(line) = cx.app.lyric_for_width() else { return need(&media.title).clamp(TITLE_MIN_W, LYRIC_W) };
+    let people = people_w(cx);
+    let Some(line) = cx.app.lyric_for_width() else { return need(&media.title).clamp(TITLE_MIN_W, LYRIC_W) + people };
     let room = if cx.notch() { cx.lyric_room - SHOULDER_SZ * 2.0 } else { cx.lyric_room };
-    need(line).min(room).max(LYRIC_W)
+    need(line).min(room - people).max(LYRIC_W) + people
 }
 
 /// Câu hát dài hơn chỗ có thì xuống hai dòng chữ nhỏ, để vẫn đọc được trọn câu.
@@ -302,6 +308,7 @@ fn pill_media(cx: &Cx, media: &Media, show_wait: bool, w: f32, h: f32) -> Node<A
                 .key(Key::at("wave", i), Motion::Jump)
         })
         .collect();
+    let w = w - people_w(cx);
     let right_pad = if show_wait { 24.0 } else { 14.0 };
     let eq = row(bars).gap(2.5).h(Len::Px(14.0)).align(Align::Center);
     let label = match cx.app.current_lyric() {
@@ -316,10 +323,11 @@ fn pill_media(cx: &Cx, media: &Media, show_wait: bool, w: f32, h: f32) -> Node<A
         .grow()
         .key(Key::of("pill-media-line"), Motion::Roll);
 
-    row([cover, label, eq])
+    let song = row([cover, label, eq])
         .size(w, h)
         .pad(6.0, 0.0, right_pad, 0.0)
-        .gap(9.0)
+        .gap(9.0);
+    with_people(cx, song, h)
 }
 
 fn pill_agent_waiting(cx: &Cx, agent: &Agent, h: f32) -> Node<Action> {

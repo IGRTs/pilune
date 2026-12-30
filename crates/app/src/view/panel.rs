@@ -23,7 +23,7 @@ pub const PANEL_W: f32 = 438.0;
 const LYRICS_H: f32 = 548.0;
 pub const PANEL_RAD: f32 = 30.0;
 pub(super) const HOME_HEADER_H: f32 = 74.0;
-const SUB_HEADER_H: f32 = 62.0;
+pub(super) const SUB_HEADER_H: f32 = 62.0;
 pub(super) const TILE_H: f32 = 69.0;
 const SCREEN_MARGIN_H: f32 = 56.0;
 
@@ -56,6 +56,7 @@ pub fn panel(cx: &Cx, page: Page) -> Node<Action> {
         Page::Shelf => page_shelf(cx, max_h),
         Page::Layouts => page_layouts(cx, max_h),
         Page::Sort => super::sort::page_sort(cx, max_h),
+        Page::Voice => super::voice::page(cx, max_h),
     };
     let mut panel = wrap_panel(cx, page, content, max_h);
     if matches!(page, Page::Home | Page::Notices | Page::Reply(_) | Page::Shelf | Page::Sort) {
@@ -101,6 +102,7 @@ fn page_slug(page: Page) -> &'static str {
         Page::Shelf => "shelf",
         Page::Layouts => "layouts",
         Page::Sort => "sort",
+        Page::Voice => "voice",
     }
 }
 
