@@ -286,6 +286,8 @@ pub struct App {
     pub power_saver: bool,
     /// Windows shows its own bar in light colors.
     windows_light: bool,
+    /// Windows has hibernation turned on.
+    pub can_hibernate: bool,
     /// Thứ đang ngăn Windows hiện kính mờ.
     pub glass_block: Option<crate::data::GlassBlock>,
     pub away: bool,
@@ -523,6 +525,7 @@ impl App {
             reduced_motion: false,
             power_saver: false,
             windows_light: false,
+            can_hibernate: false,
             glass_block: None,
             away: false,
             idle: false,

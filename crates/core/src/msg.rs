@@ -427,6 +427,8 @@ pub enum RepoIn {
 pub enum Sys {
     Lock,
     Sleep,
+    Hibernate,
+    SignOut,
     Restart,
     ShutDown,
     Screenshot,
@@ -451,6 +453,13 @@ pub enum Sys {
     Explorer,
     Disks,
     Devices,
+}
+
+impl Sys {
+    /// These close every app, so they take a second press.
+    pub fn closes_apps(self) -> bool {
+        matches!(self, Self::SignOut | Self::Restart | Self::ShutDown)
+    }
 }
 
 /// Một thay đổi trong Control Center.

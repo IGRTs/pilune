@@ -5,9 +5,12 @@
 - Changing the interface size or display scale no longer leaves buttons out of place and unclickable.
 - Pinned apps in Start can be grouped into folders: drop one icon on another, or use the right-click menu or Ctrl+P.
 - Keep an app window in a page of the pill: add an app page in Settings > Pill > Arrange tiles.
+- The Settings window can be resized and maximized, and remembers its size and place.
+- The Win+X menu has Sleep, Hibernate, Sign out, Restart and Shut down. The last three ask first.
 - Control Center has a mobile hotspot tile with the network name and password, and a mobile data tile on PCs with a 4G or 5G modem.
 - Copying the same image, files or text again moves the existing clipboard item to the top, even when apps store it differently.
 - Tracks longer than an hour no longer show a false LRCLIB connection error, and their lyrics can still be found.
+- Battery percentage follows every change Windows reports instead of lagging behind.
 
 ## 0.1.7 (2026-12-30)
 

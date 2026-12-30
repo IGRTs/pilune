@@ -121,6 +121,7 @@ pub fn app(pic: &dyn Fn(&str) -> Pic) -> App {
             notices_read: 0,
             notices_read_ids: vec![],
             taskmgr_pos: None,
+            settings_rect: None,
         },
     );
     app.now = 0;

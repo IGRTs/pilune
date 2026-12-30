@@ -39,7 +39,7 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1_GAUSSIANBLUR_PROP_BORDER_MODE, D2D1_GAUSSIANBLUR_PROP_OPTIMIZATION,
     D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION,
 };
-use windows::Win32::Graphics::Gdi::{
+use windows::Win32::Graphics::Gdi::{ClientToScreen, 
     CreateRectRgn, DeleteObject, GetMonitorInfoW, HBRUSH, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, SetWindowRgn,
 };
 use windows::Win32::System::Com::{
@@ -94,6 +94,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CS_DBLCLKS, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA,
     GetMessageW, GetSystemMetrics, GetWindowLongPtrW, HWND_MESSAGE, HWND_TOPMOST, IDC_ARROW, IDC_HAND, IDC_IBEAM,
     GetWindowRect, HTCAPTION, HTCLIENT, IsIconic, SM_REMOTESESSION, SW_MINIMIZE, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOMOVE, SWP_NOSIZE,
+    GetClientRect, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, IsZoomed, MINMAXINFO,
+    NCCALCSIZE_PARAMS, SW_MAXIMIZE, SW_RESTORE, WINDOW_STYLE, WM_GETMINMAXINFO, WS_MAXIMIZEBOX, WS_THICKFRAME,
     WM_NCACTIVATE, WM_NCCALCSIZE, WM_WINDOWPOSCHANGED, WS_CAPTION, WS_EX_APPWINDOW, WS_MINIMIZEBOX, WS_SYSMENU,
     IsWindow, KillTimer, LoadCursorW, LoadIconW, SendMessageW, MA_NOACTIVATE, MSG, PostMessageW, RegisterClassExW,
     SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER, SetCursor,
@@ -162,6 +164,8 @@ const SORT_SCROLL_MS: u32 = 16;
 const SORT_SCROLL_EDGE: f32 = 36.0;
 /// Dải trên cùng của cửa sổ thường, dùng để kéo đi.
 const GRIP_H: f32 = 52.0;
+/// The smallest a resizable window gets, in pixels.
+const MIN_SIZE: (i32, i32) = (480, 320);
 const CARRY_THRESHOLD_PX: f32 = 6.0;
 /// Kéo một món cách hàng của nó xa hơn chừng này là đã ra khỏi hàng.
 const SORT_AWAY: f32 = 64.0;
@@ -2372,6 +2376,26 @@ fn set_clipboard_text(hwnd: HWND, text: &str) {
     }
 }
 
+/// The client area in screen pixels. Same as the window, except when it is maximized.
+fn client_on_screen(hwnd: HWND) -> Option<RECT> {
+    let (mut r, mut at) = (RECT::default(), POINT::default());
+    // SAFETY: Both are valid places to write to.
+    unsafe {
+        GetClientRect(hwnd, &mut r).ok()?;
+        ClientToScreen(hwnd, &mut at).as_bool().then_some(())?;
+    }
+    Some(RECT { left: at.x, top: at.y, right: at.x + r.right, bottom: at.y + r.bottom })
+}
+
+/// Which edge or corner of a resizable window is under the pointer.
+fn resize_edge(r: RECT, at: LPARAM) -> Option<u32> {
+    const GRAB: i32 = 6;
+    let (x, y) = ((at.0 & 0xffff) as i16 as i32, ((at.0 >> 16) & 0xffff) as i16 as i32);
+    let side = |v: i32, from: i32, to: i32| if v < from + GRAB { 0 } else if v >= to - GRAB { 2 } else { 1 };
+    let edges = [[HTTOPLEFT, HTTOP, HTTOPRIGHT], [HTLEFT, HTCLIENT, HTRIGHT], [HTBOTTOMLEFT, HTBOTTOM, HTBOTTOMRIGHT]];
+    Some(edges[side(y, r.top, r.bottom)][side(x, r.left, r.right)]).filter(|e| *e != HTCLIENT)
+}
+
 fn escape_down() -> bool {
     // SAFETY: Chỉ đọc trạng thái phím. Thanh không bao giờ giữ bàn phím nên không nhận được `WM_KEYDOWN`.
     unsafe { GetAsyncKeyState(VK_ESCAPE.0.into()) < 0 }
@@ -3430,6 +3454,8 @@ struct WinInner<A> {
     takes_keys: Cell<bool>,
     /// Cửa sổ thường: có trong Alt+Tab, kéo đi được, không nằm đè lên app khác. Khung duy nhất của nó đặt ở (0, 0).
     framed: bool,
+    /// The frame follows the window instead of the other way round, see [`Win::resizable`].
+    resizable: bool,
     host_backdrop: Cell<bool>,
     file_drop_registered: Cell<bool>,
     dragging_out: Arc<AtomicBool>,
@@ -3513,24 +3539,32 @@ impl<A: Clone + PartialEq + 'static> Win<A> {
         takes_keys: bool,
         on: impl Fn(Input<A>) + 'static,
     ) -> windows::core::Result<Self> {
-        Self::build(ui, takes_keys, None, on)
+        Self::build(ui, takes_keys, None, false, on)
     }
 
     /// Cửa sổ thường của app, ví dụ Cài đặt. Bóng và góc bo do Windows vẽ, 52 px trên cùng dùng để kéo.
     pub fn window(ui: &Rc<Ui>, title: &str, on: impl Fn(Input<A>) + 'static) -> windows::core::Result<Self> {
-        Self::build(ui, true, Some(title), on)
+        Self::build(ui, true, Some(title), false, on)
+    }
+
+    /// Like [`Self::window`], and the user or a tiling window manager decides its size once it is open.
+    /// Lay the frame out for [`Self::client_size`] after every `WM_SIZE`.
+    pub fn resizable(ui: &Rc<Ui>, title: &str, on: impl Fn(Input<A>) + 'static) -> windows::core::Result<Self> {
+        Self::build(ui, true, Some(title), true, on)
     }
 
     fn build(
         ui: &Rc<Ui>,
         takes_keys: bool,
         title: Option<&str>,
+        resizable: bool,
         on: impl Fn(Input<A>) + 'static,
     ) -> windows::core::Result<Self> {
         let hinstance = ensure_window_classes()?;
         let framed = title.is_some();
+        let sizes = if resizable { WS_THICKFRAME | WS_MAXIMIZEBOX } else { WINDOW_STYLE(0) };
         let (style, mut ex_style) = if framed {
-            (WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, WS_EX_NOREDIRECTIONBITMAP | WS_EX_APPWINDOW)
+            (WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | sizes, WS_EX_NOREDIRECTIONBITMAP | WS_EX_APPWINDOW)
         } else {
             (WS_POPUP, WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_TOPMOST)
         };
@@ -3592,6 +3626,7 @@ impl<A: Clone + PartialEq + 'static> Win<A> {
             hwnd,
             takes_keys: Cell::new(takes_keys),
             framed,
+            resizable,
             host_backdrop: Cell::new(false),
             file_drop_registered: Cell::new(false),
             dragging_out: Arc::clone(&ui.dragging_out),
@@ -4032,6 +4067,25 @@ impl<A: Clone + PartialEq + 'static> Win<A> {
             }
             let _ = SetForegroundWindow(self.inner.hwnd);
             let _ = SetFocus(Some(self.inner.hwnd));
+        }
+    }
+
+    /// Size of the window in pixels, for [`Self::resizable`].
+    pub fn client_size(&self) -> (i32, i32) {
+        let r = self.inner.state.borrow().hwnd_rect;
+        (r.right - r.left, r.bottom - r.top)
+    }
+
+    pub fn is_minimized(&self) -> bool {
+        // SAFETY: Only reads the state of this window.
+        unsafe { IsIconic(self.inner.hwnd).as_bool() }
+    }
+
+    pub fn toggle_maximize(&self) {
+        // SAFETY: The window belongs to this thread.
+        unsafe {
+            let show = if IsZoomed(self.inner.hwnd).as_bool() { SW_RESTORE } else { SW_MAXIMIZE };
+            let _ = ShowWindow(self.inner.hwnd, show);
         }
     }
 
@@ -4502,6 +4556,10 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
 
     fn sync_hwnd_bounds(&self, st: &mut WinState<A>, allow_shrink: bool) {
         if st.pages.as_ref().is_some_and(paging::Pages::busy) { return; }
+        if self.resizable && st.visible {
+            // Its size is the user's or the window manager's. Putting it back would fight them on every redraw.
+            return self.sync_region(st);
+        }
         let mut union: Option<RectF> = None;
         for f in &st.frames {
             let r = if let Some(h) = f.held {
@@ -6574,11 +6632,34 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
     /// Phần chỉ có ở cửa sổ thường: bỏ khung gốc, kéo bằng dải trên cùng, theo dõi chỗ đứng và tỉ lệ hiển thị.
     fn framed_msg(&self, hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
         match msg {
-            WM_NCCALCSIZE if wparam.0 != 0 => Some(LRESULT(0)),
+            WM_NCCALCSIZE if wparam.0 != 0 => {
+                // SAFETY: The window belongs to this thread. With a nonzero wparam Windows passes NCCALCSIZE_PARAMS,
+                // whose first rectangle is the new window. Maximized, it hangs over the screen by the hidden border.
+                unsafe {
+                    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+                    if self.resizable && IsZoomed(hwnd).as_bool()
+                        && GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut info).as_bool()
+                    {
+                        (*(lparam.0 as *mut NCCALCSIZE_PARAMS)).rgrc[0] = info.rcWork;
+                    }
+                }
+                Some(LRESULT(0))
+            }
+            WM_GETMINMAXINFO if self.resizable => {
+                // SAFETY: Windows passes a MINMAXINFO to fill in.
+                unsafe { (*(lparam.0 as *mut MINMAXINFO)).ptMinTrackSize = POINT { x: MIN_SIZE.0, y: MIN_SIZE.1 } };
+                Some(LRESULT(0))
+            }
             // Mặc định Windows vẽ lại khung gốc khi đổi cửa sổ đang dùng. Tham số −1 là đừng vẽ.
             // SAFETY: Chuyển tiếp đúng thông điệp của chính cửa sổ này.
             WM_NCACTIVATE => Some(unsafe { DefWindowProcW(hwnd, msg, wparam, LPARAM(-1)) }),
             WM_NCHITTEST => {
+                // SAFETY: Only reads the state of this window.
+                if self.resizable && unsafe { !IsZoomed(hwnd).as_bool() }
+                    && let Some(edge) = self.state.try_borrow().ok().and_then(|st| resize_edge(st.hwnd_rect, lparam))
+                {
+                    return Some(LRESULT(edge as isize));
+                }
                 let grip = self.state.try_borrow().is_ok_and(|st| {
                     let (x, y) = ((lparam.0 & 0xffff) as i16 as i32, ((lparam.0 >> 16) & 0xffff) as i16 as i32);
                     let (x, y) = ((x - st.origin.0) as f32 / st.scale, (y - st.origin.1) as f32 / st.scale);
@@ -6593,6 +6674,11 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                     // SAFETY: Cửa sổ thuộc luồng này, `r` là vùng ghi hợp lệ.
                     && unsafe { !IsIconic(hwnd).as_bool() && GetWindowRect(hwnd, &mut r).is_ok() }
                 {
+                    if self.resizable {
+                        r = client_on_screen(hwnd).unwrap_or(r);
+                        let size = Vector2 { x: (r.right - r.left) as f32, y: (r.bottom - r.top) as f32 };
+                        let _ = self.host_root.SetSize(size);
+                    }
                     st.origin = (r.left, r.top);
                     (st.hwnd_rect, st.area) = (r, r);
                 }
@@ -6609,6 +6695,10 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                     st.frames.iter().map(|f| f.frame.clone()).collect()
                 };
                 self.apply_frames(frames, true);
+                if self.resizable {
+                    // SAFETY: Takes the size Windows suggests for the new scale.
+                    let _ = unsafe { SetWindowPos(hwnd, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE | SWP_NOZORDER) };
+                }
                 Some(LRESULT(0))
             }
             _ => None,
@@ -7790,6 +7880,63 @@ mod tests {
         let br = win.rect_of(btn_id).expect("phải tìm thấy nút con có khoá");
         assert!((br.x - 12.0).abs() < 0.01 && (br.w - 40.0).abs() < 0.01);
         assert_eq!(win.debug_clip_size(fid), Some((438.0, 486.0)));
+    }
+
+    #[test]
+    fn a_scroll_area_shows_more_when_the_window_grows() {
+        std::thread::spawn(|| {
+            use windows::Win32::System::StationsAndDesktops::{CreateDesktopW, SetThreadDesktop};
+            let name = windows::core::HSTRING::from(format!("PiluneaTest{}", std::process::id()));
+            // SAFETY: Attach a fresh thread before creating windows. Never switch the input desktop.
+            unsafe {
+                let desk = CreateDesktopW(&name, None, None, Default::default(), 0x1ff, None).unwrap();
+                SetThreadDesktop(desk).unwrap();
+            }
+            a_scroll_area_shows_more_when_the_window_grows_private();
+        }).join().unwrap();
+    }
+
+    fn a_scroll_area_shows_more_when_the_window_grows_private() {
+        let ui = Ui::new().unwrap();
+        let win: Win<()> = Win::new(&ui, false, |_| {}).unwrap();
+        win.origin(0, 0, 1.);
+        let (id, page) = (Key::of("window"), Key::of("page"));
+        let shown = |w: f32, h: f32| {
+            let list = col([Node::new(Kind::Space).size(50., 2000.).bg(OK).key(Key::of("child"), Motion::Slide)]).size(w, h).scroll().key(page, Motion::Slide);
+            win.set(vec![Frame { id, ..at_origin(row([list]), w, h) }]);
+            win.inner.state.borrow().frames[0].view.holder_size(page)
+        };
+        assert_eq!(shown(300., 200.), Some((300., 200.)));
+        assert_eq!(shown(500., 400.), Some((500., 400.)), "wider and higher");
+        assert_eq!(shown(260., 150.), Some((260., 150.)), "and back");
+
+        if ui.build < 22000 { return; }
+        ui.set_liquid(true);
+        let glass = Win::<()>::resizable(&ui, "Resize test", |_| {}).unwrap();
+        glass.origin(0, 0, 1.);
+        let update = |w: i32, h: i32| {
+            let mut frame = at_origin(text("Settings", 14., 600), w as f32, h as f32);
+            frame.fill = Fill::Glass(Box::new(Fill::Color(BLACK.alpha(0.6))));
+            glass.rescale(1., vec![frame]);
+            assert!(glass.inner.state.borrow().frames[0].glass_visual.is_some());
+        };
+        update(600, 420);
+        glass.visible(true);
+        for (w, h) in [(480, 320), (800, 540), (640, 400)] {
+            // SAFETY: Only resize our synthetic window on the private desktop.
+            unsafe {
+                SetWindowPos(glass.hwnd(), None, 0, 0, w, h, SWP_NOACTIVATE | SWP_NOZORDER).unwrap();
+            }
+            assert_eq!(glass.client_size(), (w, h));
+            update(w, h);
+        }
+        glass.toggle_maximize();
+        let (w, h) = glass.client_size();
+        assert!(w > 0 && h > 0);
+        update(w, h);
+        glass.toggle_maximize();
+        assert_eq!(glass.client_size(), (640, 400));
+        update(640, 400);
     }
 
     #[test]
