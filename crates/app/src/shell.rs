@@ -4258,6 +4258,28 @@ fn host_window() -> windows::core::Result<HWND> {
     }
 }
 
+#[test]
+fn relaunch_reaches_the_shell_queue_on_a_private_desktop() {
+    use windows::Win32::System::StationsAndDesktops::{CreateDesktopW, SetThreadDesktop};
+    use windows::Win32::UI::WindowsAndMessaging::{DestroyWindow, DispatchMessageW, MSG, PM_REMOVE, PeekMessageW};
+    // SAFETY: The fresh thread creates its own desktop before creating any window.
+    std::thread::spawn(|| unsafe {
+        let name = windows::core::HSTRING::from(format!("PiluneRelaunch{}", std::process::id()));
+        let desk = CreateDesktopW(&name, None, None, Default::default(), 0x1ff, None).unwrap();
+        SetThreadDesktop(desk).unwrap();
+        assert!(!request_settings());
+        let queue = Arc::new(Queue::default());
+        HOST_QUEUE.set(Arc::downgrade(&queue));
+        let host = host_window().unwrap();
+        assert!(request_settings());
+        let mut msg = MSG::default();
+        assert!(PeekMessageW(&mut msg, Some(host), WM_OPEN_SETTINGS, WM_OPEN_SETTINGS, PM_REMOVE).as_bool());
+        DispatchMessageW(&msg);
+        assert!(matches!(queue.take().as_slice(), [Item::OpenSettings]));
+        DestroyWindow(host).unwrap();
+    }).join().unwrap();
+}
+
 /// Ask an existing bar on this desktop to open or restore Settings.
 pub fn request_settings() -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetWindowThreadProcessId};
