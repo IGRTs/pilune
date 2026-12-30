@@ -494,40 +494,22 @@ impl Lane {
 }
 
 fn run_lane(rx: Receiver<Cmd>, path: PathBuf, emit: Emit, live: Arc<Mutex<HashMap<WindowId, LiveDock>>>, hidden: Arc<Mutex<Vec<WindowId>>>) {
-    let mut pending: VecDeque<Cmd> = VecDeque::new();
-    loop {
-        while let Ok(cmd) = rx.try_recv() {
-            if matches!(cmd, Cmd::Quit(_)) {
-                while let Some(next) = pending.pop_front() {
-                    if !matches!(next, Cmd::Quit(_)) {
-                        run_cmd(next, &path, &emit, &live, &hidden);
-                    }
-                }
-                if let Cmd::Quit(done) = cmd {
-                    let _ = done.send(());
-                }
+    let mut pending = VecDeque::new();
+    while let Ok(first) = rx.recv() {
+        for cmd in std::iter::once(first).chain(rx.try_iter()) {
+            if let Cmd::Quit(done) = cmd {
+                // Discard pending changes. Only windows already touched need restoring.
+                release_all(&path, &live, &hidden);
+                let _ = done.send(());
                 return;
             }
             Lane::coalesce(&mut pending, cmd);
         }
-        if let Some(cmd) = pending.pop_front() {
+        while let Some(cmd) = pending.pop_front() {
             run_cmd(cmd, &path, &emit, &live, &hidden);
-            continue;
         }
-        let Ok(cmd) = rx.recv() else { return };
-        if matches!(cmd, Cmd::Quit(_)) {
-            while let Some(next) = pending.pop_front() {
-                if !matches!(next, Cmd::Quit(_)) {
-                    run_cmd(next, &path, &emit, &live, &hidden);
-                }
-            }
-            if let Cmd::Quit(done) = cmd {
-                let _ = done.send(());
-            }
-            return;
-        }
-        Lane::coalesce(&mut pending, cmd);
     }
+    release_all(&path, &live, &hidden);
 }
 
 fn run_cmd(cmd: Cmd, path: &Path, emit: &Emit, live: &Mutex<HashMap<WindowId, LiveDock>>, hidden: &Mutex<Vec<WindowId>>) {
@@ -745,16 +727,11 @@ impl Drawer {
     }
 
     pub fn quit(&self) {
-        release_all(&self.path, &self.live, &self.hidden);
-        let deadline = Instant::now() + QUIT_RELEASE_BUDGET;
-        while Instant::now() < deadline && !self.live.lock().unwrap().is_empty() {
-            thread::sleep(STABLE_POLL);
-            release_all(&self.path, &self.live, &self.hidden);
-        }
         let (tx, rx) = mpsc::channel();
         self.lane.push(Cmd::Quit(tx));
-        let _ = rx.recv_timeout(QUIT_RELEASE_BUDGET);
-        if let Some(join) = self.lane.join.lock().unwrap().take() {
+        if rx.recv_timeout(QUIT_RELEASE_BUDGET).is_ok()
+            && let Some(join) = self.lane.join.lock().unwrap().take()
+        {
             let _ = join.join();
         }
     }
@@ -1310,6 +1287,21 @@ mod tests {
             assert!(hidden.lock().unwrap().is_empty());
             place_window(id, Rect { x: 10, y: 10, w: 300, h: 200 }, 1., 0, &test_emit().0, &path, &live, &hidden);
             assert!(!ex_topmost(win.0));
+        });
+    }
+
+    #[test]
+    fn quit_drains_queued_docks_before_release() {
+        private_desktop(|| {
+            let win = Win::new(100, 100, 360, 260);
+            let path = temp_journal("queued");
+            let live = Arc::new(Mutex::new(HashMap::new()));
+            let (tx, rx) = mpsc::channel();
+            tx.send(Cmd::Dock(win.id())).unwrap();
+            tx.send(Cmd::Quit(mpsc::channel().0)).unwrap();
+            run_lane(rx, path.clone(), test_emit().0, live.clone(), Arc::default());
+            assert!(live.lock().unwrap().is_empty());
+            assert!(!path.exists());
         });
     }
 }
