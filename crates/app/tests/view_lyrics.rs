@@ -79,7 +79,9 @@ fn lyrics_gallery_and_clicks() {
                         .max()
                         .unwrap()
                 };
-                assert!(peak(30) > 235 && peak(190) < 180, "đầu {}, cuối {}", peak(30), peak(190));
+                // Upcoming words must remain legible and visibly dimmer than sung words.
+                let (sung, upcoming) = (peak(30), peak(190));
+                assert!(sung > 235 && upcoming >= 190 && sung.saturating_sub(upcoming) >= 40, "đầu {}, cuối {}", sung, upcoming);
             }
             if let Some(dir) = std::env::var_os("PILUNE_OUT") {
                 let dir = std::path::Path::new(&dir);
