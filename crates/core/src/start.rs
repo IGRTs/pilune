@@ -629,6 +629,11 @@ impl App {
         for g in &mut self.config.start.folders {
             g.apps.retain(|a| pins.contains(a));
         }
+        if let Some(i) = self.start.folder
+            && self.config.start.folders.get(i).is_none_or(|g| g.apps.len() < 2)
+        {
+            self.start.leave_folder();
+        }
         self.config.start.folders.retain(|g| g.apps.len() >= 2);
         self.start.moving = None;
         self.config.start.pinned = Some(pins.clone());
@@ -1143,6 +1148,18 @@ mod tests {
         act(&mut a, 4, Action::StartPin(id, false));
         assert!(a.config.start.folders.is_empty());
         assert_eq!(a.start.tiles().len(), 6);
+    }
+
+    #[test]
+    fn dissolving_one_folder_never_opens_its_neighbor() {
+        let mut a = app(1080);
+        act(&mut a, 0, Action::StartButton);
+        act(&mut a, 1, Action::StartFolder(Folder::Join(1, 0)));
+        act(&mut a, 2, Action::StartFolder(Folder::Join(2, 1)));
+        act(&mut a, 3, Action::StartFolder(Folder::Open(0)));
+        act(&mut a, 4, Action::StartFolder(Folder::Take("a2".into())));
+        assert!(a.start.folder.is_none());
+        assert_eq!(a.start.folders[0].apps, ["a3", "a4"]);
     }
 
     #[test]
