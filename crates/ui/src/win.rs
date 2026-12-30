@@ -5355,10 +5355,10 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
         }
 
         // 4. Rê nút bên trong khung.
-        let hit_now = self
-            .find_target_at(&st, lx, ly)
-            .map(|(fid, t)| (TargetRef { frame_id: fid, target_id: t.id }, t.clone()));
-        let new_tr = hit_now.as_ref().map(|(tr, _)| *tr);
+        let hit = self.find_target_at(&st, lx, ly);
+        let new_tr = hit.map(|(frame_id, t)| TargetRef { frame_id, target_id: t.id });
+        // Only a transition needs owned actions and tooltip text across state updates.
+        let entered = hit.filter(|_| new_tr != st.hovered_target).map(|(_, t)| t.clone());
 
         let following = new_tr.and_then(|tr| {
             let f = st.frames.iter().find(|f| f.id == tr.frame_id)?;
@@ -5385,7 +5385,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
             }
             self.cancel_tip(&mut st);
 
-            if let Some((tr, t)) = hit_now {
+            if let (Some(tr), Some(t)) = (new_tr, entered) {
                 if let Some(a) = t.gesture(Gesture::Enter) {
                     out.push(Input::Do(a.clone()));
                 }
@@ -9827,6 +9827,12 @@ mod tests {
 
     #[test]
     fn delayed_tip_tracks_the_visible_slot_before_and_after_the_timer() {
+        use windows::Win32::System::StationsAndDesktops::{CreateDesktopW, SetThreadDesktop};
+        // SAFETY: Attach only the test thread to a private desktop.
+        unsafe {
+            let desk = CreateDesktopW(w!("Pilunedelayed_ti"), None, None, Default::default(), 0x1ff, None).unwrap();
+            SetThreadDesktop(desk).unwrap();
+        }
         let ui = Ui::new().unwrap();
         let win: Win<()> = Win::new(&ui, true, |_| {}).unwrap();
         win.origin(-32000, -32000, 1.25);
@@ -9865,6 +9871,12 @@ mod tests {
 
     #[test]
     fn small_dock_movements_keep_the_hover_and_frame_together() {
+        use windows::Win32::System::StationsAndDesktops::{CreateDesktopW, SetThreadDesktop};
+        // SAFETY: Attach only the test thread to a private desktop.
+        unsafe {
+            let desk = CreateDesktopW(w!("Pilunesmall_dock"), None, None, Default::default(), 0x1ff, None).unwrap();
+            SetThreadDesktop(desk).unwrap();
+        }
         let ui = Ui::new().unwrap();
         let win: Win<()> = Win::new(&ui, true, |_| {}).unwrap();
         let scale = 1.25;
@@ -9984,6 +9996,12 @@ mod tests {
 
     #[test]
     fn the_hover_light_takes_the_corners_of_what_it_covers() {
+        use windows::Win32::System::StationsAndDesktops::{CreateDesktopW, SetThreadDesktop};
+        // SAFETY: Attach only the test thread to a private desktop.
+        unsafe {
+            let desk = CreateDesktopW(w!("Pilunethe_hover_"), None, None, Default::default(), 0x1ff, None).unwrap();
+            SetThreadDesktop(desk).unwrap();
+        }
         use pilune_core::color::WHITE;
         let ui = Ui::new().unwrap();
         let win: Win<()> = Win::new(&ui, false, |_| {}).unwrap();

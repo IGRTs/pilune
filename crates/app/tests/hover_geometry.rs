@@ -262,3 +262,35 @@ fn bottom_dock_tip_anchors_to_the_visible_slot_at_rest_and_at_medium_zoom() {
         pointer = Some(x.round() as i32);
     }
 }
+
+#[test]
+fn render_status_feedback() {
+    use pilune_core::{look::Brightness, msg::Msg, settings::Do};
+    use pilune_ui::{node::{row, space, stack}, paint, save_png};
+    let Some(dir) = std::env::var_os("PILUNE_HOVER_OUT") else { return };
+    let dir = std::path::PathBuf::from(dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let ink = Ink::new().unwrap();
+    for (mode, material) in [
+        (Brightness::Dark, Material::Solid),
+        (Brightness::Light, Material::Solid),
+        (Brightness::Dark, Material::LiquidGlass),
+    ] {
+        let mut app = status_app(Edge::Top, 1.5, 1080, "deep-tide");
+        app.on(100, Msg::Do(0, Action::Settings(Do::SetBrightness(mode))));
+        app.on(110, Msg::Do(0, Action::Settings(Do::SetMaterial(material))));
+        app.keyboard = Some("EN2".into());
+        let f = status_frame(&app, &ink);
+        let mut body = f.content;
+        body.fill = Some(f.fill);
+        body.radius = f.radius[0];
+        let laid = layout(&ink, &body, f.rect.w, f.rect.h);
+        let tree = hit::build(&body, &laid, (0., 0.), &Default::default());
+        let t = status_part(&tree, "battery");
+        let r = t.hover_rect();
+        let light = space().size(r.w, r.h).bg(t.hover.unwrap()).radius(t.radius);
+        let scene = stack([body, row([light]).pad(r.x, r.y, 0., 0.)]).size(f.rect.w, f.rect.h);
+        let laid = layout(&ink, &scene, f.rect.w, f.rect.h);
+        save_png(&paint(&ink, &scene, &laid, 2.), &dir.join(format!("{mode:?}-{material:?}.png"))).unwrap();
+    }
+}

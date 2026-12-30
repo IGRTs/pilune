@@ -8,6 +8,9 @@
 - Lyrics stay in sync when you seek or change playback speed.
 - Launch Pilune again to open Settings on the current page. If the interface is stuck, Windows can show its taskbar again.
 - Pressing Alt+Tab rapidly keeps the Pilune switcher open even if Windows blocks a simulated keypress.
+- Keyboard layouts sharing a language now have distinct badges such as EN and EN2.
+- Status icons light up separately and tooltips stay on screen as the Dock moves.
+- Long device names wrap in Control Center and appear on hover.
 - The hover light on bar items follows their round shape instead of showing a rectangle.
 - Screenshots now let you select words or lines of recognized text and scan QR codes.
 - Older Claude Code versions now launch the hook relay even when they ignore command arguments.
