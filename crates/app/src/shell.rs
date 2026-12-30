@@ -472,6 +472,7 @@ pub fn run(opt: Options) -> ExitCode {
     let result = pilune_ui::run(move || queue.push(Item::ScreensChanged));
     HOST_QUEUE.set(std::sync::Weak::new());
     let mut shell = SHELL.with_borrow_mut(Option::take);
+    if let Some(s) = &shell { s.drawer.quit(); }
     let failed = shell.as_mut().and_then(|s| s.check.take()).map(Check::finish).unwrap_or_default();
     drop(shell);
     for f in &failed {
@@ -1513,9 +1514,9 @@ impl Shell {
         });
         if let Msg::Event(Event::DrawerClosed(w)) = msg {
             self.drawer.on_closed(w);
-            self.sync_drawer_apps();
         }
-        let apps_changed = matches!(msg, Msg::Event(Event::Apps(_)));
+        let apps_changed = matches!(msg, Msg::Event(Event::Apps(_) | Event::DrawerClosed(_) | Event::Config(_))
+            | Msg::Do(_, Action::Settings(_) | Action::AppPageSort));
         if let Msg::Event(Event::DrawerOverPill(m)) = msg {
             if self.app.pill_tucked(m) {
                 effects.extend(self.app.on(now(), Msg::Do(m, Action::PillEnter)));
@@ -4547,6 +4548,13 @@ unsafe extern "system" fn host_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
     match msg {
         // Tắt máy hay đăng xuất thì Windows dừng Pilune ngay, không kịp chạy phần dọn thường lệ.
         WM_ENDSESSION if wp.0 != 0 => {
+            SHELL.with(|slot| {
+                if let Ok(shell) = slot.try_borrow()
+                    && let Some(shell) = shell.as_ref()
+                {
+                    shell.drawer.quit();
+                }
+            });
             pilune_platform::banners::restore();
             LRESULT(0)
         }
