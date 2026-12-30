@@ -2675,6 +2675,18 @@ impl HoverOverlay {
         expr.SetScalarParameter(h!("tx"), pos.x)?;
         expr.SetScalarParameter(h!("ty"), pos.y)?;
         expr.SetScalarParameter(h!("vw"), width)?;
+        // Both hover plates share the frame's animated corners. Undo the content
+        // centering in clip coordinates so the mask stays on the outer edge.
+        let clip = comp.CreateGeometricClipWithGeometry(&frame.clip_geom)?;
+        let offset = comp.CreateExpressionAnimationWithExpression(h!(
+            "Vector2(tx - (shell.Size.X - vw) * 0.5, ty)"
+        ))?;
+        offset.SetReferenceParameter(h!("shell"), outer)?;
+        offset.SetScalarParameter(h!("tx"), pos.x)?;
+        offset.SetScalarParameter(h!("ty"), pos.y)?;
+        offset.SetScalarParameter(h!("vw"), width)?;
+        clip.StartAnimation(h!("Offset"), &offset)?;
+        self.root.SetClip(&clip)?;
         self.root.StartAnimation(h!("Offset"), &expr)?;
         self.follow = Some((outer.clone(), pos, width));
         Ok(())
@@ -2758,6 +2770,7 @@ impl HoverOverlay {
         if immediate {
             self.clear_trail(comp);
             if self.follow.take().is_some() {
+                let _ = self.root.SetClip(None::<&windows::UI::Composition::CompositionClip>);
                 let _ = self.root.StopAnimation(h!("Offset"));
                 let _ = self.root.SetOffset(Vector3::zero());
             }
@@ -10263,6 +10276,37 @@ mod tests {
         win.inner.handle_wheel(50, 50, -120);
         assert_eq!(win.inner.state.borrow().frames[0].view.painted(), 15);
         assert_eq!(show(99, 3, "hàng"), 10);
+    }
+
+    #[test]
+    fn end_buttons_share_the_rounded_frame_clip() {
+        use windows::Win32::System::StationsAndDesktops::{CreateDesktopW, SetThreadDesktop};
+        use windows::UI::Composition::CompositionGeometricClip;
+        // SAFETY: Only this test thread attaches to the new desktop.
+        unsafe {
+            let desk = CreateDesktopW(w!("PiluneEndButtons"), None, None, Default::default(), 0x1ff, None).unwrap();
+            SetThreadDesktop(desk).unwrap();
+        }
+        let ui = Ui::new().unwrap();
+        let win: Win<()> = Win::new(&ui, false, |_| {}).unwrap();
+        win.origin(0, 0, 1.);
+        let mut clipped = vec![];
+        for vertical in [false, true] {
+            let (w, h) = if vertical { (36., 108.) } else { (108., 36.) };
+            let buttons = ["f-chevron-down", "f-speaker-2", "f-wifi-1"].map(|name|
+                row([icon(name, 14.)]).size(36., 36.).center().hover(WHITE.alpha(0.14)).button(name, ()));
+            let content = if vertical { col(buttons) } else { row(buttons) };
+            win.set(vec![Frame { radius: [18.; 4], ..at_origin(content, w, h) }]);
+            for at in [18, 90] {
+                let (x, y) = if vertical { (18, at) } else { (at, 18) };
+                win.inner.handle_mouse_move(x, y);
+                let st = win.inner.state.borrow();
+                let overlay = st.hover_overlay.as_ref().unwrap();
+                let clip = overlay.root.Clip().and_then(|c| c.cast::<CompositionGeometricClip>());
+                clipped.push(clip.is_ok_and(|c| c.Geometry().unwrap() == st.frames[0].clip_geom.cast().unwrap()));
+            }
+        }
+        assert_eq!(clipped, [true; 4]);
     }
 
     #[test]
