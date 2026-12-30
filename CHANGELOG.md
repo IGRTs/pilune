@@ -2,6 +2,7 @@
 
 ## 0.1.8 (2026-12-31)
 
+- App icons are no longer cut in half after moving the bar from the top or bottom to a side.
 - Changing the interface size or display scale no longer leaves buttons out of place and unclickable.
 - Pinned apps in Start can be grouped into folders: drop one icon on another, or use the right-click menu or Ctrl+P.
 - Keep an app window in a page of the pill: add an app page in Settings > Pill > Arrange tiles.
