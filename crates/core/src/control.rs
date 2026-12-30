@@ -364,7 +364,10 @@ impl App {
                     }
                 }
             }
-            Event::Sharing(sharing) => {
+            Event::Sharing(mut sharing) => {
+                if self.away || page(self.open.as_ref()) != Some(ControlPage::Hotspot) {
+                    sharing.name = None;
+                }
                 if sharing.name != c.sharing.name || sharing.hotspot != c.sharing.hotspot {
                     c.hide_hotspot_key();
                 }
@@ -416,7 +419,10 @@ impl App {
                 self.drop_confirm();
             }
             if page(before) == Some(ControlPage::Bluetooth) { self.control.bt.leave(fx); }
-            if page(before) == Some(ControlPage::Hotspot) { self.control.hide_hotspot_key(); }
+            if page(before) == Some(ControlPage::Hotspot) {
+                self.control.hide_hotspot_key();
+                self.control.sharing.name = None;
+            }
             if page(before) == Some(ControlPage::Wifi) {
                 self.wifi_left();
             }
@@ -501,6 +507,23 @@ mod tests {
 
     fn set(app: &mut App, at: Ms, set: Set) -> Vec<Effect> {
         act(app, at, Action::Set(set))
+    }
+
+    #[test]
+    fn hotspot_name_expires_on_lock_and_exit_even_with_late_updates() {
+        let mut a = app();
+        let update = || Msg::Event(Event::Sharing(Sharing { name: Some("Studio".into()), ..Default::default() }));
+        act(&mut a, 1, Action::Open(Place::Card(Card::Control(ControlPage::Hotspot))));
+        a.on(2, update());
+        assert!(a.control.sharing.name.is_some());
+        a.on(3, Msg::Event(Event::Away(true)));
+        a.on(4, update());
+        assert!(a.control.sharing.name.is_none());
+        a.on(5, Msg::Event(Event::Away(false)));
+        a.on(6, update());
+        act(&mut a, 7, Action::Back);
+        a.on(8, update());
+        assert!(a.control.sharing.name.is_none());
     }
 
     #[test]

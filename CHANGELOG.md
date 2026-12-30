@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The hotspot name is cleared along with the password when you leave the page or lock the PC.
+
 - Reloading Start folders no longer applies an unfinished rename to a different folder.
 
 - Changing the interface size or display scale no longer leaves buttons out of place and unclickable.

@@ -702,6 +702,7 @@ impl App {
             Msg::Event(Event::Away(true)) => {
                 self.away = true;
                 self.control.hide_hotspot_key();
+                self.control.sharing.name = None;
                 self.focus_front(&mut fx);
                 self.control.bt.leave(&mut fx);
                 self.code_save(&mut fx);
