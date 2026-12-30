@@ -52,7 +52,6 @@ pub enum SnapOut {
     Cancel,
     Copy(Bitmap),
     Save(Bitmap),
-    Ocr(Bitmap),
     Pin { bitmap: Bitmap, region: Rect },
 }
 

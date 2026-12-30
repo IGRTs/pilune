@@ -1089,8 +1089,6 @@ pub enum SnapEvent {
     Copied(String),
     /// Đã lưu ảnh ra thư mục người dùng, kèm đường dẫn bản lịch sử (nếu có).
     Saved { path: String, history: Option<String> },
-    /// Đã nhận chữ bằng OCR.
-    OcrDone { words: usize },
     /// Lỗi hoặc thông báo ngắn (ví dụ máy chưa có gói ngôn ngữ OCR).
     Notice(String),
     /// Danh sách 20 ảnh gần nhất đã đọc từ ổ đĩa.
@@ -1397,14 +1395,6 @@ impl App {
             }
             SnapEvent::Saved { .. } => {
                 self.state.pill.show_said(now, crate::t!("Đã lưu ảnh", "Image saved").into(), FEEDBACK_MS * 2);
-            }
-            SnapEvent::OcrDone { words } => {
-                let text = if words == 0 {
-                    crate::t!("Không thấy chữ trong ảnh", "No text found").into()
-                } else {
-                    crate::tf!("Đã chép {words} chữ", "Copied {words} words")
-                };
-                self.state.pill.show_said(now, text, FEEDBACK_MS * 2);
             }
             SnapEvent::Notice(msg) => {
                 self.state.pill.show_said(now, msg, FEEDBACK_MS * 2);

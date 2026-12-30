@@ -180,7 +180,6 @@ enum Item {
     Snap(SnapOut),
     SnapReopen(pilune_core::data::Bitmap),
     Pin(PinEvent),
-    OcrDone(Result<pilune_platform::snap::OcrOut, pilune_platform::snap::OcrError>),
     FocusLost(Role),
     Activated(Role),
     WantKeys(Role),
@@ -1190,26 +1189,6 @@ impl Shell {
                     Item::Pin(PinEvent::Copy(bmp)) => {
                         self.on_snap_out(SnapOut::Copy(bmp));
                     }
-                    Item::OcrDone(res) => match res {
-                        Ok(out) => {
-                            if out.words > 0 {
-                                self.try_to("clipboard", desktop::copy(self.host, &out.text));
-                            }
-                            self.feed(
-                                Msg::Event(Event::Snap(core_snap::SnapEvent::OcrDone { words: out.words })),
-                                &mut effects,
-                            );
-                        }
-                        Err(e) => {
-                            if let pilune_platform::snap::OcrError::Failed(ref msg) = e {
-                                self.files.log("screenshot-ocr", msg);
-                            }
-                            self.feed(
-                                Msg::Event(Event::Snap(core_snap::SnapEvent::Notice(e.user_message()))),
-                                &mut effects,
-                            );
-                        }
-                    },
                     // Đổi từ thẻ sang bảng cũng làm thẻ mất quyền gõ: chỉ đóng khi đúng nơi đang mở bị mất.
                     Item::Activated(Role::Settings) => self.clipboard_key(false),
                     Item::Activated(_) => {}
@@ -2708,13 +2687,6 @@ impl Shell {
                     Ok(pin) => self.pinned_snaps.push(pin),
                     Err(e) => self.files.log("screenshot-pin", &e.to_string()),
                 }
-            }
-            SnapOut::Ocr(bmp) => {
-                let queue = self.queue.clone();
-                worker::aside(move || {
-                    let res = pilune_platform::snap::recognize(&bmp);
-                    queue.push(Item::OcrDone(res));
-                });
             }
             SnapOut::Copy(bmp) => {
                 match pilune_platform::snap::build_clipboard_image(&bmp) {
