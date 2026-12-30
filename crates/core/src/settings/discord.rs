@@ -42,7 +42,7 @@ impl Settings {
         self.turn = self.turn.wrapping_add(1);
     }
 
-    fn put_discord_on_bar(bar: &mut BarConfig, fx: &mut Vec<Effect>) {
+    pub(crate) fn put_discord_on_bar(bar: &mut BarConfig, fx: &mut Vec<Effect>) {
         if bar.left.iter().chain(&bar.right).any(|id| id == "discord") {
             return;
         }

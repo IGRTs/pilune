@@ -317,3 +317,53 @@ fn the_privacy_page_lists_discord_only_while_it_is_on() {
     app.config.discord.enabled = false;
     assert!(!listed(&app));
 }
+
+#[test]
+fn floating_leaves_the_bar_and_draws_the_same_item() {
+    let ink = Ink::new().unwrap();
+    for (shape, edge) in [(Shape::Floating, Edge::Top), (Shape::Notch, Edge::Bottom), (Shape::Floating, Edge::Left)] {
+        let mut app = app(&ink, 3);
+        (app.config.pill.shape, app.config.bar.position) = (shape, edge);
+        app.config.bar.left = vec!["discord".into()];
+        assert!(on_bar(&app, &ink).is_some());
+        app.config.discord.floating = Some([300, 200]);
+        assert_eq!(on_bar(&app, &ink), None);
+        let f = frames::voice_float(&Cx::new(&app, 0, &ink));
+        assert!(f.rect.w > f.rect.h && (f.rect.x, f.rect.y) == (0.0, 0.0), "{:?}", f.rect);
+        assert!(f.content.sort.is_none() && f.content.on.contains(&(Gesture::Enter, Action::VoiceEnter)));
+        assert!(!frames::is_clear(&f.fill));
+        look(&format!("float-{shape:?}-{edge:?}"), &ink, &f.content.fill(f.fill).radius(f.radius[0]));
+    }
+}
+
+#[test]
+fn the_card_opens_beside_the_floating_item() {
+    let ink = Ink::new().unwrap();
+    for edge in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right] {
+        let mut app = app(&ink, 3);
+        app.config.bar.position = edge;
+        app.config.discord.floating = Some([300, 200]);
+        let cx = Cx::new(&app, 0, &ink);
+        let (w, h) = (cx.screen_w(), cx.screen_h());
+        let pop = |x: f32, y: f32| frames::pop(&cx, &Place::Card(card()), w, RectF { x, y, w: 90.0, h: 34.0 }).unwrap().rect;
+        let r = pop(600.0, 200.0);
+        assert_eq!((r.y, r.x + r.w * 0.5), (242.0, 645.0), "{edge:?}: right below, centered");
+        let r = pop(600.0, h - 60.0);
+        assert_eq!(r.y + r.h, h - 68.0, "{edge:?}: above when there is no room below");
+        assert!(pop(0.0, 200.0).x >= 14.0);
+        let r = pop(w - 90.0, 200.0);
+        assert!(r.x + r.w <= w - 14.0);
+    }
+}
+
+#[test]
+fn only_the_floating_card_offers_the_way_back() {
+    let ink = Ink::new().unwrap();
+    let mut app = app(&ink, 3);
+    for floating in [None, Some([1, 1])] {
+        app.config.discord.floating = floating;
+        let n = view::card(&Cx::new(&app, 0, &ink), &card());
+        let l = look(&format!("card-float-{}", floating.is_some()), &ink, &n);
+        assert_eq!(actions(&n, &l).contains(&(Gesture::Click, Action::VoiceDock)), floating.is_some());
+    }
+}

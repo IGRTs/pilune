@@ -136,6 +136,7 @@ enum Role {
     Bar(MonitorId),
     Pill(MonitorId),
     Pop(MonitorId),
+    VoiceFloat,
     /// Cửa sổ Cài đặt: tự nhận phím như mọi cửa sổ thường, nên không nằm trong phần giành và trả quyền gõ.
     Settings,
     /// Cửa sổ Trình quản lý tác vụ: cửa sổ độc lập, tự nhận phím và tự quản lý vòng đời.
@@ -158,6 +159,7 @@ struct TaskMgrUi {
 #[path = "term.rs"]
 mod term;
 mod diagnostics;
+mod float;
 
 fn admin_update() -> &'static str {
     pilune_core::t!("Trợ thủ quyền quản trị cần cập nhật", "The administrator helper needs an update")
@@ -395,6 +397,7 @@ struct Shell {
     hops: Vec<Hop>,
     opt: Options,
     check: Option<Check>,
+    voice_float: Option<float::VoiceFloat>,
 }
 
 /// Giữ dấu album sau khi trả bộ giải mã để lần vẽ sau không mở lại.
@@ -747,6 +750,7 @@ fn start(opt: Options) -> windows::core::Result<()> {
         hops: Vec::new(),
         opt,
         check: opt.check.then(Check::new),
+        voice_float: None,
     };
     let mut effects = Vec::new();
     shell.set_screens(screens, &mut effects)?;
@@ -1093,6 +1097,7 @@ impl Shell {
             let raw = self.src.clips.as_ref().map(Clips::image_bytes);
             let layers = self.monitors.iter().flat_map(|m| [&m.bar, &m.pill])
                 .chain([&self.pop, &self.switch]).chain(&self.settings).chain(&self.taskmgr)
+                .chain(self.voice_float.as_ref().map(|v| &v.win))
                 .map(Win::layer_bytes).sum();
             let text = pilune_ui::text::cache_bytes();
             let log = self.files.logger();
@@ -1807,6 +1812,7 @@ impl Shell {
         self.src.walls.screens(&screens);
         let mut own: Vec<isize> = [self.pop.hwnd(), self.switch.hwnd(), self.host].map(|h| h.0 as isize).into();
         own.extend(self.monitors.iter().flat_map(|m| [m.bar.hwnd().0 as isize, m.pill.hwnd().0 as isize]));
+        own.extend(self.voice_float.as_ref().map(|v| v.win.hwnd().0 as isize));
         self.src.apps.own(&own);
         self.src.wallpaper.screens(&screens);
         self.term_config_changed();
@@ -2114,6 +2120,7 @@ impl Shell {
             }
         }
         if !to_pop { self.render_pop(); }
+        self.render_voice_float();
         self.render_switch();
         self.render_settings();
         self.render_taskmgr();
@@ -2310,6 +2317,13 @@ impl Shell {
                     .or_else(|| self.app.group_of(id).and_then(|idx| key(Key::at("group", idx))))
                     .or_else(|| cluster(Cluster::Apps))
             }
+            Place::Card(Card::Widget("discord")) if self.app.voice_floating() => {
+                self.app.voice_shown_at().map(|at| {
+                    let (info, [w, h]) = (&m.screen.info, self.app.voice_size);
+                    let px = |v: i32| v as f32 / info.scale;
+                    RectF { x: px(at[0] - info.rect.x), y: px(at[1] - info.rect.y), w: px(w), h: px(h) }
+                })
+            }
             Place::Card(card) => cluster(frames::home(&self.app, card)),
             Place::Menu(Menu::StartApp(id)) => m.pill.rect_of(Key::at("start-app", id)),
             // Opened from an empty part of the bar, the menu comes out where the pointer is.
@@ -2325,6 +2339,29 @@ impl Shell {
             Place::Menu(Menu::Pill) | Place::Panel(_) | Place::Chat | Place::Start => None,
         };
         found.unwrap_or(m.pill_rect)
+    }
+
+    fn render_voice_float(&mut self) {
+        let Some(at) = self.app.voice_shown_at().filter(|_| !self.monitors.is_empty()) else {
+            self.voice_float = None;
+            return;
+        };
+        let i = self.app.voice_monitor_at(at).min(self.monitors.len() - 1);
+        let frame = frames::voice_float(&self.cx(i));
+        let scale = self.monitors[i].screen.info.scale;
+        self.app.voice_size = [frame.rect.w, frame.rect.h].map(|v| (v * scale).ceil() as i32);
+        // Someone joined at the edge of the screen: the new size may need another place.
+        let at = self.app.voice_shown_at().unwrap_or(at);
+        if self.voice_float.is_none() {
+            match float::VoiceFloat::open(&self.ui, &self.queue) {
+                Ok(v) => self.voice_float = Some(v),
+                Err(e) => return self.files.log("discord", &e.to_string()),
+            }
+            self.src.apps.own(&self.own_hwnds());
+        }
+        if let Some(v) = &mut self.voice_float {
+            v.show(i, at, scale, frame);
+        }
     }
 
     fn render_pop(&mut self) {
@@ -2659,6 +2696,9 @@ impl Shell {
             out.push(m.bar.hwnd().0 as isize);
             out.push(m.pill.hwnd().0 as isize);
         }
+        if let Some(v) = &self.voice_float {
+            out.push(v.win.hwnd().0 as isize);
+        }
         if !self.app.config.screenshot.include_settings && let Some(s) = &self.settings {
             out.push(s.hwnd().0 as isize);
         }
@@ -2920,7 +2960,7 @@ impl Shell {
                         self.monitors[i].pill.focus();
                         self.claim(self.monitors[i].pill.hwnd());
                     }
-                    Role::Settings | Role::TaskMgr => {}
+                    Role::Settings | Role::TaskMgr | Role::VoiceFloat => {}
                 }
             }
             // Đang ở app khác rồi thì không giành lại.
@@ -2936,7 +2976,10 @@ impl Shell {
     }
 
     fn owns(&self, hwnd: HWND) -> bool {
-        hwnd == self.pop.hwnd() || hwnd == self.switch.hwnd() || self.monitors.iter().any(|m| hwnd == m.pill.hwnd() || hwnd == m.bar.hwnd())
+        hwnd == self.pop.hwnd()
+            || hwnd == self.switch.hwnd()
+            || self.voice_float.as_ref().is_some_and(|v| hwnd == v.win.hwnd())
+            || self.monitors.iter().any(|m| hwnd == m.pill.hwnd() || hwnd == m.bar.hwnd())
     }
 
     // ---- Khay ----
@@ -3418,6 +3461,13 @@ impl Shell {
             Effect::Discord(ask) => {
                 if let Some(d) = &self.src.discord {
                     d.ask(ask);
+                }
+            }
+            Effect::VoiceFloat => {
+                if let Some([x, y]) = float::pointer() {
+                    let [w, h] = self.app.voice_size;
+                    let at = [x - w / 2, y - h / 2];
+                    self.queue.push(Item::Msg(Msg::Do(0, Action::VoiceMoved { at, done: true })));
                 }
             }
             Effect::Settings(settings::Ask::Mail(id, job)) => {

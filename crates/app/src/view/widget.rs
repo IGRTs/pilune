@@ -824,6 +824,7 @@ pub(super) fn input(at: &str, hint: &str, w: f32, make: fn(String) -> Action) ->
 pub(super) fn has(cx: &Cx, id: WidgetId) -> bool {
     if id == "discord" {
         return cx.app.config.discord.enabled
+            && !cx.app.voice_floating()
             && (!cx.app.voice_people().is_empty()
                 || cx.app.sorting.as_ref().is_some_and(|s| s.id == "discord"));
     }

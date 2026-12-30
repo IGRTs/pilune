@@ -987,6 +987,8 @@ pub struct T3Config {
 pub struct DiscordConfig {
     pub enabled: bool,
     pub client_id: String,
+    /// Top-left corner in physical pixels on the virtual screen; absent while on the bar.
+    pub floating: Option<[i32; 2]>,
 }
 
 impl DiscordConfig {
@@ -1421,6 +1423,8 @@ pub enum Edit {
     Sites(Vec<SiteConfig>),
     /// Một khoá bất kỳ, từ cửa sổ Cài đặt: tên mục, tên khoá, giá trị. Mục con viết `plugin.name`.
     Put(String, String, Value),
+    /// Where the Discord item floats; `None` puts it back on the bar.
+    DiscordPlace(Option<[i32; 2]>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1710,6 +1714,7 @@ enabled = false
 # Discord voice on the bar (needs your own app Client ID in Settings).
 enabled = false
 client_id = \"\"
+# Top-left in physical pixels while floating, e.g. floating = [100, 200]
 
 [apps]
 # Apps pinned to the bar (AppUserModelID, or the lowercase path of the exe).
@@ -2105,6 +2110,15 @@ pub fn edit(text: &str, e: &Edit) -> Result<String, String> {
                 t = as_table(item).ok_or_else(|| crate::tf!("mục [{section}] không phải bảng", "[{section}] must be a table"))?;
             }
             set_value(t, key, value);
+        }
+        Edit::DiscordPlace(at) => {
+            let t = table_mut(&mut doc, "discord")?;
+            match at {
+                Some([x, y]) => set_value(t, "floating", toml_edit::Array::from_iter([i64::from(*x), i64::from(*y)]).into()),
+                None => {
+                    t.remove("floating");
+                }
+            }
         }
     }
 

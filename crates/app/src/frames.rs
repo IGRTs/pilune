@@ -878,12 +878,27 @@ pub fn same_spot(a: &Place, b: &Place) -> bool {
     }
 }
 
+/// The Discord item pulled off the bar, in a window of its own whose corner is the item's.
+pub fn voice_float(cx: &Cx) -> Frame<Action> {
+    let cx = &Cx { edge: Edge::Top, ..*cx };
+    let mut content = view::cluster(cx, Cluster::of("discord"));
+    // The window drags itself, see `shell/float.rs`.
+    content.sort = None;
+    let rect = layout(cx.ink, &content, cx.screen_w(), 100.0).rect;
+    let (_, _) = lift(&mut content);
+    let theme = cx.theme();
+    // Any window can be behind it, so it is solid even when the bar is see-through or a notch.
+    let fill = Fill::Fade(vec![(0.0, theme.top), (1.0, theme.deep)]);
+    decorate(cx, Frame { fill, radius: [rect.h * 0.5; 4], shadow: Shadow::Small, ..frame(Key::of("voice-float"), rect, content) }, true)
+}
+
 /// Khung của thẻ hoặc menu, chảy ra từ `anchor` và nằm trọn trong màn hình.
 pub fn pop(cx: &Cx, place: &Place, screen_w: f32, anchor: RectF) -> Option<Frame<Action>> {
     // Pill và thanh ở hai mép khác nhau thì thẻ đi theo thứ nó chảy ra.
     let low = anchor.y + anchor.h * 0.5 > cx.screen_h() * 0.5;
-    let side = cx.edge.vertical() && !matches!(place, Place::Menu(Menu::Pill | Menu::StartApp(_)));
-    let cx = &Cx { edge: if side || !cx.apart() { cx.edge } else if low { Edge::Bottom } else { Edge::Top }, ..*cx };
+    let floats = matches!(place, Place::Card(Card::Widget("discord"))) && cx.app.voice_floating();
+    let side = !floats && cx.edge.vertical() && !matches!(place, Place::Menu(Menu::Pill | Menu::StartApp(_)));
+    let cx = &Cx { edge: if floats { Edge::Top } else if side || !cx.apart() { cx.edge } else if low { Edge::Bottom } else { Edge::Top }, ..*cx };
     let (id, mut content, grows) = match place {
         Place::Card(c) => {
             let key = match c {
@@ -936,6 +951,10 @@ pub fn pop(cx: &Cx, place: &Place, screen_w: f32, anchor: RectF) -> Option<Frame
         // Dưới một icon trên Dock thì chừa chỗ cho icon phóng to.
         Place::Card(Card::Windows(_) | Card::Group(_)) | Place::Menu(Menu::App(_) | Menu::Group(_)) => {
             view::dock_height(cx) + cx.bar_gap()
+        }
+        _ if floats => {
+            let below = anchor.y + anchor.h + 8.0;
+            if below + size.h <= cx.screen_h() - EDGE { below } else { (anchor.y - size.h - 8.0).max(EDGE) }
         }
         _ => cx.app.bar_height() + 8. + cx.bar_gap(),
     };

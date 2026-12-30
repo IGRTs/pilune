@@ -379,6 +379,10 @@ pub struct App {
     /// Trạng thái bìa album động đang đệm trong RAM.
     pub artwork: ArtworkState,
     pub discord: crate::discord::State,
+    /// Where the floating Discord item is held while it is dragged. The place it rests at is in the config.
+    pub voice_at: Option<[i32; 2]>,
+    /// Its size in physical pixels, from the shell.
+    pub voice_size: [i32; 2],
     /// Cửa sổ Cài đặt đang mở.
     pub settings: Option<Settings>,
     pub recent_settings: Vec<crate::config::page::Change>,
@@ -598,6 +602,8 @@ impl App {
             lyrics: LyricsState::default(),
             artwork: ArtworkState::default(),
             discord: Default::default(),
+            voice_at: None,
+            voice_size: [120, 44],
             settings: None,
             recent_settings: Vec::new(),
             taskmgr: None,
@@ -2560,6 +2566,8 @@ impl App {
                     *at = now.saturating_add(HOVER_CLOSE_MS);
                 }
             }
+            Action::VoiceMoved { at, done } => self.voice_moved(now, at, done, fx),
+            Action::VoiceDock => self.voice_dock(fx),
             Action::BlankBar(middle) => {
                 use crate::config::BlankAction;
                 let bar = &self.config.bar;

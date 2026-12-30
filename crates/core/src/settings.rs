@@ -1979,7 +1979,11 @@ impl App {
                 sorting.away = true;
                 c.left.retain(|x| x != id);
                 c.right.retain(|x| x != id);
-                let hint = crate::tf!("Thả tay để bỏ {}", "Release to remove {}", name(self));
+                let hint = if id == DISCORD {
+                    crate::t!("Thả tay để cho nổi", "Release to let it float").into()
+                } else {
+                    crate::tf!("Thả tay để bỏ {}", "Release to remove {}", name(self))
+                };
                 self.state.pill.show_said(self.now, hint, 10 * FEEDBACK_MS);
             }
             Sorted::Cancel => {
@@ -1988,8 +1992,15 @@ impl App {
                 self.state.pill.clear_said();
             }
             Sorted::Drop => {
-                let moved = sorting.before != (c.left.clone(), c.right.clone());
                 let away = sorting.away;
+                if id == DISCORD && away {
+                    (c.left, c.right) = sorting.before.clone();
+                    self.sorting = None;
+                    self.state.pill.clear_said();
+                    fx.push(Effect::VoiceFloat);
+                    return;
+                }
+                let moved = sorting.before != (c.left.clone(), c.right.clone());
                 self.sorting = None;
                 if moved {
                     self.put_bar(fx);

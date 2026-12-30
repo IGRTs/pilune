@@ -8,6 +8,7 @@ pub mod artwork;
 pub mod ask;
 pub mod mcp;
 pub mod math;
+mod voice_float;
 pub mod app;
 pub mod bluetooth;
 pub mod clip_fix;

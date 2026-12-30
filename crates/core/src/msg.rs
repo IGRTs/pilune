@@ -484,6 +484,10 @@ pub enum Action {
     PillLeave,
     VoiceEnter,
     VoiceLeave,
+    /// Dragging the floating Discord item: `done` is false while moving, true on release.
+    VoiceMoved { at: [i32; 2], done: bool },
+    /// Put the floating Discord item back on the bar.
+    VoiceDock,
     PillClick,
     Voice(crate::discord::Ask),
     /// Chuột vào hoặc rời mép màn hình có thanh tự ẩn, hay chính thanh đó.
@@ -807,6 +811,8 @@ pub enum Effect {
     Widget(widget::Ask),
     Settings(settings::Ask),
     Discord(crate::discord::Ask),
+    /// Discord left the bar: shell should read the pointer and answer with [`Action::VoiceMoved`].
+    VoiceFloat,
     ShelfAdd(Vec<String>),
     ShelfRemove(String),
     ShelfClear,

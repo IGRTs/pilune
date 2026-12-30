@@ -81,15 +81,13 @@ fn twice(at: f32) -> u16 {
     (at * 200.0).round() as u16
 }
 
-fn header(name: &str) -> Node<Action> {
-    row([
-        ellipsis(name, 16.0, 600).color(WHITE).grow(),
-        small_button(t!("Rời phòng", "Leave"), change(Ask::Leave)).bg(BAD.alpha(0.85)).hover(BAD),
-    ])
-    .w(Len::Px(W))
-    .h(Len::Px(44.0))
-    .gap(10.0)
-    .align(Align::Center)
+fn header(cx: &Cx, name: &str) -> Node<Action> {
+    let mut kids = vec![ellipsis(name, 16.0, 600).color(WHITE).grow()];
+    if cx.app.voice_floating() {
+        kids.push(small_button(t!("Đưa về thanh", "Put on the bar"), Action::VoiceDock));
+    }
+    kids.push(small_button(t!("Rời phòng", "Leave"), change(Ask::Leave)).bg(BAD.alpha(0.85)).hover(BAD));
+    row(kids).w(Len::Px(W)).h(Len::Px(44.0)).gap(10.0).align(Align::Center)
 }
 
 fn level(mark: &'static str, off: bool, name: &str, flip: Action, value: u16, slider: Slider) -> Node<Action> {
@@ -181,7 +179,7 @@ pub(super) fn card(cx: &Cx) -> Vec<Node<Action>> {
         Link::Ready { id, .. } => id.as_str(),
         _ => "",
     };
-    let mut items = vec![header(&room.channel).pad(0.0, 0.0, 0.0, 8.0)];
+    let mut items = vec![header(cx, &room.channel).pad(0.0, 0.0, 0.0, 8.0)];
     items.extend(own(&discord.shown_voice()));
     items.push(space().h(Len::Px(8.0)));
     items.extend(room.people.iter().map(|p| person(p, p.id == me)));

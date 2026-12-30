@@ -3,6 +3,7 @@
 ## Unreleased
 
 - A Discord item on the bar shows who is in your voice channel and who is talking. Point at it to mute, change volumes or leave. Turning Discord on in Settings adds the item once; you can move or hide it like any other widget. The setup guide is under Settings → Pill and panel → Discord.
+- Drag the Discord item off the bar to float it on screen; drag it onto the bar or choose **Put on the bar** to dock it again. Exclusive fullscreen games can still cover the floater.
 
 ## 0.1.7 (2026-12-30)
 
