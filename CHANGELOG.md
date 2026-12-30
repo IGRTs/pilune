@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- An unresponsive hotspot switch no longer blocks other radio controls indefinitely.
 - A failed window drop no longer removes another app's pill page.
 - Deleting a pill page leaves an app that is still launching on the desktop.
 - The hotspot switch stays available when Windows cannot return the password.

@@ -1,4 +1,5 @@
 use pilune_core::{control::{Hotspot, Sharing}, data::Secret};
+use std::{sync::mpsc, time::Duration};
 use windows::{
     Networking::{
         Connectivity::{NetworkInformation as Network, WwanDataClass as Data},
@@ -31,8 +32,11 @@ pub(super) fn key() -> Option<Secret> {
     (!pass.is_empty()).then_some(Secret(pass))
 }
 
-fn switch(on: bool, apply: impl FnOnce(bool) -> Option<Status>) -> Result<(), Hotspot> {
-    match apply(on) {
+fn switch(on: bool, wait: Duration, apply: impl FnOnce(bool, mpsc::Sender<Option<Status>>) -> windows::core::Result<()>) -> Result<(), Hotspot> {
+    let (tx, rx) = mpsc::channel();
+    apply(on, tx).map_err(|_| Hotspot::Blocked)?;
+    // A missing WinRT completion must not stall subsequent Wi-Fi and Bluetooth jobs.
+    match rx.recv_timeout(wait).map_err(|_| Hotspot::Unavailable)? {
         Some(Status::Success) => Ok(()),
         Some(Status::AlreadyOn) if on => Ok(()),
         Some(Status::OperationInProgress) => Err(if on { Hotspot::Starting } else { Hotspot::Stopping }),
@@ -44,9 +48,11 @@ fn switch(on: bool, apply: impl FnOnce(bool) -> Option<Status>) -> Result<(), Ho
 
 pub(super) fn set(on: bool) -> Result<(), Hotspot> {
     let m = manager()?;
-    switch(on, |enable| {
-        let op = if enable { m.StartTetheringAsync() } else { m.StopTetheringAsync() };
-        op.ok()?.join().ok()?.Status().ok()
+    switch(on, Duration::from_secs(15), |enable, tx| {
+        let op = if enable { m.StartTetheringAsync() } else { m.StopTetheringAsync() }?;
+        op.when(move |result| {
+            let _ = tx.send(result.and_then(|r| r.Status()).ok());
+        })
     })
 }
 
@@ -95,11 +101,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn hotspot_does_not_wait_forever_for_a_missing_completion() {
+        let mut pending = None;
+        let reply = switch(true, Duration::from_millis(5), |_, tx| {
+            pending = Some(tx);
+            Ok(())
+        });
+        assert_eq!(reply, Err(Hotspot::Unavailable));
+        assert!(pending.unwrap().send(Some(Status::Success)).is_err());
+    }
+
+    #[test]
     fn hotspot_and_modem_without_hardware() {
         assert_eq!(capability(Cap::DisabledBySystemCapability), Err(Hotspot::Blocked));
         assert_eq!(capability(Cap::DisabledByHardwareLimitation), Err(Hotspot::Hardware));
-        assert_eq!(switch(true, |_| None), Err(Hotspot::Blocked));
-        assert_eq!(switch(false, |on| { assert!(!on); Some(Status::Success) }), Ok(()));
+        assert_eq!(switch(true, Duration::ZERO, |_, tx| { tx.send(None).unwrap(); Ok(()) }), Err(Hotspot::Blocked));
+        assert_eq!(switch(false, Duration::ZERO, |on, tx| {
+            assert!(!on);
+            tx.send(Some(Status::Success)).unwrap();
+            Ok(())
+        }), Ok(()));
         assert_eq!(technology(Data::LteAdvanced), Some("4G"));
         assert_eq!(technology(Data::LteAdvanced | Data::NewRadioNonStandalone), Some("5G"));
         assert_eq!(technology(Data::None), None);
