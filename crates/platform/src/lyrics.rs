@@ -180,6 +180,19 @@ fn clean(s: &str) -> &str {
     s[..end].trim()
 }
 
+// Keep the entire mix name when providers use different release punctuation.
+fn recording_title(title: &str) -> String {
+    let lower = clean(title).to_lowercase();
+    for (open, close) in [(" (", ')'), (" [", ']')] {
+        if let Some((name, mix)) = lower.strip_suffix(close).and_then(|s| s.rsplit_once(open))
+            && (mix == "remix" || mix.ends_with(" remix"))
+        {
+            return format!("{name} - {mix}");
+        }
+    }
+    lower
+}
+
 fn lookup(base: &str, key: &TrackKey, cancelled: impl Fn() -> bool) -> io::Result<Option<Lyrics>> {
     let base = base.trim_end_matches('/');
     let artist = clean(&key.artist);
@@ -188,10 +201,11 @@ fn lookup(base: &str, key: &TrackKey, cancelled: impl Fn() -> bool) -> io::Resul
         return Ok(None);
     }
     let query = format!("artist_name={}&track_name={}", percent_encode(artist), percent_encode(title));
+    let wanted_title = recording_title(title);
     let mut best = None;
     let mut consider = |item: LrcReply| {
         if clean(&item.artist_name).to_lowercase() != artist.to_lowercase()
-            || clean(&item.track_name).to_lowercase() != title.to_lowercase()
+            || recording_title(&item.track_name) != wanted_title
             || item.instrumental
         {
             return false;
@@ -263,6 +277,14 @@ fn lookup(base: &str, key: &TrackKey, cancelled: impl Fn() -> bool) -> io::Resul
     Ok(best.map(|(_, lyr)| lyr))
 }
 
+// A response over the size limit affects this track only.
+fn needs_backoff(reply: &io::Result<Reply>) -> bool {
+    match reply {
+        Err(e) => e.kind() != io::ErrorKind::InvalidData,
+        Ok(r) => r.status == 429 || r.status >= 500,
+    }
+}
+
 fn http_get(url: &str) -> io::Result<Reply> {
     use std::{sync::Mutex, time::Instant};
     static RETRY: Mutex<Option<Instant>> = Mutex::new(None);
@@ -271,7 +293,7 @@ fn http_get(url: &str) -> io::Result<Reply> {
         return Err(io::Error::other("LRCLIB backoff"));
     }
     let reply = http::send("GET", url, &[("User-Agent", "Pilune")], None, MAX_BODY, TIMEOUT, Redirects::Never);
-    if public && (reply.is_err() || reply.as_ref().is_ok_and(|r| r.status == 429 || r.status >= 500)) {
+    if public && needs_backoff(&reply) {
         let secs = reply.as_ref().ok().and_then(|r| r.retry_after.as_ref()?.parse().ok()).unwrap_or(30u64);
         *RETRY.lock().unwrap() = Some(Instant::now() + Duration::from_secs(secs.clamp(1, 86400)));
     }
@@ -328,6 +350,20 @@ mod tests {
         assert_eq!(clean("Song [Official MV]"), "Song");
         assert_eq!(clean("Song feat. Guest (Live)"), "Song feat. Guest (Live)");
         assert_ne!(clean("Song (Remix)"), "Song");
+    }
+
+    #[test]
+    fn track_specific_errors_and_mix_labels() {
+        assert!(!needs_backoff(&Err(io::ErrorKind::InvalidData.into())));
+        assert!(needs_backoff(&Err(io::ErrorKind::TimedOut.into())));
+        let key = TrackKey { title: "Signal - West Remix".into(), artist: "Band".into(), album: String::new(), duration_s: 202 };
+        let item = r#"{"artistName":"Band","trackName":"Signal (West Remix)","duration":203,"syncedLyrics":"[00:01]A"}"#;
+        let (base, _rx) = start_mock(vec![(200, item.into()), (200, "[]".into())]);
+        assert!(lookup(&base, &key, || false).unwrap().is_some());
+        assert_eq!(recording_title("Signal [West Remix]"), recording_title(&key.title));
+        for other in ["Signal", "Signal (East Remix)", "Signal (Live)"] {
+            assert_ne!(recording_title(other), recording_title(&key.title));
+        }
     }
 
     #[test]
