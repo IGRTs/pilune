@@ -524,7 +524,7 @@ mod tests {
     use super::*;
     use crate::app::App;
     use crate::config::Config;
-    use crate::data::Saved;
+    use crate::data::{Net, Saved};
     use crate::msg::{Effect, Event, Msg};
 
     fn sample_media(title: &str, pos: Ms, at: Ms, playing: bool) -> Media {
@@ -872,6 +872,12 @@ mod tests {
         assert!(app.on(2, Msg::Event(Event::Wake)).contains(&Effect::FetchLyrics(key.clone())));
         app.on(3, Msg::Event(Event::LyricsFailed(key.clone())));
         assert!(app.on(4, Msg::Do(0, Action::Lyric(LyricDo::Retry))).contains(&Effect::FetchLyrics(key.clone())));
+        // The connection comes back: search once more. A change of signal alone does not.
+        app.on(4, Msg::Event(Event::Net(Net::Offline)));
+        app.on(4, Msg::Event(Event::LyricsFailed(key.clone())));
+        assert!(app.on(4, Msg::Event(Event::Net(Net::Wifi(3)))).contains(&Effect::FetchLyrics(key.clone())));
+        app.on(4, Msg::Event(Event::LyricsFailed(key.clone())));
+        assert!(!app.on(4, Msg::Event(Event::Net(Net::Wifi(4)))).contains(&Effect::FetchLyrics(key.clone())));
         let id = key.id();
         app.on(5, Msg::Event(Event::Lyrics(key, parse_plain("A\nB"))));
         app.on(6, Msg::Do(0, Action::Lyric(LyricDo::Scroll(-1))));

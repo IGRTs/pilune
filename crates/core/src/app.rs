@@ -2229,6 +2229,13 @@ impl App {
                 fx.push(Effect::EditConfig(Edit::AppIcon(id, Some(file))));
             }
             Event::Net(net) => {
+                let away = |n| matches!(n, Net::Offline | Net::Airplane);
+                if away(self.net) && !away(net)
+                    && let Some(key) = self.media.as_ref().and_then(lyrics::track_key)
+                    && self.lyrics.failed(&key)
+                {
+                    self.lyrics.retry(&key);
+                }
                 self.net = net;
             }
             Event::BarWindows(list) => {

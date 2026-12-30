@@ -10,6 +10,7 @@
 - Control Center has a mobile hotspot tile with the network name and password, and a mobile data tile on PCs with a 4G or 5G modem.
 - Copying the same image, files or text again moves the existing clipboard item to the top, even when apps store it differently.
 - Tracks longer than an hour no longer show a false LRCLIB connection error, and their lyrics can still be found.
+- Lyrics load on metered connections such as a phone hotspot, and are searched again when the internet comes back.
 - Battery percentage follows every change Windows reports instead of lagging behind.
 
 ## 0.1.7 (2026-12-30)

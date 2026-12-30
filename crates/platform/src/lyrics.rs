@@ -76,8 +76,6 @@ impl LyricsSource {
             if cancelled() { return; }
             let result = if !retry && let Some(hit) = dir.as_ref().and_then(|d| cache::read(d, &key)) {
                 Ok(hit)
-            } else if crate::artwork::is_metered_network() {
-                Err(io::Error::other("Metered network"))
             } else {
                 if cancelled() { return; }
                 let first = better.map_or(Ok(None), |source| source.fetch(&key));
