@@ -742,6 +742,7 @@ pub enum Action {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DrawerRefuse {
+    Unsupported,
     Recovery,
     Administrator,
     NotResizable,

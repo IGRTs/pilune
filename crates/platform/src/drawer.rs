@@ -556,7 +556,13 @@ fn run_cmd(cmd: Cmd, path: &Path, emit: &Emit, live: &Mutex<HashMap<WindowId, Li
     match cmd {
         Cmd::Dock(id) => dock_window(id, emit, path, live),
         Cmd::Place { id, rect, scale, pill } => place_window(id, rect, scale, pill, emit, path, live, hidden),
-        Cmd::Hide(id) => hide_window(id, path, live, hidden),
+        Cmd::Hide(id) => {
+            if current_window(live, id) && unsupported_window(hwnd(id)) {
+                refuse(emit, id, DrawerRefuse::Unsupported);
+            } else {
+                hide_window(id, path, live, hidden);
+            }
+        }
         Cmd::Release { id, at_cursor } => release_window(id, at_cursor, path, live, hidden),
         Cmd::ReleaseAll => release_all(path, live, hidden),
         Cmd::Quit(_) => {}
@@ -576,7 +582,11 @@ pub(crate) fn dock_window(id: WindowId, emit: &Emit, path: &Path, live: &Mutex<H
         refuse(emit, id, DrawerRefuse::Administrator);
         return;
     }
-    if !resizable(h) || unsupported_window(h) {
+    if unsupported_window(h) {
+        refuse(emit, id, DrawerRefuse::Unsupported);
+        return;
+    }
+    if !resizable(h) {
         refuse(emit, id, DrawerRefuse::NotResizable);
         return;
     }
@@ -584,6 +594,10 @@ pub(crate) fn dock_window(id: WindowId, emit: &Emit, path: &Path, live: &Mutex<H
         refuse(emit, id, DrawerRefuse::Gone);
         return;
     };
+    if saved.frame.bounds == saved.frame.monitor && saved.placement.showCmd == 1 {
+        refuse(emit, id, DrawerRefuse::Unsupported);
+        return;
+    }
     let mut map = live.lock().unwrap();
     // Never overwrite an unresolved journal from an earlier session.
     if map.is_empty() && path.exists() {
@@ -616,6 +630,10 @@ pub(crate) fn place_window(
         return;
     }
     let h = hwnd(id);
+    if unsupported_window(h) {
+        refuse(emit, id, DrawerRefuse::Unsupported);
+        return;
+    }
     unzoom(h);
     if !current_window(live, id) { return; }
     let Some(r) = fit_rect(h, rect) else {
@@ -1372,5 +1390,18 @@ mod tests {
         assert_eq!(restore_from_journal(&path), 0);
         assert_eq!(fs::read(&path).unwrap(), b"[");
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn fullscreen_window_stays_on_desktop() {
+        private_desktop(|| {
+            let win = Win::new(100, 100, 360, 260);
+            let [x, y, right, bottom] = remember_live(win.0, win.id()).unwrap().frame.monitor;
+            // SAFETY: This private test window belongs to the current thread.
+            unsafe { SetWindowPos(win.0, None, x, y, right - x, bottom - y, SWP_NOACTIVATE).unwrap() };
+            let live = Mutex::new(HashMap::new());
+            dock_window(win.id(), &test_emit().0, &temp_journal("fullscreen"), &live);
+            assert!(live.lock().unwrap().is_empty());
+        });
     }
 }

@@ -631,6 +631,7 @@ impl App {
 
 fn drawer_refuse_text(reason: DrawerRefuse) -> String {
     match reason {
+        DrawerRefuse::Unsupported => crate::t!("Không thể cất cửa sổ này", "This window cannot be kept in the pill").into(),
         DrawerRefuse::Recovery => crate::t!(
             "Không lưu được vị trí cửa sổ. Hãy kiểm tra quyền ghi.",
             "Could not save the window position. Check write access."
