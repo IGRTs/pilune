@@ -8,6 +8,9 @@ use crate::pill::FEEDBACK_MS;
 use crate::settings::{DISCORD, Settings};
 use crate::t;
 
+/// Space between the resting item and the edges around it, in DIP.
+const MARGIN: f32 = 10.0;
+
 fn center(at: [i32; 2], size: [i32; 2]) -> (i32, i32) {
     (at[0] + size[0] / 2, at[1] + size[1] / 2)
 }
@@ -22,12 +25,13 @@ impl App {
         self.config.discord.enabled && self.config.discord.floating.is_some()
     }
 
-    /// Top left corner to draw at. Always in view, whatever happened to the monitors since it was saved.
+    /// Top left corner to draw at: under the mouse while it is dragged, else resting at the left or right edge.
+    /// Always in view, whatever happened to the monitors since it was saved.
     pub fn voice_shown_at(&self) -> Option<[i32; 2]> {
         if !self.voice_floating() || self.voice_people().is_empty() {
             return None;
         }
-        self.voice_at.or(self.config.discord.floating).map(|at| self.voice_clamp(at))
+        self.voice_at.map(|at| self.voice_clamp(at)).or_else(|| self.config.discord.floating.map(|at| self.voice_rest(at)))
     }
 
     /// The monitor the item is on, or the nearest one.
@@ -65,6 +69,20 @@ impl App {
         [into(at[0], r.x, r.w - w + 1), into(at[1], r.y, r.h - h + 1)]
     }
 
+    /// The place beside the nearer of the two side edges, at the same height.
+    fn voice_rest(&self, at: [i32; 2]) -> [i32; 2] {
+        if self.monitors.is_empty() {
+            return at;
+        }
+        let i = self.voice_monitor_at(at);
+        let (_, r) = self.voice_split(i);
+        let gap = (MARGIN * self.monitors[i].scale).round() as i32;
+        let [w, h] = self.voice_size;
+        let left = center(at, self.voice_size).0 < r.x + r.w / 2;
+        let x = if left { r.x + gap } else { r.x + r.w - w - gap };
+        [x, into(at[1], r.y + gap, r.h - h - 2 * gap + 1)]
+    }
+
     fn voice_over_bar(&self, at: [i32; 2]) -> bool {
         if self.monitors.is_empty() {
             return false;
@@ -98,7 +116,7 @@ impl App {
         }
         self.voice_at = None;
         self.state.pill.clear_said();
-        let at = self.voice_clamp(at);
+        let at = self.voice_rest(at);
         if self.config.discord.floating != Some(at) {
             self.config.discord.floating = Some(at);
             fx.push(Effect::EditConfig(Edit::DiscordPlace(Some(at))));
@@ -189,9 +207,26 @@ mod tests {
             assert!(!app.voice_floating());
         }
         moved(&mut app, [500, 500], true);
-        assert_eq!(app.voice_shown_at(), Some([500, 500]));
+        assert_eq!(app.voice_shown_at(), Some([10, 500]));
         act(&mut app, Action::VoiceDock);
         assert_eq!((app.voice_shown_at(), &app.config.bar.left), (None, &before));
+    }
+
+    #[test]
+    fn dragging_lasts_from_the_first_move_to_the_release() {
+        let mut app = app();
+        for end in [Sorted::Cancel, Sorted::Drop] {
+            assert!(!app.dragging_on_bar());
+            sort(&mut app, DISCORD, Sorted::Start);
+            assert!(app.dragging_on_bar());
+            sort(&mut app, DISCORD, end);
+        }
+        // Closing the card in the middle of a move does not end it.
+        moved(&mut app, [500, 500], false);
+        act(&mut app, Action::Dismiss);
+        assert!(app.dragging_on_bar());
+        moved(&mut app, [500, 500], true);
+        assert!(!app.dragging_on_bar());
     }
 
     #[test]
@@ -207,12 +242,12 @@ mod tests {
     fn moving_is_saved_once_on_release() {
         let mut app = app();
         let fx = moved(&mut app, [400, 300], true);
-        assert_eq!(edits(&fx), [&Edit::DiscordPlace(Some([400, 300]))]);
+        assert_eq!(edits(&fx), [&Edit::DiscordPlace(Some([10, 300]))]);
         assert!(edits(&moved(&mut app, [600, 300], false)).is_empty());
         assert_eq!(app.voice_shown_at(), Some([600, 300]));
         // Capture lost: back to where it was, nothing to write.
-        assert!(edits(&moved(&mut app, [400, 300], true)).is_empty());
-        assert_eq!(app.voice_shown_at(), Some([400, 300]));
+        assert!(edits(&moved(&mut app, [10, 300], true)).is_empty());
+        assert_eq!(app.voice_shown_at(), Some([10, 300]));
         let text = crate::config::edit("[discord]\nenabled = true\n", &Edit::DiscordPlace(Some([-5, 7]))).unwrap();
         assert_eq!(crate::config::parse(&text).unwrap().discord.floating, Some([-5, 7]));
         let text = crate::config::edit(&text, &Edit::DiscordPlace(None)).unwrap();
@@ -252,18 +287,38 @@ mod tests {
     fn it_stays_in_view_on_the_nearest_monitor() {
         let mut app = app();
         app.config.discord.floating = Some([4000, 700]);
-        assert_eq!((app.voice_shown_at(), app.voice_monitor_at([4000, 700])), (Some([4000, 700]), 1));
+        assert_eq!((app.voice_shown_at(), app.voice_monitor_at([4000, 700])), (Some([4365, 700]), 1));
         // That monitor is unplugged: back into view, the saved place stays for when it returns.
         let one = app.monitors[0].clone();
         let two = app.monitors[1].clone();
         let fx = app.on(2, Msg::Event(Event::Monitors(vec![one.clone()])));
         assert!(edits(&fx).is_empty());
-        assert_eq!(app.voice_shown_at(), Some([1820, 700]));
+        assert_eq!(app.voice_shown_at(), Some([1810, 700]));
         app.on(3, Msg::Event(Event::Monitors(vec![one, two])));
-        assert_eq!(app.voice_shown_at(), Some([4000, 700]));
+        assert_eq!(app.voice_shown_at(), Some([4365, 700]));
         // The strip of the bar follows the scale of its own monitor.
         let strip = |i| app.voice_split(i).0.h as f32;
         assert!((strip(1) - strip(0) * 1.5).abs() <= 1.0);
+    }
+
+    #[test]
+    fn let_go_anywhere_it_rests_at_the_nearer_side() {
+        let mut app = app();
+        app.voice_size = [44, 120];
+        for (at, x) in [([930, 400], 10), ([945, 400], 1920 - 44 - 10), ([1925, 400], 1935), ([4470, 400], 4480 - 44 - 15)] {
+            moved(&mut app, at, true);
+            assert_eq!(app.voice_shown_at(), Some([x, 400]), "{at:?}");
+        }
+        // More people: it grows away from the lower edge, and comes back when they leave.
+        moved(&mut app, [100, 5000], true);
+        assert_eq!(app.voice_shown_at(), Some([10, 1080 - 120 - 10]));
+        app.voice_size[1] = 400;
+        assert_eq!(app.voice_shown_at(), Some([10, 1080 - 400 - 10]));
+        app.voice_size[1] = 120;
+        assert_eq!(app.voice_shown_at(), Some([10, 1080 - 120 - 10]));
+        // Beside a side bar, not under it.
+        app.config.bar.position = Edge::Left;
+        assert_eq!(app.voice_shown_at().unwrap()[0], app.voice_split(0).0.w + 10);
     }
 
     #[test]
@@ -273,7 +328,7 @@ mod tests {
         room(&mut app, false);
         assert_eq!(app.voice_shown_at(), None);
         room(&mut app, true);
-        assert_eq!(app.voice_shown_at(), Some([400, 300]));
+        assert_eq!(app.voice_shown_at(), Some([10, 300]));
         app.config.discord.enabled = false;
         assert_eq!(app.voice_shown_at(), None);
     }

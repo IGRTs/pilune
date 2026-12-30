@@ -503,9 +503,9 @@ pub(crate) struct State {
 }
 
 impl App {
-    /// The mouse is holding something of the bar.
+    /// The mouse is holding something of the bar, or the floating Discord item.
     pub fn dragging_on_bar(&self) -> bool {
-        self.sorting.as_ref().is_some_and(|s| s.bar.is_some()) || self.app_sorting.is_some()
+        self.sorting.as_ref().is_some_and(|s| s.bar.is_some()) || self.app_sorting.is_some() || self.voice_at.is_some()
     }
 
     /// People to draw on the Discord bar item; empty when the feature is off or not in a channel.

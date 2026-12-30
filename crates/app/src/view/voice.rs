@@ -17,6 +17,8 @@ const LARGE: f32 = 32.0;
 const STEP: f32 = 19.0;
 const MOST: usize = 4;
 const MORE_W: f32 = 26.0;
+const PAD: f32 = 5.0;
+const GAP: f32 = 4.0;
 fn avatar(p: &Person, d: f32) -> Node<Action> {
     let slot = d + RING * 2.0;
     let face = match &p.pic {
@@ -69,6 +71,26 @@ pub(super) fn cluster(cx: &Cx) -> Node<Action> {
     if side { col(kids).pad(8.0, 2.0, 8.0, 2.0) } else { row(kids) }
         .align(Align::Center)
         .button(tf!("Discord: {n} người trong phòng thoại", "Discord: {n} people in the voice channel"), Action::Toggle(place))
+        .on(Gesture::Enter, Action::VoiceEnter)
+        .on(Gesture::Leave, Action::VoiceLeave)
+}
+
+/// The item off the bar: a column of everyone in the channel, as wide as one avatar.
+pub(crate) fn bubble(cx: &Cx) -> Node<Action> {
+    let people = cx.app.voice_people();
+    let n = people.len();
+    let slot = LARGE + RING * 2.0;
+    let room = ((cx.screen_h() * 0.7 - PAD * 2.0) / (slot + GAP)).max(2.0) as usize;
+    let shown = if n > room { room - 1 } else { n };
+    let mut kids: Vec<_> = people.iter().take(shown).map(|p| avatar(p, LARGE)).collect();
+    if n > shown {
+        kids.push(row([text(format!("+{}", n - shown), 13.0, 700).color(WHITE)]).center().size(slot, slot));
+    }
+    col(kids)
+        .gap(GAP)
+        .pad(PAD, PAD, PAD, PAD)
+        .radius(slot * 0.5 + PAD)
+        .button(tf!("Discord: {n} người trong phòng thoại", "Discord: {n} people in the voice channel"), Action::Toggle(Place::Card(Card::Widget("discord"))))
         .on(Gesture::Enter, Action::VoiceEnter)
         .on(Gesture::Leave, Action::VoiceLeave)
 }

@@ -880,16 +880,13 @@ pub fn same_spot(a: &Place, b: &Place) -> bool {
 
 /// The Discord item pulled off the bar, in a window of its own whose corner is the item's.
 pub fn voice_float(cx: &Cx) -> Frame<Action> {
-    let cx = &Cx { edge: Edge::Top, ..*cx };
-    let mut content = view::cluster(cx, Cluster::of("discord"));
-    // The window drags itself, see `shell/float.rs`.
-    content.sort = None;
-    let rect = layout(cx.ink, &content, cx.screen_w(), 100.0).rect;
-    let (_, _) = lift(&mut content);
+    let mut content = view::voice::bubble(cx);
+    let rect = layout(cx.ink, &content, cx.screen_w(), cx.screen_h()).rect;
+    let (_, radius) = lift(&mut content);
     let theme = cx.theme();
     // Any window can be behind it, so it is solid even when the bar is see-through or a notch.
     let fill = Fill::Fade(vec![(0.0, theme.top), (1.0, theme.deep)]);
-    decorate(cx, Frame { fill, radius: [rect.h * 0.5; 4], shadow: Shadow::Small, ..frame(Key::of("voice-float"), rect, content) }, true)
+    decorate(cx, Frame { fill, radius: [radius; 4], shadow: Shadow::Small, ..frame(Key::of("voice-float"), rect, content) }, true)
 }
 
 /// Khung của thẻ hoặc menu, chảy ra từ `anchor` và nằm trọn trong màn hình.
@@ -943,6 +940,11 @@ pub fn pop(cx: &Cx, place: &Place, screen_w: f32, anchor: RectF) -> Option<Frame
     let size = layout(cx.ink, &content, room, f32::INFINITY).rect;
     let (fill, radius) = lift(&mut content);
     let x = (anchor.x + (anchor.w - size.w) * 0.5).clamp(EDGE, (screen_w - EDGE - size.w).max(EDGE));
+    let x = match () {
+        () if !floats => x,
+        () if anchor.x + anchor.w * 0.5 < screen_w * 0.5 => anchor.x + anchor.w + 8.0,
+        () => anchor.x - size.w - 8.0,
+    };
     let y = match place {
         // Menu của app trong Start nằm sát ô của app đó.
         Place::Menu(Menu::StartApp(_)) => {
@@ -952,9 +954,12 @@ pub fn pop(cx: &Cx, place: &Place, screen_w: f32, anchor: RectF) -> Option<Frame
         Place::Card(Card::Windows(_) | Card::Group(_)) | Place::Menu(Menu::App(_) | Menu::Group(_)) => {
             view::dock_height(cx) + cx.bar_gap()
         }
+        // Beside the floating item, and off a bar at the top or bottom.
         _ if floats => {
-            let below = anchor.y + anchor.h + 8.0;
-            if below + size.h <= cx.screen_h() - EDGE { below } else { (anchor.y - size.h - 8.0).max(EDGE) }
+            let bar = cx.app.bar_edge(cx.monitor);
+            let taken = |edge| if bar == edge { cx.app.bar_height() + 8. + cx.bar_gap() } else { EDGE };
+            let top = taken(Edge::Top);
+            (anchor.y + (anchor.h - size.h) * 0.5).clamp(top, (cx.screen_h() - taken(Edge::Bottom) - size.h).max(top))
         }
         _ => cx.app.bar_height() + 8. + cx.bar_gap(),
     };

@@ -319,7 +319,7 @@ fn the_privacy_page_lists_discord_only_while_it_is_on() {
 }
 
 #[test]
-fn floating_leaves_the_bar_and_draws_the_same_item() {
+fn floating_leaves_the_bar_and_grows_with_the_people() {
     let ink = Ink::new().unwrap();
     for (shape, edge) in [(Shape::Floating, Edge::Top), (Shape::Notch, Edge::Bottom), (Shape::Floating, Edge::Left)] {
         let mut app = app(&ink, 3);
@@ -329,11 +329,39 @@ fn floating_leaves_the_bar_and_draws_the_same_item() {
         app.config.discord.floating = Some([300, 200]);
         assert_eq!(on_bar(&app, &ink), None);
         let f = frames::voice_float(&Cx::new(&app, 0, &ink));
-        assert!(f.rect.w > f.rect.h && (f.rect.x, f.rect.y) == (0.0, 0.0), "{:?}", f.rect);
+        assert!(f.rect.w < f.rect.h && (f.rect.x, f.rect.y) == (0.0, 0.0), "{:?}", f.rect);
         assert!(f.content.sort.is_none() && f.content.on.contains(&(Gesture::Enter, Action::VoiceEnter)));
         assert!(!frames::is_clear(&f.fill));
         look(&format!("float-{shape:?}-{edge:?}"), &ink, &f.content.fill(f.fill).radius(f.radius[0]));
     }
+}
+
+#[test]
+fn the_bubble_shows_everyone_and_who_is_talking() {
+    let ink = Ink::new().unwrap();
+    let bubble = |app: &App| frames::voice_float(&Cx::new(app, 0, &ink));
+    let one = bubble(&app(&ink, 1)).rect;
+    assert_eq!(one.w, one.h, "alone it is round");
+    let mut last = one.h;
+    for n in [2, 5, 9] {
+        let mut app = app(&ink, n);
+        app.discord.room.as_mut().unwrap().people[0].speaking = true;
+        let f = bubble(&app);
+        assert!(f.rect.w == one.w && f.rect.h > last, "{:?}", f.rect);
+        last = f.rect.h;
+        look(&format!("bubble-{n}"), &ink, &f.content.fill(f.fill).radius(f.radius[0]));
+    }
+    // More than the screen has room for.
+    let mut app = app(&ink, 9);
+    let people = &mut app.discord.room.as_mut().unwrap().people;
+    for i in 0..60 {
+        let mut p = people[0].clone();
+        p.id = (500 + i).to_string();
+        people.push(p);
+    }
+    let cx = Cx::new(&app, 0, &ink);
+    let f = frames::voice_float(&cx);
+    assert!(f.rect.h <= cx.screen_h() * 0.7 && f.rect.h > last, "{:?}", f.rect);
 }
 
 #[test]
@@ -346,13 +374,14 @@ fn the_card_opens_beside_the_floating_item() {
         let cx = Cx::new(&app, 0, &ink);
         let (w, h) = (cx.screen_w(), cx.screen_h());
         let pop = |x: f32, y: f32| frames::pop(&cx, &Place::Card(card()), w, RectF { x, y, w: 90.0, h: 34.0 }).unwrap().rect;
-        let r = pop(600.0, 200.0);
-        assert_eq!((r.y, r.x + r.w * 0.5), (242.0, 645.0), "{edge:?}: right below, centered");
-        let r = pop(600.0, h - 60.0);
-        assert_eq!(r.y + r.h, h - 68.0, "{edge:?}: above when there is no room below");
-        assert!(pop(0.0, 200.0).x >= 14.0);
-        let r = pop(w - 90.0, 200.0);
-        assert!(r.x + r.w <= w - 14.0);
+        let r = pop(10.0, h * 0.5);
+        assert_eq!((r.x, r.y + r.h * 0.5), (108.0, h * 0.5 + 17.0), "{edge:?}: right beside it, same middle");
+        let r = pop(w - 100.0, h * 0.5);
+        assert_eq!(r.x + r.w, w - 108.0, "{edge:?}: on the inner side at the right edge");
+        for y in [0.0, h - 34.0] {
+            let r = pop(10.0, y);
+            assert!(r.y >= 14.0 && r.y + r.h <= h - 14.0, "{edge:?}: {r:?}");
+        }
     }
 }
 

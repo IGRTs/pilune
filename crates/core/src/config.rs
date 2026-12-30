@@ -1714,7 +1714,7 @@ enabled = false
 # Discord voice on the bar (needs your own app Client ID in Settings).
 enabled = false
 client_id = \"\"
-# Top-left in physical pixels while floating, e.g. floating = [100, 200]
+# Where it floats, in physical pixels. It rests at the nearer side edge at this height, e.g. floating = [100, 200]
 
 [apps]
 # Apps pinned to the bar (AppUserModelID, or the lowercase path of the exe).

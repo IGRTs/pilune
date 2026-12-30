@@ -106,6 +106,7 @@ const TIMER_SWITCH: usize = 11;
 const TIMER_DISPLAY: usize = 12;
 const TIMER_BAR_NEAR: usize = 13;
 const TIMER_TASKBAR: usize = 14;
+const TIMER_VOICE_FLY: usize = 15;
 
 fn retry_delay(attempt: u8) -> u32 {
     (500_u32 << attempt.min(6)).min(30_000)
@@ -398,6 +399,8 @@ struct Shell {
     opt: Options,
     check: Option<Check>,
     voice_float: Option<float::VoiceFloat>,
+    /// Where the item was let go when it was pulled off the bar.
+    voice_from: Option<[i32; 2]>,
 }
 
 /// Giữ dấu album sau khi trả bộ giải mã để lần vẽ sau không mở lại.
@@ -751,6 +754,7 @@ fn start(opt: Options) -> windows::core::Result<()> {
         opt,
         check: opt.check.then(Check::new),
         voice_float: None,
+        voice_from: None,
     };
     let mut effects = Vec::new();
     shell.set_screens(screens, &mut effects)?;
@@ -2353,14 +2357,18 @@ impl Shell {
         // Someone joined at the edge of the screen: the new size may need another place.
         let at = self.app.voice_shown_at().unwrap_or(at);
         if self.voice_float.is_none() {
-            match float::VoiceFloat::open(&self.ui, &self.queue) {
+            let from = self.voice_from.take().filter(|_| !self.app.reduced_motion).unwrap_or(at);
+            match float::VoiceFloat::open(&self.ui, &self.queue, from) {
                 Ok(v) => self.voice_float = Some(v),
                 Err(e) => return self.files.log("discord", &e.to_string()),
             }
             self.src.apps.own(&self.own_hwnds());
         }
         if let Some(v) = &mut self.voice_float {
-            v.show(i, at, scale, frame);
+            let glide = self.app.voice_at.is_none() && !self.app.reduced_motion;
+            if v.show(i, at, scale, frame, glide) {
+                self.timer(TIMER_VOICE_FLY, Some(8));
+            }
         }
     }
 
@@ -3467,6 +3475,7 @@ impl Shell {
                 if let Some([x, y]) = float::pointer() {
                     let [w, h] = self.app.voice_size;
                     let at = [x - w / 2, y - h / 2];
+                    self.voice_from = Some(at);
                     self.queue.push(Item::Msg(Msg::Do(0, Action::VoiceMoved { at, done: true })));
                 }
             }
@@ -3965,6 +3974,9 @@ impl Shell {
             TIMER_DISPLAY => {
                 self.timer(TIMER_DISPLAY, None);
                 self.queue.push(Item::DisplaySettled);
+            }
+            TIMER_VOICE_FLY if !self.voice_float.as_mut().is_some_and(float::VoiceFloat::step) => {
+                self.timer(TIMER_VOICE_FLY, None);
             }
             _ => {}
         }

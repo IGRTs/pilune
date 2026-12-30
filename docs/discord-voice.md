@@ -10,7 +10,7 @@ Pilune reads your voice channel from the Discord app on the same PC. Discord all
 
 Pilune does not need the client secret. Do not paste it anywhere.
 
-When Discord is on, Pilune adds a **Discord** item at the end of the left side of the bar (unless you already placed it somewhere). It appears only while you are in a voice channel. Point at the avatars for controls, or click to keep the card open. You can drag the item to another slot or pull it off the bar to float; drag back onto the bar or use **Put on the bar** in the card. Exclusive fullscreen games cover the floater. Dragging away from the bar still removes other widgets, but Discord floats instead.
+When Discord is on, Pilune adds a **Discord** item at the end of the left side of the bar (unless you already placed it somewhere). It appears only while you are in a voice channel. Point at the avatars for controls, or click to keep the card open. You can drag the item to another slot or pull it off the bar. It then floats as a bubble that goes to the nearer side edge of the screen and grows with the people in the channel. Drag it back onto the bar or use **Put on the bar** in the card. Exclusive fullscreen games cover the floater. Dragging away from the bar still removes other widgets, but Discord floats instead.
 
 Discord lets only the owner of the app and the testers you invite sign in this way, so each person needs their own app. The web version of Discord does not offer this connection.
 

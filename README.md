@@ -75,7 +75,7 @@ Every animation below is Pilune drawing its own interface. Almost everything can
 - Hover or click to open the panel. Scroll, drag, use the arrow keys or the dots to change pages.
 - Build your own pages: add, rename and delete pages, drag tiles between them, choose from every widget and plugin.
 - Drop a file on the pill to keep it on the shelf.
-- See who is in your Discord voice channel and who is talking. A **Discord** item on the bar shows their avatars; point at it to mute, change volumes or leave. Drag it off the bar to float anywhere, or drag it back or use **Put on the bar** in the controls; exclusive fullscreen games still cover the floater. You need a free [Discord app of your own](docs/discord-voice.md).
+- See who is in your Discord voice channel and who is talking. A **Discord** item on the bar shows their avatars; point at it to mute, change volumes or leave. Drag it off the bar and it becomes a bubble at the left or right edge of the screen, one avatar per person, with a green ring around whoever is talking. Drag it back or use **Put on the bar** in the controls; exclusive fullscreen games still cover the floater. You need a free [Discord app of your own](docs/discord-voice.md).
 - Type “dentist at 15:00” to add an event, or anything else to add a task.
 
 #### Music and lyrics

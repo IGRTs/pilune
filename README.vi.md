@@ -75,7 +75,7 @@ Mọi đoạn động dưới đây là giao diện do chính Pilune vẽ ra. G�
 - Rê chuột hoặc bấm để mở bảng. Lăn chuột, kéo, dùng phím mũi tên hoặc dấu chấm để sang trang.
 - Tự sắp trang: thêm, đổi tên, xoá trang, kéo ô giữa các trang, chọn trong mọi tiện ích và plugin.
 - Thả file vào pill để cất lên kệ.
-- Xem ai đang ở phòng thoại Discord cùng bạn và ai đang nói. Tiện ích **Discord** trên thanh hiện avatar; rê vào để tắt mic, chỉnh âm lượng hoặc rời phòng. Kéo ra khỏi thanh để nổi trên màn hình, kéo về thanh hoặc bấm **Đưa về thanh** trong bảng điều khiển; game exclusive fullscreen vẫn che được cửa sổ nổi. Cần một [app Discord của riêng bạn](docs/discord-voice.md), tạo miễn phí.
+- Xem ai đang ở phòng thoại Discord cùng bạn và ai đang nói. Tiện ích **Discord** trên thanh hiện avatar; rê vào để tắt mic, chỉnh âm lượng hoặc rời phòng. Kéo ra khỏi thanh thì thành bong bóng bám cạnh trái hoặc phải màn hình, mỗi người một avatar, ai đang nói có viền xanh; kéo về thanh hoặc bấm **Đưa về thanh** trong bảng điều khiển; game exclusive fullscreen vẫn che được cửa sổ nổi. Cần một [app Discord của riêng bạn](docs/discord-voice.md), tạo miễn phí.
 - Gõ “khám răng 15:00” để thêm sự kiện, gõ câu khác để thêm việc cần làm.
 
 #### Nhạc và lời bài hát
