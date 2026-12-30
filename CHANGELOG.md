@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- AI usage now checks each missing tool directly when T3 Code returns partial or unusable limits.
 - Mail accounts can now set the IMAP server, port, sign-in name and security (SSL/TLS, STARTTLS or no encryption) manually.
 - Invalid settings no longer expose rejected values in the log.
 - Compact bars space status icons evenly while keeping their hover targets separate.

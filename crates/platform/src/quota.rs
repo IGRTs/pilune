@@ -435,7 +435,7 @@ struct State {
     known: Vec<Quota>,
     emit: Emit,
     last: std::collections::HashMap<Tool, Instant>,
-    t3_last: Option<(Instant, bool)>,
+    t3_last: Option<(Instant, Vec<Quota>)>,
 }
 
 impl Quotas {
@@ -495,7 +495,7 @@ impl State {
     fn due(&self, tool: Tool, why: Why) -> bool {
         let time = now();
         let age = self.last.get(&tool).map(|i| i.elapsed().as_secs() as Unix).unwrap_or_else(|| {
-            let read = self.known.iter().filter(|q| q.tool == tool && q.read_at <= time);
+            let read = self.known.iter().filter(|q| q.tool == tool && q.source == QuotaSource::Tool && q.state == QuotaState::Ok && q.read_at <= time);
             read.map(|q| time.saturating_sub(q.read_at)).min().unwrap_or(Unix::MAX)
         });
         due(tool, why, age)
@@ -556,68 +556,50 @@ impl State {
         read_t3: impl FnOnce() -> Option<String>,
         mut read_native: impl FnMut(Tool, &str, &[Quota]) -> Vec<Quota>,
     ) {
+        // Cool down the T3 request, not the tools missing from its reply.
+        let mut updated = false;
         if self.use_t3 {
             let time = now();
-            // A failed probe cools down T3 only. The card can still request agy
-            // after a background refresh, which never runs agy itself.
-            match self.t3_last {
-                Some((at, available)) if at.elapsed().as_secs() < 300 => {
-                    if available {
-                        return;
-                    }
+            if self.t3_last.is_none() {
+                let cached: Vec<_> = self.known.iter().filter(|q| {
+                    q.source == QuotaSource::T3Code && q.state == QuotaState::Ok && !q.windows.is_empty()
+                        && (0..300).contains(&time.saturating_sub(q.read_at))
+                }).cloned().collect();
+                if let Some(age) = cached.iter().map(|q| time - q.read_at).max() {
+                    self.t3_last = Some((Instant::now() - Duration::from_secs(age as u64), cached));
                 }
-                None if self.known.iter().any(|q| {
-                    q.source == QuotaSource::T3Code && (0..300).contains(&time.saturating_sub(q.read_at))
-                }) => return,
-                _ => {
-                    let output = read_t3().filter(|s| !t3_offline(s));
-                    self.t3_last = Some((Instant::now(), output.is_some()));
-                    if let Some(s) = output {
-                        return self.distribute(quota::t3(&s, now()));
-                    }
-                }
+            }
+            if self.t3_last.as_ref().is_none_or(|(at, _)| at.elapsed().as_secs() >= 300) {
+                let rows = read_t3().filter(|s| !t3_offline(s))
+                    .and_then(|s| quota::t3(&s, now()).ok()).unwrap_or_default();
+                self.t3_last = Some((Instant::now(), rows));
+                updated = true;
             }
         }
         for (tool, name) in TOOLS.into_iter().zip(["claude", "codex", "agy"]) {
-            if !self.due(tool, why) {
-                continue;
+            let mut rows: Vec<_> = self.t3_last.iter().flat_map(|(_, rows)| rows)
+                .filter(|q| q.tool == tool).cloned().collect();
+            if rows.iter().any(|q| q.state == QuotaState::Ok && !q.windows.is_empty()) {
+                if !updated { continue; }
+            } else {
+                if !self.due(tool, why) || blocked(why) { continue; }
+                self.last.insert(tool, Instant::now());
+                let native = read_native(tool, name, &self.known);
+                if !native.is_empty() {
+                    self.send(tool, native);
+                    continue;
+                }
+                if rows.is_empty() && self.use_t3 {
+                    rows = failed(tool, &self.known, QuotaState::Stale, QuotaSource::T3Code);
+                }
             }
-            if blocked(why) {
-                return;
+            for row in &mut rows {
+                if row.state != QuotaState::Ok
+                    && let Some(old) = self.known.iter().find(|q| q.tool == tool && q.account == row.account)
+                {
+                    *row = Quota { state: row.state, ..old.clone() };
+                }
             }
-            self.last.insert(tool, Instant::now());
-            let mut rows = read_native(tool, name, &self.known);
-            if self.use_t3 && tool == Tool::Antigravity && rows.is_empty() {
-                rows = failed(tool, &self.known, QuotaState::Stale, QuotaSource::T3Code);
-            }
-            self.send(tool, rows);
-        }
-    }
-
-    fn distribute(&mut self, result: Result<Vec<Quota>, QuotaState>) {
-        for tool in TOOLS {
-            let rows = match &result {
-                Err(state) => failed(tool, &self.known, *state, QuotaSource::T3Code),
-                Ok(rows) => rows
-                    .iter()
-                    .filter(|q| q.tool == tool)
-                    .cloned()
-                    .map(|mut q| {
-                        if q.state != QuotaState::Ok
-                            && let Some(old) = self
-                                .known
-                                .iter()
-                                .find(|old| old.tool == tool && old.account == q.account)
-                        {
-                            q = Quota {
-                                state: q.state,
-                                ..old.clone()
-                            };
-                        }
-                        q
-                    })
-                    .collect(),
-            };
             self.send(tool, rows);
         }
     }

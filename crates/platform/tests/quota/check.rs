@@ -1,6 +1,34 @@
 use super::*;
 
 #[test]
+fn quota_017_t3_coverage_is_per_tool() {
+    let partial = r#"{"accounts":[{"driver":"codex","limits":{"windows":[{"kind":"weekly","usedPercent":12}]}},{"driver":"claudeAgent","error":"not signed in"}]}"#;
+    for (output, expected) in [
+        (partial, vec![Tool::Claude, Tool::Antigravity]),
+        ("invalid response", TOOLS.to_vec()),
+        ("connect ECONNREFUSED", TOOLS.to_vec()),
+    ] {
+        let quotas = Quotas::start(&Worker::start(), true, vec![], vec![], Arc::new(|_| {}));
+        let mut state = quotas.state.lock().unwrap();
+        let mut calls = vec![];
+        let mut native = |tool, _: &str, _: &[Quota]| {
+            calls.push(tool);
+            let mut rows = quota::codex_session(r#"{"rate_limits":{"primary":{"used_percent":34}}}"#, now()).unwrap();
+            rows[0].tool = tool;
+            rows
+        };
+        state.refresh_tools_with(Why::Idle, || Some(output.into()), &mut native);
+        assert!(!state.known.iter().any(|q| q.tool == Tool::Antigravity));
+        for _ in 0..2 {
+            state.refresh_tools_with(Why::CardOpened, || panic!("T3 cooldown"), &mut native);
+        }
+        assert_eq!(calls, expected);
+        assert_eq!(state.known.len(), 3);
+        assert!(state.known.iter().all(|q| q.state == QuotaState::Ok && !q.windows.is_empty()));
+    }
+}
+
+#[test]
 fn native_antigravity_after_t3_is_unavailable() {
     for output in [None, Some(""), Some("connect ECONNREFUSED")] {
         for first in [Why::Idle, Why::CardOpened] {
@@ -46,18 +74,12 @@ fn t3_accounts_and_cooldown() {
         Arc::new(move |ev| tx.send(ev).unwrap()),
     );
     let mut state = quotas.state.lock().unwrap();
-    state.t3_last = Some((Instant::now(), true));
-    state.refresh_tools(Why::CardOpened);
-    assert!(rx.try_recv().is_err());
-    state.distribute(Ok(vec![
-        Quota {
-            windows: vec![],
-            read_at: 3,
-            state: QuotaState::NotSignedIn,
-            ..b.clone()
-        },
-        a,
-    ]));
+    let response = r#"{"accounts":[
+        {"driver":"agy","id":"agy:b","error":"not signed in"},
+        {"driver":"agy","id":"agy:a","limits":{"windows":[{"kind":"weekly","usedPercent":34}]}}
+    ]}"#;
+    state.refresh_tools_with(Why::CardOpened, || Some(response.into()), |_, _, _| vec![]);
+    state.refresh_tools_with(Why::CardOpened, || panic!("T3 cooldown"), |_, _, _| panic!("CLI cooldown"));
     let events: Vec<_> = rx.try_iter().collect();
     assert_eq!(events.len(), 3);
     let Event::Quota(Tool::Antigravity, rows) = &events[2] else {
