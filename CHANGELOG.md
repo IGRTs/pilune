@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Screenshots now let you select words or lines of recognized text and scan QR codes.
+- Older Claude Code versions now launch the hook relay even when they ignore command arguments.
 - Codex hooks now work in both PowerShell and cmd.exe, including installation paths with spaces or Unicode.
 - Idle bars stop polling hidden machine and GPU stats, ignore minor RAM fluctuations, and update minute ticks and pinned tray icons without rebuilding the whole bar.
 - Reloading settings with invalid UTF-8 now reports the encoding error and keeps the last working settings.
