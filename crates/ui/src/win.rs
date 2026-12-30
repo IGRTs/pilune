@@ -9629,6 +9629,12 @@ mod tests {
     #[test]
     #[ignore = "CPU benchmark for synthetic pointer moves"]
     fn hover_change_cycles() {
+        use windows::Win32::System::StationsAndDesktops::{CreateDesktopW, SetThreadDesktop};
+        // SAFETY: Attach only the benchmark thread to a private desktop.
+        unsafe {
+            let desk = CreateDesktopW(w!("PiluneHoverCost"), None, None, Default::default(), 0x1ff, None).unwrap();
+            SetThreadDesktop(desk).unwrap();
+        }
         let ui = Ui::new().unwrap();
         let win: Win<()> = Win::new(&ui, true, |_| {}).unwrap();
         win.origin(-32000, -32000, 1.0);
