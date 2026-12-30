@@ -5,7 +5,6 @@
 - Mail accounts can now set the IMAP server, port, sign-in name and security (SSL/TLS, STARTTLS or no encryption) manually.
 - Orbit joins the built-in themes: a midnight blue background with mint accents.
 - Lyrics keep their place across delayed seek updates and avoid counting playback twice on stale timestamps.
-- Settings saved in Pilune remain readable if you go back to 0.1.6.
 - Lyrics stay in sync when you seek or change playback speed.
 - Launch Pilune again to open Settings on the current page. If the interface is stuck, Windows can show its taskbar again.
 - Pressing Alt+Tab rapidly keeps the Pilune switcher open even if Windows blocks a simulated keypress.
