@@ -9,6 +9,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+base64 = "0.22"
 roxmltree = "0.21"
 rqrr = { version = "0.11.0", default-features = false }
 pilune-core.workspace = true

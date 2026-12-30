@@ -345,6 +345,7 @@ name = "pilune-platform"
 version = "0.1.6"
 dependencies = [
  "alacritty_terminal",
+ "base64",
  "pilune-core",
  "roxmltree",
  "rqrr",
