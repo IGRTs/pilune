@@ -1940,6 +1940,12 @@ pub fn parse(text: &str) -> Result<Config, String> {
         cfg.appearance.material = Material::FrostedGlass;
     }
     cfg.apps.sanitize_groups();
+    let pins = cfg.start.pinned.as_deref().unwrap_or_default();
+    let mut seen = std::collections::HashSet::new();
+    cfg.start.folders.retain_mut(|g| {
+        g.apps.retain(|id| pins.contains(id) && seen.insert(id.clone()));
+        g.apps.len() >= 2
+    });
     Ok(cfg)
 }
 
@@ -2339,6 +2345,12 @@ fn u8_array(items: &[u8]) -> toml_edit::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folder_members_must_be_unique_pins() {
+        let c = parse("[start]\npinned=['a','b']\nfolders=[{name='Work',apps=['a','a','old','b']}]").unwrap();
+        assert_eq!(c.start.folders[0].apps, ["a", "b"]);
+    }
 
     #[test]
     fn uncommented_examples_load_together() {
