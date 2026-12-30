@@ -497,7 +497,7 @@ pub(crate) struct State {
 }
 
 impl App {
-    /// People to draw on the pill cluster; empty when the feature is off or not in a channel.
+    /// People to draw on the Discord bar item; empty when the feature is off or not in a channel.
     pub fn voice_people(&self) -> &[crate::discord::Person] {
         self.discord.voice_people(self.config.discord.enabled)
     }
@@ -886,7 +886,7 @@ impl App {
                 self.media.as_ref(),
             )
         };
-        if self.shelf_drag || (self.pill.is_news() && !matches!(&self.pill, Pill::Notice(n) if !n.toast.buttons.is_empty())) {
+        if self.shelf_drag || (!self.state.hover_voice && self.pill.is_news() && !matches!(&self.pill, Pill::Notice(n) if !n.toast.buttons.is_empty())) {
             self.state.hover_open = None;
         }
     }
@@ -1248,10 +1248,12 @@ impl App {
             && now >= at
         {
             self.state.hover_open = None;
-            if self.open.is_none() && let Pill::Notice(n) = &self.pill && !n.toast.buttons.is_empty() {
+            if self.state.hover_voice {
+                if self.open.is_none() && self.sorting.is_none() && !self.voice_people().is_empty() {
+                    self.set_open(Some(Open { monitor: mon, place: Place::Card(Card::Widget("discord")), held: false }), fx);
+                }
+            } else if self.open.is_none() && let Pill::Notice(n) = &self.pill && !n.toast.buttons.is_empty() {
                 self.set_open(Some(Open { monitor: mon, place: Place::Panel(Page::Reply(n.id)), held: false }), fx);
-            } else if self.state.hover_voice && !self.voice_people().is_empty() {
-                self.set_open(Some(Open { monitor: mon, place: Place::Panel(Page::Voice), held: false }), fx);
             } else if self.config.pill.open_by == OpenBy::Hover && !self.pill.is_news() {
                 self.set_open(Some(Open { monitor: mon, place: Place::Panel(Page::Home), held: false }), fx);
             }
@@ -1260,7 +1262,10 @@ impl App {
             && now >= at
         {
             self.state.hover_close = None;
-            if matches!(self.open, Some(Open { place: Place::Panel(_), held: false, .. })) {
+            if matches!(
+                self.open,
+                Some(Open { place: Place::Panel(_) | Place::Card(Card::Widget("discord")), held: false, .. })
+            ) {
                 self.set_open(None, fx);
             }
         }
@@ -2010,6 +2015,7 @@ impl App {
                     if let Some(s) = &mut self.settings {
                         s.discord_do(
                             &self.config.discord,
+                            &mut self.config.bar,
                             crate::settings::discord::Do::Done(attempt, result),
                             fx,
                         );
@@ -2400,6 +2406,7 @@ impl App {
     pub(crate) fn on_action(&mut self, now: Ms, mon: MonitorId, action: Action, fx: &mut Vec<Effect>) {
         match action {
             Action::PillEnter => {
+                self.state.hover_voice = false;
                 self.state.pill_hovered = Some(mon);
                 if matches!(self.open, Some(Open { monitor: m, place: Place::Panel(_), held: false }) if m == mon) {
                     self.state.hover_close = None;
@@ -2423,7 +2430,6 @@ impl App {
                     self.state.pill_hovered = None;
                 }
                 self.state.hover_open = None;
-                self.state.hover_voice = false;
                 if self.reply_id().is_none() { self.state.pill.resume_active(now); }
                 // Kéo một ô ra ngoài để bỏ thì bảng vẫn phải mở tới lúc thả tay.
                 if self.tile_sorting.is_none()
@@ -2434,14 +2440,18 @@ impl App {
             }
             Action::VoiceEnter => {
                 self.state.hover_voice = true;
+                self.state.hover_close = None;
                 if self.open.is_none() {
                     self.state.hover_open = Some((mon, now.saturating_add(HOVER_OPEN_MS)));
                 }
             }
             Action::VoiceLeave => {
-                self.state.hover_voice = false;
-                if self.config.pill.open_by != OpenBy::Hover {
+                // The pill may already have taken over the timer.
+                if std::mem::take(&mut self.state.hover_voice) {
                     self.state.hover_open = None;
+                }
+                if matches!(self.open, Some(Open { monitor: m, place: Place::Card(Card::Widget("discord")), held: false }) if m == mon) {
+                    self.state.hover_close = Some(now.saturating_add(HOVER_CLOSE_MS));
                 }
             }
             Action::Voice(ask) => {
@@ -2591,10 +2601,11 @@ impl App {
                 self.state.hover_open = None;
                 self.state.hover_close = None;
                 let same = self.open.as_ref().is_some_and(|o| o.monitor == mon && o.place == place);
-                if same {
-                    self.set_open(None, fx);
-                } else {
-                    self.set_open(Some(Open { monitor: mon, place, held: true }), fx);
+                match &mut self.open {
+                    // Pointing at the avatars already opened this card, so the click keeps it.
+                    Some(o) if same && !o.held && o.place == Place::Card(Card::Widget("discord")) => o.held = true,
+                    _ if same => self.set_open(None, fx),
+                    _ => self.set_open(Some(Open { monitor: mon, place, held: true }), fx),
                 }
             }
             Action::Back if self.shelf_ui.preview.is_some() => self.shelf_ui.preview = None,

@@ -4713,7 +4713,11 @@ fn privacy(cx: &Cx) -> Vec<N> {
     );
     for id in cx.app.on_bar() {
         if let Some(i) = find(id).filter(|i| !i.net.is_empty()) {
-            let off = i.id == "github" && !c.github.enabled || i.id == "calendar" || i.id == "server" || i.id == "mail";
+            let off = i.id == "github" && !c.github.enabled
+                || i.id == "calendar"
+                || i.id == "server"
+                || i.id == "mail"
+                || i.id == "discord" && !c.discord.enabled;
             add(!off, i.name, i.net);
         }
         if let Some(p) = cx.app.widgets.plugins.iter().find(|p| p.id == id) {

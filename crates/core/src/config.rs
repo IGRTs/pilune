@@ -1688,7 +1688,7 @@ ignored_apps = []
 enabled = false
 
 [discord]
-# Discord voice channel on the pill (needs your own app Client ID in Settings).
+# Discord voice on the bar (needs your own app Client ID in Settings).
 enabled = false
 client_id = \"\"
 

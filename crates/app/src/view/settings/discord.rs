@@ -20,7 +20,10 @@ fn warning(msg: &str) -> N {
 pub(super) fn rows(cx: &Cx) -> Vec<N> {
     let on = cx.app.config.discord.enabled;
     let title = (spec(208).title)();
-    let about = t!("Hiện avatar trên pill, rê vào để chỉnh mic và âm lượng", "Avatars on the pill. Point at them for voice controls");
+    let about = t!(
+        "Hiện avatar trên thanh, rê vào để chỉnh mic và âm lượng",
+        "Avatars on the bar. Point at them for voice controls"
+    );
     let mut rows = vec![setting(title, about, onoff(cx, title, on, action(Discord::Toggle(!on))))];
     if !on {
         return rows;

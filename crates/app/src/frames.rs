@@ -833,6 +833,12 @@ pub fn pop(cx: &Cx, place: &Place, screen_w: f32, anchor: RectF) -> Option<Frame
     };
     let previewing = matches!(place, Place::Card(Card::Windows(id)) if !id.is_empty())
         || matches!(place, Place::Card(Card::Group(_)));
+    let hover = match place {
+        _ if previewing => Some((Action::PreviewEnter, Action::PreviewLeave)),
+        Place::Card(Card::Widget("discord")) => Some((Action::VoiceEnter, Action::VoiceLeave)),
+        _ => None,
+    };
+    let (enter, leave) = hover.unzip();
     let room = if previewing { screen_w - 2.0 * EDGE } else { 440.0 };
     let size = layout(cx.ink, &content, room, f32::INFINITY).rect;
     let (fill, radius) = lift(&mut content);
@@ -853,8 +859,8 @@ pub fn pop(cx: &Cx, place: &Place, screen_w: f32, anchor: RectF) -> Option<Frame
     Some(decorate(
         cx,
         Frame {
-            enter: previewing.then_some(Action::PreviewEnter),
-            leave: previewing.then_some(Action::PreviewLeave),
+            enter,
+            leave,
             fill: glass_fill(cx, fill),
             radius: [radius; 4],
             shadow: Shadow::Large,

@@ -1,7 +1,7 @@
 //! Discord voice setup wizard in Settings.
 
 use super::{Ask, Effect, Settings};
-use crate::config::{DiscordConfig, Edit, Value};
+use crate::config::{BarConfig, DiscordConfig, Edit, Value};
 use crate::discord::Fault;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -42,7 +42,15 @@ impl Settings {
         self.turn = self.turn.wrapping_add(1);
     }
 
-    pub(crate) fn discord_do(&mut self, config: &DiscordConfig, what: Do, fx: &mut Vec<Effect>) {
+    fn put_discord_on_bar(bar: &mut BarConfig, fx: &mut Vec<Effect>) {
+        if bar.left.iter().chain(&bar.right).any(|id| id == "discord") {
+            return;
+        }
+        bar.left.push("discord".into());
+        fx.push(Effect::EditConfig(Edit::Put("bar".into(), "left".into(), Value::List(bar.left.clone()))));
+    }
+
+    pub(crate) fn discord_do(&mut self, config: &DiscordConfig, bar: &mut BarConfig, what: Do, fx: &mut Vec<Effect>) {
         if matches!(what, Do::Disconnect) {
             let cid = {
                 let w = &self.discord;
@@ -88,6 +96,7 @@ impl Settings {
                         "enabled".into(),
                         Value::Bool(true),
                     )));
+                    Self::put_discord_on_bar(bar, fx);
                     // Already on with this id: nothing changes in the config, so the client has to be told.
                     fx.push(Effect::Discord(crate::discord::Ask::Retry));
                 }
@@ -131,6 +140,7 @@ impl Settings {
                             "enabled".into(),
                             Value::Bool(true),
                         )));
+                        Self::put_discord_on_bar(bar, fx);
                         self.turn = self.turn.wrapping_add(1);
                         return;
                     }
@@ -248,6 +258,37 @@ mod tests {
             Effect::EditConfig(Edit::Put(s, k, Value::Bool(true))) if s == "discord" && k == "enabled"
         )));
         assert!(!app.settings.as_ref().unwrap().discord.open);
+    }
+
+    #[test]
+    fn turning_on_adds_discord_to_the_bar_once() {
+        let mut cfg = Config::default();
+        cfg.discord.client_id = "123456789012345678".into();
+        cfg.bar.left = vec!["machine".into()];
+        let mut app = App::new(cfg, Default::default());
+        open(&mut app);
+        let fx = run(&mut app, Do::Toggle(true));
+        assert!(app.config.bar.left == ["machine".to_string(), "discord".to_string()]);
+        assert!(fx.iter().any(|e| matches!(
+            e,
+            Effect::EditConfig(Edit::Put(s, k, _)) if s == "bar" && k == "left"
+        )));
+        let left = app.config.bar.left.clone();
+        run(&mut app, Do::Toggle(false));
+        let fx = run(&mut app, Do::Toggle(true));
+        assert_eq!(app.config.bar.left, left);
+        assert!(!fx.iter().any(|e| matches!(
+            e,
+            Effect::EditConfig(Edit::Put(s, k, _)) if s == "bar" && k == "left"
+        )));
+        let mut cfg = Config::default();
+        cfg.discord.client_id = "123456789012345678".into();
+        cfg.bar.right = vec![String::from("discord")];
+        let mut app = App::new(cfg, Default::default());
+        open(&mut app);
+        run(&mut app, Do::Toggle(true));
+        assert_eq!(app.config.bar.right, vec![String::from("discord")]);
+        assert!(!app.config.bar.left.iter().any(|id| id == "discord"));
     }
 
     #[test]

@@ -1,13 +1,16 @@
-//! Discord on the pill, its page and its setup. Every test goes through the view functions the app uses.
+//! Discord on the bar, its card and setup. Every test goes through the view functions the app uses.
 //! With PILUNE_OUT set, the pictures are saved to look at.
 use pilune::view::settings::settings;
-use pilune::view::{self, Cx};
-use pilune_core::app::{App, Pill};
-use pilune_core::config::Shape;
+use pilune::frames;
+use pilune::view::{self, Cluster, Cx};
+use pilune_core::app::{App, Open};
+use pilune_core::config::{Edge, Shape};
 use pilune_core::discord::{Ask, Fault, Link, Person, Room, Voice};
-use pilune_core::msg::{Action, Page, Place};
+use pilune_core::look::{Brightness, luminance};
+use pilune_core::msg::{Action, Card, Msg, Page, Place};
 use pilune_core::settings::discord::{Do as Discord, Wizard};
 use pilune_core::settings::{Do, Settings, Tab};
+use pilune_core::widget::intern;
 use pilune_core::{lang, sample};
 use pilune_ui::node::{Gesture, Kind, Node};
 use pilune_ui::{Ink, Laid, RectF, layout, paint, sample_pic, save_png};
@@ -18,6 +21,7 @@ const NAMES: [&str; 9] = ["Minh", "Lan Anh", "Một cái tên rất là dài kh�
 fn app(ink: &Ink, people: usize) -> App {
     let mut app = sample::app(&|name| sample_pic(ink, name));
     app.config.discord.enabled = true;
+    app.config.bar.left.push("discord".into());
     app.discord.link = Link::Ready { id: "100".into(), account: "Minh".into() };
     let person = |i: usize| Person {
         id: (100 + i).to_string(),
@@ -41,7 +45,6 @@ fn walk(n: &Node<Action>, l: &Laid, f: &mut impl FnMut(&Node<Action>, &Laid)) {
     }
 }
 
-/// Lays the view out, saves the picture, and checks that nothing sticks out and every button can be hit.
 fn look(name: &str, ink: &Ink, n: &Node<Action>) -> Laid {
     let laid = layout(ink, n, 1200.0, 3000.0);
     if let Ok(dir) = std::env::var("PILUNE_OUT") {
@@ -74,56 +77,129 @@ fn texts(n: &Node<Action>, l: &Laid) -> Vec<String> {
     out
 }
 
-fn cluster(n: &Node<Action>, l: &Laid) -> Option<RectF> {
-    let mut found = None;
-    walk(n, l, &mut |n, l| {
-        let has = |g, a: &Action| n.on.iter().any(|(on, act)| *on == g && act == a);
-        if has(Gesture::Enter, &Action::VoiceEnter) {
-            assert!(has(Gesture::Leave, &Action::VoiceLeave));
-            assert!(has(Gesture::Click, &Action::Open(Place::Panel(Page::Voice))));
-            found = Some(l.rect);
-        }
-    });
-    found
+fn item() -> Cluster {
+    Cluster::Widget(intern("discord"))
 }
 
-fn song(app: &App) -> Pill {
-    Pill::Media(app.media.clone().unwrap())
+fn card() -> Card {
+    Card::Widget(intern("discord"))
+}
+
+/// The item as the bar places it; `None` when it takes no space.
+fn on_bar(app: &App, ink: &Ink) -> Option<RectF> {
+    let cx = Cx::new(app, 0, ink);
+    frames::bar(&cx, cx.screen_w()).1.into_iter().find(|p| p.0 == item()).map(|p| p.1)
 }
 
 #[test]
-fn avatars_stand_before_the_usual_content_in_both_shapes() {
+fn avatars_on_the_bar_in_both_shapes() {
     let ink = Ink::new().unwrap();
     for shape in [Shape::Floating, Shape::Notch] {
-        let width = |people: usize, music: bool| {
+        let width = |people: usize| {
             let mut app = app(&ink, people);
             app.config.pill.shape = shape;
-            app.pill = if music { song(&app) } else { Pill::Date };
-            let n = view::pill(&Cx::new(&app, 0, &ink));
-            let l = look(&format!("pill-{shape:?}-{people}-{music}"), &ink, &n);
-            (l.rect.w, cluster(&n, &l).map(|r| r.w))
-        };
-        for music in [false, true] {
-            let (plain, none) = width(0, music);
-            assert_eq!(none, None);
-            for people in [1, 4, 9] {
-                let (w, cluster) = width(people, music);
-                let extra = cluster.unwrap();
-                assert!((w - plain - extra).abs() < 1.0, "{shape:?} {people} music {music}: {w} = {plain} + {extra}");
+            let n = view::cluster(&Cx::new(&app, 0, &ink), item());
+            let l = look(&format!("cluster-{shape:?}-{people}"), &ink, &n);
+            for (g, a) in [
+                (Gesture::Enter, Action::VoiceEnter),
+                (Gesture::Leave, Action::VoiceLeave),
+                (Gesture::Click, Action::Toggle(Place::Card(card()))),
+            ] {
+                assert_eq!(n.on.iter().filter(|(on, _)| *on == g).collect::<Vec<_>>(), [&(g, a)]);
             }
-            assert_eq!(width(5, music).0, width(9, music).0, "+N keeps the width");
-        }
+            // Island padding on both sides, so the last avatar is not cut by the round end.
+            let pad = if shape == Shape::Notch { 7.0 } else { 11.0 };
+            let mut right: f32 = 0.0;
+            walk(&n, &l, &mut |n, l| {
+                if matches!(n.kind, Kind::Shape(_)) {
+                    right = right.max(l.rect.x + l.rect.w);
+                }
+            });
+            assert!(right > 0.0 && right <= l.rect.w - pad + 0.5, "{shape:?} {people}: {right} of {}", l.rect.w);
+            l.rect.w
+        };
+        assert!(width(1) < width(4) && width(4) < width(5));
+        assert_eq!(width(5), width(9), "+N keeps the width");
     }
+}
+
+#[test]
+fn the_item_takes_space_only_in_a_voice_channel() {
+    let ink = Ink::new().unwrap();
+    for edge in [Edge::Top, Edge::Left] {
+        let mut app = app(&ink, 3);
+        app.config.bar.left = vec!["discord".into()];
+        app.config.bar.position = edge;
+        assert!(on_bar(&app, &ink).is_some_and(|r| r.w > 20.0 && r.h > 20.0), "{edge:?}");
+        app.config.discord.enabled = false;
+        assert_eq!(on_bar(&app, &ink), None);
+        app.config.discord.enabled = true;
+        app.discord.room = None;
+        assert_eq!(on_bar(&app, &ink), None);
+    }
+}
+
+#[test]
+fn side_bar_stacks_avatars_within_width() {
+    let ink = Ink::new().unwrap();
+    for people in [1, 9] {
+        let mut app = app(&ink, people);
+        app.config.bar.position = Edge::Left;
+        let cx = Cx::new(&app, 0, &ink);
+        assert!(cx.edge.vertical());
+        let l = look(&format!("cluster-side-{people}"), &ink, &view::cluster(&cx, item()));
+        assert!(l.rect.w <= f32::from(app.side_width()) + 0.5, "{}", l.rect.w);
+    }
+}
+
+/// The card's own window reports the pointer, or it would close on the way to its buttons.
+#[test]
+fn the_card_reports_the_pointer_and_reads_well_in_both_themes() {
+    let ink = Ink::new().unwrap();
+    for (mode, light) in [(Brightness::Dark, false), (Brightness::Light, true)] {
+        let mut app = app(&ink, 3);
+        app.on(0, Msg::Do(0, Action::Settings(Do::SetBrightness(mode))));
+        let cx = Cx::new(&app, 0, &ink);
+        let anchor = RectF { x: 300.0, y: 10.0, w: 90.0, h: 34.0 };
+        let f = frames::pop(&cx, &Place::Card(card()), 1920.0, anchor).unwrap();
+        assert_eq!((f.enter, f.leave), (Some(Action::VoiceEnter), Some(Action::VoiceLeave)));
+        let l = look(&format!("card-light-{light}"), &ink, &f.content.fill(f.fill));
+        assert!(l.rect.w > 300.0);
+        let f = frames::pop(&cx, &Place::Card(card()), 1920.0, anchor).unwrap();
+        let mut inks = vec![];
+        walk(&f.content, &layout(&ink, &f.content, 1200.0, 3000.0), &mut |n, _| {
+            if let (Kind::Text(s, _), Some(c)) = (&n.kind, n.color)
+                && ["Phòng chung", "Lan Anh", "80%"].contains(&s.as_str())
+            {
+                inks.push(luminance(c));
+            }
+        });
+        assert_eq!(inks.len(), 3);
+        assert!(inks.iter().all(|l| if light { *l < 0.2 } else { *l > 0.3 }), "light={light}: {inks:?}");
+    }
+}
+
+#[test]
+fn a_pill_tile_names_the_channel() {
+    let ink = Ink::new().unwrap();
+    let mut app = app(&ink, 3);
+    app.config.pill.tiles = vec!["discord".into()];
+    app.open = Some(Open { monitor: 0, place: Place::Panel(Page::Home), held: true });
+    let n = view::panel(&Cx::new(&app, 0, &ink), Page::Home);
+    let l = layout(&ink, &n, 1200.0, 3000.0);
+    assert!(texts(&n, &l).iter().any(|s| s == "Phòng chung"));
 }
 
 #[test]
 fn speaking_moves_nothing() {
     let ink = Ink::new().unwrap();
     let mut app = app(&ink, 4);
-    app.pill = Pill::Date;
     let rects = |app: &App, name: &str| {
         let mut all = vec![];
-        for (part, n) in [("pill", view::pill(&Cx::new(app, 0, &ink))), ("page", view::panel(&Cx::new(app, 0, &ink), Page::Voice))] {
+        for (part, n) in [
+            ("cluster", view::cluster(&Cx::new(app, 0, &ink), item())),
+            ("card", view::card(&Cx::new(app, 0, &ink), &card())),
+        ] {
             let l = look(&format!("{part}-{name}"), &ink, &n);
             walk(&n, &l, &mut |_, l| all.push((l.rect.x, l.rect.y, l.rect.w, l.rect.h)));
         }
@@ -135,31 +211,13 @@ fn speaking_moves_nothing() {
 }
 
 #[test]
-fn news_takes_the_pill_without_avatars_and_off_shows_none() {
-    let ink = Ink::new().unwrap();
-    let mut app = app(&ink, 3);
-    let shown = |app: &App| {
-        let n = view::pill(&Cx::new(app, 0, &ink));
-        cluster(&n, &layout(&ink, &n, 1200.0, 100.0)).is_some()
-    };
-    app.pill = Pill::Date;
-    assert!(shown(&app));
-    app.pill = Pill::Notice(app.notices.first().unwrap().clone());
-    assert!(!shown(&app));
-    app.pill = Pill::Date;
-    app.config.discord.enabled = false;
-    assert!(!shown(&app));
-}
-
-#[test]
-fn the_page_controls_the_right_thing() {
+fn the_card_controls_the_right_thing() {
     let ink = Ink::new().unwrap();
     let mut app = app(&ink, 4);
-    let n = view::panel(&Cx::new(&app, 0, &ink), Page::Voice);
-    let l = look("page", &ink, &n);
+    let n = view::card(&Cx::new(&app, 0, &ink), &card());
+    let l = look("card", &ink, &n);
     let asks: Vec<_> = actions(&n, &l).into_iter().filter_map(|(_, a)| if let Action::Voice(a) = a { Some(a) } else { None }).collect();
     let hear = |id: &str, mute| Ask::Person { id: id.into(), volume: None, mute: Some(mute) };
-    // Not one for the own user, "100".
     assert_eq!(asks, [Ask::Leave, Ask::Mute(true), Ask::Deafen(true), hear("101", true), hear("102", true), hear("103", false)]);
     let mut slides = vec![];
     walk(&n, &l, &mut |n, _| {
@@ -170,8 +228,8 @@ fn the_page_controls_the_right_thing() {
     let loud = |id: &str| Action::Voice(Ask::Person { id: id.into(), volume: Some(50), mute: None });
     assert_eq!(slides, [Action::Voice(Ask::Input(25)), Action::Voice(Ask::Output(50)), loud("101"), loud("102"), loud("103")]);
     app.discord.voice = Voice { mute: true, deaf: true, ..app.discord.voice.clone() };
-    let n = view::panel(&Cx::new(&app, 0, &ink), Page::Voice);
-    let all = actions(&n, &look("page-muted", &ink, &n));
+    let n = view::card(&Cx::new(&app, 0, &ink), &card());
+    let all = actions(&n, &look("card-muted", &ink, &n));
     for ask in [Ask::Mute(false), Ask::Deafen(false)] {
         assert!(all.iter().any(|(_, a)| *a == Action::Voice(ask.clone())));
     }
@@ -181,13 +239,13 @@ fn the_page_controls_the_right_thing() {
 fn an_empty_room_says_so_and_a_full_one_fits() {
     let ink = Ink::new().unwrap();
     let empty = app(&ink, 0);
-    let n = view::panel(&Cx::new(&empty, 0, &ink), Page::Voice);
-    let l = look("page-empty", &ink, &n);
+    let n = view::card(&Cx::new(&empty, 0, &ink), &card());
+    let l = look("card-empty", &ink, &n);
     assert!(texts(&n, &l).iter().any(|s| s == "Bạn chưa vào phòng thoại nào"));
     assert!(!actions(&n, &l).iter().any(|(_, a)| matches!(a, Action::Voice(_))));
     let full = app(&ink, 9);
-    let n = view::panel(&Cx::new(&full, 0, &ink), Page::Voice);
-    look("page-9", &ink, &n);
+    let n = view::card(&Cx::new(&full, 0, &ink), &card());
+    look("card-9", &ink, &n);
 }
 
 fn guide(wizard: Wizard) -> Settings {

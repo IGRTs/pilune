@@ -56,7 +56,6 @@ pub fn panel(cx: &Cx, page: Page) -> Node<Action> {
         Page::Shelf => page_shelf(cx, max_h),
         Page::Layouts => page_layouts(cx, max_h),
         Page::Sort => super::sort::page_sort(cx, max_h),
-        Page::Voice => super::voice::page(cx, max_h),
     };
     let mut panel = wrap_panel(cx, page, content, max_h);
     if matches!(page, Page::Home | Page::Notices | Page::Reply(_) | Page::Shelf | Page::Sort) {
@@ -102,7 +101,6 @@ fn page_slug(page: Page) -> &'static str {
         Page::Shelf => "shelf",
         Page::Layouts => "layouts",
         Page::Sort => "sort",
-        Page::Voice => "voice",
     }
 }
 

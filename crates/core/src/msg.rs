@@ -211,8 +211,6 @@ pub enum Page {
     Layouts,
     /// Sắp xếp file trong thư mục theo luật.
     Sort,
-    /// Mọi người trong phòng thoại Discord (chỉ từ cụm avatar trên pill).
-    Voice,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -1,4 +1,4 @@
-# Show your Discord voice channel on the pill
+# Discord voice on the bar
 
 Pilune reads your voice channel from the Discord app on the same PC. Discord allows this only for a registered app, so you create your own. It is free, takes a few minutes and needs no code. The same steps, with buttons and copy fields, are in Settings → Pill and panel → Shape and opening → Discord.
 
@@ -9,6 +9,8 @@ Pilune reads your voice channel from the Discord app on the same PC. Discord all
 5. With Discord open, choose **Connect** in Pilune, then **Authorize** in the Discord window.
 
 Pilune does not need the client secret. Do not paste it anywhere.
+
+When Discord is on, Pilune adds a **Discord** item at the end of the left side of the bar (unless you already placed it somewhere). It appears only while you are in a voice channel. Point at the avatars for controls, or click to keep the card open. You can drag the item to another slot or remove it from the bar without turning Discord off.
 
 Discord lets only the owner of the app and the testers you invite sign in this way, so each person needs their own app. The web version of Discord does not offer this connection.
 

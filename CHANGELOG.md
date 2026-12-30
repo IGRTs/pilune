@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- The pill can show the people in your Discord voice channel and who is talking. Point at them to mute, change volumes or leave. Turn it on in Settings > Pill and panel, where a guide walks through the setup.
+- A Discord item on the bar shows who is in your voice channel and who is talking. Point at it to mute, change volumes or leave. Turning Discord on in Settings adds the item once; you can move or hide it like any other widget. The setup guide is under Settings → Pill and panel → Discord.
 
 ## 0.1.6 (2026-12-30)
 

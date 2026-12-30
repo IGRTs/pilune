@@ -839,7 +839,7 @@ impl App {
             }
             Do::Discord(action) => {
                 if let Some(s) = &mut self.settings {
-                    s.discord_do(&self.config.discord, action, fx);
+                    s.discord_do(&self.config.discord, &mut self.config.bar, action, fx);
                 }
             }
             Do::Place(id, side) => {

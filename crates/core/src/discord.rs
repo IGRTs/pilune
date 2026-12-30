@@ -396,65 +396,108 @@ mod tests {
         assert_eq!(s.shown_voice().input, 40);
     }
 
-    fn hovering(open_by: crate::config::OpenBy) -> crate::app::App {
+    fn voice_app() -> crate::app::App {
         let mut cfg = crate::config::Config::default();
         cfg.discord.enabled = true;
-        cfg.pill.open_by = open_by;
+        cfg.bar.left.push("discord".into());
         let mut app = crate::app::App::new(cfg, Default::default());
         app.discord.link = Link::Ready { id: "1".into(), account: "a".into() };
         app.discord.apply(true, Update::Room(Some(room(&[("1", "a")]))));
         app
     }
 
+    use crate::app::App;
+    use crate::msg::{Action, Card, Event, Msg, Page, Place, Sorted};
+
+    const CARD: Place = Place::Card(Card::Widget("discord"));
+
+    fn act(app: &mut App, now: u64, action: Action) {
+        app.on(now, Msg::Do(0, action));
+    }
+
+    fn wake(app: &mut App, now: u64) -> Option<(Place, bool)> {
+        app.on(now, Msg::Event(Event::Wake));
+        app.open.as_ref().map(|o| (o.place.clone(), o.held))
+    }
+
     #[test]
-    fn hovering_the_avatars_opens_the_voice_page_and_leaving_closes_it() {
-        use crate::config::OpenBy;
-        use crate::msg::{Action, Event, Msg, Page, Place};
-        for by in [OpenBy::Hover, OpenBy::Click] {
-            // The pill and the avatars in it both report the pointer, in either order.
-            for order in [[Action::PillEnter, Action::VoiceEnter], [Action::VoiceEnter, Action::PillEnter]] {
-                let mut app = hovering(by);
-                for action in order {
-                    app.on(0, Msg::Do(0, action));
-                }
-                app.on(100, Msg::Event(Event::Wake));
-                assert!(app.open.is_none());
-                app.on(250, Msg::Event(Event::Wake));
-                assert_eq!(app.open.as_ref().map(|o| (&o.place, o.held)), Some((&Place::Panel(Page::Voice), false)));
-                app.on(300, Msg::Do(0, Action::VoiceLeave));
-                app.on(300, Msg::Do(0, Action::PillLeave));
-                app.on(800, Msg::Event(Event::Wake));
-                assert!(app.open.is_none());
+    fn hovering_the_item_opens_the_card_and_leaving_both_closes_it() {
+        let mut app = voice_app();
+        act(&mut app, 0, Action::VoiceEnter);
+        assert_eq!(wake(&mut app, 100), None);
+        assert_eq!(wake(&mut app, 250), Some((CARD, false)));
+        // From the item down to the card, which reports the pointer the same way.
+        act(&mut app, 300, Action::VoiceLeave);
+        act(&mut app, 400, Action::VoiceEnter);
+        assert_eq!(wake(&mut app, 5_000), Some((CARD, false)));
+        // Dragging a slider past the edge of the card keeps it up.
+        act(&mut app, 5_000, Action::VoiceLeave);
+        act(&mut app, 5_100, Action::Voice(Ask::Input(30)));
+        act(&mut app, 5_400, Action::Voice(Ask::Input(35)));
+        assert!(wake(&mut app, 5_600).is_some());
+        assert_eq!(wake(&mut app, 6_500), None);
+    }
+
+    #[test]
+    fn passing_over_the_item_opens_nothing_even_when_the_pill_opens_on_hover() {
+        for by in [crate::config::OpenBy::Hover, crate::config::OpenBy::Click] {
+            let mut app = voice_app();
+            app.config.pill.open_by = by;
+            act(&mut app, 0, Action::VoiceEnter);
+            act(&mut app, 100, Action::VoiceLeave);
+            assert_eq!(wake(&mut app, 1_000), None, "{by:?}");
+        }
+        // Onto the pill, in either order of the two events: the pill follows its own setting.
+        for order in [[Action::VoiceLeave, Action::PillEnter], [Action::PillEnter, Action::VoiceLeave]] {
+            let mut app = voice_app();
+            app.config.pill.open_by = crate::config::OpenBy::Hover;
+            act(&mut app, 0, Action::VoiceEnter);
+            for action in order {
+                act(&mut app, 100, action);
             }
+            assert_eq!(wake(&mut app, 1_000), Some((Place::Panel(Page::Home), false)));
         }
     }
 
     #[test]
-    fn moving_from_the_avatars_to_the_rest_of_the_pill_follows_its_own_setting() {
-        use crate::config::OpenBy;
-        use crate::msg::{Action, Event, Msg, Page, Place};
-        for (by, place) in [(OpenBy::Hover, Some(Place::Panel(Page::Home))), (OpenBy::Click, None)] {
-            let mut app = hovering(by);
-            app.on(0, Msg::Do(0, Action::PillEnter));
-            app.on(0, Msg::Do(0, Action::VoiceEnter));
-            app.on(100, Msg::Do(0, Action::VoiceLeave));
-            app.on(400, Msg::Event(Event::Wake));
-            assert_eq!(app.open.map(|o| o.place), place);
+    fn clicking_the_item_keeps_the_card_and_a_second_click_closes_it() {
+        // From closed, and after pointing at it already opened the card.
+        for hover in [false, true] {
+            let mut app = voice_app();
+            if hover {
+                act(&mut app, 0, Action::VoiceEnter);
+                assert_eq!(wake(&mut app, 250), Some((CARD, false)));
+            }
+            act(&mut app, 300, Action::Toggle(CARD));
+            act(&mut app, 310, Action::VoiceLeave);
+            assert_eq!(wake(&mut app, 5_000), Some((CARD, true)));
+            act(&mut app, 5_000, Action::Toggle(CARD));
+            assert_eq!(wake(&mut app, 5_010), None);
         }
     }
 
     #[test]
-    fn voice_page_stays_open_when_room_ends() {
-        use crate::app::App;
-        use crate::config::Config;
+    fn dragging_the_item_does_not_open_the_card() {
+        use crate::settings::{Do, code};
+        let mut app = voice_app();
+        act(&mut app, 0, Action::VoiceEnter);
+        act(&mut app, 100, Action::Settings(Do::Sort { id: code("discord"), step: Sorted::Start, bar: true }));
+        assert!(app.sorting.is_some());
+        assert_eq!(wake(&mut app, 1_000), None);
+        act(&mut app, 1_100, Action::Settings(Do::Sort { id: code("discord"), step: Sorted::Drop, bar: true }));
+        assert_eq!(wake(&mut app, 2_000), None);
+    }
+
+    #[test]
+    fn voice_card_stays_open_when_room_ends() {
         use crate::app::Open;
-        use crate::msg::{Page, Place};
+        use crate::config::Config;
         let mut cfg = Config::default();
         cfg.discord.enabled = true;
         let mut app = App::new(cfg, Default::default());
         app.open = Some(Open {
             monitor: 0,
-            place: Place::Panel(Page::Voice),
+            place: Place::Card(Card::Widget("discord")),
             held: false,
         });
         app.discord.link = Link::Ready {

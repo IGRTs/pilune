@@ -16,7 +16,7 @@
 
 </div>
 
-<a href="docs/media/pilune.mp4"><img src="docs/media/pilune.avif" width="100%" alt="Phim hai phút về mọi thứ Pilune làm được: pill, lời bài hát, trả lời tin nhắn, Start, Alt+Tab, Control Center, clipboard, chụp màn hình, tệp, tập trung, quản lý tác vụ, dọn máy, đồ nghề lập trình, 48 widget, 29 plugin, chủ đề và cài đặt"></a>
+<a href="docs/media/pilune.mp4"><img src="docs/media/pilune.avif" width="100%" alt="Phim hai phút về mọi thứ Pilune làm được: pill, lời bài hát, trả lời tin nhắn, Start, Alt+Tab, Control Center, clipboard, chụp màn hình, tệp, tập trung, quản lý tác vụ, dọn máy, đồ nghề lập trình, 49 widget, 29 plugin, chủ đề và cài đặt"></a>
 
 <div align="center"><a href="docs/media/pilune.mp4">Xem phim có tiếng</a> (2:12)</div>
 
@@ -40,7 +40,7 @@ Mọi đoạn động dưới đây là giao diện do chính Pilune vẽ ra. G�
 | **Chăm sóc máy** | [Trình quản lý tác vụ](#trình-quản-lý-tác-vụ) · [Dọn máy](#dọn-máy) |
 | **Theo ý bạn** | [Chủ đề và hình nền](#chủ-đề-và-hình-nền) · [Cài đặt](#cài-đặt) |
 | **Đồ nghề thêm cho người viết code** | [Lập trình](#lập-trình) · [Terminal](#terminal) · [Hỏi AI](#hỏi-ai) |
-| **Tiện ích và plugin** | [Đủ 48 tiện ích](#đủ-48-tiện-ích) · [Đủ 29 plugin](#đủ-29-plugin) |
+| **Tiện ích và plugin** | [Đủ 49 tiện ích](#đủ-49-tiện-ích) · [Đủ 29 plugin](#đủ-29-plugin) |
 | **Phím tắt, riêng tư và khôi phục** | [Phím tắt](#phím-tắt) · [Riêng tư và khôi phục](#riêng-tư-và-khôi-phục) |
 
 ### Dùng hằng ngày
@@ -74,7 +74,7 @@ Mọi đoạn động dưới đây là giao diện do chính Pilune vẽ ra. G�
 - Rê chuột hoặc bấm để mở bảng. Lăn chuột, kéo, dùng phím mũi tên hoặc dấu chấm để sang trang.
 - Tự sắp trang: thêm, đổi tên, xoá trang, kéo ô giữa các trang, chọn trong mọi tiện ích và plugin.
 - Thả file vào pill để cất lên kệ.
-- Xem ai đang ở phòng thoại Discord cùng bạn và ai đang nói. Rê chuột vào avatar để tắt mic, chỉnh âm lượng mic hoặc từng người, hay rời phòng. Cần một [app Discord của riêng bạn](docs/discord-voice.md), tạo miễn phí.
+- Xem ai đang ở phòng thoại Discord cùng bạn và ai đang nói. Tiện ích **Discord** trên thanh hiện avatar; rê vào để tắt mic, chỉnh âm lượng hoặc rời phòng. Cần một [app Discord của riêng bạn](docs/discord-voice.md), tạo miễn phí.
 - Gõ “khám răng 15:00” để thêm sự kiện, gõ câu khác để thêm việc cần làm.
 
 #### Nhạc và lời bài hát
@@ -266,7 +266,7 @@ Mọi đoạn động dưới đây là giao diện do chính Pilune vẽ ra. G�
 
 ### Tiện ích và plugin
 
-#### Đủ 48 tiện ích
+#### Đủ 49 tiện ích
 
 <img src="docs/media/widgets-time.webp" width="100%" alt="Tiện ích thời gian và thời tiết">
 
@@ -285,7 +285,7 @@ Tiện ích đặt được trên thanh, trong pill hoặc cả hai. Bốn mục
 | Thời gian | Gói đăng ký, Lịch, Giờ thế giới, Hẹn giờ, Tập trung, Bấm giờ, Đếm ngược, Nghỉ mắt, Ngày tháng năm |
 | Thời tiết | Thời tiết, Không khí, Mặt trời, Mặt trăng |
 | Công việc | Hình nền, Ứng dụng, Việc cần làm, Nhắc lời, Ghi chú, Kho tạm, Kệ file, Sắp xếp file, Ảnh chụp, Tải xuống, Đổi đơn vị, Mỗi ngày một câu, Nhạc đang phát*, Thông báo*, Bố cục* |
-| Trực tuyến | Tỷ giá, Tin tức, Thư, Tin nhắn |
+| Trực tuyến | Tỷ giá, Tin tức, Thư, Tin nhắn, Discord |
 
 #### Đủ 29 plugin
 
