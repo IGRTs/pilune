@@ -487,6 +487,8 @@ impl App {
                 }
             }
             Event::DrawerRefused { window, reason } => {
+                // Placement may already have unminimized or moved the window.
+                fx.push(Effect::DrawerRelease { window, at_cursor: false });
                 if let Some(app_id) = self.drawer.by_window.remove(&window) {
                     self.drawer.docked.remove(&app_id);
                 }
@@ -630,7 +632,7 @@ impl App {
 fn drawer_refuse_text(reason: DrawerRefuse) -> String {
     match reason {
         DrawerRefuse::Recovery => crate::t!(
-            "Kh?ng l?u ???c v? tr? c?a s?. H?y ki?m tra quy?n ghi.",
+            "Không lưu được vị trí cửa sổ. Hãy kiểm tra quyền ghi.",
             "Could not save the window position. Check write access."
         ).to_string(),
         DrawerRefuse::Administrator => crate::t!(
@@ -903,10 +905,11 @@ mod tests {
         open_home(&mut app);
         drop_on_pill(&mut app);
         assert_eq!(app.config.pill.pages.len(), 1);
-        app.on(20, Msg::Event(Event::DrawerRefused {
+        let failed = app.on(20, Msg::Event(Event::DrawerRefused {
             window: WIN,
             reason: DrawerRefuse::Administrator,
         }));
+        assert!(failed.iter().any(|e| matches!(e, Effect::DrawerRelease { window: WIN, .. })));
         assert!(app.config.pill.pages.is_empty());
     }
 
