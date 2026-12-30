@@ -437,3 +437,39 @@ fn releases_screen_memory_immediately_and_stays_low_after_five_seconds() {
         mb(priv_after_5s)
     );
 }
+
+#[test]
+fn scan_across_two_dpis_keeps_word_pixels_and_wraps_narrow_controls() {
+    let _guard = SERIAL.lock().unwrap();
+    let ink = Ink::new().unwrap();
+    let shots = [(-360, 360, 1.0), (0, 720, 2.0)].map(|(x, w, scale)| MonitorShot {
+        info: MonitorInfo { rect: Rect { x, y: 0, w, h: 480 }, scale, hz: 60 },
+        bitmap: Bitmap { w: w as u32, h: 480, px: vec![255; w as usize * 480 * 4] },
+    });
+    let region = Rect { x: -100, y: 20, w: 210, h: 100 };
+    let base = crop_virtual(&shots, region);
+    let rect = Rect { x: 80, y: 20, w: 40, h: 20 };
+    let layout = OcrLayout { lines: vec![OcrLineBox {
+        rect, words: vec![OcrWordBox { text: "Test".into(), rect }],
+    }] };
+    let scan = Scan::Text { selection: layout.select_all(), layout, full: "Test".into() };
+    for shot in &shots {
+        let view = shot.info.rect;
+        let (frame, hit) = compose_frame(
+            &shots, region, &base, &Editor::default(), None, &ink, Color::rgb(0x1647ae),
+            view, shot.info.scale, view.x == 0, Some((&scan, None)),
+        );
+        let x = if view.x == 0 { 10 } else { view.w - 10 };
+        let i = ((50 * view.w + x) * 4) as usize;
+        assert_ne!(&frame.px[i..i + 3], &[255; 3]);
+        if view.x == 0 {
+            let hit = hit.unwrap();
+            assert_eq!(hit.scale, 2.0);
+            for cmd in [ToolbarCmd::CopySelection, ToolbarCmd::CopyAll, ToolbarCmd::ExitScan] {
+                assert!(has_command(&hit, cmd));
+            }
+        } else {
+            assert!(hit.is_none());
+        }
+    }
+}

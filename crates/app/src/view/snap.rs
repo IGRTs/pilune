@@ -249,7 +249,7 @@ pub enum Scan {
     Qr { hits: Vec<QrHit>, active: usize },
 }
 
-fn scan_bar(scan: &Scan, notice: Option<&str>, accent: Color, hovered: Option<ToolbarCmd>) -> Node<ToolbarCmd> {
+fn scan_bar(scan: &Scan, notice: Option<&str>, accent: Color, hovered: Option<ToolbarCmd>, width: f32) -> Node<ToolbarCmd> {
     let accent = toolbar_accent(accent);
     let button = |ic, label: &str, cmd, primary| action_button(ic, label, cmd, primary, accent, hovered);
     let mut actions = Vec::new();
@@ -268,7 +268,7 @@ fn scan_bar(scan: &Scan, notice: Option<&str>, accent: Color, hovered: Option<To
             if let Some(hit) = hits.get(*active) {
                 let label: String = hit.text.chars().map(|c| if qr_hidden_char(c) { '�' } else { c }).collect();
                 let style = TextStyle { lines: 2, ..TextStyle::new(13.0, 500) };
-                rows.push(Node::new(Kind::Text(label, style)).w(Len::Px(412.0)).color(WHITE));
+                rows.push(Node::new(Kind::Text(label, style)).w(Len::Px((width - 24.0).clamp(150.0, 412.0))).color(WHITE));
                 if hits.len() > 1 {
                     let index = format!("{}/{}", active + 1, hits.len());
                     actions.push(button("f-next", &index, ToolbarCmd::NextQr, false));
@@ -284,6 +284,12 @@ fn scan_bar(scan: &Scan, notice: Option<&str>, accent: Color, hovered: Option<To
         }
     }
     actions.push(button("f-dismiss", t!("Thoát (Esc)", "Exit (Esc)"), ToolbarCmd::ExitScan, false));
+    // Wrap the controls before shrinking the entire toolbar on narrow displays.
+    if width < 380.0 && actions.len() >= 3 {
+        let second = actions.split_off(2);
+        rows.push(row(actions).gap(5.0).align(Align::Center));
+        actions = second;
+    }
     rows.push(row(actions).gap(5.0).align(Align::Center));
     col(rows).gap(7.0).pad(12.0, 10.0, 12.0, 10.0).align(Align::Center)
         .bg(DARK.alpha(0.97)).radius(14.0)
@@ -601,7 +607,7 @@ pub fn compose_frame(
     let mut hit_out = None;
     if place_toolbar {
         let tb_node = match inspection {
-            Some((scan, notice)) => scan_bar(scan, notice, accent, hovered),
+            Some((scan, notice)) => scan_bar(scan, notice, accent, hovered, (view.w - 2 * pad) as f32 / scale),
             None => toolbar(editor, accent, hovered),
         };
         let tb_laid = layout(ink, &tb_node, 1200.0, 200.0);
