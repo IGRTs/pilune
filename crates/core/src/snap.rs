@@ -185,9 +185,23 @@ fn unspaced(c: char) -> bool {
         | '\u{f900}'..='\u{faff}' | '\u{ff00}'..='\u{ff9f}')
 }
 
+/// Preserve lines even if Windows returned only some of the word boxes.
+pub fn ocr_full_text(text: &str) -> String {
+    let mut result = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == ' ' && result.ends_with(unspaced) && chars.peek().is_some_and(|&next| unspaced(next)) {
+            continue;
+        }
+        result.push(c);
+    }
+    result
+}
+
 /// Không cho dữ liệu QR điều khiển hướng chữ hay ngắt dòng trong nhãn.
 pub fn qr_hidden_char(c: char) -> bool {
-    c.is_control() || matches!(c, '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+    c.is_control() || matches!(c, '\u{00ad}' | '\u{034f}' | '\u{115f}' | '\u{1160}' | '\u{3164}' | '\u{ffa0}'
+        | '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
         | '\u{2060}'..='\u{206f}' | '\u{feff}')
 }
 
@@ -1431,6 +1445,7 @@ mod tests {
 
     #[test]
     fn copied_chinese_and_japanese_words_stay_together() {
+        assert_eq!(ocr_full_text("中 文\r\n日 本 語\r\nHello, world!"), "中文\r\n日本語\r\nHello, world!");
         let words = ["窓", "辺", "で", "Pilune", "を", "開く", "。", "한국", "어"];
         let layout = OcrLayout { lines: vec![OcrLineBox {
             rect: Rect { x: 0, y: 0, w: 90, h: 10 },
@@ -1449,7 +1464,7 @@ mod tests {
         for bad in ["javascript:alert(1)", "file:///c:/", "cmd://x", "ms-settings://x", "/path", "//host",
             "https://", "https:///path", "https://:443", "http://?q=x", "http://#x", "http://[bad]",
             "https://a@b", "https://a b", "https://a\nb", "https://a/\0", "https://a/\u{202e}txt",
-            "http://\\evil", "https://a:bad", "https://."] {
+            "http://\\evil", "https://a:bad", "https://.", "https://a/\u{ad}", "https://\u{3164}.org"] {
             assert_eq!(safe_qr_url(bad), None, "{bad:?}");
         }
     }

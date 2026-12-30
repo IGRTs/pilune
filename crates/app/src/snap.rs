@@ -132,15 +132,17 @@ fn inspect(base: Arc<Bitmap>, qr: bool) -> Scan {
         }
     } else {
         match recognition::recognize(&base) {
-            Ok(out) if !out.text.is_empty() => {
-                let layout = OcrLayout { lines: out.lines };
-                let full = layout.select_all().map_or(out.text, |all| layout.extract(all));
-                Scan::Text { layout, selection: None, full }
-            }
+            Ok(out) if !out.text.is_empty() => recognized_text(out),
             Ok(_) => Scan::Message(t!("Không tìm thấy chữ", "No text found").into()),
             Err(e) => Scan::Message(e.user_message()),
         }
     }
+}
+
+fn recognized_text(out: recognition::OcrOut) -> Scan {
+    let layout = OcrLayout { lines: out.lines };
+    let full = pilune_core::snap::ocr_full_text(&out.text);
+    Scan::Text { layout, selection: None, full }
 }
 
 impl Inspection {
@@ -1247,6 +1249,24 @@ unsafe extern "system" fn pin_wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
 mod scan_tests {
     use super::*;
     use pilune_core::snap::{OcrLineBox, OcrWordBox};
+
+    #[test]
+    fn preserves_unboxed_lines_and_rtl_reading_order() {
+        let rect = Rect { x: 0, y: 0, w: 50, h: 12 };
+        let words = [(30, "שלום"), (0, "עולם")].map(|(x, text)| OcrWordBox {
+            text: text.into(), rect: Rect { x, w: 20, ..rect },
+        });
+        let text = "שלום עולם\r\n2026";
+        let scan = recognized_text(recognition::OcrOut {
+            text: text.into(), lines: vec![OcrLineBox { rect, words: words.into() }],
+            language: "he".into(), words: 3, prominent: None,
+        });
+        let mut session = Inspection { scan, pending: None, dragging: false, notice: None };
+        session.pointer_down(35, 5, false, false);
+        assert!(session.drag(-200, 5));
+        assert_eq!(session.payload(false).as_deref(), Some("שלום עולם"));
+        assert_eq!(session.payload(true).as_deref(), Some(text));
+    }
 
     #[test]
     fn stale_completion_is_ignored_and_click_drag_copy_work_without_clipboard() {
