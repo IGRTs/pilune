@@ -7239,6 +7239,16 @@ impl FileDropTarget {
         DRAG_HOOKS.with_borrow(|m| m.get(&self.hwnd).cloned())
     }
 
+    fn retain_drag(&self, drag: AppDrag, effect: *mut DROPEFFECT) {
+        // Shell calls may pump messages and destroy or replace the destination.
+        // Drop stale COM objects outside both registries, even after HWND reuse.
+        if self.hover_hook().is_some_and(|hook| Rc::ptr_eq(&hook, &drag.hook)) {
+            APP_DRAGS.with_borrow_mut(|m| m.insert(self.hwnd, drag));
+        } else {
+            set_drop_effect(effect, DROPEFFECT_NONE);
+        }
+    }
+
     fn emit_drop(&self, ev: FileDrop) {
         let hook = DROP_HOOKS.with_borrow(|m| m.get(&self.hwnd).cloned());
         if let Some(f) = hook {
@@ -7259,7 +7269,7 @@ impl IDropTarget_Impl for FileDropTarget_Impl {
             let data = pdataobj.as_ref().filter(|obj| has_hdrop(obj)).cloned();
             let mut drag = AppDrag { data, hook, id: None, target: None };
             drag.update(_grfkeystate, *_pt, pdweffect, false);
-            APP_DRAGS.with_borrow_mut(|m| m.insert(self.hwnd, drag));
+            self.retain_drag(drag, pdweffect);
             return Ok(());
         }
         let ok = !self.dragging_out.load(Ordering::Acquire) && pdataobj.as_ref().is_some_and(has_hdrop);
@@ -7283,7 +7293,7 @@ impl IDropTarget_Impl for FileDropTarget_Impl {
     ) -> windows::core::Result<()> {
         if let Some(mut drag) = self.take_drag() {
             drag.update(_grfkeystate, *_pt, pdweffect, false);
-            APP_DRAGS.with_borrow_mut(|m| m.insert(self.hwnd, drag));
+            self.retain_drag(drag, pdweffect);
             return Ok(());
         }
         let effect = if self.accepted.load(Ordering::Acquire) && !self.dragging_out.load(Ordering::Acquire) {
@@ -10302,6 +10312,26 @@ mod tests {
         assert_eq!(app_parsing_name(r"C:\Tools\App.exe").as_deref(), Some(r"C:\Tools\App.exe"));
         assert_eq!(app_parsing_name(r"C:\Tools\Editor.lnk").as_deref(), Some(r"C:\Tools\Editor.lnk"));
         assert_eq!(app_parsing_name("Package!App").as_deref(), Some(r"shell:AppsFolder\Package!App"));
+    }
+
+    #[test]
+    fn app_drag_releases_data_after_reentrant_window_teardown() {
+        let hwnd = -234;
+        let hook: DragHook = Rc::new(move |_| {
+            // Simulate window teardown during a reentrant Shell callback.
+            DRAG_HOOKS.with_borrow_mut(|m| m.remove(&hwnd));
+            None
+        });
+        DRAG_HOOKS.with_borrow_mut(|m| m.insert(hwnd, hook));
+        let target: IDropTarget = FileDropTarget {
+            hwnd, dragging_out: Arc::default(), accepted: AtomicBool::new(false),
+        }.into();
+        let data = hdrop_data_object(&["C:\\file.txt".into()]);
+        let mut effect = DROPEFFECT_COPY;
+        // SAFETY: Synthetic data, no window or external drop target.
+        unsafe { target.DragEnter(&data, MK_LBUTTON, POINTL::default(), &mut effect) }.unwrap();
+        let leaked = APP_DRAGS.with_borrow_mut(|m| m.remove(&hwnd));
+        assert!(leaked.is_none());
     }
 
     #[test]
