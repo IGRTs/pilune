@@ -7660,6 +7660,78 @@ mod tests {
     }
 
     #[test]
+    fn live_size_matches_fresh_button_centres_on_private_desktop() {
+        use pilune_core::config::UiSize::*;
+        use windows::Win32::System::StationsAndDesktops::{CloseDesktop, CreateDesktopW, HDESK, SetThreadDesktop};
+        use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
+        // SAFETY: Only the new thread uses this desktop. It exits before the handle is closed.
+        let desk = unsafe { CreateDesktopW(w!("PiluneLiveSize"), None, None, Default::default(), 0x1ff, None).unwrap() };
+        let raw = desk.0 as usize;
+        let result = std::thread::spawn(move || {
+            // SAFETY: No windows have been created on this thread yet.
+            unsafe { SetThreadDesktop(HDESK(raw as _)).unwrap() };
+            let ui = Ui::new().unwrap();
+            ui.reduced_motion(true);
+            let make = |name| -> Win<usize> {
+                if name == "settings" { Win::window(&ui, name, |_| {}).unwrap() }
+                else { Win::new(&ui, false, |_| {}).unwrap() }
+            };
+            let roles = ["bar", "pill", "control", "settings"];
+            let live = roles.map(make);
+            for (size, dpi) in [(Medium, 96), (Large, 96), (Small, 96), (ExtraLarge, 96), (Medium, 96), (Medium, 144)] {
+                ui.set_ui_scale(size.factor());
+                for (i, name) in roles.into_iter().enumerate() {
+                    let win = &live[i];
+                    let fresh = make(name);
+                    let scale = size.factor() * if i == 2 { 1.5 } else { dpi as f32 / 96. };
+                    let x = if i == 2 { -1600 } else { 0 };
+                    let frame = || Frame {
+                        id: Key::of(name),
+                        rect: RectF { x: 0., y: 0., w: 460., h: 48. },
+                        radius: [0.; 4], fill: Fill::Color(BLACK), shadow: Shadow::None,
+                        opacity: 1., background_opacity: 1., from: None, into: None, enter: None, leave: None,
+                        content: row((0..3).map(|k| text(format!("B{k}"), 12., 500).size(48., 32.)
+                            .button("test", k).key(Key::at("button", k), Motion::Slide)).collect::<Vec<_>>())
+                            .pad(300., 8., 0., 0.).size(460., 48.),
+                    };
+                    fresh.origin(x, 0, scale);
+                    fresh.set(vec![frame()]);
+                    if i == 3 && dpi != 96 {
+                        let r = RECT { left: 0, top: 0, right: 690, bottom: 72 };
+                        // SAFETY: Synchronous message to our own framed window.
+                        unsafe { SendMessageW(win.hwnd(), WM_DPICHANGED, Some(WPARAM(dpi << 16 | dpi)), Some(LPARAM(&raw const r as isize))) };
+                    } else if i == 3 && win.is_visible() {
+                        win.rescale(scale, vec![frame()]);
+                    } else {
+                        win.origin(x, 0, scale);
+                        win.set(vec![frame()]);
+                    }
+                    win.visible(true);
+                    let bounds = |w: &Win<usize>| {
+                        let mut r = RECT::default();
+                        // SAFETY: The window belongs to this thread.
+                        unsafe { GetWindowRect(w.hwnd(), &mut r).unwrap() };
+                        (r.right - r.left, r.bottom - r.top)
+                    };
+                    assert_eq!(bounds(win), bounds(&fresh), "{name} {size:?}");
+                    for k in 0..3 {
+                        let key = Key::at("button", k);
+                        let pixels = |w: &Win<usize>| w.inner.state.borrow().frames[0].view.layer_bounds(key);
+                        let (at, (w, h)) = pixels(win);
+                        assert_eq!(pixels(win), pixels(&fresh), "{name} {size:?} {k}");
+                        let (cx, cy) = ((at.x + w / 2.) as i32, (at.y + h / 2.) as i32);
+                        win.inner.handle_lbutton_down(cx, cy);
+                        assert_eq!(win.inner.handle_lbutton_up(cx, cy), [Input::Do(k)], "{name} {size:?}");
+                    }
+                }
+            }
+        }).join();
+        // SAFETY: The thread has exited.
+        unsafe { CloseDesktop(desk).unwrap() };
+        result.unwrap();
+    }
+
+    #[test]
     fn a_new_scale_that_arrives_while_the_window_is_being_moved_is_ignored() {
         let ui = Ui::new().unwrap();
         let win: Win<()> = Win::window(&ui, "Thử", |_| {}).unwrap();

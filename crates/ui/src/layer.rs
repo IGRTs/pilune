@@ -1543,7 +1543,9 @@ impl LayerSet {
         // Khung cuộn vừa xuất hiện hoặc biến mất thì nó và các lớp trong nó đổi cha. Dựng lại ngay tại chỗ, không mờ.
         let mut moved = HashSet::new();
         for spec in &new_tree.layers {
-            let stays = |l: &LiveLayer| l.parent_key == spec.parent && l.scroll_inner.is_some() == spec.scroll;
+            // Positions, spring targets, clips and zoom pivots are stored in pixels.
+            // A repaint alone leaves them at the previous DPI even for unchanged logical bounds.
+            let stays = |l: &LiveLayer| !scale_changed && l.parent_key == spec.parent && l.scroll_inner.is_some() == spec.scroll;
             if self.layers.get(&spec.key).is_some_and(|l| !stays(l))
                 && let Some(live) = self.layers.remove(&spec.key)
             {
@@ -1553,23 +1555,7 @@ impl LayerSet {
             }
         }
 
-        let mut ops = if scale_changed {
-            // Đổi tỉ lệ DPI: vẽ lại mọi lớp hiện có ở DPI mới.
-            let mut all = diff(&self.tree, &new_tree);
-            for spec in &new_tree.layers {
-                if self.layers.contains_key(&spec.key)
-                    && !all.iter().any(|op| matches!(op, LayerOp::Repaint { key, .. } if *key == spec.key))
-                {
-                    all.push(LayerOp::Repaint {
-                        key: spec.key,
-                        motion: Motion::Jump,
-                    });
-                }
-            }
-            all
-        } else {
-            diff(&self.tree, &new_tree)
-        };
+        let mut ops = diff(&self.tree, &new_tree);
         ops.retain(|op| match op {
             LayerOp::Move { key, .. } | LayerOp::Repaint { key, .. } | LayerOp::Zoom { key, .. } => !moved.contains(key),
             LayerOp::FadeIn { .. } | LayerOp::FadeOut { .. } => true,
@@ -1976,6 +1962,12 @@ impl LayerSet {
             if b.holder.cast::<Visual>().is_ok_and(|v| v == child) { return true; }
         }
         false
+    }
+
+    #[cfg(test)]
+    pub(crate) fn layer_bounds(&self, key: Key) -> (Vector2, (f32, f32)) {
+        let layer = &self.layers[&key];
+        (layer.pos_track.target, layer.size_px)
     }
 
     #[cfg(test)]
