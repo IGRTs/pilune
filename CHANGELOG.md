@@ -49,6 +49,7 @@
 - Dragging widgets to an empty side bar list works when apps are aligned to the opposite end.
 - Dock icons on floating side bars magnify under the pointer even with thin borders enabled.
 - Side bars now show seconds and AM or PM when enabled in clock settings.
+- Dragging something on the bar while its card is open no longer stops as soon as it starts.
 
 ## 0.1.6 (2026-12-30)
 

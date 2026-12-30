@@ -496,6 +496,11 @@ pub(crate) struct State {
 }
 
 impl App {
+    /// The mouse is holding something of the bar.
+    pub fn dragging_on_bar(&self) -> bool {
+        self.sorting.as_ref().is_some_and(|s| s.bar.is_some()) || self.app_sorting.is_some()
+    }
+
     pub fn new(config: Config, saved: Saved) -> Self {
         let quotas = saved.quotas.clone();
         let timer_restored = saved.timer.is_some();
@@ -6977,6 +6982,28 @@ mod tests {
         }
         assert_eq!(app.config.apps.order, ["code", "term"]);
         assert!(app.config.apps.groups.is_empty());
+    }
+
+    #[test]
+    fn a_bar_drag_lasts_from_the_first_move_to_the_release() {
+        use crate::settings::{Do, code};
+        let mut app = App::new(Config::default(), Saved::default());
+        app.config.bar.left = vec!["machine".into(), "quota".into()];
+        app.on(0, Msg::Event(Event::Apps(vec![mk_entry("term", vec![mk_win(1, false)])])));
+        let widget = |step| Action::Settings(Do::Sort { id: code("machine"), step, bar: true });
+        let icon = |step| Action::AppSort(code("term"), step);
+        for end in [Sorted::Cancel, Sorted::Drop] {
+            for make in [&widget as &dyn Fn(Sorted) -> Action, &icon] {
+                assert!(!app.dragging_on_bar());
+                app.on(1, Msg::Do(0, make(Sorted::Start)));
+                assert!(app.dragging_on_bar());
+                // Closing the card in the middle of it does not end it.
+                app.on(2, Msg::Do(0, Action::Dismiss));
+                assert!(app.dragging_on_bar());
+                app.on(3, Msg::Do(0, make(end)));
+            }
+        }
+        assert!(!app.dragging_on_bar());
     }
 
     #[test]
