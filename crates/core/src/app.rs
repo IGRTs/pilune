@@ -3077,6 +3077,7 @@ impl App {
             | Action::StartPin(..)
             | Action::StartHide(..)
             | Action::StartMove(..)
+            | Action::StartFolder(_)
             | Action::AppOpen(_)
             | Action::AppVerb(..)
             | Action::RepoOpen(..)

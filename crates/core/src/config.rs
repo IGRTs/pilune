@@ -1164,6 +1164,7 @@ pub struct StartConfig {
     pub terminal: String,
     /// `None` là chưa chạy lần nào: chép từ Start của Windows.
     pub pinned: Option<Vec<String>>,
+    pub folders: Vec<AppGroup>,
     /// App ẩn khỏi danh sách "Tất cả" và tìm kiếm trong Start.
     pub hidden: Vec<String>,
     /// Trang chính của Start chỉ hiện app đã ghim, bỏ dự án và file gần đây.
@@ -1221,6 +1222,7 @@ impl Default for StartConfig {
         Self {
             terminal: "windows".into(),
             pinned: None,
+            folders: vec![],
             hidden: vec![],
             pinned_only: false,
             project_folders: vec![],
@@ -1399,6 +1401,7 @@ pub enum Edit {
     HiddenApps(Vec<String>),
     AppIcon(String, Option<String>),
     StartPins(Vec<String>),
+    StartFolders { pins: Vec<String>, folders: Vec<AppGroup> },
     StartHidden(Vec<String>),
     Tray { pinned: Vec<String>, order: Vec<String> },
     CleanZones(Vec<u8>),
@@ -2014,16 +2017,21 @@ pub fn edit(text: &str, e: &Edit) -> Result<String, String> {
             let t = table_mut(&mut doc, "apps")?;
             set_value(t, "order", str_array(order));
         }
-        Edit::AppGroups { groups, order } => {
+        Edit::AppGroups { groups, order } | Edit::StartFolders { folders: groups, pins: order } => {
             let rows = groups.iter().map(|g| {
                 let mut row = toml_edit::InlineTable::new();
                 row.insert("name", g.name.as_str().into());
                 row.insert("apps", str_array(&g.apps));
                 row
             });
-            let t = table_mut(&mut doc, "apps")?;
-            set_value(t, "groups", toml_edit::Value::Array(toml_edit::Array::from_iter(rows)));
-            set_value(t, "order", str_array(order));
+            let (section, groups_key, order_key) = if matches!(e, Edit::StartFolders { .. }) {
+                ("start", "folders", "pinned")
+            } else {
+                ("apps", "groups", "order")
+            };
+            let t = table_mut(&mut doc, section)?;
+            set_value(t, groups_key, toml_edit::Value::Array(toml_edit::Array::from_iter(rows)));
+            set_value(t, order_key, str_array(order));
         }
         Edit::HiddenApps(hidden) => {
             let t = table_mut(&mut doc, "apps")?;

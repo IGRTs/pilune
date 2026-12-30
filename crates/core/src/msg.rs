@@ -570,6 +570,7 @@ pub enum Action {
     StartHide(String, bool),
     /// Kéo app ghim từ ô này sang ô kia.
     StartMove(usize, usize),
+    StartFolder(crate::start::Folder),
     AppOpen(String),
     AppVerb(String, Verb),
     RepoOpen(String, RepoIn),
