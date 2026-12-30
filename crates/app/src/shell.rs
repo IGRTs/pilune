@@ -346,6 +346,7 @@ struct Shell {
     settings: Option<Win<Action>>,
     recorder: Option<ShortcutRecorder>,
     settings_frames: Vec<Frame<Action>>,
+    settings_tab: Option<settings::Tab>,
     /// Cửa sổ Trình quản lý tác vụ: tạo khi mở, đóng là huỷ hẳn để trả toàn bộ bộ nhớ vẽ.
     taskmgr: Option<Win<Action>>,
     taskmgr_frames: Vec<Frame<Action>>,
@@ -701,6 +702,7 @@ fn start(opt: Options) -> windows::core::Result<()> {
         settings: None,
         recorder: None,
         settings_frames: Vec::new(),
+        settings_tab: None,
         taskmgr: None,
         taskmgr_frames: Vec::new(),
         taskmgr_ui: Rc::new(RefCell::new(TaskMgrUi::default())),
@@ -2432,6 +2434,7 @@ impl Shell {
             // Đóng là bỏ hẳn cửa sổ, để trả lại bộ nhớ vẽ của nó.
             self.settings_frames.clear();
             self.settings = None;
+            self.settings_tab = None;
             return;
         };
         if self.settings.is_none() {
@@ -2475,7 +2478,12 @@ impl Shell {
                 win.set(frames);
             } else {
                 win.rescale(scale, frames);
+                // Release WARP scratch surfaces from previous pages without trimming on open or edits.
+                if self.settings_tab != Some(s.tab) {
+                    self.ui.painter().trim(Duration::from_secs(15));
+                }
             }
+            self.settings_tab = Some(s.tab);
         }
         if opening {
             win.visible(true);
