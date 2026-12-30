@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Screenshots now let you select words or lines of recognized text and scan QR codes.
+
 - Idle bars stop polling hidden machine and GPU stats, ignore minor RAM fluctuations, and update minute ticks and pinned tray icons without rebuilding the whole bar.
 - Reloading settings with invalid UTF-8 now reports the encoding error and keeps the last working settings.
 - Undoing a clipboard deletion after copying the same item again no longer duplicates it or evicts older history.
