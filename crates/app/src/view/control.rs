@@ -262,8 +262,8 @@ fn main(cx: &Cx) -> Vec<Node<Action>> {
     rows.push(volume(cx));
     rows.extend(power(cx));
     rows.push(actions(cx));
-    if cx.app.control.sharing.hotspot != Hotspot::Loading {
-        rows.push(sharing(cx));
+    if let Some(sharing) = sharing(cx) {
+        rows.push(sharing);
     }
     let mut out: Vec<Node<Action>> = Vec::with_capacity(rows.len());
     for (i, n) in rows.into_iter().enumerate() {
@@ -288,7 +288,7 @@ fn hotspot_status(state: Hotspot) -> String {
     }.into()
 }
 
-fn sharing(cx: &Cx) -> Node<Action> {
+fn sharing(cx: &Cx) -> Option<Node<Action>> {
     let c = &cx.app.control;
     let s = &c.sharing;
     let name = t!("Điểm phát", "Hotspot");
@@ -299,8 +299,11 @@ fn sharing(cx: &Cx) -> Node<Action> {
         _ => Action::Sys(Sys::SettingsHotspot),
     };
     let tile = |n: Node<Action>| col([n]).pad(12., 8., 12., 8.).bg(TILE).radius(18.).grow();
-    let mut items = vec![tile(radio(cx, name, &hotspot_status(s.hotspot), "f-wifi-1",
-        matches!(s.hotspot, Hotspot::On(_)), toggle, Some(ControlPage::Hotspot)))];
+    let mut items = vec![];
+    if !matches!(s.hotspot, Hotspot::Loading | Hotspot::Hardware) {
+        items.push(tile(radio(cx, name, &hotspot_status(s.hotspot), "f-router",
+            matches!(s.hotspot, Hotspot::On(_)), toggle, Some(ControlPage::Hotspot))));
+    }
     if let Some(on) = c.radios.mobile {
         let name = t!("Di động", "Mobile data");
         let mut parts = vec![];
@@ -318,7 +321,7 @@ fn sharing(cx: &Cx) -> Node<Action> {
             .gap(10.).h(Len::Px(44.)).hover(HOVER).radius(10.).button(name, action).tip(status);
         items.push(tile(row));
     }
-    row(items).gap(GAP)
+    (!items.is_empty()).then(|| row(items).gap(GAP))
 }
 
 fn hotspot(cx: &Cx) -> Vec<Node<Action>> {

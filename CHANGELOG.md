@@ -2,16 +2,12 @@
 
 ## Unreleased
 
+- Changing the interface size or display scale no longer leaves buttons out of place and unclickable.
 - Pinned apps in Start can be grouped into folders: drop one icon on another, or use the right-click menu or Ctrl+P.
+- Keep an app window in a page of the pill: add an app page in Settings > Pill > Arrange tiles.
+- Control Center has a mobile hotspot tile with the network name and password, and a mobile data tile on PCs with a 4G or 5G modem.
+- Copying the same image, files or text again moves the existing clipboard item to the top, even when apps store it differently.
 - Tracks longer than an hour no longer show a false LRCLIB connection error, and their lyrics can still be found.
-- Add an app page in Pill > Arrange tiles to keep a window in the pill and return it to the desktop.
-- Control Center shows mobile hotspot and cellular controls with links to Windows Settings when access is restricted.
-
-- Clipboard history recognizes matching image pixels, file selections and text with different line endings.
-
-- Buttons stay aligned with their click targets when the interface size or display scale changes.
-
-- Lyrics search now skips LRCLIB's one-hour duration limit for longer tracks.
 
 ## 0.1.7 (2026-12-30)
 

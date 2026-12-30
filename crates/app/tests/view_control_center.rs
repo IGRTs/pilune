@@ -92,6 +92,8 @@ fn hotspot_and_cellular_follow_permissions() {
         let (n, l) = view(&ink, app, ControlPage::Main);
         all(&n, &l).into_iter().flat_map(|(node, _)| node.on.iter().map(|(_, a)| a.clone())).collect::<Vec<_>>()
     };
+    app.control.sharing.hotspot = Hotspot::Hardware;
+    assert!(!actions(&app).contains(&Action::Sys(Sys::SettingsHotspot)), "a PC that cannot share shows no tile");
     app.control.sharing.hotspot = Hotspot::Blocked;
     assert!(actions(&app).contains(&Action::Sys(Sys::SettingsHotspot)));
     assert!(!actions(&app).contains(&Action::Sys(Sys::SettingsCellular)));
