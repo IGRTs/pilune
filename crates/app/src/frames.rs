@@ -490,7 +490,7 @@ pub fn bar(cx: &Cx, screen_w: f32) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>
     // Thanh đang ẩn vẫn cho biết chỗ của từng cụm, để thẻ mở bằng phím biết chảy ra từ đâu.
     let spread = cx.pointer.and_then(|_| {
         let apps = places.iter().find(|p| p.0 == Cluster::Apps)?.1;
-        Some((cx.app.dock?.x?, view::bar::beside_apps(cx, screen_w, apps)))
+        Some(((cx.app.dock?.x?, cx.app.dock_progress().to_bits()), view::bar::beside_apps(cx, screen_w, apps)))
     });
     for &(c, rect) in places.iter().filter(|_| !tucked) {
         let pointer_x = spread.as_ref().filter(|(_, moves)| moves(&(c, rect))).map(|(x, _)| *x);

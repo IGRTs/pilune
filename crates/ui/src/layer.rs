@@ -1374,7 +1374,7 @@ pub(crate) struct LayerSet {
     pub(crate) width_px: f32,
     pub(crate) height_px: f32,
     tree: LayerTree,
-    pointer_x: Option<i32>,
+    pointer_x: Option<(i32, u32)>,
     layers: HashMap<Key, LiveLayer>,
     exiting: Vec<ExitingLayer>,
     scale: f32,

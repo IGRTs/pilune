@@ -21,6 +21,8 @@ pub struct Dock {
     pub x: Option<i32>,
 }
 
+const ENTRY_MS: Ms = 128;
+
 enum DockTarget {
     App(String),
     Group(usize),
@@ -32,6 +34,7 @@ enum DockTarget {
 pub(crate) struct Timers {
     open: Option<(MonitorId, DockTarget, Ms)>,
     close: Option<Ms>,
+    entered: Option<Ms>,
     shrunk: Option<Ms>,
     group_preview_open: Option<(String, Ms)>,
     group_preview_close: Option<Ms>,
@@ -42,6 +45,12 @@ pub(crate) struct Timers {
 }
 
 impl App {
+    pub fn dock_progress(&self) -> f32 {
+        let Some(start) = self.state.dock.entered else { return 1.0 };
+        let t = (self.now.saturating_sub(start) as f32 / ENTRY_MS as f32).min(1.0);
+        t * t * (3.0 - 2.0 * t)
+    }
+
     /// App đang được xem trước nhờ rê chuột, không phải do bấm mở.
     pub fn previewing(&self) -> Option<&str> {
         match &self.open {
@@ -81,11 +90,15 @@ impl App {
             }
             Action::Dock(_) if self.reduced_motion => {}
             Action::Dock(Some(x)) => {
+                if !self.dock.is_some_and(|d| d.monitor == monitor && d.x.is_some()) {
+                    self.state.dock.entered = Some(now);
+                }
                 self.dock = Some(Dock { monitor, x: Some(x) });
                 self.state.dock.shrunk = None;
             }
             Action::Dock(None) => {
                 if let Some(d) = &mut self.dock {
+                    self.state.dock.entered = None;
                     d.x = None;
                     self.state.dock.shrunk = Some(now.saturating_add(SHRINK_MS));
                 }
@@ -229,6 +242,10 @@ impl App {
             t.open.as_ref().map(|o| o.2),
             t.close,
             t.shrunk,
+            t.entered.filter(|_| self.dock.is_some()).and_then(|start| {
+                let end = start.saturating_add(ENTRY_MS);
+                (self.now < end).then(|| (start + (self.now.saturating_sub(start)) / 16 * 16).saturating_add(16).min(end))
+            }),
             t.group_preview_open.as_ref().map(|o| o.1),
             t.group_preview_close,
         ]
@@ -396,6 +413,15 @@ mod tests {
         assert_eq!(app.previewing(), Some("two"), "còn một cửa sổ thì vẫn xem được");
         app.on(500, Msg::Event(Event::Apps(vec![entry("two", &[])])));
         assert_eq!(app.open, None);
+    }
+
+    #[test]
+    fn entry_wakes_stop_at_full_zoom() {
+        let mut app = app();
+        for i in 0..=8 {
+            app.on(i * 16, Msg::Do(0, Action::Dock(Some(i as i32))));
+            assert_eq!(app.dock_wake(), (i < 8).then_some((i + 1) * 16));
+        }
     }
 
     #[test]

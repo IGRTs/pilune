@@ -9892,7 +9892,7 @@ mod tests {
             let spread = i as f32 * 0.25;
             let w = 200. + spread;
             let mut frame = at_origin(row([]).size(w, 54.).follow(|_| ()), w, 54.);
-            frame.content.pointer_x = Some(i);
+            frame.content.pointer_x = Some((i, 0));
             frame.rect.x = 100. - spread;
             win.set(vec![frame]);
             let state = win.inner.state.borrow();

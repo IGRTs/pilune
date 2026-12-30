@@ -278,6 +278,30 @@ fn dock_icons(app: &App, ink: &Ink) -> (RectF, Vec<(RectF, f32)>) {
 }
 
 #[test]
+fn dock_entry_ramps_through_motion_then_tracks_exactly() {
+    let ink = Ink::new().unwrap();
+    let mut app = app(&ink);
+    let start = app.now;
+    let (rest, icons) = dock_icons(&app, &ink);
+    let center = |r: RectF| (r.x + r.w * 0.5).round() as i32;
+    let mut prev = (rest.x, 1.0);
+    for i in 0..=10 {
+        let index = if i == 9 { icons.len() - 1 } else { 1 };
+        let x = center(icons[index].0) + (i % 2) as i32;
+        app.on(start + 16 * i, pilune_core::msg::Msg::Do(0, Action::Dock(Some(x))));
+        let (r, grown) = dock_icons(&app, &ink);
+        let (slot, scale) = grown[index];
+        if i <= 8 {
+            assert!((scale - prev.1).abs() < 0.13 && (r.x - prev.0).abs() < 5.0);
+        }
+        if i >= 8 {
+            assert!(scale > 1.63 && (center(slot) - x).abs() <= 2);
+        }
+        prev = (r.x, scale);
+    }
+}
+
+#[test]
 fn dock_icons_grow_under_the_pointer_without_running_away() {
     let ink = Ink::new().unwrap();
     let mut app = app(&ink);

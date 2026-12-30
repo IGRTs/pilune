@@ -570,7 +570,7 @@ fn zoom_most(cx: &Cx) -> f32 {
 /// Độ phóng của icon có tâm cách chuột `away`, như Dock của macOS.
 fn icon_zoom(cx: &Cx, away: f32, most: f32) -> f32 {
     let t = (away / reach(cx)).clamp(-1., 1.);
-    1.0 + (most - 1.0) * (0.5 + 0.5 * (std::f32::consts::PI * t).cos())
+    1.0 + cx.app.dock_progress() * (most - 1.0) * (0.5 + 0.5 * (std::f32::consts::PI * t).cos())
 }
 
 /// Điểm cách chuột `away` thì dạt thêm ra xa bấy nhiêu. Đây là tổng phần nở thêm từ chuột tới đó, nên các ô luôn khít nhau.
@@ -579,7 +579,7 @@ fn push(cx: &Cx, away: f32, zoom: f32) -> f32 {
     let reach = reach(cx);
     let t = away.clamp(-reach, reach);
     let most = (cx.app.bar_icon() * (zoom - 1.0) - SQUEEZE) / slot_width(cx);
-    most * (t * 0.5 + reach / TAU * (PI * t / reach).sin())
+    cx.app.dock_progress() * most * (t * 0.5 + reach / TAU * (PI * t / reach).sin())
 }
 
 fn island(cx: &Cx, content: Node<Action>, pad_x_float: f32, pad_x_notch: f32) -> Node<Action> {

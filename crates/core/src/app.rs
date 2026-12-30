@@ -2126,6 +2126,7 @@ impl App {
             }
             Event::ReducedMotion(on) => {
                 self.reduced_motion = on;
+                if on { self.dock = None; }
             }
             Event::BrowserProfiles(profiles) => {
                 self.browser_profiles = profiles;

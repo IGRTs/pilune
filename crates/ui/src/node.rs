@@ -377,8 +377,8 @@ pub struct Node<A> {
     /// Đặt ở nút gốc của khung: báo chỗ của chuột theo chiều ngang mỗi khi nó đi trên một nút bấm trong khung,
     /// và báo `None` một lần khi nó rời đi.
     pub follow: Option<Follow<A>>,
-    /// Horizontal pointer sample that drove this frame's layout. None lets it settle.
-    pub pointer_x: Option<i32>,
+    /// Pointer and entry progress bits that drove this layout. None lets it settle.
+    pub pointer_x: Option<(i32, u32)>,
     /// Đặt ở nút gốc của khung không có ô gõ: nhận phím mũi tên, Enter, `Shift+F10` hoặc phím Menu.
     pub on_nav: Option<fn(TrayNav) -> Option<A>>,
     /// Đặt ở nút gốc của khung không có ô gõ: nhận phím điều hướng mở rộng (như Dấu cách, Ctrl+P, Del trong xem trước).
