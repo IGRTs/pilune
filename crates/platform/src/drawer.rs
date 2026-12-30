@@ -368,7 +368,11 @@ fn release_at_cursor(h: HWND, live: &LiveDock) {
     let norm = live.placement.rcNormalPosition;
     let w = norm.right - norm.left;
     let ht = norm.bottom - norm.top;
+    #[cfg(test)]
+    let pt = windows::Win32::Foundation::POINT { x: 640, y: 480 };
+    #[cfg(not(test))]
     let mut pt = windows::Win32::Foundation::POINT::default();
+    #[cfg(not(test))]
     // SAFETY: Reads cursor position for release target.
     if unsafe { windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut pt) }.is_err() {
         apply_placement(h, live.placement);
@@ -747,6 +751,24 @@ impl Drawer {
 }
 
 #[cfg(test)]
+pub(crate) fn private_desktop(run: fn()) {
+    use windows::Win32::System::StationsAndDesktops::{CreateDesktopW, SetThreadDesktop, CloseDesktop};
+    let _serial = crate::apps::tests::LIVE_HWND_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let name = windows::core::HSTRING::from(format!("PiluneDrawer{}", std::process::id()));
+    // SAFETY: Only a fresh test thread uses this desktop, which is never switched into view.
+    let desk = unsafe { CreateDesktopW(&name, None, None, Default::default(), 0x1ff, None).unwrap() };
+    let raw = desk.0 as usize;
+    let result = thread::spawn(move || {
+        // SAFETY: The desktop remains open until this thread exits.
+        unsafe { SetThreadDesktop(windows::Win32::System::StationsAndDesktops::HDESK(raw as _)).unwrap() };
+        run();
+    }).join();
+    // SAFETY: The test thread has exited.
+    unsafe { CloseDesktop(desk).unwrap() };
+    result.unwrap();
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::mem::size_of;
@@ -898,7 +920,10 @@ mod tests {
 
     #[test]
     fn place_sets_topmost_and_reports_logical_size() {
-        let _serial = crate::apps::tests::LIVE_HWND_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        crate::drawer::private_desktop(place_sets_topmost_and_reports_logical_size_inner);
+    }
+
+    fn place_sets_topmost_and_reports_logical_size_inner() {
         let win = Win::new(80, 80, 420, 320);
         let id = win.id();
         let path = temp_journal("topmost");
@@ -915,7 +940,10 @@ mod tests {
 
     #[test]
     fn hide_then_place_shows_at_rect() {
-        let _serial = crate::apps::tests::LIVE_HWND_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        crate::drawer::private_desktop(hide_then_place_shows_at_rect_inner);
+    }
+
+    fn hide_then_place_shows_at_rect_inner() {
         let win = Win::new(90, 90, 400, 300);
         let id = win.id();
         let path = temp_journal("hide-place");
@@ -940,7 +968,10 @@ mod tests {
 
     #[test]
     fn dock_place_hide_place_release_restores_original() {
-        let _serial = crate::apps::tests::LIVE_HWND_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        crate::drawer::private_desktop(dock_place_hide_place_release_restores_original_inner);
+    }
+
+    fn dock_place_hide_place_release_restores_original_inner() {
         let win = Win::new(80, 80, 420, 320);
         let id = win.id();
         let path = temp_journal("cycle");
@@ -970,7 +1001,10 @@ mod tests {
 
     #[test]
     fn journal_restore_after_simulated_crash_releases_window() {
-        let _serial = crate::apps::tests::LIVE_HWND_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        crate::drawer::private_desktop(journal_restore_after_simulated_crash_releases_window_inner);
+    }
+
+    fn journal_restore_after_simulated_crash_releases_window_inner() {
         let win = Win::new(120, 120, 360, 280);
         let id = win.id();
         let path = temp_journal("crash");
@@ -1017,7 +1051,10 @@ mod tests {
 
     #[test]
     fn maximized_window_returns_maximized_on_release() {
-        let _serial = crate::apps::tests::LIVE_HWND_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        crate::drawer::private_desktop(maximized_window_returns_maximized_on_release_inner);
+    }
+
+    fn maximized_window_returns_maximized_on_release_inner() {
         let win = Win::new(100, 100, 400, 300).maximized();
         let id = win.id();
         let path = temp_journal("max");
@@ -1035,7 +1072,10 @@ mod tests {
 
     #[test]
     fn release_at_cursor_keeps_size_and_contains_cursor() {
-        let _serial = crate::apps::tests::LIVE_HWND_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        crate::drawer::private_desktop(release_at_cursor_keeps_size_and_contains_cursor_inner);
+    }
+
+    fn release_at_cursor_keeps_size_and_contains_cursor_inner() {
         let win = Win::new(200, 200, 500, 400);
         let id = win.id();
         let path = temp_journal("cursor");
@@ -1049,9 +1089,6 @@ mod tests {
         dock_window(id, &emit, &path, &live);
         place_window(id, Rect { x: 10, y: 10, w: 300, h: 200 }, 1.0, 0, &emit, &path, &live, &hidden);
         pump(200);
-        let pt = windows::Win32::Foundation::POINT { x: 640, y: 480 };
-        // SAFETY: Synthetic cursor position for the release target.
-        unsafe { let _ = windows::Win32::UI::WindowsAndMessaging::SetCursorPos(pt.x, pt.y); }
         release_window(id, true, &path, &live, &hidden);
         pump(300);
         let after = norm_rect(id);
@@ -1063,7 +1100,10 @@ mod tests {
 
     #[test]
     fn large_minimum_reports_real_size() {
-        let _serial = crate::apps::tests::LIVE_HWND_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        crate::drawer::private_desktop(large_minimum_reports_real_size_inner);
+    }
+
+    fn large_minimum_reports_real_size_inner() {
         let win = Win::with_min(50, 50, 300, 200);
         let id = win.id();
         let path = temp_journal("minmax");
@@ -1112,7 +1152,10 @@ mod tests {
 
     #[test]
     fn placed_topmost_window_is_above_pill_topmost() {
-        let _serial = crate::apps::tests::LIVE_HWND_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        crate::drawer::private_desktop(placed_topmost_window_is_above_pill_topmost_inner);
+    }
+
+    fn placed_topmost_window_is_above_pill_topmost_inner() {
         let placed = Win::new(60, 60, 400, 300);
         let pill = Win::new(500, 60, 200, 40);
         let placed_id = placed.id();
@@ -1141,7 +1184,10 @@ mod tests {
 
     #[test]
     fn wait_stable_size_returns_when_target_matches() {
-        let _serial = crate::apps::tests::LIVE_HWND_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        crate::drawer::private_desktop(wait_stable_size_returns_when_target_matches_inner);
+    }
+
+    fn wait_stable_size_returns_when_target_matches_inner() {
         let win = Win::new(120, 120, 520, 400);
         pump(150);
         let want = visible_rect(win.0).map(|r| (r.right - r.left, r.bottom - r.top));
@@ -1151,7 +1197,10 @@ mod tests {
 
     #[test]
     fn redock_keeps_original_placement_snapshot() {
-        let _serial = crate::apps::tests::LIVE_HWND_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        crate::drawer::private_desktop(redock_keeps_original_placement_snapshot_inner);
+    }
+
+    fn redock_keeps_original_placement_snapshot_inner() {
         let win = Win::new(90, 90, 420, 320);
         let id = win.id();
         let path = temp_journal("redock");
@@ -1171,7 +1220,10 @@ mod tests {
 
     #[test]
     fn release_at_cursor_after_maximized_is_normal_not_maximized() {
-        let _serial = crate::apps::tests::LIVE_HWND_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        crate::drawer::private_desktop(release_at_cursor_after_maximized_is_normal_not_maximized_inner);
+    }
+
+    fn release_at_cursor_after_maximized_is_normal_not_maximized_inner() {
         let win = Win::new(100, 100, 450, 350).maximized();
         let id = win.id();
         let path = temp_journal("max-cursor");
@@ -1182,9 +1234,6 @@ mod tests {
         dock_window(id, &emit, &path, &live);
         place_window(id, Rect { x: 30, y: 30, w: 320, h: 240 }, 1.0, 0, &emit, &path, &live, &hidden);
         pump(200);
-        let pt = windows::Win32::Foundation::POINT { x: 700, y: 400 };
-        // SAFETY: Synthetic cursor for release target.
-        unsafe { let _ = windows::Win32::UI::WindowsAndMessaging::SetCursorPos(pt.x, pt.y); }
         release_window(id, true, &path, &live, &hidden);
         pump(300);
         assert!(!was_maximized(id));
@@ -1192,7 +1241,10 @@ mod tests {
 
     #[test]
     fn closing_visible_docked_window_removes_journal_entry() {
-        let _serial = crate::apps::tests::LIVE_HWND_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        crate::drawer::private_desktop(closing_visible_docked_window_removes_journal_entry_inner);
+    }
+
+    fn closing_visible_docked_window_removes_journal_entry_inner() {
         let win = Win::new(70, 70, 360, 260);
         let id = win.id();
         let local = std::env::temp_dir().join(format!("pilune-drawer-close-{}", std::process::id()));

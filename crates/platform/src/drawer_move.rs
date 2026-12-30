@@ -571,7 +571,10 @@ mod tests {
 
     #[test]
     fn drag_begin_move_drop_over_pill() {
-        let _serial = crate::apps::tests::LIVE_HWND_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        crate::drawer::private_desktop(drag_begin_move_drop_over_pill_inner);
+    }
+
+    fn drag_begin_move_drop_over_pill_inner() {
         let (emit, rx) = emit_channel();
         // SAFETY: Reads the current process id for hook filtering.
         let pid = unsafe { windows::Win32::System::Threading::GetCurrentProcessId() };
@@ -636,7 +639,10 @@ mod tests {
 
     #[test]
     fn border_resize_emits_begin_and_end_without_drop() {
-        let _serial = crate::apps::tests::LIVE_HWND_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        crate::drawer::private_desktop(border_resize_emits_begin_and_end_without_drop_inner);
+    }
+
+    fn border_resize_emits_begin_and_end_without_drop_inner() {
         let (emit, rx) = emit_channel();
         // SAFETY: Reads the current process id for hook filtering.
         let pid = unsafe { windows::Win32::System::Threading::GetCurrentProcessId() };
