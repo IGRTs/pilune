@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Pinned apps in Start can be grouped into folders: drop one icon on another, or use the right-click menu or Ctrl+P.
+
 ## 0.1.7 (2026-12-30)
 
 - AI usage finds newly installed command-line tools and skips desktop app shortcuts.
