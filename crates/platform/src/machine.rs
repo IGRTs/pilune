@@ -582,7 +582,7 @@ impl Machine {
         let reader = reader.clone();
         let state = state.clone();
         let need = need.clone();
-        let slot = slot.clone();
+        let slot = Arc::downgrade(slot);
         worker.on_bar(1, move || {
             let probed = {
                 let want_gpu = need.lock().unwrap().gpu;
@@ -592,7 +592,9 @@ impl Machine {
             };
             if probed {
                 let need = need.lock().unwrap();
-                if !need.active && state.lock().unwrap().tab.is_none() {
+                if !need.active && state.lock().unwrap().tab.is_none()
+                    && let Some(slot) = slot.upgrade()
+                {
                     *slot.lock().unwrap() = None;
                 }
             }
@@ -1018,6 +1020,16 @@ mod tests {
         assert!(!loaded());
         assert!(machine.state.lock().unwrap().child.is_none());
     }
+    #[test]
+    fn dropping_machine_releases_active_poll() {
+        let worker = Worker::start();
+        worker.pause(true);
+        let machine = Machine::start(&worker, Arc::new(|_| {}));
+        let poll = Arc::downgrade(&machine.poll);
+        drop(machine);
+        assert!(poll.upgrade().is_none());
+    }
+
     #[test]
     fn deltas() {
         assert_eq!(percent((100, 30), (200, 55)), Some(25));
