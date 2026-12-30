@@ -243,9 +243,10 @@ fn light_panel_gallery() {
                 use pilune_core::lyrics::{Provider, parse_lrc, track_key};
                 m.playing = false;
                 m.position = 3900;
-                let mut song = parse_lrc("[00:00]Paper boats\n[00:03]?????????\n[00:07]We fold the sky into a little envelope and leave it by the river");
+                let mut song = parse_lrc("[00:00]Paper boats\n[00:03]\u{7a93}\u{8fba}\u{3067}\u{96f2}\u{304c}\u{307b}\u{3069}\u{3051}\u{308b}\n[00:07]We fold the sky into a little envelope and leave it by the river");
                 song.provider = Provider::BetterLyrics;
                 song.lines[1].romanization = Some("Madobe de kumo ga hodokeru".into());
+                app.pill = pilune_core::app::Pill::Media(m.clone());
                 app.lyrics.insert(track_key(m).unwrap(), Some(song));
                 app.config.music.lyrics = true;
                 app.open = Some(Open { monitor: 0, place: Place::Panel(Page::Lyrics), held: true });
@@ -254,6 +255,11 @@ fn light_panel_gallery() {
                 let frame = frames::pill(&Cx::new(&app, 0, &ink), 1920.).remove(0);
                 inspect("lyrics-side".into(), frame);
                 app.config.bar.position = old;
+                app.open = None;
+                inspect("lyrics-line".into(), frames::pill(&Cx::new(&app, 0, &ink), 1920.).remove(0));
+                app.media.as_mut().unwrap().position = 7900;
+                inspect("lyrics-long".into(), frames::pill(&Cx::new(&app, 0, &ink), 1920.).remove(0));
+                app.media.as_mut().unwrap().position = 3900;
             }
             for place in [None, Some(Place::Start), Some(Place::Chat)]
                 .into_iter()
@@ -295,6 +301,24 @@ fn light_panel_gallery() {
                     .into_iter()
                     .enumerate()
                 {
+                    if name == "Start" && std::env::var_os("PILUNE_OUT").is_some() {
+                        let laid = layout(&ink, &f.content, f.rect.w, f.rect.h);
+                        let mut count = 0;
+                        walk(&f.content, &laid, &mut |n, l| {
+                            if n.tip && n.on.iter().any(|(_, a)| matches!(a, Action::Sys(_))) {
+                                let label = n.label.as_ref().unwrap();
+                                let (r, style) = pilune_ui::win::tip_layout(label, l.rect, f.rect);
+                                let light = mode == Brightness::Light;
+                                let tip: Node<Action> = Node::new(Kind::Text(label.clone(), style))
+                                    .pad(10., 6., 10., 6.).size(r.w, r.h).radius(10.)
+                                    .bg(Color::rgb(if light { 0xf9fafc } else { 0x2b2b2e }))
+                                    .color(if light { LIGHT_INK } else { pilune_core::color::WHITE });
+                                let bmp = paint(&ink, &tip, &layout(&ink, &tip, r.w, r.h), 1.);
+                                save_out(&format!("{mode:?}-{mat:?}-tip-{count}"), &bmp);
+                                count += 1;
+                            }
+                        });
+                    }
                     inspect(format!("{name}-{i}"), f);
                 }
             }

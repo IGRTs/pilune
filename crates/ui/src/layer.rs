@@ -688,8 +688,8 @@ struct OwnedSurface {
 }
 
 /// Phần chưa hát tới.
-const SWEEP_DIM: f32 = 0.42;
-/// Viền mềm của phần đang sáng: ba bản sao lệch nhau vài pixel, chồng lên phần mờ thì ra 0,61 rồi 0,8 rồi 1.
+pub(crate) const SWEEP_DIM: f32 = 0.68;
+/// Overlapping copies soften the leading edge of the highlight.
 const SWEEP_EDGE: [(f32, f32); 3] = [(10., 0.33), (5., 0.49), (0., 1.)];
 
 struct LiveSweep {
