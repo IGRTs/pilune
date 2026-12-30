@@ -166,13 +166,23 @@ impl OcrLayout {
         let mut previous = None;
         for (idx, word) in self.words().filter(|(idx, _)| selection.contains(*idx)) {
             if let Some(line) = previous {
-                text.push_str(if line == idx.0 { " " } else { "\r\n" });
+                if line != idx.0 {
+                    text.push_str("\r\n");
+                } else if !(text.ends_with(unspaced) && word.text.starts_with(unspaced)) {
+                    text.push(' ');
+                }
             }
             text.push_str(&word.text);
             previous = Some(idx.0);
         }
         text
     }
+}
+
+/// Chinese and Japanese put no space between words, but Windows OCR returns them as separate words.
+fn unspaced(c: char) -> bool {
+    matches!(c, '\u{3000}'..='\u{30ff}' | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}'
+        | '\u{f900}'..='\u{faff}' | '\u{ff00}'..='\u{ff9f}')
 }
 
 /// Không cho dữ liệu QR điều khiển hướng chữ hay ngắt dòng trong nhãn.
@@ -1417,6 +1427,18 @@ mod tests {
         assert_eq!(layout.extract(layout.select_line(1).unwrap()), "thế giới");
         assert_eq!(layout.extract(layout.select_all().unwrap()), "Xin chào\r\nthế giới");
         assert_eq!(OcrLayout::default().select_all(), None);
+    }
+
+    #[test]
+    fn copied_chinese_and_japanese_words_stay_together() {
+        let words = ["窓", "辺", "で", "Pilune", "を", "開く", "。", "한국", "어"];
+        let layout = OcrLayout { lines: vec![OcrLineBox {
+            rect: Rect { x: 0, y: 0, w: 90, h: 10 },
+            words: words.iter().map(|w| OcrWordBox {
+                text: (*w).into(), rect: Rect { x: 0, y: 0, w: 10, h: 10 },
+            }).collect(),
+        }] };
+        assert_eq!(layout.extract(layout.select_all().unwrap()), "窓辺で Pilune を開く。 한국 어");
     }
 
     #[test]

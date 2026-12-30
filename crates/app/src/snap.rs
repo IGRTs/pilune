@@ -132,11 +132,11 @@ fn inspect(base: Arc<Bitmap>, qr: bool) -> Scan {
         }
     } else {
         match recognition::recognize(&base) {
-            Ok(out) if !out.text.is_empty() => Scan::Text {
-                layout: OcrLayout { lines: out.lines },
-                selection: None,
-                full: out.text,
-            },
+            Ok(out) if !out.text.is_empty() => {
+                let layout = OcrLayout { lines: out.lines };
+                let full = layout.select_all().map_or(out.text, |all| layout.extract(all));
+                Scan::Text { layout, selection: None, full }
+            }
             Ok(_) => Scan::Message(t!("Không tìm thấy chữ", "No text found").into()),
             Err(e) => Scan::Message(e.user_message()),
         }
