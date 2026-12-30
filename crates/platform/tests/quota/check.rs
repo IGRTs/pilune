@@ -54,6 +54,47 @@ fn quota_017_skip_desktop_on_path() {
 }
 
 #[test]
+fn quota_017_desktop_folders_do_not_include_the_claude_code_installer() {
+    let home = Path::new(r"C:\Users\Claude");
+    for (path, desktop) in [
+        (r"C:\Users\Claude\.local\share\claude\versions\2.1.0", false),
+        (r"\\?\C:\Users\Claude\.local\bin\claude.exe", false),
+        (r"C:\Users\Claude\AppData\Local\AnthropicClaude\claude.exe", true),
+        (r"C:\Program Files\WindowsApps\Claude_1\claude.exe", true),
+    ] {
+        assert_eq!(desktop_path(Path::new(path), Some(home)), desktop, "{path}");
+    }
+}
+
+#[test]
+fn quota_017_a_saved_answer_is_reused_for_five_minutes() {
+    let mut saved = quota::codex_session(r#"{"rate_limits":{"primary":{"used_percent":34}}}"#, now() - 200).unwrap().remove(0);
+    saved.source = QuotaSource::T3Code;
+    let quotas = Quotas::start(&Worker::start(), true, vec![], vec![saved], Arc::new(|_| {}));
+    let mut state = quotas.state.lock().unwrap();
+    state.refresh_tools_with(Why::Idle, || panic!("the saved answer is fresh"), |_, _, _| vec![]);
+    let (at, rows) = state.t3_last.as_ref().unwrap();
+    assert!(at.elapsed().as_secs() < 300 && rows.len() == 1);
+}
+
+#[test]
+fn quota_017_limits_t3_no_longer_reports_are_marked_old() {
+    let quotas = Quotas::start(&Worker::start(), true, vec![], vec![], Arc::new(|_| {}));
+    let mut state = quotas.state.lock().unwrap();
+    let full = r#"{"accounts":[{"driver":"agy","id":"agy:a","limits":{"windows":[{"kind":"weekly","usedPercent":34}]}}]}"#;
+    state.refresh_tools_with(Why::Idle, || Some(full.into()), |_, _, _| vec![]);
+    let agy = |s: &State| s.known.iter().find(|q| q.tool == Tool::Antigravity).unwrap().state;
+    assert_eq!(agy(&state), QuotaState::Ok);
+    let Some(long_ago) = Instant::now().checked_sub(Duration::from_secs(301)) else { return };
+    state.t3_last.as_mut().unwrap().0 = long_ago;
+    state.refresh_tools_with(Why::Idle, || Some(r#"{"accounts":[]}"#.into()), |tool, _, _| {
+        assert_ne!(tool, Tool::Antigravity, "agy runs only when its card opens");
+        vec![]
+    });
+    assert_eq!(agy(&state), QuotaState::Stale);
+}
+
+#[test]
 fn quota_017_t3_coverage_is_per_tool() {
     let partial = r#"{"accounts":[{"driver":"codex","limits":{"windows":[{"kind":"weekly","usedPercent":12}]}},{"driver":"claudeAgent","error":"not signed in"}]}"#;
     for (output, expected) in [

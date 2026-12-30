@@ -242,9 +242,10 @@ impl CliSearch {
             self.local.as_ref().map(|p| p.join("Microsoft/WinGet/Links")),
             self.home.as_ref().map(|p| p.join(".local/bin")),
             self.local.as_ref().filter(|_| name == "agy").map(|p| p.join("agy/bin")),
-            self.home.as_ref().filter(|_| name == "t3").map(|p| p.join(".t3/bin")),
         ];
-        self.dirs.iter().cloned().chain(fallback.into_iter().flatten())
+        // T3 Code keeps its command-line tool here; prefer it over anything else called t3.
+        let own = self.home.as_ref().filter(|_| name == "t3").map(|p| p.join(".t3/bin"));
+        own.into_iter().chain(self.dirs.iter().cloned()).chain(fallback.into_iter().flatten())
             .filter(|dir| dir.is_absolute())
             .flat_map(move |dir| ["exe", "cmd"].map(|ext| dir.join(format!("{name}.{ext}"))))
             .filter(move |path| {
@@ -261,7 +262,8 @@ fn desktop_path(path: &Path, home: Option<&Path>) -> bool {
     let raw = path.to_string_lossy();
     let path = Path::new(raw.strip_prefix(r"\\?\").unwrap_or(&raw));
     let relative = home.and_then(|h| path.strip_prefix(h).ok()).unwrap_or(path);
-    relative.iter().any(|part| {
+    // The Claude Code installer keeps its versions in .local/share/claude.
+    !relative.starts_with(".local") && relative.iter().any(|part| {
         ["AnthropicClaude", "Claude", "Antigravity", "WindowsApps", "Antigravity.exe"]
             .iter().any(|name| part.eq_ignore_ascii_case(std::ffi::OsStr::new(name)))
     })
@@ -625,7 +627,9 @@ impl State {
                         && (0..300).contains(&time.saturating_sub(q.read_at))
                 }).cloned().collect();
                 if let Some(age) = cached.iter().map(|q| time - q.read_at).max() {
-                    self.t3_last = Some((Instant::now() - Duration::from_secs(age as u64), cached));
+                    // Just after a restart the PC may have been on for less time than the age of the saved answer.
+                    let at = Instant::now();
+                    self.t3_last = Some((at.checked_sub(Duration::from_secs(age as u64)).unwrap_or(at), cached));
                 }
             }
             if self.t3_last.as_ref().is_none_or(|(at, _)| at.elapsed().as_secs() >= 300) {
@@ -641,7 +645,13 @@ impl State {
             if rows.iter().any(|q| q.state == QuotaState::Ok && !q.windows.is_empty()) {
                 if !updated { continue; }
             } else {
-                if !self.due(tool, why) || blocked(why) { continue; }
+                if !self.due(tool, why) || blocked(why) {
+                    // T3 Code stopped reporting this tool and its CLI may not run yet, so the old numbers are no longer current.
+                    if updated && self.known.iter().any(|q| q.tool == tool && q.source == QuotaSource::T3Code && q.state == QuotaState::Ok) {
+                        self.send(tool, failed(tool, &self.known, QuotaState::Stale, QuotaSource::T3Code));
+                    }
+                    continue;
+                }
                 self.last.insert(tool, Instant::now());
                 let native = read_native(tool, name, &self.known);
                 if !native.is_empty() {
