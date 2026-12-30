@@ -1275,3 +1275,50 @@ fn hovering_a_bar_item_lights_a_round_shape() {
         }
     }
 }
+
+#[test]
+fn vertical_dock_sweeps_have_one_contiguous_hit_band() {
+    use pilune_core::dock::Dock;
+    use pilune_ui::{hit, layout};
+    let ink = Ink::new().unwrap();
+    let mut app = app(&ink);
+    app.config.bar.gap = 8;
+    app.config.pill.shape = Shape::Floating;
+    app.config.dock.labels = false;
+    for scale in [1., 1.25, 1.5] {
+        app.monitors[0].scale = scale;
+        app.monitors[0].rect.w = (W * scale) as i32;
+        app.monitors[0].rect.h = (1080. * scale) as i32;
+        for edge in [Edge::Top, Edge::Bottom] {
+            app.config.bar.position = edge;
+            app.config.pill.edge = if edge == Edge::Top { PillEdge::Bottom } else { PillEdge::Top };
+            app.dock = Some(Dock { monitor: 0, x: None });
+            let (rest, icons) = dock_icons(&app, &ink);
+            let icon = icons[1].0;
+            let x = ((icon.x + icon.w * 0.5) * scale).round() / scale;
+            let mut previous: Option<Vec<bool>> = None;
+            for pointer in [None, Some(x as i32)] {
+                app.dock = Some(Dock { monitor: 0, x: pointer });
+                let (all, _) = frames::bar(&Cx::new(&app, 0, &ink), W);
+                let dock = all.iter().find(|f| f.id == Key::of("dock")).unwrap();
+                let laid = layout(&ink, &dock.content, dock.rect.w, dock.rect.h);
+                let tree = hit::build(&dock.content, &laid, (dock.rect.x, dock.rect.y), &Default::default());
+                let mut active = Vec::new();
+                for px in 0..app.monitors[0].rect.h {
+                    let y = px as f32 / scale;
+                    let on = hit::rect_contains(dock.rect, x, y) && hit::at(&tree, x, y).is_some();
+                    if hit::rect_contains(rest, x, y) {
+                        assert!(on, "{edge:?} {scale} {pointer:?} at {y}");
+                    }
+                    active.push(on);
+                }
+                assert!(!active[0] && !active[active.len() - 1]);
+                assert_eq!(active.windows(2).filter(|v| v[0] != v[1]).count(), 2);
+                if let Some(before) = previous {
+                    assert!(active.iter().zip(before).all(|(&on, was)| !was || on));
+                }
+                previous = Some(active);
+            }
+        }
+    }
+}
