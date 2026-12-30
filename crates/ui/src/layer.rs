@@ -667,6 +667,19 @@ jump!(f32, CreateScalarKeyFrameAnimation);
 jump!(Vector2, CreateVector2KeyFrameAnimation);
 jump!(Vector3, CreateVector3KeyFrameAnimation);
 
+fn selection_animation(comp: &Compositor, end: Vector3, elapsed: Duration, reduced: bool) -> windows::core::Result<KeyFrameAnimation> {
+    let ms = (90. * crate::spring::tune().1).round() as u64;
+    if reduced || elapsed < Duration::from_millis(ms) {
+        return end.anim(comp);
+    }
+    // The compositor moves the ring. Selection and Alt release never wait for it.
+    let anim = comp.CreateVector3KeyFrameAnimation()?;
+    anim.SetDuration(ticks_ms(ms))?;
+    let ease = comp.CreateCubicBezierEasingFunction(Vector2 { x: 0.2, y: 0.8 }, Vector2 { x: 0.4, y: 1. })?;
+    anim.InsertKeyFrameWithEasingFunction(1., end, &ease)?;
+    anim.cast()
+}
+
 pub(crate) fn jump_to(
     comp: &Compositor,
     on: &impl Interface,
@@ -2735,6 +2748,14 @@ impl LayerSet {
             x: (to.x * scale).round(),
             y: (to.y * scale).round(),
         };
+        if motion == Motion::Selection {
+            let elapsed = now.saturating_duration_since(live.pos_track.started);
+            live.pos_track.started = now;
+            live.pos_track.snap(target);
+            let end = Vector3 { x: target.x, y: target.y, z: 0. };
+            let anim = selection_animation(comp, end, elapsed, reduced_motion)?;
+            return live.holder.StartAnimation(h!("Offset"), &anim);
+        }
         if reduced_motion || motion == Motion::Jump {
             live.pos_track.snap(target);
             jump_to(comp, &live.holder, h!("Offset.X"), target.x)?;
@@ -3276,6 +3297,40 @@ mod tests {
         assert!(set.layers[&Key(6)].holder.IsVisible().unwrap());
         assert_eq!(set.layers[&Key(6)].holder.Scale().unwrap().y, 1.);
         set.close(&comp.CreateContainerVisual().unwrap());
+    }
+
+    #[test]
+    fn selection_moves_on_the_compositor_without_repainting() {
+        use windows::Win32::System::StationsAndDesktops::{CreateDesktopW, SetThreadDesktop};
+        // SAFETY: Only this test thread attaches to the new desktop.
+        unsafe {
+            let desk = CreateDesktopW(windows::core::w!("PiluneSelection"), None, None, Default::default(), 0x1ff, None).unwrap();
+            SetThreadDesktop(desk).unwrap();
+        }
+        use crate::painter::PAINTS;
+        let ui = crate::win::Ui::new().unwrap();
+        let (comp, painter, ink) = (ui.compositor(), ui.painter(), ui.ink());
+        let scrolls = HashMap::new();
+        for (ms, reduced, keys) in [(200, false, 1), (32, false, 2), (200, true, 2)] {
+            let anim = selection_animation(comp, Vector3::zero(), Duration::from_millis(ms), reduced).unwrap();
+            assert_eq!(anim.KeyFrameCount().unwrap(), keys);
+        }
+        let ring = |x| row([space::<()>().bg(WHITE).size(40., 40.).key(Key(7), Motion::Selection)])
+            .pad(x, 0., 0., 0.).size(160., 40.);
+        let n = ring(0.);
+        let l = layout(ink, &n, 160., 40.);
+        let mut layers = LayerSet::new(comp, painter, ink, Key(1), &n, &l, 1., &scrolls).unwrap();
+        PAINTS.set(0);
+        for (x, reduced) in [(44., false), (88., false), (0., true)] {
+            let n = ring(x);
+            let l = layout(ink, &n, 160., 40.);
+            layers.sync(comp, painter, ink, &n, &l, 1., &scrolls, reduced, false).unwrap();
+            let live = &layers.layers[&Key(7)];
+            assert_eq!(live.pos_track.target.x, x);
+            assert!(live.holder.TryGetAnimationController(h!("Offset")).is_ok());
+        }
+        assert_eq!(PAINTS.get(), 0);
+        layers.close(&comp.CreateContainerVisual().unwrap());
     }
 
     #[test]

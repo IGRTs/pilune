@@ -73,6 +73,8 @@ pub enum Motion {
     /// Đổi chỗ bằng lò xo Trượt. Đổi nội dung thì thay ngay tại chỗ.
     #[default]
     Slide,
+    /// Short selection glide. Repeated keystrokes snap to the latest target.
+    Selection,
     /// Nền chọn: mép đi trước dùng lò xo Trượt, mép đi sau dùng lò xo Đuổi, nên nền giãn rồi co. Màu đổi dần.
     Stretch,
     /// Chữ số: đổi nội dung thì số cũ trượt lên, số mới trượt vào.
