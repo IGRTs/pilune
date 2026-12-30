@@ -1627,6 +1627,13 @@ fn tray_arrow_points_at_the_panel_and_menus_have_no_blank_icons() {
         app.config.bar.position = edge;
         let bar = view::cluster(&Cx::new(&app, 0, &ink), Cluster::Status);
         assert!(has_icon(&bar, want) && !has_icon(&bar, other), "{edge:?}");
+        let mut arrow_hover = None;
+        walk_nodes(&bar, &mut |n| {
+            if n.key == Some(ARROW) && let pilune_ui::node::Len::Px(h) = n.h {
+                arrow_hover = Some((n.radius, h - n.feedback_inset.iter().sum::<f32>()));
+            }
+        });
+        assert_eq!(arrow_hover, Some((8., 28.)), "{edge:?}");
     }
     let count = |n: &Node<Action>, f: &dyn Fn(&Node<Action>) -> bool| {
         let mut c = 0;
