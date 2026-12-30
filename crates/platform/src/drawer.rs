@@ -786,30 +786,22 @@ impl Drawer {
 
 #[cfg(test)]
 pub(crate) fn private_desktop(run: fn()) {
-    use windows::Win32::System::StationsAndDesktops::{CreateDesktopW, SetThreadDesktop, CloseDesktop};
+    use windows::Win32::System::StationsAndDesktops::{CreateDesktopW, HDESK, SetThreadDesktop};
     let _serial = crate::apps::tests::LIVE_HWND_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let name = windows::core::HSTRING::from(format!("PiluneDrawer{}", std::process::id()));
-    // SAFETY: Only a fresh test thread uses this desktop, which is never switched into view.
-    let desk = unsafe { CreateDesktopW(&name, None, None, Default::default(), 0x1ff, None).unwrap() };
-    let raw = desk.0 as usize;
-    let result = thread::spawn(move || {
-        // SAFETY: The desktop remains open until this thread exits.
-        unsafe { SetThreadDesktop(windows::Win32::System::StationsAndDesktops::HDESK(raw as _)).unwrap() };
+    // Windows can retain desktop references after the owning test thread exits.
+    // Share one private desktop across serialized tests until the test process exits.
+    static DESKTOP: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    let raw = *DESKTOP.get_or_init(|| {
+        let name = windows::core::HSTRING::from(format!("PiluneDrawer{}", std::process::id()));
+        // SAFETY: Never switch the visible desktop. The process owns this handle for its lifetime.
+        let desk = unsafe { CreateDesktopW(&name, None, None, Default::default(), 0x1ff, None).unwrap() };
+        desk.0 as usize
+    });
+    thread::spawn(move || {
+        // SAFETY: Attach before creating any windows or installing hooks on this thread.
+        unsafe { SetThreadDesktop(HDESK(raw as _)).unwrap() };
         run();
-    }).join();
-    // SAFETY: The test thread has exited.
-    // Windows may still be detaching the test thread after join.
-    for _ in 0..50 {
-        // SAFETY: Retry only until the first successful close.
-        if unsafe { CloseDesktop(desk) }.is_ok() {
-            result.unwrap();
-            return;
-        }
-        thread::sleep(STABLE_POLL);
-    }
-    // SAFETY: All preceding attempts failed.
-    unsafe { CloseDesktop(desk).unwrap() };
-    result.unwrap();
+    }).join().unwrap();
 }
 
 #[cfg(test)]
