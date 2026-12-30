@@ -281,12 +281,8 @@ fn manual_host_field(host_token: &str, security: Security) -> Option<String> {
     if !is_valid_imap_host(name) || security_word(name).is_some() || port == 0 {
         return None;
     }
-    let host_low = name.to_ascii_lowercase();
-    Some(if host_token.contains(':') {
-        format!("{host_low}:{port}")
-    } else {
-        host_low
-    })
+    // Keep the port as written: the saved password is found by this text.
+    Some(host_token.to_ascii_lowercase())
 }
 
 /// Phân tích một dòng trong `[mail].accounts`: `"ten@gmail.com"` hoặc `"ten@congty.vn imap.congty.vn"`.
@@ -2397,6 +2393,14 @@ mod tests {
         drop(client);
         server.join().unwrap();
         assert_eq!(snap.unread, 0);
+    }
+
+    #[test]
+    fn a_port_written_with_zeros_keeps_its_saved_password() {
+        let entry = "a@example.com IMAP.example.com:0993";
+        assert_eq!(entry_key(entry), "a@example.com imap.example.com:0993");
+        let ParseBox::Ok(spec) = parse_box(entry) else { panic!() };
+        assert_eq!(spec.endpoint(), Some(("imap.example.com", 993)));
     }
 
     #[test]

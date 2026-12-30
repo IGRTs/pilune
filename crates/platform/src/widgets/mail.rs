@@ -609,6 +609,11 @@ fn replace_or_insert_account(list: &mut Vec<String>, entry: &str, replace: Optio
     }
 }
 
+/// Windows Credential Manager ignores case, so deleting "user=Bob" would also delete a new "user=bob".
+fn same_credential(a: &str, b: &str) -> bool {
+    a.to_lowercase() == b.to_lowercase()
+}
+
 fn persist(shared: &Shared, verified: Verified, replace: Option<&str>, cancel: &AtomicBool,
     edit: impl FnOnce(&dyn Fn(&Config) -> pilune_core::config::Edit) -> bool) -> Result<(), Failure> {
     use pilune_core::config::{Edit, Value};
@@ -659,7 +664,7 @@ fn persist(shared: &Shared, verified: Verified, replace: Option<&str>, cancel: &
     if let Some(prev) = old.into_inner() {
         let old_key = mail::entry_key(&prev);
         let revoke_token = if removing { removed } else { revoke(&prev) };
-        if !removing && old_key != key {
+        if !removing && !same_credential(&old_key, &key) {
             secrets::set(settings::MAIL, &old_key, "").map_err(|_| t!("Không xoá được khoá cũ trong Windows.", "Could not remove old Windows credentials."))?;
         }
         drop(guard);
@@ -992,6 +997,15 @@ mod tests {
         source.want(&ctx, true, true);
         assert!(source.shared.inner.lock().unwrap().trackers[0].halted);
         assert!(matches!(rx.try_recv(), Ok(Event::Widget(Data::Mail(mail::Data::Report(Some(r))))) if r.boxes.len() == 1));
+    }
+
+    #[test]
+    fn changing_only_the_case_of_a_sign_in_name_keeps_the_password() {
+        let old = mail::entry_key("a@x.test imap.x.test user=Bob");
+        let new = mail::entry_key("a@x.test imap.x.test user=bob");
+        assert_ne!(old, new);
+        assert!(same_credential(&old, &new));
+        assert!(!same_credential(&old, &mail::entry_key("a@x.test imap.x.test user=bill")));
     }
 
     #[test]
