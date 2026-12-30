@@ -150,7 +150,12 @@ fn save_journal(path: &Path, entries: &[JournalEntry]) -> bool {
 }
 
 fn load_journal(path: &Path) -> Vec<JournalEntry> {
-    fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    let Ok(bytes) = fs::read(path) else { return Vec::new() };
+    serde_json::from_slice(&bytes).unwrap_or_else(|_| {
+        // Nothing can be restored from a broken file, and leaving it in place would refuse every later dock.
+        let _ = fs::rename(path, path.with_extension("json.broken"));
+        Vec::new()
+    })
 }
 
 fn hwnd(id: WindowId) -> HWND {
@@ -688,6 +693,10 @@ pub(crate) fn release_window(
             }
         }
     }
+    #[cfg(test)]
+    if std::env::var("PILUNE_CRASH_STAGE").as_deref() == Ok("release") {
+        tests::checkpoint();
+    }
     let mut map = live.lock().unwrap();
     map.remove(&id);
     save_journal(path, &journal_entries(&map));
@@ -820,6 +829,167 @@ mod tests {
         WNDCLASSEXW, WS_EX_APPWINDOW, WS_OVERLAPPEDWINDOW, WS_VISIBLE, MINMAXINFO,
     };
     use windows::core::{PCWSTR, w};
+
+    pub(super) fn checkpoint() {
+        use std::io::Write;
+        println!("checkpoint");
+        std::io::stdout().flush().unwrap();
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line).unwrap();
+    }
+
+    #[test]
+    fn drawer_child() {
+        let Ok(stage) = std::env::var("PILUNE_CRASH_STAGE") else { return };
+        let name = windows::core::HSTRING::from(std::env::var("PILUNE_DESKTOP").unwrap());
+        use windows::Win32::System::StationsAndDesktops::{CreateDesktopW, SetThreadDesktop};
+        // SAFETY: Open the parent test's private desktop before touching any HWND.
+        unsafe {
+            let desk = CreateDesktopW(&name, None, None, Default::default(), 0x1ff, None).unwrap();
+            SetThreadDesktop(desk).unwrap();
+        }
+        let path = PathBuf::from(std::env::var_os("PILUNE_JOURNAL").unwrap());
+        if stage == "recover" {
+            restore_from_journal(&path);
+            return;
+        }
+        let ids: Vec<WindowId> = std::env::var("PILUNE_WINDOWS").unwrap().split(',').map(|s| s.parse().unwrap()).collect();
+        let live = Mutex::new(HashMap::new());
+        let hidden = Mutex::new(Vec::new());
+        let emit = test_emit().0;
+        for &id in &ids {
+            dock_window(id, &emit, &path, &live);
+            assert!(live.lock().unwrap().contains_key(&id));
+        }
+        // Model the shell's arranged flag on a desktop without Explorer.
+        live.lock().unwrap().get_mut(&ids[2]).unwrap().frame.snapped = true;
+        assert!(save_journal(&path, &journal_entries(&live.lock().unwrap())));
+        if stage != "saved" {
+            for &id in &ids {
+                place_window(id, Rect { x: 240, y: 150, w: 370, h: 250 }, 1.0, 0, &emit, &path, &live, &hidden);
+                if stage != "placed" {
+                    hide_window(id, &path, &live, &hidden);
+                }
+            }
+        }
+        if stage == "release" {
+            release_window(ids[0], false, &path, &live, &hidden);
+        }
+        checkpoint();
+    }
+
+    fn crash_at(stage: &str) {
+        use std::io::{BufRead, BufReader};
+        use std::process::{Command, Stdio};
+        let path = temp_journal(stage);
+        let work = work_area_nearest(0, 0);
+        let mut wins = vec![
+            Win::new(60, 50, 430, 320), Win::new(80, 70, 410, 310).maximized(),
+            Win::new(work.left, work.top, (work.right - work.left) / 2, work.bottom - work.top),
+            Win::new(100, 90, 420, 340),
+        ];
+        topmost_on(wins[3].0);
+        let original: Vec<_> = wins.iter().map(|w| (frame_rect(w.0), was_maximized(w.id()), ex_topmost(w.0))).collect();
+        let mut cmd = Command::new(std::env::current_exe().unwrap());
+        cmd.args(["--exact", "drawer::tests::drawer_child", "--nocapture"])
+            .env("PILUNE_DESKTOP", format!("PiluneDrawer{}", std::process::id()))
+            .env("PILUNE_JOURNAL", &path)
+            .env("PILUNE_WINDOWS", wins.iter().map(|w| w.id().to_string()).collect::<Vec<_>>().join(","))
+            .env("PILUNE_CRASH_STAGE", stage).stdin(Stdio::piped()).stdout(Stdio::piped());
+        let mut child = cmd.spawn().unwrap();
+        let out = child.stdout.take().unwrap();
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            for line in BufReader::new(out).lines().map_while(Result::ok) {
+                if line.contains("checkpoint") {
+                    let _ = tx.send(());
+                    break;
+                }
+            }
+        });
+        let end = Instant::now() + Dur::from_secs(4);
+        let drain = || {
+            let mut msg = windows::Win32::UI::WindowsAndMessaging::MSG::default();
+            // SAFETY: Dispatch only messages for the private test thread.
+            unsafe {
+                while PeekMessageW(&mut msg, None, 0, 0, windows::Win32::UI::WindowsAndMessaging::PM_REMOVE).as_bool() {
+                    DispatchMessageW(&msg);
+                }
+            }
+            thread::yield_now();
+        };
+        let mut ready = false;
+        while Instant::now() < end {
+            drain();
+            ready |= rx.try_recv().is_ok();
+            if ready && wins.iter().enumerate().all(|(i,w)| {
+                // SAFETY: Query our own test windows.
+                let visible = unsafe { IsWindowVisible(w.0).as_bool() };
+                match stage {
+                    "saved" => visible,
+                    "placed" => visible && ex_topmost(w.0) && frame_rect(w.0) != original[i].0,
+                    "release" if i == 0 => true,
+                    _ => !visible,
+                }
+            }) { break; }
+            if child.try_wait().unwrap().is_some() { panic!("drawer child exited early"); }
+        }
+        // Child::kill uses TerminateProcess on Windows.
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(ready && Instant::now() < end, "{stage}");
+        if stage == "closed" { wins.pop(); }
+        if stage == "removed" {
+            let mut entries = load_journal(&path);
+            let e = entries.iter_mut().find(|e| e.window == wins[2].id()).unwrap();
+            e.frame.monitor = [29000, 0, 30000, 800];
+            e.frame.bounds = [29000, 0, 29500, 800];
+            e.placement.norm_left = 29000;
+            e.placement.norm_right = 29500;
+            assert!(save_journal(&path, &entries));
+        }
+        let mut recovery = cmd.env("PILUNE_CRASH_STAGE", "recover").spawn().unwrap();
+        loop {
+            if let Some(status) = recovery.try_wait().unwrap() {
+                assert!(status.success());
+                break;
+            }
+            if Instant::now() >= end {
+                recovery.kill().unwrap();
+                recovery.wait().unwrap();
+                panic!("blocked recovery");
+            }
+            if stage != "hung" { drain(); } else { thread::yield_now(); }
+        }
+        assert!(!path.exists());
+        for (i,w) in wins.iter().enumerate() {
+            loop {
+                drain();
+                let bounds = frame_rect(w.0).unwrap();
+                let in_place = if stage == "removed" && i == 2 {
+                    bounds.left < work.right && bounds.right > work.left && bounds.top < work.bottom && bounds.bottom > work.top
+                } else { Some(bounds) == original[i].0 };
+                // SAFETY: Query our own test windows.
+                if unsafe { IsWindowVisible(w.0).as_bool() } && in_place &&
+                    (was_maximized(w.id()), ex_topmost(w.0)) == (original[i].1, original[i].2) { break; }
+                assert!(Instant::now() < end, "{stage} {i}: {bounds:?} vs {:?}", original[i]);
+            }
+        }
+    }
+
+    macro_rules! crash_test {
+        ($name:ident, $stage:literal) => {
+            #[test]
+            fn $name() { private_desktop(|| crash_at($stage)); }
+        };
+    }
+    crash_test!(crash_after_save, "saved");
+    crash_test!(crash_after_place, "placed");
+    crash_test!(crash_hidden, "hidden");
+    crash_test!(crash_during_release, "release");
+    crash_test!(crash_owner_hung, "hung");
+    crash_test!(crash_owner_closed, "closed");
+    crash_test!(crash_monitor_removed, "removed");
 
     static CLASS_ONCE: std::sync::Once = std::sync::Once::new();
     static MIN_ONCE: std::sync::Once = std::sync::Once::new();
@@ -1380,8 +1550,10 @@ mod tests {
         let path = temp_journal("unreadable");
         fs::write(&path, b"[").unwrap();
         assert_eq!(restore_from_journal(&path), 0);
-        assert_eq!(fs::read(&path).unwrap(), b"[");
-        fs::remove_file(path).unwrap();
+        assert!(!path.exists());
+        let backup = path.with_extension("json.broken");
+        assert_eq!(fs::read(&backup).unwrap(), b"[");
+        fs::remove_file(backup).unwrap();
     }
 
     #[test]
