@@ -154,14 +154,17 @@ fn same_kind_of_pill_keeps_its_key() {
 }
 
 #[test]
-fn menus_have_their_own_frame_and_do_not_grow_from_the_bar() {
+fn menus_have_their_own_frame_and_open_from_their_anchor_unless_motion_is_reduced() {
     let ink = Ink::new().unwrap();
-    let app = app(&ink);
+    let mut app = app(&ink);
     let anchor = RectF { x: 1890.0, y: 10.0, w: 20.0, h: 34.0 };
     let f = frames::pop(&Cx::new(&app, 0, &ink), &Place::Menu(Menu::Pill), W, anchor).unwrap();
     assert_eq!(f.id, Key::of("menu"));
-    assert_eq!(f.from, None);
+    assert_eq!((f.from, f.into), (Some(anchor), None));
     assert!(f.rect.x + f.rect.w <= W - 14.0);
+    app.reduced_motion = true;
+    let f = frames::pop(&Cx::new(&app, 0, &ink), &Place::Menu(Menu::Pill), W, anchor).unwrap();
+    assert_eq!(f.from, None);
 }
 
 #[test]
@@ -310,7 +313,7 @@ fn transparent_dock_adds_contrast_without_moving_icons_or_changing_the_source() 
     assert_eq!(image(&app).1, shaded);
     assert_eq!(&source.0.px[..4], &[50, 100, 180, 255]);
     let pixels = shaded.0.px.as_chunks::<4>().0;
-    assert!(pixels.iter().any(|&[b, _, r, a]| b < 50 && r > 180 && a == 255));
+    assert_eq!(pixels.iter().filter(|&&p| p == [50, 100, 180, 255]).count(), 32 * 32, "icon colours stay as drawn");
     assert!(pixels.iter().any(|&[b, g, r, a]| [b, g, r] == [0; 3] && (1..=64).contains(&a)));
     assert!(pixels.iter().all(|p| p[..3].iter().all(|&c| c <= p[3])));
 }
