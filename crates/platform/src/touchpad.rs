@@ -359,7 +359,7 @@ impl Listener {
 impl Drop for Listener {
     fn drop(&mut self) {
         // SAFETY: This private message requests shutdown on the owning thread.
-        let _ = unsafe { PostMessageW(Some(HWND(self.window as _)), WM_APP, WPARAM(0), LPARAM(0)) };
+        crate::worker::post_shutdown(|| unsafe { PostMessageW(Some(HWND(self.window as _)), WM_APP, WPARAM(0), LPARAM(0)) });
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }

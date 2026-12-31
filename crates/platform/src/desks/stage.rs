@@ -116,13 +116,12 @@ impl MouseThread {
 
     fn wake(&self) {
         // SAFETY: Wake the hook's queue without passing any pointers.
-        let _ = unsafe { PostThreadMessageW(self.id, WM_APP, WPARAM(0), LPARAM(0)) };
+        crate::worker::post_shutdown(|| unsafe { PostThreadMessageW(self.id, WM_APP, WPARAM(0), LPARAM(0)) });
     }
 }
 
 impl Drop for MouseThread {
     fn drop(&mut self) {
-        // A full queue already has wakeups. Each one drains all pending changes.
         let _ = self.send.send(None);
         self.wake();
         if let Some(worker) = self.worker.take() {
