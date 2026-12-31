@@ -437,7 +437,7 @@ fn page_home(cx: &Cx, max_h: f32) -> Node<Action> {
         return super::drawer::page_app(cx, max_h);
     }
     // Opened by a click, the pill keeps its right-click menu, so the panel does not repeat it.
-    let hover = cx.app.config.pill.open_by == pilune_core::config::OpenBy::Hover;
+    let hover = cx.app.config.pill.panel_menu && cx.app.config.pill.open_by == pilune_core::config::OpenBy::Hover;
     let footer = if count > 1 || hover { 38.0 } else { 0.0 };
     let lyrics = cx.app.extra_page().is_some_and(|p| p.id == "lyrics");
     let mut kids = if lyrics { vec![super::lyrics(cx, PANEL_W, max_h - footer)] } else {
@@ -450,7 +450,7 @@ fn page_home(cx: &Cx, max_h: f32) -> Node<Action> {
         vec![home_header(cx), body]
     };
     let mut dots = vec![];
-    if count > 1 && !cx.app.quit_asked {
+    if count > 1 && !(hover && cx.app.quit_asked) {
         dots = (0..count).map(|i| {
             let active = page == i;
             let color = WHITE.alpha(if active { 0.94 } else { 0.38 });
@@ -464,7 +464,12 @@ fn page_home(cx: &Cx, max_h: f32) -> Node<Action> {
     if footer == 0.0 {
         return col(kids).w(Len::Px(PANEL_W));
     }
-    let [left, right] = if hover { pill_actions(cx, count > 1) } else { [row([]), add_tile()] };
+    if !hover {
+        kids.push(row([space().grow(), row(dots), space().grow(), add_tile()])
+            .pad(46.0, 0.0, 18.0, 7.0).h(Len::Px(footer)).align(Align::Center));
+        return col(kids).w(Len::Px(PANEL_W));
+    }
+    let [left, right] = pill_actions(cx, count > 1);
     // Both ends are as wide as the longer one, so the dots stay in the middle.
     let side = |n: Node<Action>, at| if cx.app.quit_asked { n } else { row([n]).w(Len::Px(4.0 * 28.0)).justify(at) };
     kids.push(row([side(left, Align::Start), space().grow(), row(dots), space().grow(), side(right, Align::End)])

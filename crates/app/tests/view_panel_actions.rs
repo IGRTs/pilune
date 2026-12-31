@@ -35,6 +35,7 @@ fn right_edge(n: &Node<Action>, l: &Laid, x: f32, most: &mut f32) {
 fn the_panel_has_the_menu_and_asks_before_exiting() {
     let ink = Ink::new().unwrap();
     let mut app = app(&ink);
+    app.config.pill.panel_menu = true;
     let pages = app.config.pill.pages.clone();
     for with_pages in [true, false] {
         app.config.pill.pages = if with_pages { pages.clone() } else { vec![] };
@@ -64,6 +65,7 @@ fn the_panel_has_the_menu_and_asks_before_exiting() {
 fn opened_by_a_click_the_panel_leaves_the_menu_to_the_pill() {
     let ink = Ink::new().unwrap();
     let mut app = app(&ink);
+    app.config.pill.panel_menu = true;
     app.config.pill.open_by = pilune_core::config::OpenBy::Click;
     let on = found(&view::panel(&Cx::new(&app, 0, &ink), Page::Home));
     assert!(!on.contains(&Action::QuitAsk(true)) && !on.contains(&Action::ShowTaskbar));
@@ -79,10 +81,20 @@ fn right_click_on_the_panel_opens_the_menu() {
 }
 
 #[test]
+fn legacy_panel_picture_has_no_extra_buttons() {
+    let ink = Ink::new().unwrap();
+    let app = app(&ink);
+    let actions = found(&view::panel(&Cx::new(&app, 0, &ink), Page::Home));
+    assert!(!actions.contains(&Action::QuitAsk(true)));
+    assert!(!actions.contains(&Action::ShowTaskbar));
+}
+
+#[test]
 fn picture() {
     let Some(dir) = std::env::var_os("PILUNE_OUT") else { return };
     let ink = Ink::new().unwrap();
     let mut app = app(&ink);
+    app.config.pill.panel_menu = true;
     app.autostart = true;
     let calm = view::panel(&Cx::new(&app, 0, &ink), Page::Home);
     app.quit_asked = true;

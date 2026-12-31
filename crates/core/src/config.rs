@@ -916,6 +916,7 @@ pub struct PillConfig {
     pub lyrics_page_removed: bool,
     pub shape: Shape,
     pub open_by: OpenBy,
+    pub panel_menu: bool,
     /// Mép màn hình của pill.
     #[serde(default)]
     pub edge: PillEdge,
@@ -987,6 +988,7 @@ impl Default for PillConfig {
         Self {
             shape: Shape::default(),
             open_by: OpenBy::default(),
+            panel_menu: false,
             edge: PillEdge::default(),
             reserve_space: false,
             hide_after: default_hide(),
@@ -1776,6 +1778,8 @@ week_start = \"monday\"
 shape = \"floating\"
 # How the main panel opens: \"hover\" or \"click\".
 open_by = \"hover\"
+# Show menu buttons at the bottom of the hover panel.
+panel_menu = false
 # Screen edge of the pill: \"bar\" (in the middle of the bar), \"top\" or \"bottom\".
 edge = \"bar\"
 # When the pill is on another edge than the bar: false lays it over apps and tucks it away until you touch the edge,
@@ -2024,7 +2028,7 @@ pub fn parse(text: &str) -> Result<Config, String> {
         return Err(crate::t!("Kiểm tra vỏ, phím Win, phông, cỡ chữ (8–40), chiều cao (0.15–0.9) và cách mở terminal.", "Check shell, Win key, font, size (8–40), height (0.15–0.9) and terminal command.").into());
     }
     // Ai chưa sửa bộ ô có sẵn của bản cũ thì nhận bộ gọn hiện nay.
-    if cfg.bar.left == OLD_BAR.0 && cfg.bar.right == OLD_BAR.1 {
+    if cfg.bar.left_edge.is_empty() && cfg.bar.right_edge.is_empty() && cfg.bar.left == OLD_BAR.0 && cfg.bar.right == OLD_BAR.1 {
         let new = BarConfig::default();
         (cfg.bar.left, cfg.bar.right) = (new.left, new.right);
     }
@@ -2526,6 +2530,31 @@ mod tests {
         assert!(parse("[terminal]\nheight=nan").is_err());
         assert!(parse("[terminal]\nla=true").is_err());
     }
+    #[test]
+    fn four_zone_layout_is_not_a_legacy_default() {
+        let cfg = parse(r#"[bar]
+left_edge = ["weather"]
+left = ["wallpaper", "project", "machine", "quota"]
+right = ["apps", "github"]
+right_edge = ["status"]
+"#).unwrap();
+        assert_eq!(cfg.bar.left, OLD_BAR.0);
+        assert_eq!(cfg.bar.right, OLD_BAR.1);
+        assert_eq!(cfg.bar.left_edge, ["weather"]);
+        assert_eq!(cfg.bar.right_edge, ["status"]);
+    }
+
+    #[test]
+    fn legacy_bar_keeps_its_order_and_appearance() {
+        let config = parse("[bar]\nleft = ['wallpaper', 'machine']\nright = ['apps', 'status']\nheight = 50").unwrap();
+        assert_eq!(config.bar.left, ["wallpaper", "machine"]);
+        assert_eq!(config.bar.right, ["apps", "status"]);
+        assert!(config.bar.left_edge.is_empty() && config.bar.right_edge.is_empty());
+        assert_eq!((config.bar.side_gap, config.bar.radius), (14, 25));
+        assert!(!config.pill.notice_icon);
+        assert_eq!(config.pill.open_by, PillConfig::default().open_by);
+    }
+
     #[test]
     fn side_bar_settings_keep_screen_identity_and_horizontal_height() {
         let c = parse(r#"[bar]

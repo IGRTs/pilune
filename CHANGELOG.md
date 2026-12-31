@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.9
+
+- Place widgets in four areas, edit their settings, adjust bar spacing and corners, keep the date visible and optionally collect notifications or show panel menu buttons. Thanks to hairbui76 (#73).
+
 ## 0.1.8 (2026-12-31)
 
 - App icons are no longer cut in half after moving the bar from the top or bottom to a side.

@@ -252,6 +252,37 @@ fn smart_bar_settings() {
 }
 
 #[test]
+fn four_places_keep_their_order_on_each_edge() {
+    use pilune_core::data::{MonitorInfo, Rect};
+    let ink = Ink::new().unwrap();
+    let mut app = sample_app(&ink);
+    app.config.bar.left_edge = vec!["machine".into()];
+    app.config.bar.left = vec!["apps".into()];
+    app.config.bar.right = vec!["quota".into()];
+    app.config.bar.right_edge = vec!["status".into()];
+    app.config.pill.notice_icon = true;
+    for edge in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right] {
+        app.config.bar.position = edge;
+        for scale in [1., 1.25, 1.5, 2.] {
+            app.monitors = vec![MonitorInfo {
+                rect: Rect { x: 0, y: 0, w: (1920. * scale) as i32, h: (1440. * scale) as i32 }, scale, hz: 60,
+            }];
+            let cx = Cx::new(&app, 0, &ink);
+            let (_, places) = pilune::frames::bar(&cx, 1920.);
+            let at = |id| {
+                let r = places.iter().find(|p| p.0 == id).unwrap_or_else(|| panic!("{edge:?} {places:?}")).1;
+                if edge.vertical() { (r.y, r.y + r.h) } else { (r.x, r.x + r.w) }
+            };
+            let spans = [Cluster::Machine, Cluster::Apps, Cluster::Quota, Cluster::Status].map(at);
+            assert!(spans.windows(2).all(|w| w[0].1 <= w[1].0 + 0.01), "{edge:?} {spans:?}");
+            if edge == Edge::Top && scale == 1.0 && let Some(dir) = std::env::var_os("PILUNE_OUT") {
+                save_png(&render_bar(&ink, &app, 1920.), &std::path::Path::new(&dir).join("four-places.png")).unwrap();
+            }
+        }
+    }
+}
+
+#[test]
 fn bar_size_matrix() {
     use pilune_core::data::{MonitorInfo, Rect};
     let ink = Ink::new().unwrap();

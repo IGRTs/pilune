@@ -2622,6 +2622,21 @@ mod tests {
     }
 
     #[test]
+    fn moving_a_widget_across_all_places_keeps_a_single_copy() {
+        let mut app = app();
+        for zone in Zone::ALL {
+            let edits = run(&mut app, Do::Zone("machine", zone));
+            assert_eq!(edits.len(), 4);
+            assert_eq!(app.zone_of("machine"), Some(zone));
+            assert_eq!(app.on_bar().filter(|id| *id == "machine").count(), 1);
+        }
+        run(&mut app, Do::Zone(STATUS_ID, Zone::LeftEdge));
+        assert_eq!(app.zone_of(STATUS_ID), Some(Zone::LeftEdge));
+        run(&mut app, Do::Zone(STATUS_ID, Zone::RightEdge));
+        assert!(!app.config.bar.has(STATUS_ID));
+    }
+
+    #[test]
     fn dragging_a_cluster_off_the_bar_removes_it() {
         let mut app = app();
         let step = |app: &mut App, step| run(app, Do::Sort { id: code("github"), step, bar: true });

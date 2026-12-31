@@ -3362,6 +3362,14 @@ fn pill(cx: &Cx) -> Vec<N> {
                 ),
                 toggle(
                     cx,
+                    t!("Nút menu khi trỏ chuột vào pill", "Menu buttons on the hover panel"),
+                    "",
+                    c.pill.panel_menu,
+                    "pill",
+                    "panel_menu",
+                ),
+                toggle(
+                    cx,
                     (spec(42).title)(),
                     t!("Nhớ 30 thứ vừa chép trong RAM, mục ghim lưu mã hoá trên máy này", "Keep 30 copies in RAM. Encrypt pinned items on this PC"),
                     c.clipboard.enabled,
