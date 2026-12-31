@@ -2,6 +2,7 @@
 //! A late Explorer request can therefore be undone without the old process or file.
 use crate::{cloak, worker::Worker};
 use pilune_core::data::WindowId;
+use std::time::{Duration, Instant};
 use std::sync::{
     Mutex,
     atomic::{AtomicBool, Ordering},
@@ -169,12 +170,19 @@ pub fn scan() -> bool {
 }
 
 fn scan_windows() -> bool {
+    scan_report().0
+}
+
+fn scan_report() -> (bool, bool) {
+    let mut cloaked = false;
     let _com = crate::icons::ComGuard::init();
     let ok = windows().is_ok_and(|ids| {
         WATCH.store(!ids.is_empty(), Ordering::Release);
         let mut ok = true;
         for id in ids {
-            if restore_one(&mut Window(id), wanted(id)).is_err() {
+            let mut window = Window(id);
+            cloaked |= window.hidden() == Ok(true);
+            if restore_one(&mut window, wanted(id)).is_err() {
                 ok = false;
             }
         }
@@ -182,7 +190,7 @@ fn scan_windows() -> bool {
     });
     cloak::disconnect();
     BLOCKED.store(!ok, Ordering::Release);
-    ok
+    (ok, cloaked)
 }
 
 pub(crate) fn event(worker: &Worker) {
@@ -223,10 +231,10 @@ pub(crate) fn shutdown() {
     let _ = rx.recv_timeout(std::time::Duration::from_millis(1200));
 }
 
-fn bounded(
+fn bounded<T: Send + 'static>(
     timeout: std::time::Duration,
-    job: impl FnOnce() -> bool + Send + 'static,
-) -> Option<bool> {
+    job: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::Builder::new()
         .name("workspace-scan".into())
@@ -243,15 +251,21 @@ pub(crate) fn guard_scan() -> Option<bool> {
     bounded(std::time::Duration::from_secs(2), scan_windows)
 }
 
-pub(crate) fn recover_after_exit() -> bool {
-    let first = guard_scan();
-    if first == Some(true) && !watching() {
+pub(crate) fn recover_after_exit(engine: bool, deadline: Instant) -> bool {
+    let remaining = || deadline.saturating_duration_since(Instant::now());
+    let available = remaining();
+    if available.is_zero() {
+        return false;
+    }
+    let first = bounded((available / 2).min(Duration::from_secs(2)), scan_report);
+    if !engine && first == Some((true, false)) {
         return true;
     }
+    // Reserve time for the second apartment even if the first one hangs.
     if first.is_some() {
-        std::thread::sleep(std::time::Duration::from_secs(2));
+        std::thread::sleep(remaining().saturating_sub(Duration::from_millis(400)).min(Duration::from_secs(2)));
     }
-    guard_scan() == Some(true)
+    !remaining().is_zero() && bounded(remaining().min(Duration::from_secs(2)), scan_windows) == Some(true)
 }
 
 #[cfg(test)]

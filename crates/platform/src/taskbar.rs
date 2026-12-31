@@ -391,10 +391,16 @@ impl SyncEvent {
 }
 
 const SHOW_WORKSPACES: PCWSTR = w!(r"Local\Pilune.Workspaces.ShowAll");
+const WORKSPACES_USED: PCWSTR = w!(r"Local\Pilune.Workspaces.Used");
 static SHOW: std::sync::Mutex<Option<SyncEvent>> = std::sync::Mutex::new(None);
 
 pub(crate) fn begin_workspaces() -> std::io::Result<()> {
     let signal = SyncEvent::new(true, SHOW_WORKSPACES).map_err(std::io::Error::other)?;
+    // The guard retains this event across the child's exit.
+    // SAFETY: Open our session event for signalling only.
+    if let Ok(handle) = unsafe { OpenEventW(EVENT_MODIFY_STATE, false, WORKSPACES_USED) } {
+        SyncEvent(OwnedHandle(handle)).signal();
+    }
     *SHOW.lock().unwrap() = Some(signal);
     Ok(())
 }
@@ -2042,8 +2048,6 @@ fn run_hidden_thread(
             drop(worker_guard);
         }
         ExitMode::ParentExited => {
-            crate::desks::leave(std::time::Duration::from_millis(800));
-            crate::recovery::shutdown();
             let orphan = guard_handles.as_ref().is_some_and(|(_, gstop)| {
                 // SAFETY: Handle sự kiện dừng còn hiệu lực cho tới cuối hàm này.
                 unsafe { WaitForSingleObject(gstop.raw(), 0) == WAIT_TIMEOUT }
@@ -2051,6 +2055,8 @@ fn run_hidden_thread(
             if orphan {
                 let _ = restore_with_stats(&path, false);
             }
+            crate::desks::leave(std::time::Duration::from_millis(800));
+            crate::recovery::shutdown();
             drop(worker_guard);
             std::process::exit(0);
         }
@@ -2172,8 +2178,8 @@ fn guard_inner(bar_args: &[&str]) -> Result<u8, String> {
     let path = state_path()?;
     // Never race an outgoing worker. A failed recovery leaves the file for the child's retry.
     if let Some(_worker) = acquire_mutex(WORKER_NAME, 3000)? {
-        let _ = crate::recovery::guard_scan();
         let _ = restore_with_stats(&path, false);
+        report_recovery(crate::recovery::guard_scan() == Some(true));
     }
 
     // SAFETY: Tạo sự kiện dừng thủ công dùng chung trong phiên và bảo đảm trạng thái ban đầu chưa bật.
@@ -2189,6 +2195,7 @@ fn guard_inner(bar_args: &[&str]) -> Result<u8, String> {
     let mut restarts = Restarts::default();
 
     loop {
+        let used = SyncEvent::new(true, WORKSPACES_USED).ok();
         let mut child = Command::new(&exe)
             .args(bar_args)
             .env(GUARD_PID_ENV, std::process::id().to_string())
@@ -2197,8 +2204,9 @@ fn guard_inner(bar_args: &[&str]) -> Result<u8, String> {
         let child_handle = HANDLE(child.as_raw_handle());
 
         // SAFETY: child giữ handle còn sống suốt các lần chờ; stop sống đến hết hàm này.
-        let (wait, stopped) = unsafe {
+        let (wait, stopped, deadline) = unsafe {
             let w = WaitForMultipleObjects(&[child_handle, stop.raw()], false, INFINITE);
+            let deadline = Instant::now() + Duration::from_millis(3500);
             if w != WAIT_OBJECT_0 {
                 let _ = SetEvent(stop.raw());
                 if WaitForSingleObject(child_handle, 1500) != WAIT_OBJECT_0 {
@@ -2206,17 +2214,24 @@ fn guard_inner(bar_args: &[&str]) -> Result<u8, String> {
                 }
             }
             let s = w != WAIT_OBJECT_0 || WaitForSingleObject(stop.raw(), 0) == WAIT_OBJECT_0;
-            (w, s)
+            (w, s, deadline)
         };
         let status = child.wait().map_err(|e| format!("wait: {e}"))?;
-        let recovered = acquire_mutex(WORKER_NAME, 3000)?.is_some_and(|_owner| crate::recovery::recover_after_exit());
+        let restored = restore_with_stats(&path, false);
+        let engine = used.is_some_and(|event| {
+            // SAFETY: The event is owned until the nonblocking wait completes.
+            unsafe { WaitForSingleObject(event.0.raw(), 0) == WAIT_OBJECT_0 }
+        });
+        let budget = deadline.saturating_duration_since(Instant::now()).as_millis() as u32;
+        report_recovery(acquire_mutex(WORKER_NAME, budget).ok().flatten().is_some_and(|_owner| {
+            crate::recovery::recover_after_exit(engine, deadline)
+        }));
         crate::drawer::restore_drawer_windows();
         if wait == WAIT_FAILED {
-            let _ = restore_with_stats(&path, false);
             return Err(t!("WaitForMultipleObjects thất bại", "WaitForMultipleObjects failed").into());
         }
 
-        let restored = restore_with_stats(&path, false).and_then(|()| recovery_result(recovered));
+
         if stopped {
             crate::banners::restore();
             restored?;
@@ -2264,15 +2279,16 @@ fn restore_inner() -> Result<(), String> {
     let Some(_worker_lock) = acquire_mutex(WORKER_NAME, 4000)? else {
         return Err("worker".into());
     };
-    let recovered = crate::recovery::recover_after_exit();
-    drop(_worker_lock);
-    restore_with_stats(&state_path()?, true)?;
-    recovery_result(recovered)
+    let restored = restore_with_stats(&state_path()?, true);
+    // The guard already fenced late requests. Keep installer retries short.
+    report_recovery(crate::recovery::recover_after_exit(false, Instant::now() + Duration::from_millis(650)));
+    restored
 }
 
-/// Luôn trả lại taskbar, trạng thái tự ẩn và vùng làm việc từ file đã lưu.
-fn recovery_result(recovered: bool) -> Result<(), String> {
-    recovered.then_some(()).ok_or_else(|| "workspace recovery pending".into())
+fn report_recovery(recovered: bool) {
+    if !recovered {
+        let _ = writeln!(io::stderr(), "workspace recovery pending");
+    }
 }
 
 pub fn show_hidden_windows() -> ExitCode {
@@ -2282,14 +2298,15 @@ pub fn show_hidden_windows() -> ExitCode {
     if let Ok(handle) = unsafe { OpenEventW(EVENT_MODIFY_STATE, false, SHOW_WORKSPACES) } {
         let signal = SyncEvent(OwnedHandle(handle));
         signal.signal();
-        return if crate::recovery::recover_after_exit() { ExitCode::SUCCESS } else { ExitCode::FAILURE };
+        return if crate::recovery::recover_after_exit(true, Instant::now() + Duration::from_secs(6)) { ExitCode::SUCCESS } else { ExitCode::FAILURE };
     }
     match acquire_mutex(WORKER_NAME, 0) {
-        Ok(Some(_owner)) if crate::recovery::recover_after_exit() => ExitCode::SUCCESS,
+        Ok(Some(_owner)) if crate::recovery::recover_after_exit(false, Instant::now() + Duration::from_secs(6)) => ExitCode::SUCCESS,
         _ => ExitCode::FAILURE,
     }
 }
 
+/// Luôn trả lại taskbar, trạng thái tự ẩn và vùng làm việc từ file đã lưu.
 pub fn restore() -> ExitCode {
     match restore_inner() {
         Ok(()) => ExitCode::SUCCESS,
