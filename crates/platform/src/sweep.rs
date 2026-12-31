@@ -25,7 +25,7 @@ enum Kind {
     Files,
     Project(PathBuf, u32),
     Handler(&'static str),
-    Bin(Option<Vec<Vec<u8>>>),
+    Bin(String, Option<Vec<Vec<u8>>>),
     Docker,
 }
 #[derive(Clone)]
@@ -120,18 +120,20 @@ impl Job {
         }
         let amount = match &mut self.kind {
             Kind::Handler(n) => volume::run(n, delete, c),
-            Kind::Bin(snapshot) => {
-                let size = || crate::widgets::bin::read_bin().map(|b| b.bytes);
+            Kind::Bin(letter, snapshot) => {
+                if !fixed_path(&PathBuf::from(format!("{letter}\\$Recycle.Bin"))) { return (r, true); }
+                let drive = Some(letter.as_str());
+                let size = || crate::widgets::bin::drive_bin(drive).map(|b| b.bytes);
                 if !delete {
                     let before = size().unwrap_or(0);
-                    *snapshot = crate::widgets::bin::snapshot_bin();
+                    *snapshot = crate::widgets::bin::drive_snapshot(drive);
                     before
                 } else if !stopped(c) {
                     let (freed, kept, changed) = clean_bin_with(
                         snapshot.as_deref(),
                         self.row.bytes,
                         size,
-                        crate::widgets::bin::clean_bin_matching,
+                        |items| crate::widgets::bin::clean_drive(items, drive),
                     );
                     r.kept += kept;
                     bin_changed = changed;
@@ -153,8 +155,11 @@ impl Job {
             _ => 0,
         };
         if amount > 0 {
-            r.drives
-                .insert(crate::widgets::disks::system_drive(), amount);
+            let drive = match &self.kind {
+                Kind::Bin(letter, _) => letter.clone(),
+                _ => crate::widgets::disks::system_drive(),
+            };
+            r.drives.insert(drive, amount);
             r.bytes = amount
         }
         let live_procs = if delete && self.roots.iter().any(|rt| rt.guard_exe.is_some()) {
@@ -251,7 +256,9 @@ impl Session {
             match a {
                 Ask::Scan(g, cfg, repos) => {
                     b.generation = g;
-                    let mut jobs = catalog::list(&cfg, repos, current.as_deref(), &c);
+                    let drives = crate::widgets::disks::drives(true);
+                    let mut jobs = catalog::list(&cfg, repos, current.as_deref(), &c, &drives);
+                    b.drives = Some(drives);
                     b.rows = jobs.iter().map(|j| j.row.clone()).collect();
                     flush(&mut b, &mut last, true);
                     let (tx, rx) = std::sync::mpsc::channel();

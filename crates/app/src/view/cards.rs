@@ -627,8 +627,8 @@ pub fn quotas(cx: &Cx) -> Vec<Node<Action>> {
     if visible.is_empty() {
         let style = TextStyle { lines: 4, line: 1.4, ..TextStyle::new(13.0, 500) };
         let help = t!(
-            "Chưa thấy công cụ AI nào. Cài Claude Code, Codex hoặc agy (công cụ dòng lệnh của Antigravity) rồi đăng nhập.",
-            "No AI tools found. Install Claude Code, Codex or agy (Antigravity's command-line tool), then sign in."
+            "Chưa thấy công cụ AI nào. Cài Claude Code hoặc Codex rồi đăng nhập. Nếu chỉ có Antigravity desktop, hãy cài và đăng nhập CLI agy để xem hạn mức.",
+            "No AI tools found. Install Claude Code or Codex and sign in. For Antigravity desktop, install the agy CLI and sign in to see usage."
         );
         let open = Action::Settings(settings::Do::Open(settings::Tab::Ai));
         let mut out = vec![

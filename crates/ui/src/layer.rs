@@ -1441,8 +1441,43 @@ impl LayerSet {
         Ok(true)
     }
 
-    /// Đặt nền trang nguồn theo khung nhìn, bù độ trượt ngang hoặc dọc của gốc.
-    /// Nền trang kề chỉ hiện sau khi thay gốc, tránh hai mép video gặp nhau.
+    // Composite the incoming wallpaper and scrim as one unit, behind both page bodies.
+    pub(crate) fn stage_backdrop(&self, comp: &Compositor, incoming: &Self) -> windows::core::Result<ContainerVisual> {
+        let group = comp.CreateContainerVisual()?;
+        group.SetOpacity(0.)?;
+        let children = self.root.Children()?;
+        if let Some(last) = self.backdrop_end() {
+            children.InsertAbove(&group, &self.layers[&self.tree.layers[last].key].holder)?;
+        } else {
+            children.InsertAtBottom(&group)?;
+        }
+        if let Some(last) = incoming.backdrop_end() {
+            for spec in &incoming.tree.layers[..=last] {
+                let v = &incoming.layers[&spec.key].holder;
+                incoming.root.Children()?.Remove(v)?;
+                group.Children()?.InsertAtTop(v)?;
+            }
+        }
+        Ok(group)
+    }
+
+    pub(crate) fn blend_backdrop(&self, group: &ContainerVisual, offset: (f32, f32), height: f32, progress: f32) {
+        self.page_backdrop(offset, height, true);
+        let _ = group.SetOpacity(progress);
+    }
+
+    pub(crate) fn restore_backdrop(&self, incoming: &Self, group: &ContainerVisual) {
+        if let Ok(c) = self.root.Children() { let _ = c.Remove(group); }
+        if let Ok(c) = group.Children() { let _ = c.RemoveAll(); }
+        if let Some(last) = incoming.backdrop_end()
+            && let Ok(c) = incoming.root.Children() {
+            for spec in incoming.tree.layers[..=last].iter().rev() {
+                let _ = c.InsertAtBottom(&incoming.layers[&spec.key].holder);
+            }
+        }
+        incoming.page_backdrop((0., 0.), incoming.height_px / incoming.scale, true);
+    }
+
     pub(crate) fn page_backdrop(&self, (x, y): (f32, f32), height: f32, visible: bool) {
         let Some(last) = self.backdrop_end() else { return };
         for spec in &self.tree.layers[..=last] {
@@ -3290,6 +3325,17 @@ mod tests {
             }
             assert_eq!(set.layers[&Key(5)].holder.Offset().unwrap(), Vector3::zero());
         }
+        let other = LayerSet::new(comp, painter, ink, Key(9), &n, &l, 1., &HashMap::new()).unwrap();
+        let group = set.stage_backdrop(comp, &other).unwrap();
+        for progress in [0., 0.3, 0.9, 0.25, 1.] {
+            other.blend_backdrop(&group, (21., 0.), 165., progress);
+            assert_eq!(group.Opacity().unwrap(), progress);
+            assert_eq!(other.layers[&Key(6)].holder.Scale().unwrap().y, 1.5);
+            assert_eq!(other.layers[&Key(3)].holder.Scale().unwrap().y, 1.);
+            assert_eq!(other.layers[&Key(5)].holder.Offset().unwrap(), Vector3::zero());
+        }
+        set.restore_backdrop(&other, &group);
+        other.close(&comp.CreateContainerVisual().unwrap());
         set.page_backdrop((0., 0.), 110., false);
         assert!(!set.layers[&Key(6)].holder.IsVisible().unwrap());
         assert!(set.layers[&Key(5)].holder.IsVisible().unwrap());

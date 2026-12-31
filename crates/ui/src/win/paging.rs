@@ -63,6 +63,7 @@ struct Press {
 }
 
 struct Neighbour<A> {
+    backdrop: ContainerVisual,
     index: usize,
     frame: Frame<A>,
     laid: Laid,
@@ -197,9 +198,10 @@ impl<A: Clone + PartialEq + 'static> Win<A> {
         });
         let f = &st.frames[0];
         f.shell.SetSize(Vector2 { x: (r.w * scale).ceil(), y: (r.h.max(f.frame.rect.h) * scale).ceil() })?;
+        let backdrop = f.view.stage_backdrop(ui.compositor(), &view)?;
         f.shell.Children()?.InsertAtTop(&view.root)?;
         let p = st.pages.as_mut().unwrap();
-        p.neighbours.push(Neighbour { index, frame, laid, view });
+        p.neighbours.push(Neighbour { index, frame, laid, view, backdrop });
         if animate {
             self.inner.start_page(&mut st);
             self.inner.glide(&mut st, index);
@@ -232,12 +234,16 @@ fn place<A>(st: &mut WinState<A>) {
         };
         let _ = n.view.root.SetOffset(offset(other));
         if toward {
-            n.view.page_backdrop((0., 0.), n.frame.rect.h, false);
             // Only the content may overshoot. Keep the shell between the two page bounds.
             let t = (dx.abs() / r.w).min(1.);
             y += (n.frame.rect.y - r.y) * t;
             height += (n.frame.rect.h - r.h) * t;
         }
+    }
+    for n in &p.neighbours {
+        let toward = if n.index > p.index { dx < 0. } else { dx > 0. };
+        let t = if toward { (dx.abs() / r.w).min(1.) } else { 0. };
+        n.view.blend_backdrop(&n.backdrop, (own.0 * scale, own.1 * scale), height, t);
     }
     let _ = f.view.root.SetOffset(offset(own));
     // Keep the shell fixed even during edge resistance or while preparing a neighbour.
@@ -260,7 +266,10 @@ fn place<A>(st: &mut WinState<A>) {
 impl<A: Clone + PartialEq + 'static> WinInner<A> {
     fn start_page(&self, st: &mut WinState<A>) {
         // Vị trí của lớp đang do biểu thức căn giữa điều khiển. Gắn lại khi thả.
-        let _ = st.frames[0].view.root.StopAnimation(h!("Offset"));
+        let root = &st.frames[0].view.root;
+        let _ = root.StopAnimation(h!("Offset"));
+        let _ = root.StopAnimation(h!("Scale"));
+        let _ = root.SetScale(Vector3 { x: 1., y: 1., z: 1. });
         self.release_active_press(st);
         self.cancel_tip(st);
         if let Some(ho) = &mut st.hover_overlay { ho.hide(self.ui.compositor(), true); }
@@ -372,6 +381,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
         let WinState { pages, frames, scrolls, .. } = &mut *st;
         let p = pages.as_mut().unwrap();
         let f = &mut frames[0];
+        for n in &p.neighbours { f.view.restore_backdrop(&n.view, &n.backdrop); }
         if let Some(i) = p.neighbours.iter().position(|n| n.index == dest) {
             let n = p.neighbours.swap_remove(i);
             std::mem::replace(&mut f.view, n.view).close(&f.shell);
@@ -424,6 +434,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
             place(st);
             if let Some(f) = st.frames.first() {
                 for n in st.pages.as_mut().unwrap().neighbours.drain(..) {
+                    if let Ok(children) = f.view.root.Children() { let _ = children.Remove(&n.backdrop); }
                     n.view.close(&f.shell);
                 }
                 let _ = attach_top_center_expr(self.ui.compositor(), &f.shell_outer, &f.view.root, f.view.width_px);

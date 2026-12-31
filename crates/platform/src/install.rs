@@ -133,14 +133,97 @@ pub struct Target {
     pub launch_after: bool,
 }
 
+fn folder_error() -> String {
+    t!("Chọn thư mục cục bộ có quyền ghi, ngoài thư mục hệ thống. Thư mục Pilune phải trống hoặc là bản đang cài.",
+       "Choose a writable local folder outside system folders. The Pilune folder must be empty or the current installation.").into()
+}
+
+// Hold directory handles without delete sharing through the copy and registration.
+fn check_folder(dir: &Path, registered: bool) -> Result<Vec<File>, String> {
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    use std::path::{Component, Prefix};
+    use windows::Win32::Storage::FileSystem::{FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, GetDriveTypeW};
+    use windows::Win32::UI::Shell::{FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86, FOLDERID_Windows};
+    let mut parts = dir.components();
+    let Some(Component::Prefix(p)) = parts.next() else { return Err(folder_error()) };
+    let Prefix::Disk(letter) = p.kind() else { return Err(folder_error()) };
+    if !matches!(parts.next(), Some(Component::RootDir)) || parts.clone().count() < 2
+        || dir.file_name() != Some(std::ffi::OsStr::new("Pilune"))
+        || parts.any(|c| !matches!(c, Component::Normal(s) if !s.to_string_lossy().ends_with(['.', ' ']) && !s.to_string_lossy().contains(':'))) {
+        return Err(folder_error());
+    }
+    let root = HSTRING::from(format!("{}:\\", letter as char));
+    // SAFETY: The drive prefix came from a local absolute path.
+    if unsafe { GetDriveTypeW(&root) } != windows::Win32::System::WindowsProgramming::DRIVE_FIXED { return Err(folder_error()); }
+    let mut held = vec![];
+    let mut path = PathBuf::new();
+    for part in dir.components() {
+        path.push(part);
+        if !matches!(part, Component::Normal(_)) { continue; }
+        let file = match File::options().access_mode(0x80).share_mode(3)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0 | FILE_FLAG_OPEN_REPARSE_POINT.0).open(&path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == io::ErrorKind::NotFound && path == dir => break,
+            Err(_) => return Err(folder_error()),
+        };
+        let meta = file.metadata().map_err(|_| folder_error())?;
+        if !meta.is_dir() || meta.file_attributes() & 0x400 != 0 { return Err(folder_error()); }
+        held.push(file);
+    }
+    let canonical = |path: &Path| fs::canonicalize(path).map(|p| PathBuf::from(p.to_string_lossy().to_lowercase())).map_err(|_| folder_error());
+    let parent = canonical(dir.parent().ok_or_else(folder_error)?)?;
+    for id in [FOLDERID_Windows, FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86] {
+        if parent.starts_with(canonical(&known_folder(&id)?)?) { return Err(folder_error()); }
+    }
+    if dir.exists() {
+        if !registered && fs::read_dir(dir).map_err(|_| folder_error())?.next().is_some() { return Err(folder_error()); }
+        for name in [PILUNE_EXE_NAME, CLEAN_EXE_NAME] {
+            if let Ok(meta) = fs::symlink_metadata(dir.join(name))
+                && (!meta.is_file() || meta.file_attributes() & 0x400 != 0) { return Err(folder_error()); }
+        }
+    }
+    Ok(held)
+}
+
+/// The folder of the current installation. A folder that is gone, such as one on a removed drive, does not count.
+fn registered_dir(uninstall_key: &str) -> Option<PathBuf> {
+    let dir = PathBuf::from(read_reg_sz(uninstall_key, "InstallLocation")?);
+    (dir.is_absolute() && dir.ends_with("Pilune") && dir.join(PILUNE_EXE_NAME).is_file()).then_some(dir)
+}
+
+/// Checks only a folder the user just chose. The default and current folders may sit behind a redirected profile.
+fn hold_new_folder(dir: &Path, default: &Path, uninstall_key: &str) -> Result<Vec<File>, String> {
+    if dir == default || registered_dir(uninstall_key).is_some_and(|d| d == dir) { return Ok(Vec::new()); }
+    let _parents = check_folder(dir, false)?;
+    if !dir.exists() { fs::create_dir(dir).map_err(|_| folder_error())?; }
+    check_folder(dir, false)
+}
+
+pub fn choose_folder(target: &Target) -> Result<Option<PathBuf>, String> {
+    let Some(parent) = crate::sort::pick_folder_dialog(t!("Chọn nơi cài Pilune", "Choose where to install Pilune")) else { return Ok(None) };
+    let dir = PathBuf::from(parent).join("Pilune");
+    let _held = check_folder(&dir, dir == target.install_dir && is_installed(target))?;
+    let probe = if dir.exists() { dir.as_path() } else { dir.parent().ok_or_else(folder_error)? };
+    let test = probe.join(format!(".pilune-write-{}", std::process::id()));
+    drop(File::create_new(&test).map_err(|_| folder_error())?);
+    fs::remove_file(test).map_err(|_| folder_error())?;
+    let warning = HSTRING::from(t!("Pilune chạy khi đăng nhập. Chỉ tiếp tục nếu người khác không thể sửa tệp trong thư mục này.",
+        "Pilune runs at sign-in. Continue only if other users cannot change files in this folder."));
+    // SAFETY: Both strings remain live until this modal confirmation returns.
+    let ok = unsafe { MessageBoxW(None, &warning, &HSTRING::from(dir.as_os_str()),
+        windows::Win32::UI::WindowsAndMessaging::MB_OKCANCEL | windows::Win32::UI::WindowsAndMessaging::MB_ICONWARNING) };
+    Ok((ok == IDOK).then_some(dir))
+}
+
 impl Target {
     /// Đích thật trên máy của người dùng hiện tại (`%LOCALAPPDATA%\Programs\Pilune`).
     pub fn real() -> Result<Self, String> {
         let local_root = known_folder(&FOLDERID_LocalAppData)?;
         let roaming_root = known_folder(&FOLDERID_RoamingAppData)?;
         let start_menu_dir = known_folder(&FOLDERID_Programs)?;
+        let install_dir = registered_dir(UNINSTALL_KEY).unwrap_or_else(|| local_root.join("Programs").join("Pilune"));
         Ok(Self {
-            install_dir: local_root.join("Programs").join("Pilune"),
+            install_dir,
             start_menu_dir,
             uninstall_key: UNINSTALL_KEY.into(),
             run_key: RUN_KEY.into(),
@@ -184,6 +267,13 @@ impl Target {
 /// Kiểm tra máy đã có bản Pilune cài tại `target` chưa.
 pub fn is_installed(target: &Target) -> bool {
     target.exe_path().is_file() || reg_key_exists(&target.uninstall_key)
+}
+
+// Used only when upgrading from a build that predates the saved version marker.
+pub fn previous_version() -> Option<String> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = PathBuf::from(read_reg_sz(UNINSTALL_KEY, "InstallLocation")?);
+    (exe == dir.join(PILUNE_EXE_NAME)).then(|| read_reg_sz(UNINSTALL_KEY, "PreviousVersion"))?
 }
 
 /// Bản đang nằm trên máy, để bộ cài nói rõ cập nhật từ đâu.
@@ -250,6 +340,11 @@ fn install_steps(target: &Target, bins: Binaries<'_>, opts: InstallOptions, step
         return Err(t!("Bản dựng này chưa nhúng file chạy Pilune.", "This build has no embedded Pilune binaries").into());
     }
     let updating = is_installed(target);
+    let old_dir = registered_dir(&target.uninstall_key);
+    let _held = if target.restore_taskbar {
+        let default = known_folder(&FOLDERID_LocalAppData)?.join("Programs").join("Pilune");
+        hold_new_folder(&target.install_dir, &default, &target.uninstall_key)?
+    } else { Vec::new() };
 
     // 1. Dừng Pilune đang chạy ở bất kỳ đâu, chờ tối đa stop_timeout (10 giây).
     step(Step::Stop);
@@ -290,6 +385,8 @@ fn install_steps(target: &Target, bins: Binaries<'_>, opts: InstallOptions, step
     // 6. Sửa hook đã bật của Claude Code, Codex về đường dẫn cài mới; chưa bật thì bỏ qua.
     let warnings = update_hooks(target, Some(&exe));
 
+    if let Some(old) = old_dir { remove_moved_copy(&old, &target.install_dir); }
+
     // 7. Mở Pilune sau khi cài.
     if target.launch_after {
         step(Step::Open);
@@ -298,6 +395,14 @@ fn install_steps(target: &Target, bins: Binaries<'_>, opts: InstallOptions, step
     }
 
     Ok(warnings)
+}
+
+/// After a move, takes away the two programs in the old folder and nothing else. A leftover file does no harm.
+fn remove_moved_copy(old: &Path, new: &Path) {
+    let (Ok(a), Ok(b)) = (fs::canonicalize(old), fs::canonicalize(new)) else { return };
+    if a == b { return; }
+    for name in [PILUNE_EXE_NAME, CLEAN_EXE_NAME] { let _ = fs::remove_file(old.join(name)); }
+    let _ = fs::remove_dir(old);
 }
 
 fn update_hooks(target: &Target, exe: Option<&Path>) -> Vec<String> {
@@ -1012,6 +1117,8 @@ fn write_uninstall_key(
     let kb = total_bytes.div_ceil(1024).max(1).min(u64::from(u32::MAX)) as u32;
 
     set_reg_sz(key.0, "DisplayName", "Pilune")?;
+    let previous = read_reg_sz(subkey, "DisplayVersion").unwrap_or_default();
+    set_reg_sz(key.0, "PreviousVersion", &previous)?;
     set_reg_sz(key.0, "DisplayVersion", env!("CARGO_PKG_VERSION"))?;
     set_reg_sz(key.0, "Publisher", "Pilune")?;
     set_reg_sz(key.0, "DisplayIcon", &format!("{exe_str},0"))?;
@@ -1153,6 +1260,44 @@ mod tests {
             }
             let _ = fs::remove_dir_all(&self.root);
         }
+    }
+
+    #[test]
+    fn custom_target_refuses_unrelated_contents_and_drive_roots() {
+        let sb = Sandbox::new("custom");
+        let dir = sb.root.join("Pilune");
+        assert!(check_folder(&dir, false).is_ok());
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("unrelated.txt"), b"keep").unwrap();
+        assert!(check_folder(&dir, false).is_err());
+        assert!(check_folder(Path::new(r"C:\Pilune"), false).is_err());
+        assert!(check_folder(Path::new(r"\\server\share\Pilune"), false).is_err());
+        assert_eq!(fs::read(dir.join("unrelated.txt")).unwrap(), b"keep");
+    }
+
+    #[test]
+    fn redirected_or_missing_folders_do_not_block_updates() {
+        let sb = Sandbox::new("redirected");
+        let key = &sb.target.uninstall_key;
+        fs::create_dir(sb.root.join("Real")).unwrap();
+        let link = sb.root.join("Link");
+        let made = Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(sb.root.join("Real")).creation_flags(CREATE_NO_WINDOW.0).output().unwrap();
+        assert!(made.status.success());
+        let dir = link.join("Pilune");
+        let elsewhere = sb.root.join("Default").join("Pilune");
+        assert!(hold_new_folder(&dir, &elsewhere, key).is_err(), "a new choice behind a junction is refused");
+        assert!(hold_new_folder(&dir, &dir, key).is_ok(), "the default folder may be redirected");
+
+        fs::create_dir(&dir).unwrap();
+        let exe = dir.join(PILUNE_EXE_NAME);
+        fs::write(&exe, b"old").unwrap();
+        write_uninstall_key(key, &dir, &exe, 1).unwrap();
+        assert_eq!(registered_dir(key).as_deref(), Some(dir.as_path()));
+        assert!(hold_new_folder(&dir, &elsewhere, key).is_ok(), "the current folder keeps updating");
+
+        fs::remove_file(&exe).unwrap();
+        assert_eq!(registered_dir(key), None, "a folder without Pilune falls back to the default");
+        fs::remove_dir(&link).unwrap();
     }
 
     fn read_reg_dword(subkey: &str, name: &str) -> Option<u32> {
@@ -1321,6 +1466,25 @@ mod tests {
             read_reg_sz(&sb.target.run_key, "Pilune").as_deref(),
             Some(format!("\"{}\" --guard", exe.display()).as_str())
         );
+    }
+
+    #[test]
+    fn moving_the_install_removes_only_the_old_programs() {
+        let mut sb = Sandbox::new("move");
+        install(&sb.target, Binaries { pilune: b"v1", clean: b"c1" }, InstallOptions::default()).unwrap();
+        let old = sb.target.install_dir.clone();
+        fs::write(old.join("mine.txt"), b"keep").unwrap();
+
+        // The same folder in another spelling is not a move.
+        sb.target.install_dir = sb.root.join("PROGRAMS").join("Pilune");
+        install(&sb.target, Binaries { pilune: b"v2", clean: b"c2" }, InstallOptions::default()).unwrap();
+        assert_eq!(fs::read(old.join(PILUNE_EXE_NAME)).unwrap(), b"v2");
+
+        sb.target.install_dir = sb.root.join("Other").join("Pilune");
+        install(&sb.target, Binaries { pilune: b"v3", clean: b"c3" }, InstallOptions::default()).unwrap();
+        assert_eq!(fs::read(sb.target.exe_path()).unwrap(), b"v3");
+        assert_eq!(registered_dir(&sb.target.uninstall_key).as_deref(), Some(sb.target.install_dir.as_path()));
+        assert_eq!(fs::read_dir(&old).unwrap().map(|e| e.unwrap().file_name()).collect::<Vec<_>>(), ["mine.txt"]);
     }
 
     #[test]

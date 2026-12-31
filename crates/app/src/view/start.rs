@@ -31,7 +31,6 @@ const SPLIT_GAP: f32 = 14.0;
 const SEARCH_LIST_W: f32 = START_SEARCH_W - (PAD - OUT) - PAD - DETAIL_W - SPLIT_GAP;
 const DETAIL_PAD_X: f32 = 12.0;
 const DETAIL_INNER: f32 = DETAIL_W - 2.0 * DETAIL_PAD_X;
-const COLUMN: f32 = (INNER - 8.0) / 2.0;
 const LIST_W: f32 = 578.0;
 const LIST_H: f32 = 452.0;
 const HOT: Color = WHITE.alpha(0.11);
@@ -39,14 +38,34 @@ const CHIP: Color = WHITE.alpha(0.12);
 
 /// Bề rộng hiện tại của Start: giữ nguyên [`START_W`] ở trang chính và Tất cả, nới sang [`START_SEARCH_W`] khi tìm.
 pub fn start_width(cx: &Cx) -> f32 {
-    let width = if cx.app.start.found.is_empty() { START_W } else { START_SEARCH_W };
+    let width = if cx.app.start.found.is_empty() { cx.app.start.custom.map_or(START_W, |r| r.0) } else { START_SEARCH_W };
     width.min((cx.screen_w() - 24.).max(1.))
+}
+
+/// Page width before a narrower window scales the whole page down.
+fn page_w(cx: &Cx) -> f32 {
+    cx.app.start.custom.map_or(START_W, |(w, _)| w.max(START_W))
+}
+
+/// Page height the user chose, in the same units as [`page_w`].
+fn page_h(cx: &Cx) -> Option<f32> {
+    cx.app.start.custom.map(|(w, h)| h * w.max(START_W) / w.max(1.))
+}
+
+/// One of the two columns of projects and recent files.
+fn column(cx: &Cx) -> f32 {
+    (page_w(cx) - 2. * PAD - 8.) / 2.
+}
+
+/// Width of the All apps list, beside its letters.
+fn list_w(cx: &Cx) -> f32 {
+    page_w(cx) - START_W + LIST_W
 }
 
 /// Nội dung Start. Trang nào đang hiện thì đọc trong `cx.app.start`.
 pub fn start(cx: &Cx) -> Node<Action> {
     let s = &cx.app.start;
-    let w = if s.found.is_empty() { START_W } else { START_SEARCH_W };
+    let w = if s.found.is_empty() { page_w(cx) } else { START_SEARCH_W };
     if let Some(view) = super::panel::file_preview(cx, w, LIST_H) { return view; }
     let motion = if s.folder.is_some() || s.view == View::All { Motion::PageForward } else { Motion::PageBack };
     let (name, body, foot) = if !s.found.is_empty() {
@@ -85,6 +104,9 @@ pub fn start(cx: &Cx) -> Node<Action> {
         page = page.on(Gesture::Click, Action::Back);
     }
     let scale = start_width(cx) / w;
+    if let Some((_, height)) = s.custom && s.found.is_empty() {
+        page = page.h(Len::Px(height / scale));
+    }
     if scale < 1. { page.shrink(scale) } else { page }
 }
 
@@ -198,7 +220,7 @@ fn home(cx: &Cx) -> Node<Action> {
     } else { head };
 
     let pins = s.tiles().into_iter().enumerate().map(|(i, id)| pinned(cx, i, id, hot(Some(i)))).collect::<Vec<_>>();
-    let pins = pins.chunks(6).map(|line| row(line.to_vec()).align(Align::Start)).collect::<Vec<_>>();
+    let pins = pins.chunks(s.columns()).map(|line| row(line.to_vec()).align(Align::Start)).collect::<Vec<_>>();
     let mut kids = vec![inset(0.0, head), col(pins).pad((START_W - GRID) / 2.0, 8.0, 0.0, 0.0)];
     if repos > 0 {
         let tiles = (0..repos).map(|i| repo(cx, &s.repos[i], at(&Cell::Repo(i)), hot(at(&Cell::Repo(i)))));
@@ -212,14 +234,22 @@ fn home(cx: &Cx) -> Node<Action> {
     }
     let mut body = col(kids);
     // Ghim rất nhiều app thì cuộn được, hàng dưới luôn thấy.
-    let room = s.room - 24.0 - 64.0 - 72.0;
-    if s.room > 0.0 && layout(cx.ink, &body, START_W, f32::INFINITY).rect.h > room {
+    // The search box takes 54; without a chosen size, 10 more keep the page off the screen edge.
+    let room = page_h(cx).unwrap_or(s.room - 24. - 10.) - 54. - 72.;
+    if (s.room > 0.0 || s.custom.is_some()) && layout(cx.ink, &body, page_w(cx), f32::INFINITY).rect.h > room {
+        if s.folder.is_none() && s.moving.is_none() {
+            let title = t!("Tất cả ứng dụng", "All apps");
+            let end = row([text(title, 13., 600), icon("f-chevron-right", 13.)])
+                .center().gap(4.).size(page_w(cx) - 2. * PAD, 36.).radius(10.).hover(HOT)
+                .button(title, Action::StartGo(View::All));
+            body = col([body, inset(8., end)]);
+        }
         body = body.max_h(room).key(Key::of("start-home-scroll"), Motion::Slide).scroll();
         if let Some((_, _, Cell::App(id))) = s.picked.and_then(|i| cells.get(i)) {
             body = body.reveal(Key::at("start-app", id), s.reveal, false);
         }
     }
-    body
+    if s.custom.is_some() { body.h(Len::Px(room.max(1.))) } else { body }
 }
 
 fn below(top: f32, n: Node<Action>) -> Node<Action> {
@@ -264,13 +294,11 @@ fn pinned(cx: &Cx, i: usize, id: &str, hot: bool) -> Node<Action> {
     let action = if let Some(from) = s.moving.as_ref().and_then(|p| s.tiles().iter().position(|t| *t == p)) {
         Action::StartFolder(Folder::Join(from, i))
     } else { action };
-    let image = if s.folder.is_none() {
-        image.accept(i as u64, |a, b| Action::StartFolder(Folder::Join(a as usize, b as usize)))
-    } else { image };
     let label = Node::new(Kind::Text(super::single_line(name), TextStyle { lines: 2, ..TextStyle::new(12.0, 500) }));
     // Khoá để trượt khi đổi chỗ, và để menu biết mọc ra từ đâu.
-    col([image, label.max_w(GRID / 6.0 - 8.0).justify(Align::Center)])
-        .size(GRID / 6.0, 88.0)
+    let width = (page_w(cx) - (START_W - GRID)) / s.columns() as f32;
+    let cell = col([image, label.max_w(width - 8.0).justify(Align::Center)])
+        .size(width, 88.0)
         .align(Align::Center)
         .gap(7.0)
         .pad(4.0, 11.0, 4.0, 0.0)
@@ -280,8 +308,18 @@ fn pinned(cx: &Cx, i: usize, id: &str, hot: bool) -> Node<Action> {
         .key(Key::at("start-app", id), Motion::Slide)
         .button(spoken, action)
         .on(Gesture::Right, Action::StartMenu(Some(id.into())))
-        .carry(i as u64)
-        .accept(i as u64, |from, to| Action::StartMove(from as usize, to as usize))
+        .sort(i as u64, Some(|from, step| Action::StartSort(from as usize, step)));
+    let cell = if s.folder.is_none() { cell.sort_nest() } else { cell };
+    let keyboard = s.moving.as_ref().and_then(|id| s.tiles().iter().position(|t| *t == id))
+        .filter(|&from| hot && from != i).map(|from| (from, i, s.folder.is_none()));
+    let Some((from, _, join)) = s.pin_target(cx.app.now).or(keyboard).filter(|t| t.1 == i) else { return cell };
+    let accent = cx.theme().accent;
+    let line = || space().size(3., 72.).radius(1.5).bg(accent);
+    let mut layers = vec![if join { cell.bg(accent.alpha(0.45)) } else { cell }];
+    if !join || keyboard.is_some() {
+        layers.push(row([line()]).pad(if from < i { width - 3. } else { 0. }, 8., 0., 8.));
+    }
+    stack(layers).size(width, 88.)
 }
 
 fn repo_state(r: &Repo) -> String {
@@ -330,7 +368,7 @@ fn repo(cx: &Cx, r: &Repo, at: Option<usize>, hot: bool) -> Node<Action> {
         );
     }
     row(kids)
-        .size(COLUMN, 58.0)
+        .size(column(cx), 58.0)
         .gap(11.0)
         .pad(12.0, 0.0, if hot { 9.0 } else { 12.0 }, 0.0)
         .bg(if hot { WHITE.alpha(0.15) } else { TILE })
@@ -358,7 +396,7 @@ fn file_state(cx: &Cx, f: &FileHit) -> String {
 
 fn file(cx: &Cx, f: &FileHit, hot: bool) -> Node<Action> {
     let row = row([icon(file_icon(f.kind), 20.0).color(MUTED), two_lines(&f.name, &file_state(cx, f))])
-        .size(COLUMN, 46.0)
+        .size(column(cx), 46.0)
         .gap(12.0)
         .pad(12.0, 0.0, 12.0, 0.0)
         .radius(13.0)
@@ -382,7 +420,10 @@ fn every_app(cx: &Cx) -> Node<Action> {
         .button(t!("Quay lại", "Back"), Action::Back);
     let visible: Vec<&Installed> = s.visible_apps().collect();
     let count = text(tf!("{} app", "{} apps", visible.len()), 13.0, 500).color(MUTED);
-    let head = row([back, text(t!("Tất cả ứng dụng", "All apps"), 16.0, 600), space(), count]).h(Len::Px(28.0)).gap(10.0);
+    let toggle = if s.grid { t!("Danh sách", "List") } else { t!("Lưới", "Grid") };
+    let choice = row([text(toggle, 13., 600)]).size(96., 28.).center().radius(9.).bg(CHIP).hover(HOT)
+        .button(toggle, Action::StartGrid(!s.grid));
+    let head = row([back, text(t!("Tất cả ứng dụng", "All apps"), 16.0, 600), space(), count, choice]).h(Len::Px(28.0)).gap(10.0);
 
     let mut groups: Vec<(char, Vec<(usize, &Installed)>)> = Vec::new();
     for (i, &app) in visible.iter().enumerate() {
@@ -392,7 +433,7 @@ fn every_app(cx: &Cx) -> Node<Action> {
             _ => groups.push((l, vec![(i, app)])),
         }
     }
-    let h = if s.room > 0.0 { LIST_H.min(s.room - 24.0 - 64.0 - 34.0 - 72.0) } else { LIST_H };
+    let h = if let Some(h) = page_h(cx) { (h - 54. - 34. - 72.).max(1.) } else if s.room > 0.0 { LIST_H.min(s.room - 24.0 - 64.0 - 34.0 - 72.0) } else { LIST_H };
     let letters = groups.iter().map(|g| {
         row([text(g.0.to_string(), 12.0, 600).color(MUTED)])
             .center()
@@ -407,15 +448,15 @@ fn every_app(cx: &Cx) -> Node<Action> {
         let head = row([text(l.to_string(), 13.0, 600).color(MUTED)])
             .h(Len::Px(16.25))
             .pad(8.0, 0.0, 8.0, 0.0);
-        let lines = apps.chunks(2).map(|line| row(line.iter().map(|(i, a)| listed(cx, *i, a)).collect::<Vec<_>>()).gap(10.0));
+        let lines = apps.chunks(if s.grid { 6 } else { 2 }).map(|line| row(line.iter().map(|(i, a)| listed(cx, *i, a)).collect::<Vec<_>>()).gap(10.0));
         let lines = col(lines.collect::<Vec<_>>());
         col([head, below(4.0, lines)])
-            .w(Len::Px(LIST_W))
+            .w(Len::Px(list_w(cx)))
             .pad(0.0, if n == 0 { 2.0 } else { 10.0 }, 0.0, 0.0)
             .key(Key::at("start-letter", l), Motion::Slide)
     });
     let mut list = col(sections.collect::<Vec<_>>())
-        .size(LIST_W, h)
+        .size(list_w(cx), h)
         .key(Key::of("start-all-scroll"), Motion::Slide)
         .scroll();
     let target = match (s.letter, s.picked.and_then(|i| visible.get(i))) {
@@ -441,10 +482,13 @@ fn listed(cx: &Cx, i: usize, app: &Installed) -> Node<Action> {
         // Đặt sẵn cỡ để khỏi phải đo chữ của vài trăm app.
         kids.push(name.grow().h(Len::Px(17.5)));
     }
-    let n = row(kids)
-        .size((LIST_W - 10.0) / 2.0, 38.0)
-        .gap(11.0)
-        .pad(9.0, 0.0, 9.0, 0.0)
+    let n = if cx.app.start.grid {
+        let width = (list_w(cx) - 50.) / 6.;
+        col([app_icon(cx, &app.id, 30.), ellipsis(label, 12., 500).max_w(width - 4.)])
+            .size(width, 74.).gap(6.).center()
+    } else {
+        row(kids).size((list_w(cx) - 10.0) / 2.0, 38.0).gap(11.0).pad(9.0, 0.0, 9.0, 0.0)
+    }
         .radius(12.0)
         .hover(HOT)
         .button(label, Action::AppOpen(app.id.clone()))

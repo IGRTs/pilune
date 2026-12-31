@@ -267,6 +267,7 @@ pub struct App {
     pub terminal_shells: Option<Vec<String>>,
     pub terminal_alert: Option<u64>,
     pub now: Ms,
+    pub release_hint: bool,
     pub clock: Clock,
     /// `now` lúc nhận `clock`, để tính ra giây hiện tại.
     pub clock_at: Ms,
@@ -526,6 +527,7 @@ impl App {
         let pill = saved.timer.as_ref().map_or(Pill::Date, |t| Pill::Timer(t.clone()));
         let mut app = Self {
             now: 0,
+            release_hint: false,
             clock: Clock::default(),
             clock_at: 0,
             config,
@@ -1550,6 +1552,7 @@ impl App {
                 consider(*end);
             }
         }
+        if let Some((_, _, Some(at))) = self.start.pin_drag && at > now { consider(at); }
         if let Some(s) = &self.switch && s.show_at > now { consider(s.show_at); }
         let second = if self.config.clock.seconds && self.config.bar.shows("time") && !self.away && self.monitors.iter().enumerate().any(|(i, _)| {
             self.has_bar(i) && !self.bar_tucked(i)
@@ -3254,6 +3257,8 @@ impl App {
             | Action::StartType(_)
             | Action::StartNav(_)
             | Action::StartGo(_)
+            | Action::StartGrid(_)
+            | Action::StartSize(..)
             | Action::StartLetter(_)
             | Action::StartPick(_)
             | Action::StartRun(_)
@@ -3261,6 +3266,7 @@ impl App {
             | Action::StartPin(..)
             | Action::StartHide(..)
             | Action::StartMove(..)
+            | Action::StartSort(..)
             | Action::StartFolder(_)
             | Action::AppOpen(_)
             | Action::AppVerb(..)
@@ -3341,6 +3347,27 @@ impl App {
             }
             Action::TrayNav(nav) => self.on_tray_nav(nav, fx),
             Action::TrayKill(id) => self.on_tray_kill(now, id, fx),
+            Action::TrayPlace(key, place, delta) => {
+                let [mut pins, mut order, mut hidden] = self.tray_lists();
+                let lists = [&mut pins, &mut order, &mut hidden];
+                let target = match place { Some(true) => 0, Some(false) => 1, None => 2 };
+                for (i, list) in lists.into_iter().enumerate() {
+                    if i != target {
+                        list.retain(|k| k != &key);
+                    } else if let Some(at) = list.iter().position(|k| k == &key) {
+                        let next = at.saturating_add_signed(delta.into()).min(list.len() - 1);
+                        list.swap(at, next);
+                    } else {
+                        list.push(key.clone());
+                    }
+                }
+                self.config.tray.pinned = Some(pins.clone());
+                self.config.tray.order = order.clone();
+                self.config.tray.hidden.clone_from(&hidden);
+                fx.push(Effect::EditConfig(Edit::Tray { pinned: pins, order }));
+                fx.push(Effect::EditConfig(Edit::Put("tray".into(), "hidden".into(), crate::config::Value::List(hidden))));
+                self.rebuild_tray();
+            }
             Action::TrayHide(key, hide) => {
                 let hidden = &mut self.config.tray.hidden;
                 hidden.retain(|v| v != &key);
@@ -4724,7 +4751,24 @@ impl App {
     }
 
     pub fn tray_name<'a>(&'a self, key: &'a str) -> &'a str {
-        self.state.raw_tray.iter().find(|t| t.key == key && !t.app.is_empty()).map_or(key, |t| &t.app)
+        if let Some(icon) = self.state.raw_tray.iter().find(|t| t.key == key && !t.app.is_empty()) { return &icon.app; }
+        // Not running now: the key is `app.exe:1` or a GUID.
+        if key.starts_with('{') { return crate::t!("App chưa chạy", "App not running"); }
+        key.rsplit_once(".exe:").map_or(key, |(name, _)| name)
+    }
+
+    pub fn tray_lists(&self) -> [Vec<String>; 3] {
+        let cfg = &self.config.tray;
+        let mut pins = cfg.pinned.clone().unwrap_or_default();
+        let mut order = cfg.order.clone();
+        pins.retain(|k| !cfg.hidden.contains(k));
+        order.retain(|k| !pins.contains(k) && !cfg.hidden.contains(k));
+        for (list, live) in [(&mut pins, &self.tray_pinned), (&mut order, &self.tray_hidden)] {
+            for icon in live {
+                if !icon.key.is_empty() && !list.contains(&icon.key) { list.push(icon.key.clone()); }
+            }
+        }
+        [pins, order, cfg.hidden.clone()]
     }
 
     fn update_tray(&mut self, list: Vec<TrayIcon>) {
@@ -7793,6 +7837,8 @@ mod tests {
         assert_eq!(app.tray_pinned, [list[0].clone()]);
         assert_eq!(app.tray_hidden, [list[1].clone()]);
         assert_eq!(app.tray_name("excluded"), "updated");
+        assert_eq!(app.tray_name("offline.exe:1"), "offline");
+        assert!(!app.tray_name("{7820ae73-23e3-4229-82c1-e41cb67d5b9c}").contains('{'));
         assert_eq!(app.tray_picked, Some(0));
         list[0].key = "other".into();
         app.on(3, Msg::Event(Event::Tray(list.clone())));
@@ -7804,6 +7850,20 @@ mod tests {
         app.on(5, Msg::Event(Event::Tray(vec![])));
         assert!(app.tray_hidden.is_empty());
         assert_eq!(app.tray_picked, None);
+    }
+
+    #[test]
+    fn tray_settings_keep_stopped_icons_and_reorder_them() {
+        let mut a = mk_app();
+        a.config.tray.order = vec!["offline".into(), "other".into()];
+        a.on(0, Msg::Do(0, Action::TrayPlace("other".into(), Some(false), -1)));
+        assert_eq!(a.config.tray.order, ["other", "offline"]);
+        a.on(1, Msg::Do(0, Action::TrayPlace("other".into(), None, 0)));
+        assert_eq!(a.config.tray.hidden, ["other"]);
+        a.on(2, Msg::Do(0, Action::TrayPlace("other".into(), Some(true), 0)));
+        assert!(a.config.tray.hidden.is_empty());
+        assert_eq!(a.config.tray.order, ["offline"]);
+        assert_eq!(a.config.tray.pinned.unwrap(), ["other"]);
     }
 
     #[test]

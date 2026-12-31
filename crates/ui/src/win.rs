@@ -149,6 +149,7 @@ const TIMER_TYPED: usize = 5;
 const TIMER_SORT_SCROLL: usize = 6;
 mod access;
 mod paging;
+mod resize;
 mod region;
 const TIMER_PAGE: usize = 7;
 /// Nhấn giữ một nút có [`Node::on_hold`].
@@ -1106,6 +1107,44 @@ fn remove_glass_visual(shell: &ContainerVisual, vis: SpriteVisual) {
     let _ = vis.Close();
 }
 
+// The decorated surface and the clip must share a clock, including on a spring reversal.
+fn open_surface(comp: &Compositor, outer: &ContainerVisual, view: &LayerSet) -> windows::core::Result<()> {
+    let ratio = "Max(Max(outer.Size.X / w, outer.Size.Y / h), 0.86 + 0.14 * Min(outer.Size.X / w, outer.Size.Y / h))";
+    let expr = comp.CreateExpressionAnimationWithExpression(&HSTRING::from(format!("Vector3({ratio}, {ratio}, 1.0)")))?;
+    expr.SetReferenceParameter(h!("outer"), outer)?;
+    expr.SetScalarParameter(h!("w"), view.width_px.max(1.))?;
+    expr.SetScalarParameter(h!("h"), view.height_px.max(1.))?;
+    view.root.StartAnimation(h!("Scale"), &expr)
+}
+
+// Leaving keyframe zero implicit lets Composition sample the interrupted animation.
+fn retint(comp: &Compositor, brush: &CompositionBrush, old: &Fill, next: &Fill) -> windows::core::Result<bool> {
+    use windows::UI::Composition::{CompositionColorBrush, CompositionLinearGradientBrush};
+    let fade = |c| -> windows::core::Result<_> {
+        let anim = comp.CreateColorKeyFrameAnimation()?;
+        anim.SetDuration(windows::Foundation::TimeSpan { duration: 2_000_000 })?;
+        anim.InsertKeyFrame(1., to_ui_color(c))?;
+        Ok(anim)
+    };
+    match (old, next) {
+        (Fill::Glass(a), Fill::Glass(b)) => return retint(comp, brush, a, b),
+        (Fill::Color(_), Fill::Color(c)) => {
+            brush.cast::<CompositionColorBrush>()?.StartAnimation(h!("Color"), &fade(*c)?)?;
+        }
+        (Fill::Down(a), Fill::Down(b)) | (Fill::Fade(a), Fill::Fade(b))
+            if a.len() == b.len() && a.len() > 1 && a.iter().zip(b).all(|(a, b)| a.0 == b.0) => {
+            let Ok(gradient) = brush.cast::<CompositionLinearGradientBrush>() else { return Ok(false) };
+            let stops = gradient.ColorStops()?;
+            if stops.Size()? as usize != b.len() { return Ok(false); }
+            for (i, &(_, c)) in b.iter().enumerate() {
+                stops.GetAt(i as u32)?.StartAnimation(h!("Color"), &fade(c)?)?;
+            }
+        }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
 fn build_fill_brush(
     ui: &Ui,
     fill: &Fill,
@@ -1454,10 +1493,7 @@ impl<A: Clone + PartialEq> FrameVisual<A> {
                 z: 1.0,
             })?;
             view.root.SetOpacity(0.0)?;
-            view.root.StartAnimation(
-                h!("Scale"),
-                &Spring::Open.vector3(comp, Vector3 { x: 1.0, y: 1.0, z: 1.0 }, None)?,
-            )?;
+            open_surface(comp, &shell_outer, &view)?;
             let vv: Visual = view.root.cast()?;
             start_scalar_fade(comp, &vv, h!("Opacity"), Some(0.0), 1.0, 190, 0);
             opacity_until = Some(now + Duration::from_millis(200));
@@ -1577,7 +1613,10 @@ impl<A: Clone + PartialEq> FrameVisual<A> {
                     let _ = liquid_edge(ui, &self.bg_visual, &self.clip_geom);
                 }
             }
-            if next.fill != old_fill || scale_changed {
+            let tinted = !reduced && !scale_changed && !rebuild_edge && next.fill != old_fill
+                && (!want_glass || self.glass_visual.is_some())
+                && retint(comp, &self.bg_brush, &old_fill, &next.fill).unwrap_or(false);
+            if !tinted && (next.fill != old_fill || scale_changed) {
                 let effective_fill = if want_glass && self.glass_visual.is_none() {
                     opaque_fill(&next.fill)
                 } else {
@@ -1870,10 +1909,14 @@ impl<A: Clone + PartialEq> FrameVisual<A> {
                         z: 1.0,
                     })?;
                     self.view.root.SetOpacity(0.0)?;
-                    self.view.root.StartAnimation(
-                        h!("Scale"),
-                        &spring.vector3(comp, Vector3 { x: 1.0, y: 1.0, z: 1.0 }, None)?,
-                    )?;
+                    if new_area >= old_area {
+                        open_surface(comp, &self.shell_outer, &self.view)?;
+                    } else {
+                        self.view.root.StartAnimation(
+                            h!("Scale"),
+                            &spring.vector3(comp, Vector3 { x: 1.0, y: 1.0, z: 1.0 }, None)?,
+                        )?;
+                    }
                     let nv: Visual = self.view.root.cast()?;
                     start_scalar_fade(comp, &nv, h!("Opacity"), Some(0.0), 1.0, 190, 0);
                 }
@@ -1884,6 +1927,10 @@ impl<A: Clone + PartialEq> FrameVisual<A> {
                 expires_at: now + Duration::from_millis(210),
             });
         } else {
+            if geom_changed {
+                self.view.root.StopAnimation(h!("Scale"))?;
+                self.view.root.SetScale(Vector3 { x: 1., y: 1., z: 1. })?;
+            }
             let old_w = self.view.width_px;
             let d = self.view.sync(
                 comp,
@@ -3453,6 +3500,8 @@ struct WinState<A> {
     selected_button: Option<A>,
     lit_grip: Option<(Key, Key)>,
     grip_drag: Option<(Key, Key, f32)>,
+    resize: Option<resize::Config<A>>,
+    resizing: Option<resize::Drag>,
     active_press: Option<ActivePress<A>>,
     ghost: Option<GhostOverlay>,
     input_state: Option<InputFieldState>,
@@ -3697,6 +3746,8 @@ impl<A: Clone + PartialEq + 'static> Win<A> {
                 selected_button: None,
                 lit_grip: None,
                 grip_drag: None,
+                resize: None,
+                resizing: None,
                 active_press: None,
                 ghost: None,
                 input_state: None,
@@ -5307,6 +5358,10 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
 
         let (lx, ly) = self.client_to_logical(&st, cx, cy);
         st.pointer = (lx, ly);
+        if let Some(drag) = st.resizing && let Some(f) = st.frames.first() {
+            drag.preview(f, st.scale, st.pointer);
+            return out;
+        }
         let scale = st.scale;
         let reduced = self.ui.is_reduced_motion();
 
@@ -5608,6 +5663,17 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
 
             let (lx, ly) = self.client_to_logical(&st, cx, cy);
             st.pointer = (lx, ly);
+            if let Some(drag) = st.resize_at(st.pointer) {
+                st.resizing = Some(drag);
+                let area = RectF { x: 0., y: 0., w: (st.area.right - st.area.left) as f32 / st.scale,
+                    h: (st.area.bottom - st.area.top) as f32 / st.scale };
+                self.expand_hwnd_to_include(&mut st, area);
+                self.sync_region(&mut st);
+                drop(st);
+                // SAFETY: Capture only the edge drag initiated on this window.
+                unsafe { let _ = SetCapture(self.hwnd); }
+                return out;
+            }
             if let Some(f) = self.find_frame_at(&st, lx, ly)
                 && let Some((key, grab)) = hit::grip_at(&f.hit, &st.scrolls, lx, ly)
             {
@@ -6003,6 +6069,14 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
             let mut st = self.state.borrow_mut();
             let (lx, ly) = self.client_to_logical(&st, cx, cy);
 
+            if let Some(drag) = st.end_resize() {
+                let (w, h) = drag.size((lx, ly));
+                if !escape_down() && let Some(cfg) = &st.resize {
+                    out.push(Input::Do((cfg.finish)(w.round() as u16, h.round() as u16)));
+                }
+                self.sync_hwnd_bounds(&mut st, true);
+                self.sync_region(&mut st);
+            }
             // Windows có thể gộp các tin rê chuột ngay trước khi nhả nút.
             if let Some(events) = self.page_move(&mut st, lx, ly) {
                 out.extend(events);
@@ -6808,7 +6882,11 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
             WM_LBUTTONDBLCLK => {
                 let x = (lparam.0 & 0xffff) as i16 as i32;
                 let y = ((lparam.0 >> 16) & 0xffff) as i16 as i32;
-                let inputs = self.handle_button_action(x, y, Gesture::Double);
+                let reset = {
+                    let st = self.state.borrow();
+                    st.resize_at(self.client_to_logical(&st, x, y)).and_then(|_| st.resize.as_ref()).map(|c| (c.finish)(0, 0))
+                };
+                let inputs = reset.map_or_else(|| self.handle_button_action(x, y, Gesture::Double), |a| vec![Input::Do(a)]);
                 if inputs.is_empty() {
                     let down = self.handle_lbutton_down(x, y);
                     self.emit(down);
@@ -6872,6 +6950,10 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                     st.pan = None;
                     self.page_release(&mut st, true);
                     st.grip_drag = None;
+                    if st.end_resize().is_some() {
+                        self.sync_hwnd_bounds(&mut st, true);
+                        self.sync_region(&mut st);
+                    }
                     Self::light_grip(&mut st, None);
                     let cancelled = self.sort_end(&mut st, Sorted::Cancel);
                     self.release_active_press(&mut st);
@@ -11040,6 +11122,19 @@ mod tests {
         }
 
         let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn tint_retargets_translucent_and_solid_brush_colors_in_place() {
+        let ui = Ui::new().unwrap();
+        for (a, b) in [(Fill::Color(BLACK), Fill::Color(WHITE)), (
+            Fill::Glass(Box::new(Fill::Down(vec![(0., BLACK), (32., WHITE)]))),
+            Fill::Glass(Box::new(Fill::Down(vec![(0., WHITE), (32., BLACK)]))),
+        )] {
+            let (brush, _) = build_fill_brush(&ui, &a, 1.).unwrap();
+            assert!(retint(ui.compositor(), &brush, &a, &b).unwrap());
+            assert!(retint(ui.compositor(), &brush, &b, &a).unwrap());
+        }
     }
 
     #[test]

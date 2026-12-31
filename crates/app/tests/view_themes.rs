@@ -598,3 +598,74 @@ fn status_icon_buttons_have_names() {
 
 #[path = "view_themes/light.rs"]
 mod light;
+
+#[test]
+fn opening_panel_covers_the_spring_even_at_overshoot() {
+    use pilune_ui::spring::Spring;
+    let ink = Ink::new().unwrap();
+    let mut app = make_rich_sample(&ink);
+    app.open = None;
+    let start = frames::pill(&Cx::new(&app, 0, &ink), 1920.).remove(0).rect;
+    app.open = Some(Open { monitor: 0, place: Place::Panel(Page::Home), held: true });
+    let panel = frames::pill(&Cx::new(&app, 0, &ink), 1920.).remove(0);
+    let mut misses = vec![];
+    for ms in [100, 240, 380, 500, 900] {
+        let at = |from, to| Spring::Open.sample(from, 0., to, ms as f32 / 1000.).0;
+        let w = at(start.w, panel.rect.w).round() as u32;
+        let h = at(start.h, panel.rect.h).round() as u32;
+        // Same scale envelope as the compositor, with the viewport anchored at top centre.
+        let zoom = pilune_ui::spring::opening_zoom(w as f32 / panel.rect.w, h as f32 / panel.rect.h);
+        let mut layer = paint_frame(&ink, &panel, zoom);
+        if layer.w < w || layer.h < h { misses.push((ms, w, h, layer.w, layer.h)); }
+        if std::env::var_os("PILUNE_OUT").is_none() { continue; }
+        for opacity in [255u16, 145] {
+            if opacity < 255 {
+                for c in &mut layer.px { *c = (u16::from(*c) * opacity / 255) as u8; }
+            }
+            for gray in [30, 240] {
+                let mut dst = Bitmap { w, h, px: [gray, gray, gray, 255].repeat((w * h) as usize) };
+                blit_over(&mut dst, &layer, (w as i32 - layer.w as i32) / 2, 0);
+                save_out(&format!("spring-{ms}-{gray}-{opacity}"), &dst);
+            }
+        }
+    }
+    assert!(misses.is_empty(), "exposed shell {misses:?}");
+}
+
+#[test]
+fn issue_views_offscreen() {
+    if std::env::var_os("PILUNE_OUT").is_none() { return; }
+    let ink = Ink::new().unwrap();
+    let mut app = make_rich_sample(&ink);
+    let pill = |app: &App, title| {
+        let frame = frames::pill(&Cx::new(app, 0, &ink), 1920.).remove(0);
+        save_out(title, &paint_frame(&ink, &frame, 1.));
+    };
+    app.open = Some(Open { monitor: 0, place: Place::Start, held: true });
+    for (at, name) in [(10, "move"), (400, "join")] {
+        app.start.pin_drag = Some((0, 2, Some(220)));
+        app.now = at;
+        pill(&app, name);
+    }
+    app.start.pin_drag = None;
+    for (w, h, name) in [(520., 450., "small"), (900., 700., "wide")] {
+        app.start.custom = Some((w, h));
+        pill(&app, name);
+    }
+    app.start.custom = None;
+    app.start.view = pilune_core::start::View::All;
+    app.start.grid = true;
+    pill(&app, "grid");
+    app.open = Some(Open { monitor: 0, place: Place::Panel(Page::Sweep), held: true });
+    app.sweep.drives = ["C:", "D:"].into_iter().map(|letter| pilune_core::widget::machine::Drive {
+        letter: letter.into(), label: String::new(), free: 130_000_000_000, total: 400_000_000_000, system: letter == "C:",
+    }).collect();
+    pill(&app, "drives");
+    app.config.tray.order = vec!["offline.exe:1".into(), "example.exe:1".into()];
+    app.config.tray.hidden = vec!["hidden.exe:1".into()];
+    for (action, name) in [(Do::Open(Tab::Status), "tray"), (Do::ReleaseNotes(true), "notes")] {
+        app.on(500, Msg::Do(0, Action::Settings(action)));
+        let frame = frames::settings(&Cx::new(&app, 0, &ink), app.settings.as_ref().unwrap());
+        save_out(name, &paint_frame(&ink, &frame, 1.));
+    }
+}

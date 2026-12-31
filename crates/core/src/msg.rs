@@ -605,6 +605,8 @@ pub enum Action {
     StartType(String),
     StartNav(Nav),
     StartGo(start::View),
+    StartGrid(bool),
+    StartSize(u16, u16),
     StartLetter(char),
     /// Rê chuột vào một dòng kết quả hoặc một ô, `None` là rời đi.
     StartPick(Option<usize>),
@@ -617,6 +619,7 @@ pub enum Action {
     StartHide(String, bool),
     /// Kéo app ghim từ ô này sang ô kia.
     StartMove(usize, usize),
+    StartSort(usize, Sorted),
     StartFolder(crate::start::Folder),
     AppOpen(String),
     AppVerb(String, Verb),
@@ -695,6 +698,7 @@ pub enum Action {
     TrayNav(TrayNav),
     /// Tắt hẳn ứng dụng sở hữu biểu tượng khay. Phải nhận hai lần trong 3 giây.
     TrayHide(String, bool),
+    TrayPlace(String, Option<bool>, i8),
     TrayKill(TrayId),
     /// Thả icon: `pinned` là thả lên thanh, `before` là icon đứng ngay sau chỗ thả.
     TrayDrop { id: TrayId, pinned: bool, before: Option<TrayId> },

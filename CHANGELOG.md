@@ -1,14 +1,26 @@
 # Changelog
 
-## 0.1.9
+## 0.1.9 (2026-12-31)
 
-- Experimental Discord voice display and optional controls use your own app and require restricted RPC permissions.
-- Optional black corner masks round the two corners of a maximized window beside a floating bar.
-- Messages and app icons show unread counts. Mark all as read manually and retain up to 200 individual read marks.
-- Codex can search the web on request and show links to returned sources.
-- Ask AI supports Cursor and Command Code with per-tool models and sign-in. Command Code installation requires confirmation.
-- Add an optional read-only GlazeWM workspace list to the bar (#73).
-- Place widgets in four areas, edit their settings, adjust bar spacing and corners, keep the date visible and optionally collect notifications or show panel menu buttons. Thanks to hairbui76 (#73).
+- Start can be resized by dragging the edges away from the bar. It remembers its size per display; double-click an edge to reset it (#89).
+- All apps also opens from the end of a scrolling Start page, and remembers a list or grid view (#95).
+- Rearranging Start pins shows where the app will land. Hold over another app for a moment to group them (#90).
+- Widgets can sit in four areas of the bar, with settings for bar spacing and corners, an always visible date, and optional icons for notifications and panel menus. Thanks to hairbui76 (#73).
+- The bar can show GlazeWM workspaces. This list is read-only and off by default. Thanks to hairbui76 (#73).
+- Maximized windows beside a floating bar can have rounded corners, drawn as two black masks. Off by default. Thanks to ehsatn (#85).
+- App icons and messages show unread counts, and messages can be marked as read one by one or all at once. Thanks to WilliamTrung (#79).
+- Ask AI supports Cursor and Command Code, each with its own model and sign-in. Thanks to WilliamTrung (#32, #35).
+- Codex in Ask AI can search the web when you allow it, and links to its sources (#77).
+- Experimental: see who is in your Discord voice channel, with optional controls. It is off by default and needs your own Discord app. Thanks to WilliamTrung (#66).
+- The Jalali calendar has more display modes, and weeks can start on Saturday. Thanks to Ryan-PG (#86).
+- Background processes no longer add icons to the tray panel that Windows itself does not show (#96).
+- Settings lists every tray icon, including those of closed apps, to place on the bar, in the panel or hide (#97).
+- The hidden icons arrow highlights like the other tray buttons. Thanks to nauqpm (#84).
+- Pill pages blend their backgrounds while you swipe (#92), the panel opens without a gap at its edge (#93), and app colors fade instead of jumping (#94).
+- Clean up shows space, large files, temporary files and the Recycle Bin for each fixed drive (#91).
+- Release notes can be read in Settings > System > Updates and about, with a hint on the pill after an update (#78).
+- The installer lets you choose the folder. Updates keep using it (#98).
+- The empty AI usage card explains that Antigravity needs the agy command-line tool (#43).
 
 ## 0.1.8 (2026-12-31)
 

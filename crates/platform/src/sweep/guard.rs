@@ -45,6 +45,14 @@ fn open(p: &Path, access: u32, share: u32) -> Option<File> {
 fn reparse(m: &fs::Metadata) -> bool {
     m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0
 }
+pub(super) fn fixed_path(p: &Path) -> bool {
+    let Some((letter, _)) = path_shape(p) else { return false };
+    let root = windows::core::HSTRING::from(format!("{}:\\", letter as char));
+    // SAFETY: A validated local drive prefix and a terminated root string.
+    unsafe { windows::Win32::Storage::FileSystem::GetDriveTypeW(&root)
+        == windows::Win32::System::WindowsProgramming::DRIVE_FIXED }
+}
+
 fn path_shape(p: &Path) -> Option<(u8, usize)> {
     use std::path::{Component, Prefix};
     let mut comps = p.components();
@@ -74,7 +82,7 @@ pub(super) fn no_reparse_in_path(p: &Path) -> bool {
     if !p.is_absolute()
         || p.parent().is_none()
         || p.to_string_lossy().starts_with(r"\\") && !p.to_string_lossy().starts_with(r"\\?\")
-        || path_shape(p).is_none()
+        || !fixed_path(p)
     {
         return false;
     }

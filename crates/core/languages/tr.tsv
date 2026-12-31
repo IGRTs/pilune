@@ -1651,7 +1651,6 @@ Next new moon	Sonraki yeni ay
 Night light	Gece ışığı
 Nitrogen dioxide (NO₂)	Azot dioksit (NO₂)
 No 7-day forecast	7 günlük tahmin yok
-No AI tools found. Install Claude Code, Codex or agy (Antigravity's command-line tool), then sign in.	AI aracı bulunamadı. Claude Code, Codex veya agy (Antigravity'nin komut satırı aracı) kurup oturum açın.
 No GPU found	GPU bulunamadı
 No Git projects found	Git projesi bulunamadı
 No IP in response	Yanıtta IP yok
@@ -1935,7 +1934,6 @@ Percent encoding and decoding per RFC 3986.	RFC 3986 standardına göre yüzde k
 Performance	Performans
 Performance Monitor	Performans İzleyicisi
 Permanent · Administrator rights needed	Kalıcı · Yönetici izni gerekli
-Permanent · All drives	Kalıcı · Tüm sürücüler
 Permanent · Cannot restore previous Windows	Kalıcı · Önceki Windows geri yüklenemez
 Permanent · Crash logs	Kalıcı · Çökme günlükleri
 Personalization	Kişiselleştirme
@@ -3329,7 +3327,6 @@ yields to the active timer	etkin zamanlayıcıya yer verir
 {} files match in {}	{1} içinde {0} dosya eşleşti
 {} finished	{} tamamlandı
 {} free	{} boş
-{} free: {} · selected: {}	{} boş: {} · seçili: {}
 {} has {pop_frames} frames	{} için {pop_frames} kare var
 {} hr ago	{} sa önce
 {} hr left	{} sa kaldı
@@ -3609,3 +3606,15 @@ Read-only list from GlazeWM on this PC	Bu bilgisayardaki GlazeWM'den salt okunur
 Reads from GlazeWM on this PC. The list is hidden while disconnected.	Bu bilgisayardaki GlazeWM'den okur. Bağlantı kesildiğinde liste gizlenir.
 Workspace {}	Çalışma alanı {}
 Show all hidden windows	T?m gizli pencereleri g?ster
+In the panel	Panelde
+Hidden	Gizli
+Tray icons	Tepsi simgeleri
+{} used {} · free {} · selected {}	{} kullanılan {} · boş {} · seçilen {}
+What's new	Yenilikler
+Release notes in English	Sürüm notları İngilizcedir
+Choose a writable local folder outside system folders. The Pilune folder must be empty or the current installation.	Sistem klasörleri dışında yazılabilir bir yerel klasör seçin. Pilune klasörü boş olmalı veya mevcut kurulumu içermelidir.
+Choose where to install Pilune	Pilune kurulum konumunu seçin
+Pilune runs at sign-in. Continue only if other users cannot change files in this folder.	Pilune oturum açıldığında çalışır. Yalnızca diğer kullanıcılar bu klasördeki dosyaları değiştiremiyorsa devam edin.
+Choose folder	Klasör seç
+Change…	Değiştir…
+No AI tools found. Install Claude Code or Codex and sign in. For Antigravity desktop, install the agy CLI and sign in to see usage.	Yapay zekâ aracı bulunamadı. Claude Code veya Codex kurup oturum açın. Antigravity desktop kullanımını görmek için agy CLI kurup oturum açın.

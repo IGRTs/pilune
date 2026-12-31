@@ -6,6 +6,12 @@ const LAZY: [&str; 12] = [
 ];
 
 fn main() {
+    println!("cargo:rerun-if-changed=../../CHANGELOG.md");
+    let log = std::fs::read_to_string("../../CHANGELOG.md").unwrap();
+    let version = std::env::var("CARGO_PKG_VERSION").unwrap();
+    let notes = log.split("\n## ").find(|section| section.split_whitespace().next() == Some(&version))
+        .map(|section| section.lines().skip(1).collect::<Vec<_>>().join("\n")).unwrap_or_default();
+    std::fs::write(std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("notes.txt"), notes).unwrap();
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=pilune.res");
     println!("cargo:rerun-if-changed=pilune.manifest");

@@ -1293,6 +1293,7 @@ pub enum AltTabStyle {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct StartConfig {
+    pub grid: bool,
     pub terminal: String,
     /// `None` là chưa chạy lần nào: chép từ Start của Windows.
     pub pinned: Option<Vec<String>>,
@@ -1357,6 +1358,7 @@ impl Default for StartConfig {
             folders: vec![],
             hidden: vec![],
             pinned_only: false,
+            grid: false,
             project_folders: vec![],
             win_key: true,
             alt_tab: true,

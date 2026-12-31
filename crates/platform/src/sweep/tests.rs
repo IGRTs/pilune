@@ -461,3 +461,11 @@ fn synthetic_roots() {
         println!("synthetic cached={cached} {:?}", start.elapsed());
     }
 }
+
+#[test]
+fn fixed_drive_scope_rejects_unc_and_relative_paths() {
+    assert!(!fixed_path(Path::new(r"\\server\share\Temp")));
+    assert!(!fixed_path(Path::new(r"D:Temp")));
+    let tree = Tree::new();
+    assert!(fixed_path(&tree.0));
+}

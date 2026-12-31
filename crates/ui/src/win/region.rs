@@ -52,7 +52,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
             shapes.push(Shape { rect, radius: (radius * st.scale).round() as i32 });
         };
         let now = Instant::now();
-        if st.pages.as_ref().is_some_and(paging::Pages::busy) || st.ghost.is_some() || st.frames.iter().any(|f| f.held.is_some()) {
+        if st.resizing.is_some() || st.pages.as_ref().is_some_and(paging::Pages::busy) || st.ghost.is_some() || st.frames.iter().any(|f| f.held.is_some()) {
             // Mouse capture: reserve the drag path once, not at each move.
             let mut rect = st.area;
             rect.left -= st.hwnd_rect.left;

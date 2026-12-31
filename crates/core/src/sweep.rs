@@ -69,6 +69,7 @@ pub enum Ask {
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Batch {
+    pub drives: Option<Vec<crate::widget::machine::Drive>>,
     pub generation: u64,
     pub rows: Vec<Row>,
     pub done: bool,
@@ -81,6 +82,7 @@ pub struct Batch {
 }
 #[derive(Default)]
 pub struct State {
+    pub drives: Vec<crate::widget::machine::Drive>,
     pub rows: Vec<Row>,
     pub details: String,
     pub busy: bool,
@@ -113,6 +115,7 @@ impl State {
         if b.generation != self.generation || !self.busy {
             return;
         }
+        if let Some(drives) = b.drives { self.drives = drives; }
         for r in b.rows {
             self.rows.retain(|x| x.id != r.id);
             if r.pending || r.bytes > 0 {

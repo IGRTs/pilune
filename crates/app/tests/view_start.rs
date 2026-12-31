@@ -367,22 +367,24 @@ fn folder_icon_groups_while_tile_edge_reorders() {
     app.config.start.pinned = Some(app.start.pinned.clone());
     let (node, laid) = view(&ink, &app);
     let tree = hit::build(&node, &laid, (0., 0.), &Default::default());
-    let tile = tree.targets.iter().find(|t| t.carry == Some(1)).unwrap();
-    let drop_at = |x| {
-        let spec = hit::at_accept(&tree, tile.rect.x + x, tile.rect.y + 28.).unwrap().accept.as_ref().unwrap();
-        (spec.make)(0, spec.slot)
-    };
-    assert_eq!(drop_at(3.), Action::StartMove(0, 1));
-    let join = drop_at(tile.rect.w / 2.);
-    assert_eq!(join, Action::StartFolder(Folder::Join(0, 1)));
-    act(&mut app, join);
+    use pilune_core::msg::Sorted;
+    let source = tree.targets.iter().filter_map(|t| t.sort.as_ref()).find(|s| s.id == 0).unwrap();
+    assert!(source.nest);
+    let event = |step| Msg::Do(0, source.make.unwrap()(source.id, step));
+    app.on(1, event(Sorted::Start));
+    app.on(2, event(Sorted::Near(1, true)));
+    assert_eq!(app.start.pin_target(300), Some((0, 1, false)));
+    app.on(301, event(Sorted::Over(1)));
+    assert_eq!(app.start.pin_target(302), Some((0, 1, false)));
+    assert_eq!(app.start.pin_target(521), Some((0, 1, true)));
+    app.on(522, event(Sorted::Drop));
     let (n, l) = view(&ink, &app);
     assert!(all(&n, &l).iter().any(|(n, _)| n.label.as_ref().is_some_and(|v| v.contains('2'))
         && n.on.contains(&(Gesture::Click, Action::StartFolder(Folder::Open(0))))));
     act(&mut app, Action::StartFolder(Folder::Open(0)));
     let (n, l) = view(&ink, &app);
     assert!(n.on.contains(&(Gesture::Click, Action::Back)));
-    assert_eq!(all(&n, &l).iter().filter(|(n, _)| n.carry.is_some()).count(), 2);
+    assert_eq!(all(&n, &l).iter().filter(|(n, _)| n.sort.as_ref().is_some_and(|s| !s.nest)).count(), 2);
 }
 
 #[test]
@@ -444,5 +446,30 @@ fn white_folder_icons_have_contrast_on_light_surfaces() {
         }).unwrap();
         assert!(icon.fill.is_some());
         act(&mut a, Action::StartFolder(Folder::Open(0)));
+    }
+}
+
+#[test]
+fn a_resized_start_fills_its_width_and_keeps_the_footer_clear() {
+    let ink = Ink::new().unwrap();
+    for (w, h) in [(520., 450.), (646., 420.), (900., 700.)] {
+        for page in [View::Home, View::All] {
+            let mut app = app(&ink);
+            app.start.custom = Some((w, h));
+            app.start.view = page;
+            let (node, laid) = view(&ink, &app);
+            let nodes = all(&node, &laid);
+            let find = |key| nodes.iter().find(|(n, _)| n.key == Some(Key::of(key))).map(|(_, r)| *r);
+            let foot = find("start-foot").unwrap();
+            assert!((foot.y + foot.h - laid.rect.h).abs() < 1., "{w}x{h} {page:?}: footer is not at the bottom of the page");
+            if let Some(list) = find(if page == View::All { "start-all-scroll" } else { "start-home-scroll" }) {
+                assert!(list.y + list.h <= foot.y + 0.5, "{w}x{h} {page:?}: list covers the footer");
+            } else { assert!(h > 450., "a short page scrolls"); }
+            if page == View::Home {
+                let right = nodes.iter().filter(|(n, _)| n.on.iter().any(|(_, a)| matches!(a, Action::RepoOpen(..))))
+                    .map(|(_, r)| r.x + r.w).fold(0., f32::max);
+                assert!((right - (laid.rect.w - 20.)).abs() < 5., "{w}: projects end at {right}");
+            }
+        }
     }
 }

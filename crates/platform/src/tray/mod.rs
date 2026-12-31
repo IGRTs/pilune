@@ -563,6 +563,7 @@ mod tests {
             can_kill: true,
             tip: "RAM 60%".into(),
             pic: None,
+            trusted: false,
         }]);
         let modify = |callback| IconMsg {
             op: Op::Modify,
@@ -573,6 +574,13 @@ mod tests {
             tip: Some("RAM 62%".into()),
             ..parse_icon(&sample()).unwrap()
         };
+        assert!(s.snapshot().is_empty(), "registry history alone is not an icon");
+        let hidden = |value| IconMsg { hidden: Some(value), icon: None, ..modify(None) };
+        s.apply(hidden(true), None, exe);
+        s.apply(modify(None), Some(solid_bmp(20, 20, [0, 0, 7, 255])), exe);
+        assert!(s.snapshot().is_empty());
+        assert!(s.apply(hidden(false), None, exe));
+        assert_eq!(s.snapshot().len(), 1);
         // Chỉ có hình và tên mới: bản lưu đổi theo, vẫn là một icon.
         assert!(s.apply(modify(None), Some(solid_bmp(20, 20, [9, 8, 7, 255])), exe));
         let snap = s.snapshot();
@@ -582,6 +590,30 @@ mod tests {
         assert!(s.apply(modify(Some(1025)), Some(solid_bmp(20, 20, [9, 8, 7, 255])), exe));
         assert_eq!(s.snapshot()[0].id, snap[0].id);
         assert!(matches!(s.click_targets()[&snap[0].id], super::store::ClickTarget::Live { .. }));
+    }
+
+    #[test]
+    fn trusted_saved_icon_shows_until_the_app_hides_it() {
+        let mut s = Store::default();
+        s.apply_fallback(vec![FallbackEntry {
+            key: "adminapp.exe:1".into(),
+            exe: "adminapp.exe".into(),
+            app: "AdminApp".into(),
+            path: r"C:\Apps\adminapp.exe".into(),
+            pid: 4242,
+            start: Some(50),
+            can_kill: true,
+            tip: "AdminApp".into(),
+            pic: None,
+            trusted: true,
+        }]);
+        assert_eq!(s.snapshot().len(), 1);
+        let hide = IconMsg {
+            op: Op::Modify, callback: None, hidden: Some(true), icon: None, tip: None,
+            key: IconKey::Window { hwnd: 77, uid: 1 }, ..parse_icon(&sample()).unwrap()
+        };
+        assert!(s.apply(hide, None, |_| meta("AdminApp.exe")));
+        assert!(s.snapshot().is_empty());
     }
 
     #[test]
@@ -599,6 +631,7 @@ mod tests {
                 can_kill: true,
                 tip: "Admin App".into(),
                 pic: Some(pic.clone()),
+                trusted: false,
             },
             FallbackEntry {
                 key: "other.exe:1".into(),
@@ -610,8 +643,17 @@ mod tests {
                 can_kill: true,
                 tip: "Other".into(),
                 pic: None,
+                trusted: false,
             },
         ]));
+        assert!(s.is_empty());
+        for name in ["AdminApp.exe", "Other.exe"] {
+            let update = IconMsg {
+                op: Op::Modify, callback: None, hidden: Some(false), icon: None, tip: None,
+                key: IconKey::Window { hwnd: 77, uid: 1 }, ..parse_icon(&sample()).unwrap()
+            };
+            assert!(s.apply(update, None, |_| meta(name)));
+        }
         assert_eq!(s.len(), 2);
         assert_eq!(s.snapshot()[0].tip, "Admin App");
 

@@ -364,6 +364,18 @@ fn floating_corner_pixels_and_cost() {
         }
     }
     eprintln!("32 corner masks including rasterization: {:?}", start.elapsed());
+    if let Some(dir) = std::env::var_os("PILUNE_OUT") {
+        let frame = pilune_core::data::Rect { x: 0, y: 0, w: 240, h: 128 };
+        for edge in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right] {
+            let mut px = vec![[0; 4]; 240 * 128];
+            for patch in corner_pair(frame, edge, 24) {
+                paint_patch(&mut px, (0, 0, 240), &patch);
+            }
+            let px = px.into_iter().flat_map(|p| [255-p[3], 255-p[3], 255-p[3], 255]).collect();
+            let path = std::path::Path::new(&dir).join(format!("mask-{edge:?}.png"));
+            crate::save_png(&pilune_core::data::Bitmap { w: 240, h: 128, px }, &path).unwrap();
+        }
+    }
 }
 
 /// Cửa sổ trong suốt chỉ có các miếng góc, luôn nằm trên cửa sổ chứa ảnh vì được nó sở hữu.

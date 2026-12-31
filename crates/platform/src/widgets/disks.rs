@@ -133,7 +133,9 @@ pub(crate) fn system_drive() -> String {
     "C:".into()
 }
 
-fn read_drives() -> Vec<Drive> {
+fn read_drives() -> Vec<Drive> { drives(false) }
+
+pub(crate) fn drives(fixed_only: bool) -> Vec<Drive> {
     let sys = system_drive();
     // SAFETY: Hàm chỉ trả mặt nạ bit 26 ký tự ổ đĩa.
     let mask = unsafe { GetLogicalDrives() };
@@ -146,7 +148,7 @@ fn read_drives() -> Vec<Drive> {
         let root = HSTRING::from(format!("{letter}\\"));
         // SAFETY: `root` là chuỗi UTF-16 kết thúc NUL hợp lệ.
         let kind = unsafe { GetDriveTypeW(&root) };
-        if kind != DRIVE_FIXED && kind != DRIVE_REMOVABLE {
+        if kind != DRIVE_FIXED && (fixed_only || kind != DRIVE_REMOVABLE) {
             continue;
         }
         let (mut free, mut total) = (0u64, 0u64);

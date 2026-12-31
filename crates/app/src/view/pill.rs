@@ -125,6 +125,15 @@ fn pill_content(cx: &Cx) -> Node<Action> {
 
     let pill = if cx.app.pill_visible_on(cx.monitor) { &cx.app.pill } else { &Pill::Date };
     let (name, content, fixed_w, edge) = match pill {
+        Pill::Date if cx.app.release_hint && cx.monitor == 0 && !cx.app.fullscreen.iter().any(|&v| v) => {
+            let title = t!("Có gì mới", "What's new");
+            let action = |show| Action::Settings(pilune_core::settings::Do::ReleaseNotes(show));
+            let body = row([
+                text(title, 13., 600).button(title, action(true)),
+                text("×", 18., 500).size(24., h).button(t!("Đóng", "Dismiss"), action(false)),
+            ]).gap(10.).center();
+            ("release", body, None, None)
+        }
         Pill::Date => ("date", pill_date(cx, h), None, None),
         Pill::Media(media) => {
             let w = lyric_pill_w(cx, media, show_wait, h);

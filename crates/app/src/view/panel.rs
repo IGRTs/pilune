@@ -2435,9 +2435,9 @@ fn sweep(cx: &Cx, max_h: f32) -> Node<Action> {
     let selected = || s.rows.iter().filter(|r| r.checked(c));
     let total = selected().map(|r| r.bytes).sum::<u64>();
     let mut list = vec![];
-    for d in &cx.app.widgets.machine.drives {
+    for d in &s.drives {
         let take = selected().filter_map(|r| r.drives.get(&d.letter)).sum::<u64>();
-        if d.system || take > 0 {
+        {
             let scale = 402. / d.total.max(1) as f32;
             let used = d.total.saturating_sub(d.free);
             let bar = row([
@@ -2453,9 +2453,8 @@ fn sweep(cx: &Cx, max_h: f32) -> Node<Action> {
                 col([
                     bar,
                     text(
-                        tf!("Ổ {} còn {} · chọn dọn {}", "{} free: {} · selected: {}",
-                            d.letter.trim_end_matches(':'),
-                            bytes(d.free),
+                        tf!("{} dùng {} · trống {} · chọn {}", "{} used {} · free {} · selected {}",
+                            d.letter, bytes(used), bytes(d.free),
                             bytes(take)
                         ),
                         13.,

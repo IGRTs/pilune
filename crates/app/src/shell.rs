@@ -678,6 +678,18 @@ fn start(opt: Options) -> windows::core::Result<()> {
     #[cfg(feature = "measure")]
     pilune_ui::measure::startup("cửa sổ phụ");
     let mut app = App::new(config, saved);
+    if !opt.check {
+        let version = env!("CARGO_PKG_VERSION");
+        let legacy = (app.saved.seen_version.is_empty() && !first_open)
+            .then(pilune_platform::install::previous_version).flatten();
+        let previous = legacy.as_deref().unwrap_or(&app.saved.seen_version);
+        app.release_hint = !first_open && pilune_core::update::release_hint(previous, version)
+            && !include_str!(concat!(env!("OUT_DIR"), "/notes.txt")).trim().is_empty();
+        if app.saved.seen_version.is_empty() || app.release_hint {
+            app.saved.seen_version = version.into();
+            files.save(&app.saved);
+        }
+    }
     let mut decimal = [0u16; 4];
     // SAFETY: Tên null chọn vùng người dùng, Windows chỉ ghi trong lát cắt được truyền.
     let written = unsafe {
@@ -2322,6 +2334,23 @@ impl Shell {
             && !view::drawer::skip_page_slide(&self.app, from, to);
         if self.monitors[i].pill.paging_motion(self.app.page_index(), count, |n| Action::Settings(settings::Do::PillPage(n)), slide) {
             return;
+        }
+        let resizing = matches!(self.app.open, Some(Open { monitor, place: Place::Start, .. }) if monitor == i)
+            && self.app.start.found.is_empty();
+        let edge = self.app.config.pill_at(self.app.bar_edge(i));
+        let screen = &self.monitors[i].screen;
+        let bounds = ((screen.work.w as f32 / screen.info.scale - 24.).max(1.),
+                      (screen.work.h as f32 / screen.info.scale - 24.).max(1.));
+        self.monitors[i].pill.resize_edges(resizing.then_some(edge), bounds, Action::StartSize);
+        if resizing {
+            let s = &mut self.app.start;
+            s.display.clone_from(&screen.key);
+            s.bounds = bounds;
+            s.custom = self.app.saved.start_sizes.get(&screen.key).map(|&(w, h)| {
+                let size = |share, limit: f32, min: f32| (f32::from(share) * limit / 10000.).round().max(min).min(limit);
+                (size(w, bounds.0, 520.), size(h, bounds.1, 300.))
+            });
+            s.room = s.custom.map_or(screen.info.rect.h as f32 / screen.info.scale, |(_, h)| h + 24.);
         }
         let art_surf = self.art_surface_for(i);
         let mut cx = self.cx(i);
