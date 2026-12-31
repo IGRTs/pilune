@@ -3650,3 +3650,20 @@ Change…	更改…
 Press a power key	请选择电源操作
 Esc to go back	Esc 返回
 Second [display]	副屏
+keys that start local files ([tiling].keys)	用于启动本地文件的按键 ([tiling].keys)
+The file is empty	文件为空
+Show all hidden windows	显示所有隐藏的窗口
+Pilune workspaces (experimental)	Pilune 工作区（实验性）
+Pilune hides windows on other workspaces. Use the button below to show them all.	Pilune 会隐藏其他工作区中的窗口。使用下方按钮可全部显示。
+Paused while GlazeWM is running.	GlazeWM 运行时暂停。
+Window management is unavailable.	窗口管理不可用。
+Click to switch, right-click to send a window.	点击可切换，右键点击可发送窗口。
+Reads settings on preview only. Shell commands are skipped.	仅在预览时读取设置，并跳过 Shell 命令。
+Could not read GlazeWM settings.	无法读取 GlazeWM 设置。
+Workspace shortcuts (1–9)	工作区快捷键 (1–9)
+Tiling (experimental)	窗口平铺（实验性）
+Tile windows automatically	自动平铺窗口
+Manual layouts pause automatic tiling.	手动布局会暂停自动平铺。
+Add Shift to send a window.	加按 Shift 可发送窗口。
+Alt+Tab on the current workspace	Alt+Tab 仅显示当前工作区
+Skipped {} entries	已跳过 {} 项
