@@ -40,6 +40,7 @@ const CLOSE_DELAY_MS: u32 = 2500;
 
 enum Msg {
     Ui(Input<Action>),
+    Folder(Result<Option<std::path::PathBuf>, String>),
     Step(Step),
     Finished(Result<Vec<String>, String>),
 }
@@ -188,6 +189,25 @@ impl AppState {
         let items = self.queue.take();
         for item in items {
             match item {
+                Msg::Ui(Input::Do(Action::Change)) if matches!(self.model.phase, Phase::Ready | Phase::Error(_)) => {
+                    let queue = self.queue.clone();
+                    let target = self.target.clone();
+                    self.model.phase = Phase::Picking;
+                    self.render();
+                    thread::spawn(move || queue.push(Msg::Folder(install::choose_folder(&target))));
+                }
+                Msg::Folder(result) => {
+                    self.model.phase = Phase::Ready;
+                    match result {
+                        Ok(Some(dir)) => {
+                            self.model.install_dir = dir.display().to_string();
+                            self.target.install_dir = dir;
+                        }
+                        Ok(None) => {}
+                        Err(e) => self.model.phase = Phase::Error(e),
+                    }
+                    self.render();
+                }
                 Msg::Ui(Input::Do(Action::ToggleAutostart)) => {
                     if matches!(self.model.phase, Phase::Ready) {
                         self.model.autostart = !self.model.autostart;

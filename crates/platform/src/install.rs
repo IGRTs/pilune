@@ -133,14 +133,87 @@ pub struct Target {
     pub launch_after: bool,
 }
 
+fn folder_error() -> String {
+    t!("Chọn thư mục cục bộ có quyền ghi, ngoài thư mục hệ thống. Thư mục Pilune phải trống hoặc là bản đang cài.",
+       "Choose a writable local folder outside system folders. The Pilune folder must be empty or the current installation.").into()
+}
+
+// Hold directory handles without delete sharing through the copy and registration.
+fn check_folder(dir: &Path, registered: bool) -> Result<Vec<File>, String> {
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    use std::path::{Component, Prefix};
+    use windows::Win32::Storage::FileSystem::{FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, GetDriveTypeW};
+    use windows::Win32::UI::Shell::{FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86, FOLDERID_Windows};
+    let mut parts = dir.components();
+    let Some(Component::Prefix(p)) = parts.next() else { return Err(folder_error()) };
+    let Prefix::Disk(letter) = p.kind() else { return Err(folder_error()) };
+    if !matches!(parts.next(), Some(Component::RootDir)) || parts.clone().count() < 2
+        || dir.file_name() != Some(std::ffi::OsStr::new("Pilune"))
+        || parts.any(|c| !matches!(c, Component::Normal(s) if !s.to_string_lossy().ends_with(['.', ' ']) && !s.to_string_lossy().contains(':'))) {
+        return Err(folder_error());
+    }
+    let root = HSTRING::from(format!("{}:\\", letter as char));
+    // SAFETY: The drive prefix came from a local absolute path.
+    if unsafe { GetDriveTypeW(&root) } != windows::Win32::System::WindowsProgramming::DRIVE_FIXED { return Err(folder_error()); }
+    let mut held = vec![];
+    let mut path = PathBuf::new();
+    for part in dir.components() {
+        path.push(part);
+        if !matches!(part, Component::Normal(_)) { continue; }
+        let file = match File::options().access_mode(0x80).share_mode(3)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0 | FILE_FLAG_OPEN_REPARSE_POINT.0).open(&path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == io::ErrorKind::NotFound && path == dir => break,
+            Err(_) => return Err(folder_error()),
+        };
+        let meta = file.metadata().map_err(|_| folder_error())?;
+        if !meta.is_dir() || meta.file_attributes() & 0x400 != 0 { return Err(folder_error()); }
+        held.push(file);
+    }
+    let canonical = |path: &Path| fs::canonicalize(path).map(|p| PathBuf::from(p.to_string_lossy().to_lowercase())).map_err(|_| folder_error());
+    let parent = canonical(dir.parent().ok_or_else(folder_error)?)?;
+    for id in [FOLDERID_Windows, FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86] {
+        if parent.starts_with(canonical(&known_folder(&id)?)?) { return Err(folder_error()); }
+    }
+    if dir.exists() {
+        if !registered && fs::read_dir(dir).map_err(|_| folder_error())?.next().is_some() { return Err(folder_error()); }
+        for name in [PILUNE_EXE_NAME, CLEAN_EXE_NAME] {
+            if let Ok(meta) = fs::symlink_metadata(dir.join(name))
+                && (!meta.is_file() || meta.file_attributes() & 0x400 != 0) { return Err(folder_error()); }
+        }
+    }
+    Ok(held)
+}
+
+pub fn choose_folder(target: &Target) -> Result<Option<PathBuf>, String> {
+    let Some(parent) = crate::sort::pick_folder_dialog(t!("Chọn nơi cài Pilune", "Choose where to install Pilune")) else { return Ok(None) };
+    let dir = PathBuf::from(parent).join("Pilune");
+    let _held = check_folder(&dir, dir == target.install_dir && is_installed(target))?;
+    let probe = if dir.exists() { dir.as_path() } else { dir.parent().ok_or_else(folder_error)? };
+    let test = probe.join(format!(".pilune-write-{}", std::process::id()));
+    drop(File::create_new(&test).map_err(|_| folder_error())?);
+    fs::remove_file(test).map_err(|_| folder_error())?;
+    let warning = HSTRING::from(t!("Pilune chạy khi đăng nhập. Chỉ tiếp tục nếu người khác không thể sửa tệp trong thư mục này.",
+        "Pilune runs at sign-in. Continue only if other users cannot change files in this folder."));
+    // SAFETY: Both strings remain live until this modal confirmation returns.
+    let ok = unsafe { MessageBoxW(None, &warning, &HSTRING::from(dir.as_os_str()),
+        windows::Win32::UI::WindowsAndMessaging::MB_OKCANCEL | windows::Win32::UI::WindowsAndMessaging::MB_ICONWARNING) };
+    Ok((ok == IDOK).then_some(dir))
+}
+
 impl Target {
     /// Đích thật trên máy của người dùng hiện tại (`%LOCALAPPDATA%\Programs\Pilune`).
     pub fn real() -> Result<Self, String> {
         let local_root = known_folder(&FOLDERID_LocalAppData)?;
         let roaming_root = known_folder(&FOLDERID_RoamingAppData)?;
         let start_menu_dir = known_folder(&FOLDERID_Programs)?;
+        let install_dir = if let Some(path) = read_reg_sz(UNINSTALL_KEY, "InstallLocation") {
+            let dir = PathBuf::from(path);
+            check_folder(&dir, true)?;
+            dir
+        } else { local_root.join("Programs").join("Pilune") };
         Ok(Self {
-            install_dir: local_root.join("Programs").join("Pilune"),
+            install_dir,
             start_menu_dir,
             uninstall_key: UNINSTALL_KEY.into(),
             run_key: RUN_KEY.into(),
@@ -250,6 +323,17 @@ fn install_steps(target: &Target, bins: Binaries<'_>, opts: InstallOptions, step
         return Err(t!("Bản dựng này chưa nhúng file chạy Pilune.", "This build has no embedded Pilune binaries").into());
     }
     let updating = is_installed(target);
+    let registered = read_reg_sz(&target.uninstall_key, "InstallLocation").map(PathBuf::from);
+    let _held = if target.restore_taskbar {
+        let parent = target.install_dir.parent().ok_or_else(folder_error)?;
+        if !parent.exists() && parent == known_folder(&FOLDERID_LocalAppData)?.join("Programs") {
+            fs::create_dir(parent).map_err(|_| folder_error())?;
+        }
+        let current = registered.as_ref() == Some(&target.install_dir);
+        let _parents = check_folder(&target.install_dir, current)?;
+        if !target.install_dir.exists() { fs::create_dir(&target.install_dir).map_err(|_| folder_error())?; }
+        check_folder(&target.install_dir, current)?
+    } else { Vec::new() };
 
     // 1. Dừng Pilune đang chạy ở bất kỳ đâu, chờ tối đa stop_timeout (10 giây).
     step(Step::Stop);
@@ -1153,6 +1237,19 @@ mod tests {
             }
             let _ = fs::remove_dir_all(&self.root);
         }
+    }
+
+    #[test]
+    fn custom_target_refuses_unrelated_contents_and_drive_roots() {
+        let sb = Sandbox::new("custom");
+        let dir = sb.root.join("Pilune");
+        assert!(check_folder(&dir, false).is_ok());
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("unrelated.txt"), b"keep").unwrap();
+        assert!(check_folder(&dir, false).is_err());
+        assert!(check_folder(Path::new(r"C:\Pilune"), false).is_err());
+        assert!(check_folder(Path::new(r"\\server\share\Pilune"), false).is_err());
+        assert_eq!(fs::read(dir.join("unrelated.txt")).unwrap(), b"keep");
     }
 
     fn read_reg_dword(subkey: &str, name: &str) -> Option<u32> {

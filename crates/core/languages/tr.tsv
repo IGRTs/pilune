@@ -3614,3 +3614,8 @@ Tray icons	Tepsi simgeleri
 {} used {} · free {} · selected {}	{} kullanılan {} · boş {} · seçilen {}
 What's new	Yenilikler
 Release notes in English	Sürüm notları İngilizcedir
+Choose a writable local folder outside system folders. The Pilune folder must be empty or the current installation.	Sistem klasörleri dışında yazılabilir bir yerel klasör seçin. Pilune klasörü boş olmalı veya mevcut kurulumu içermelidir.
+Choose where to install Pilune	Pilune kurulum konumunu seçin
+Pilune runs at sign-in. Continue only if other users cannot change files in this folder.	Pilune oturum açıldığında çalışır. Yalnızca diğer kullanıcılar bu klasördeki dosyaları değiştiremiyorsa devam edin.
+Choose folder	Klasör seç
+Change…	Değiştir…

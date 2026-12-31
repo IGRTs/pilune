@@ -27,6 +27,7 @@ const CHIP_HOVER: Color = MOON.alpha(0.18);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
+    Change,
     ToggleAutostart,
     Start,
     Close,
@@ -34,6 +35,7 @@ pub enum Action {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Phase {
+    Picking,
     Ready,
     /// Đang làm chặng thứ mấy, xem [`steps`].
     Installing(usize),
@@ -238,7 +240,7 @@ pub fn view(model: &Model, logo: &Pic) -> N {
     .w(Len::Px(W));
 
     let body = match &model.phase {
-        Phase::Ready => {
+        Phase::Ready | Phase::Picking => {
             let autostart = t!("Chạy cùng Windows", "Start with Windows");
             let toggle = row([switch(model.autostart)]).center().size(46.0, 30.0).button(autostart, Action::ToggleAutostart);
             let second = if updating {
@@ -260,6 +262,7 @@ pub fn view(model: &Model, logo: &Pic) -> N {
     };
 
     let button = match &model.phase {
+        Phase::Picking => primary(t!("Chọn thư mục", "Choose folder"), None),
         Phase::Ready if updating => primary(t!("Cập nhật", "Update"), Some(Action::Start)),
         Phase::Ready => primary(t!("Cài đặt", "Install"), Some(Action::Start)),
         Phase::Installing(_) if updating => primary(t!("Đang cập nhật", "Updating"), None),
@@ -275,7 +278,14 @@ pub fn view(model: &Model, logo: &Pic) -> N {
         space(),
         button,
         gap(12.0),
-        multiline(tf!("Nơi cài: {}", "Location: {}", model.install_dir), 12.0, 2, SOFT.alpha(0.75), W),
+        if matches!(model.phase, Phase::Ready | Phase::Error(_)) {
+            let label = t!("Đổi…", "Change…");
+            row([multiline(model.install_dir.clone(), 12., 2, SOFT, W - 94.),
+                row([text(label, 13., 600).color(MOON)]).size(88., 30.).center().button(label, Action::Change)])
+                .gap(6.).align(Align::Center)
+        } else {
+            multiline(tf!("Nơi cài: {}", "Location: {}", model.install_dir), 12.0, 2, SOFT.alpha(0.75), W)
+        },
     ])
     .pad(PAD, 0.0, PAD, 20.0)
     .w(Len::Px(SIZE.0))
