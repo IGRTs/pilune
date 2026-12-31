@@ -504,17 +504,26 @@ pub fn serve(run: impl Fn(Ask) -> bool + Send + 'static) -> io::Result<()> {
     thread::Builder::new().name("admin-work".into()).spawn(move || {
         let mut cleaned: Option<(Instant, Vec<u8>)> = None;
         for ask in queue {
-            // Vừa dọn xong đúng các vùng đó thì coi như đã dọn, để không ai gọi dồn làm máy khựng.
-            let fresh = matches!(&ask, Ask::Zones(z) if cleaned.as_ref().is_some_and(|(at, old)| old == z && at.elapsed() < REST));
-            let zones = if let Ask::Zones(z) = &ask { Some(z.clone()) } else { None };
-            let ok = fresh || run(ask);
-            if let Some(z) = zones && !fresh {
-                cleaned = Some((Instant::now(), z));
-            }
+            let ok = run_job(&mut cleaned, ask, &run);
             tell(&out, [DONE, ok as u8, 0]);
         }
     }).expect("Không tạo được luồng viec-quyen");
     listen(&file, pid, &jobs)
+}
+
+fn run_job(cleaned: &mut Option<(Instant, Vec<u8>)>, ask: Ask, run: &impl Fn(Ask) -> bool) -> bool {
+    if let Ask::Zones(zones) = &ask {
+        if cleaned.as_ref().is_some_and(|(at, old)| old == zones && at.elapsed() < REST) {
+            return true;
+        }
+        let zones = zones.clone();
+        let ok = run(ask);
+        if ok {
+            *cleaned = Some((Instant::now(), zones));
+        }
+        return ok;
+    }
+    run(ask)
 }
 
 /// Đọc một tin nếu có. Không dùng `File::read`: nó trả 0 cho cả pipe đang trống lẫn pipe đã đứt.
@@ -1052,6 +1061,16 @@ pub fn foreground_high() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_job_does_not_make_a_retry_succeed() {
+        let mut cleaned = None;
+        let job = Ask::Zones(vec![2]);
+        assert!(!run_job(&mut cleaned, job.clone(), &|_| false));
+        assert!(!run_job(&mut cleaned, job.clone(), &|_| false));
+        assert!(run_job(&mut cleaned, job.clone(), &|_| true));
+        assert!(run_job(&mut cleaned, job, &|_| panic!("duplicate successful job")));
+    }
 
     #[test]
     fn workspace_keys_cross_to_the_helper() {
