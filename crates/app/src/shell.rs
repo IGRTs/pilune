@@ -240,6 +240,7 @@ thread_local! {
 }
 
 struct Monitor {
+    corner_edges: pilune_ui::CornerEdges,
     screen: Screen,
     bar: Win<Action>,
     pill: Win<Action>,
@@ -614,7 +615,7 @@ fn start(opt: Options) -> windows::core::Result<()> {
         update: Updater::start(&worker, config.updates.auto && !opt.check, emit.clone(), files.logger()),
         hidden,
     };
-    src.apps.watch_bounds(config.bar.auto_hide.smart());
+    src.apps.watch_bounds(config.bar.auto_hide.smart() || config.bar.round_window_corners);
     src.apps.configure(&config);
     if !config.apps.icons.is_empty() {
         let icon_dir = files.local().join("icon");
@@ -1757,7 +1758,7 @@ impl Shell {
             self.src.repos = Repos::start(&self.worker, c.start.project_folders.clone(), self.emit.clone());
             self.src.repos.count_commits(c.github.enabled);
         }
-        self.src.apps.watch_bounds(c.bar.auto_hide.smart());
+        self.src.apps.watch_bounds(c.bar.auto_hide.smart() || c.bar.round_window_corners);
         self.src.apps.configure(c);
         if c.apps.icons != old.apps.icons {
             let icon_dir = self.files.local().join("icon");
@@ -1866,6 +1867,7 @@ impl Shell {
                     self.files.log("shelf", &e.to_string());
                 }
                 self.monitors.push(Monitor {
+                    corner_edges: Default::default(),
                     screen: screen.clone(),
                     bar,
                     pill,
@@ -2214,6 +2216,9 @@ impl Shell {
                     m.pill.set(Vec::new());
                 }
             }
+            let frame = if on && self.src.hidden.is_some() { self.app.corner_frame(i) } else { None };
+            let m = &mut self.monitors[i];
+            m.corner_edges.update(m.bar.hwnd(), frame, self.app.bar_edge(i), m.screen.info.scale);
             let m = &self.monitors[i];
             // Khi rời game, chuẩn bị thanh và pill trong cùng lượt ghép hình.
             if on && typing != Some(Role::Pill(i)) && !self.overlay_ready(&m.bar) { continue; }

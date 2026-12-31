@@ -3539,3 +3539,5 @@ No model list.	Model listesi yok.
 Cannot verify Cursor CLI. Install it from cursor.com and retry.	Cursor CLI doğrulanamıyor. cursor.com üzerinden yükleyip yeniden deneyin.
 Pilune requests read-only mode but cannot prevent file writes.	Pilune salt okunur mod ister ancak dosya yazmayı engelleyemez.
 Search the web	Web’de ara
+Round corners by the floating bar	Yüzen çubuk yanındaki köşeleri yuvarla
+Mask two maximized window corners in black.	Büyütülmüş pencerenin iki köşesini siyahla maskele.

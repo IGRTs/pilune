@@ -2375,6 +2375,9 @@ fn bar_style(cx: &Cx, s: &Settings) -> Vec<N> {
                 if has_axis(false) { rows.push(size_slider(cx, BarSize::Height)); }
                 if has_axis(true) { rows.push(size_slider(cx, BarSize::Width)); }
                 rows.extend([app_alignment(cx), opacity_slider(cx)]);
+                rows.push(toggle(cx, t!("Bo góc cạnh thanh nổi", "Round corners by the floating bar"),
+                    t!("Phủ đen hai góc cửa sổ phóng to.", "Mask two maximized window corners in black."),
+                    bar.round_window_corners, "bar", "round_window_corners"));
                 rows
             },
         ),
@@ -5351,6 +5354,11 @@ fn ask_ai_pictures() {
     std::fs::create_dir_all(&dir).unwrap();
     let ink = Ink::new().unwrap();
     let mut app = pilune_core::sample::app(&|name| sample_pic(&ink, name));
+    app.config.bar.round_window_corners = true;
+    let cx = Cx::new(&app, 0, &ink);
+    let node = bar_style(&cx, &Settings::default())[0].clone().bg(cx.theme().deep).color(WHITE);
+    let laid = layout(&ink, &node, W, 1200.);
+    save_png(&paint(&ink, &node, &laid, 1.), &dir.join("corner-settings.png")).unwrap();
     app.config.chat.enabled = true;
     app.config.chat.claude_model = "sonnet".into();
     app.config.chat.codex_model = "example-model".into();

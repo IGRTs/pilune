@@ -961,6 +961,30 @@ impl App {
         self.state.bar_hide = None;
     }
 
+    /// Only mask a maximized frame that actually meets the reserved work area.
+    pub fn corner_frame(&self, mon: MonitorId) -> Option<Rect> {
+        use crate::config::{Edge, Shape};
+        let c = &self.config;
+        if !c.bar.round_window_corners || self.away || c.pill.shape != Shape::Floating
+            || c.bar.auto_hide.enabled() || self.fullscreen.get(mon) == Some(&true) || self.bar_tucked(mon)
+        {
+            return None;
+        }
+        let m = self.monitors.get(mon)?;
+        let mut area = m.rect;
+        let edge = self.bar_edge(mon);
+        let px = (c.reserved_at(edge) * m.scale).round() as i32;
+        match edge {
+            Edge::Top => { area.y += px; area.h -= px; }
+            Edge::Bottom => area.h -= px,
+            Edge::Left => { area.x += px; area.w -= px; }
+            Edge::Right => area.w -= px,
+        }
+        let (_, max, r) = self.state.bar_windows.iter().find(|(id, _, _)| *id == mon)?;
+        (*max && r.x.abs_diff(area.x) <= 2 && r.y.abs_diff(area.y) <= 2
+            && r.w.abs_diff(area.w) <= 4 && r.h.abs_diff(area.h) <= 4).then_some(area)
+    }
+
     /// Thanh đang trượt khỏi màn hình này.
     pub fn bar_tucked(&self, mon: MonitorId) -> bool {
         // Trên app toàn màn hình thì chế độ chạm mép đã lo việc ẩn hiện.

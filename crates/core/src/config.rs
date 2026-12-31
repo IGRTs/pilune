@@ -68,6 +68,7 @@ pub struct BarConfig {
     pub locked: bool,
     pub gap: u8,
     pub shadow: u8,
+    pub round_window_corners: bool,
     pub hidden_screens: Vec<String>,
     pub hidden_clusters: Vec<String>,
     pub apps_per_screen: bool,
@@ -207,6 +208,7 @@ impl Default for BarConfig {
             locked: false,
             gap: 10,
             shadow: 18,
+            round_window_corners: false,
             hidden_screens: vec![],
             hidden_clusters: vec![],
             apps_per_screen: false,
@@ -1579,6 +1581,8 @@ locked = false
 # Gap around the floating bar in px, and shadow strength in percent.
 gap = 10
 shadow = 18
+# Click-through corner masks beside a floating bar.
+round_window_corners = false
 # Hashed screen ids. Numbers counted from 1 work too.
 hidden_screens = []
 # Hide single clusters, for example [\"2:machine\"].
