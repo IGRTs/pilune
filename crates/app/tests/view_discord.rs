@@ -211,6 +211,17 @@ fn speaking_moves_nothing() {
 }
 
 #[test]
+fn read_only_card_has_no_voice_actions() {
+    let ink = Ink::new().unwrap();
+    let mut app = app(&ink, 4);
+    app.discord.read_only = true;
+    let n = view::card(&Cx::new(&app, 0, &ink), &card());
+    let l = look("card-read-only", &ink, &n);
+    assert!(!actions(&n, &l).iter().any(|(_, a)| matches!(a, Action::Voice(_))));
+    walk(&n, &l, &mut |n, _| assert!(n.drag.is_none()));
+}
+
+#[test]
 fn the_card_controls_the_right_thing() {
     let ink = Ink::new().unwrap();
     let mut app = app(&ink, 4);
@@ -284,7 +295,7 @@ fn every_fault_and_state_has_its_text_in_both_languages() {
     let mut app = app(&ink, 0);
     for english in [false, true] {
         lang::set_english(english);
-        for fault in [Fault::NotRunning, Fault::Refused, Fault::AppSetup, Fault::NoAccess, Fault::Offline, Fault::Other] {
+        for fault in [Fault::NotRunning, Fault::Refused, Fault::AppSetup, Fault::NoAccess, Fault::Offline, Fault::Storage, Fault::Subscribe, Fault::Leave, Fault::Other] {
             let s = guide(Wizard { client_id: ID.into(), error: Some(fault), ..Wizard::default() });
             let (_, texts) = shown(&ink, &app, &s, &format!("guide-{fault:?}-{english}"));
             assert!(texts.iter().any(|t| t == fault.text()), "{fault:?}");

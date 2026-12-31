@@ -25,13 +25,14 @@ pub(super) fn rows(cx: &Cx) -> Vec<N> {
         "Avatars on the bar. Point at them for voice controls"
     );
     let mut rows = vec![setting(title, about, onoff(cx, title, on, action(Discord::Toggle(!on))))];
+    rows.push(card_note(t!("Chỉ chủ ứng dụng và người thử nghiệm được mời mới có thể đăng nhập. Discord có thể từ chối quyền RPC.", "Only the app owner and invited testers can sign in. Discord may deny RPC access.")));
     if !on {
         return rows;
     }
     let guide = |label| button(label, action(Discord::ShowGuide));
     let leave = button(t!("Ngắt kết nối", "Disconnect"), action(Discord::Disconnect));
     let state = match &cx.app.discord.link {
-        Link::Ready { account, .. } => setting(account, t!("Đã kết nối", "Connected"), leave),
+        Link::Ready { account, .. } => setting(account, if cx.app.discord.read_only { t!("Chỉ xem", "View only") } else { t!("Đã kết nối", "Connected") }, leave),
         Link::NeedsSignIn => setting(
             t!("Cần đăng nhập", "Sign-in needed"),
             t!("Discord không còn nhận lần đăng nhập trước", "Discord no longer accepts the last sign-in"),
@@ -142,6 +143,10 @@ pub(super) fn guide(cx: &Cx, s: &Settings) -> Vec<N> {
             Some(button(t!("Chép", "Copy"), Action::Copy(REDIRECT.into()))),
         ),
     ]);
+    if !busy {
+        let title = t!("Cho phép điều khiển thoại", "Allow voice controls");
+        rows.push(setting(title, "rpc.voice.write", onoff(cx, title, w.controls, action(Discord::Controls(!w.controls)))));
+    }
     let (detail, right) = if busy {
         (t!("Bấm Authorize trong cửa sổ Discord", "Choose Authorize in the Discord window"), button(t!("Huỷ", "Cancel"), action(Discord::CancelAttempt)))
     } else {

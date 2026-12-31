@@ -3754,13 +3754,17 @@ impl Shell {
             Effect::Settings(settings::Ask::CancelDiscordSignIn(id)) => {
                 self.src.discord_sign_in.take_if(|s| s.attempt == id);
             }
-            Effect::Settings(settings::Ask::DiscordSignIn(id, client_id)) => {
-                self.src.discord_sign_in = SignIn::start(discord::Env::real(), id, client_id, self.emit.clone());
+            Effect::Settings(settings::Ask::DiscordSignIn(id, client_id, controls)) => {
+                self.src.discord_sign_in = SignIn::start(discord::Env::real(), id, client_id, controls, self.emit.clone());
             }
             Effect::Settings(settings::Ask::DiscordForget(client_id)) => {
                 let env = discord::Env::real();
+                let client = self.src.discord.take();
+                let emit = self.emit.clone();
                 self.aside("discord-forget", move || {
-                    discord::forget(&env, &client_id);
+                    if let Some(client) = client { client.stop_and_wait(); }
+                    let result = discord::forget(&env, &client_id);
+                    emit(Event::Discord(pilune_core::discord::Update::Disconnected(result)));
                     Ok::<(), String>(())
                 });
             }

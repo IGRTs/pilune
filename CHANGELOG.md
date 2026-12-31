@@ -2,6 +2,7 @@
 
 ## 0.1.9
 
+- Experimental Discord voice display and optional controls use your own app and require restricted RPC permissions.
 - Optional black corner masks round the two corners of a maximized window beside a floating bar.
 - Messages and app icons show unread counts. Mark all as read manually and retain up to 200 individual read marks.
 - Codex can search the web on request and show links to returned sources.

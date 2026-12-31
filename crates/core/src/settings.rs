@@ -593,7 +593,7 @@ pub enum Ask {
     Reset(bool),
     Mail(u64, mail::Job),
     CancelMail(u64),
-    DiscordSignIn(u64, String),
+    DiscordSignIn(u64, String, bool),
     CancelDiscordSignIn(u64),
     DiscordForget(String),
     /// Cất vào Credential Manager. Trống là xoá.

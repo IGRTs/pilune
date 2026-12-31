@@ -38,6 +38,9 @@ pub enum Link {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fault {
+    Storage,
+    Subscribe,
+    Leave,
     NotRunning,
     BadClientId,
     Refused,
@@ -50,6 +53,9 @@ pub enum Fault {
 impl Fault {
     pub fn text(self) -> &'static str {
         match self {
+            Self::Storage => t!("Không cập nhật được thông tin đăng nhập Discord trên máy.", "Could not update the saved Discord login."),
+            Self::Subscribe => t!("Không nhận được cập nhật thoại. Đang kết nối lại.", "Voice subscription failed. Reconnecting."),
+            Self::Leave => t!("Không rời được phòng. Đang đồng bộ lại.", "Could not leave the channel. Resyncing."),
             Self::NotRunning => t!(
                 "Discord không chạy. Hãy mở Discord rồi thử lại.",
                 "Discord is not running. Open Discord and try again."
@@ -108,6 +114,8 @@ pub enum Ask {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Update {
+    ReadOnly(bool),
+    Disconnected(Result<bool, Fault>),
     Link(Link),
     Room(Option<Room>),
     Speaking(String, bool),
@@ -119,6 +127,7 @@ pub enum Update {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct State {
+    pub read_only: bool,
     pub link: Link,
     pub room: Option<Room>,
     pub voice: Voice,
@@ -186,7 +195,8 @@ impl State {
                 self.pending_voice = None;
             }
             Update::Failed(_) => self.pending_voice = None,
-            Update::SignedIn(..) => {}
+            Update::ReadOnly(value) => self.read_only = value,
+            Update::SignedIn(..) | Update::Disconnected(_) => {}
         }
     }
 

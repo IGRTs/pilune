@@ -57,12 +57,17 @@ const DAY_SECS: u64 = 86_400;
 /// Address and form body (`None` is GET) to status and body.
 type Http = Arc<dyn Fn(&str, Option<&str>) -> io::Result<(u16, Vec<u8>)> + Send + Sync>;
 
+type TokenReader = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+type TokenWriter = Arc<dyn Fn(&str, &str) -> bool + Send + Sync>;
+
 /// Everything outside this file that a test replaces.
 #[derive(Clone)]
 pub struct Env {
     pipes: Vec<String>,
     exes: Vec<String>,
-    owner: String,
+    publisher: fn(&str) -> bool,
+    read: TokenReader,
+    write: TokenWriter,
     http: Http,
     retry: Vec<Duration>,
 }
@@ -74,7 +79,9 @@ impl Env {
             exes: ["Discord.exe", "DiscordPTB.exe", "DiscordCanary.exe", "DiscordDevelopment.exe"]
                 .map(String::from)
                 .into(),
-            owner: pilune_core::settings::DISCORD.into(),
+            publisher: discord_publisher,
+            read: Arc::new(|id| secrets::get(pilune_core::settings::DISCORD, id)),
+            write: Arc::new(|id, value| secrets::set(pilune_core::settings::DISCORD, id, value).is_ok()),
             http: Arc::new(|url, body| {
                 let r = match body {
                     Some(b) => http::send(
@@ -115,6 +122,7 @@ impl fmt::Debug for Token {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum TokenFault {
+    Storage,
     Offline,
     /// Discord no longer accepts this code or refresh token.
     Grant,
@@ -127,11 +135,11 @@ fn unix() -> u64 {
 }
 
 fn load(env: &Env, client_id: &str) -> Option<Token> {
-    serde_json::from_str(&secrets::get(&env.owner, client_id)?).ok()
+    serde_json::from_str(&(env.read)(client_id)?).ok()
 }
 
 fn save(env: &Env, client_id: &str, token: &Token) -> bool {
-    serde_json::to_string(token).is_ok_and(|raw| secrets::set(&env.owner, client_id, &raw).is_ok())
+    serde_json::to_string(token).is_ok_and(|raw| (env.write)(client_id, &raw))
 }
 
 fn ask_token(env: &Env, fields: &[(&str, &str)]) -> Result<Token, TokenFault> {
@@ -159,10 +167,10 @@ fn refresh(env: &Env, client_id: &str, old: &Token) -> Result<Token, TokenFault>
     );
     match &new {
         Ok(token) => {
-            save(env, client_id, token);
+            if !save(env, client_id, token) { return Err(TokenFault::Storage); }
         }
         Err(TokenFault::Grant) => {
-            let _ = secrets::set(&env.owner, client_id, "");
+            if !(env.write)(client_id, "") { return Err(TokenFault::Storage); }
         }
         // No network, or a wrong setting on the site: the token may still be good later.
         Err(_) => {}
@@ -171,13 +179,14 @@ fn refresh(env: &Env, client_id: &str, old: &Token) -> Result<Token, TokenFault>
 }
 
 /// Deletes the sign-in from this PC, then asks Discord to end it. Blocks on the network.
-pub fn forget(env: &Env, client_id: &str) {
+pub fn forget(env: &Env, client_id: &str) -> Result<bool, Fault> {
     let token = load(env, client_id);
-    let _ = secrets::set(&env.owner, client_id, "");
+    if !(env.write)(client_id, "") { return Err(Fault::Storage); }
     if let Some(t) = token {
         let fields = [("client_id", client_id), ("token", t.refresh.as_str()), ("token_type_hint", "refresh_token")];
-        let _ = (env.http)(REVOKE_URL, Some(&form(&fields)));
+        return Ok(matches!((env.http)(REVOKE_URL, Some(&form(&fields))), Ok((200..=299, _))));
     }
+    Ok(false)
 }
 
 // ---- Frames ----
@@ -209,7 +218,8 @@ enum Kind {
     Settings,
     SetVoice,
     SetPerson,
-    Other,
+    Subscribe,
+    Leave,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -232,6 +242,7 @@ enum Slider {
 
 #[derive(Default)]
 struct Session {
+    read_only: bool,
     count: u64,
     waiting: HashMap<String, (Kind, Instant)>,
     channel: Option<String>,
@@ -280,7 +291,7 @@ impl Session {
     }
 
     fn room_events(&mut self, now: Instant, cmd: &str, channel: &str) -> Vec<Out> {
-        ROOM_EVENTS.map(|evt| self.send(now, Kind::Other, cmd, json!({ "channel_id": channel }), Some(evt))).into()
+        ROOM_EVENTS.map(|evt| self.send(now, Kind::Subscribe, cmd, json!({ "channel_id": channel }), Some(evt))).into()
     }
 
     /// Forgets the old channel, then listens to the new one before reading who is in it, so nobody is missed.
@@ -399,25 +410,28 @@ impl Session {
                 Kind::SignIn => vec![Out::Refused],
                 Kind::Channel => vec![Out::Lost],
                 Kind::SetVoice | Kind::SetPerson => self.undo(kind),
-                Kind::Settings | Kind::Other => vec![],
+                Kind::Settings => vec![],
+                Kind::Leave => vec![Out::Emit(Update::Failed(Fault::Leave)), self.read_channel(now)],
+                Kind::Subscribe => vec![Out::Emit(Update::Failed(Fault::Subscribe)), Out::Lost],
             };
         }
         match kind {
             Kind::SignIn => {
-                // A sign-in without the right to change the voice settings has to be made again.
-                if data["scopes"].as_array().is_some_and(|s| !s.iter().any(|s| s == WRITE_SCOPE)) {
-                    return vec![Out::Refused];
-                }
+                self.read_only = !data["scopes"].as_array().is_some_and(|s| s.iter().any(|s| s == WRITE_SCOPE));
                 let user = &data["user"];
                 let name = user["global_name"].as_str().or(user["username"].as_str()).unwrap_or_default();
                 let link = Link::Ready { id: user["id"].as_str().unwrap_or_default().into(), account: name.into() };
-                vec![
+                let mut out = vec![
                     Out::Emit(Update::Link(link)),
-                    self.send(now, Kind::Other, "SUBSCRIBE", json!({}), Some("VOICE_CHANNEL_SELECT")),
-                    self.send(now, Kind::Other, "SUBSCRIBE", json!({}), Some("VOICE_SETTINGS_UPDATE")),
-                    self.send(now, Kind::Settings, "GET_VOICE_SETTINGS", json!({}), None),
-                    self.read_channel(now),
-                ]
+                    Out::Emit(Update::ReadOnly(self.read_only)),
+                    self.send(now, Kind::Subscribe, "SUBSCRIBE", json!({}), Some("VOICE_CHANNEL_SELECT")),
+                ];
+                if !self.read_only {
+                    out.push(self.send(now, Kind::Subscribe, "SUBSCRIBE", json!({}), Some("VOICE_SETTINGS_UPDATE")));
+                    out.push(self.send(now, Kind::Settings, "GET_VOICE_SETTINGS", json!({}), None));
+                }
+                out.push(self.read_channel(now));
+                out
             }
             Kind::Channel => self.on_channel(now, data),
             Kind::Settings | Kind::SetVoice => self.on_settings(data),
@@ -427,11 +441,13 @@ impl Session {
                 p.muted_by_me = data["mute"].as_bool().unwrap_or(p.muted_by_me);
                 vec![self.room()]
             }
-            Kind::Other => vec![],
+            Kind::Subscribe => vec![],
+            Kind::Leave => vec![self.read_channel(now)],
         }
     }
 
     fn command(&mut self, now: Instant, ask: Ask) -> Vec<Out> {
+        if self.read_only { return vec![]; }
         let Some(which) = slider(&ask).map(|(s, id)| (s, id.to_string())) else { return self.change(now, ask) };
         self.sliders.retain(|old| slider(old).is_none_or(|(s, id)| (s, id) != (which.0, which.1.as_str())));
         self.sliders.push(ask);
@@ -457,7 +473,7 @@ impl Session {
             }
             Ask::Leave => {
                 let args = json!({ "channel_id": null, "force": true });
-                vec![self.send(now, Kind::Other, "SELECT_VOICE_CHANNEL", args, None)]
+                vec![self.send(now, Kind::Leave, "SELECT_VOICE_CHANNEL", args, None)]
             }
             Ask::Retry => vec![],
         }
@@ -484,7 +500,9 @@ impl Session {
             match kind {
                 Kind::SignIn | Kind::Channel => out.push(Out::Lost),
                 Kind::SetVoice | Kind::SetPerson => out.extend(self.undo(kind)),
-                Kind::Settings | Kind::Other => {}
+                Kind::Settings => {}
+                Kind::Leave => out.extend([Out::Emit(Update::Failed(Fault::Leave)), self.read_channel(now)]),
+                Kind::Subscribe => out.extend([Out::Emit(Update::Failed(Fault::Subscribe)), Out::Lost]),
             }
         }
         out
@@ -574,9 +592,54 @@ struct Pipe {
     frames: Frames,
 }
 
+/// Check the organization of the leaf from the very chain accepted by WinVerifyTrust.
+fn discord_publisher(path: &str) -> bool {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Security::{Cryptography::*, WinTrust::*};
+    use windows::core::PCWSTR;
+    let Ok(file) = File::options().read(true).share_mode(1).open(path) else { return false };
+    let wide: Vec<_> = path.encode_utf16().chain([0]).collect();
+    let mut info = WINTRUST_FILE_INFO {
+        cbStruct: size_of::<WINTRUST_FILE_INFO>() as u32,
+        pcwszFilePath: PCWSTR(wide.as_ptr()),
+        hFile: HANDLE(file.as_raw_handle()),
+        ..Default::default()
+    };
+    let mut data = WINTRUST_DATA {
+        cbStruct: size_of::<WINTRUST_DATA>() as u32,
+        dwUIChoice: WTD_UI_NONE,
+        dwUnionChoice: WTD_CHOICE_FILE,
+        Anonymous: WINTRUST_DATA_0 { pFile: &mut info },
+        dwStateAction: WTD_STATEACTION_VERIFY,
+        dwProvFlags: WTD_CACHE_ONLY_URL_RETRIEVAL,
+        ..Default::default()
+    };
+    let mut action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+    // SAFETY: The locked file and path outlive both calls. Chain pointers are
+    // borrowed only while the verification state is open, and checked before use.
+    unsafe {
+        let ok = WinVerifyTrust(HWND::default(), &mut action, (&raw mut data).cast()) == 0;
+        let trusted = ok && !data.hWVTStateData.is_invalid() && (|| {
+            let provider = WTHelperProvDataFromStateData(data.hWVTStateData);
+            if provider.is_null() { return false; }
+            let signer = WTHelperGetProvSignerFromChain(provider, 0, false, 0);
+            if signer.is_null() { return false; }
+            let Some(cert) = WTHelperGetProvCertFromChain(signer, 0).as_ref() else { return false };
+            if cert.pCert.is_null() { return false; }
+            let mut name = [0u16; 128];
+            let n = CertGetNameStringW(cert.pCert, CERT_NAME_ATTR_TYPE, 0,
+                Some(szOID_ORGANIZATION_NAME.as_ptr().cast()), Some(&mut name)) as usize;
+            n > 1 && n < name.len() && matches!(String::from_utf16(&name[..n-1]).as_deref(), Ok("Discord Inc." | "Discord, Inc."))
+        })();
+        data.dwStateAction = WTD_STATEACTION_CLOSE;
+        WinVerifyTrust(HWND::default(), &mut action, (&raw mut data).cast());
+        trusted
+    }
+}
+
 impl Pipe {
     /// Only a pipe that Discord itself serves in this Windows session is used, since the token goes through it.
-    fn open(path: &str, exes: &[String]) -> io::Result<Self> {
+    fn open(path: &str, env: &Env) -> io::Result<Self> {
         let file = File::options()
             .read(true)
             .write(true)
@@ -589,12 +652,21 @@ impl Pipe {
             ProcessIdToSessionId(pid, &mut theirs)?;
             ProcessIdToSessionId(std::process::id(), &mut ours)?;
         }
-        let exe = procs::open_proc(PROCESS_QUERY_LIMITED_INFORMATION, pid)
-            .and_then(|p| procs::handle_exe_path(HANDLE(p.as_raw_handle())))
-            .unwrap_or_default();
+        let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
+        let process = procs::open_proc(PROCESS_QUERY_LIMITED_INFORMATION, pid).ok_or_else(denied)?;
+        let handle = HANDLE(process.as_raw_handle());
+        let exe = procs::handle_exe_path(handle).ok_or_else(denied)?;
         let name = exe.rsplit('\\').next().unwrap_or_default();
-        if theirs != ours || !exes.iter().any(|e| e.eq_ignore_ascii_case(name)) {
-            return Err(io::ErrorKind::PermissionDenied.into());
+        if pid == 0 || theirs != ours || !env.exes.iter().any(|e| e.eq_ignore_ascii_case(name))
+            || !(env.publisher)(&exe)
+        {
+            return Err(denied());
+        }
+        let mut current = 0;
+        // SAFETY: Both handles remain open while checking the server after signature verification.
+        unsafe { GetNamedPipeServerProcessId(HANDLE(file.as_raw_handle()), &mut current)? };
+        if current != pid || procs::handle_exe_path(handle).as_ref() != Some(&exe) {
+            return Err(denied());
         }
         let (done, written) = (Signal::new()?, Signal::new()?);
         let reading = Box::into_raw(Box::new(Reading { over: OVERLAPPED::default(), buf: [0; 16 * 1024] }));
@@ -602,7 +674,7 @@ impl Pipe {
     }
 
     fn first(env: &Env) -> Option<Self> {
-        env.pipes.iter().find_map(|path| Self::open(path, &env.exes).ok())
+        env.pipes.iter().find_map(|path| Self::open(path, env).ok())
     }
 
     fn handle(&self) -> HANDLE {
@@ -767,7 +839,6 @@ fn greet(env: &Env, client_id: &str, control: &Control) -> Result<Pipe, End> {
 pub struct Discord {
     control: Arc<Control>,
     asks: Sender<Ask>,
-    #[cfg_attr(not(test), expect(dead_code, reason = "only tests wait for the end of the thread"))]
     thread: Option<JoinHandle<()>>,
 }
 
@@ -782,6 +853,14 @@ impl Discord {
             .spawn(move || Host { env, client_id, decode, emit, asks: rx, control: shared }.run())
             .ok()?;
         Some(Self { control, asks, thread: Some(thread) })
+    }
+
+    /// Called on the disconnect worker so an in-flight refresh cannot recreate a removed login.
+    pub fn stop_and_wait(mut self) {
+        self.control.end();
+        if let Some(worker) = self.thread.take() {
+            let _ = worker.join();
+        }
     }
 
     pub fn ask(&self, ask: Ask) {
@@ -856,6 +935,7 @@ impl Host {
 
     fn renew(&self, token: &Token) -> Result<Token, End> {
         refresh(&self.env, &self.client_id, token).map_err(|e| match e {
+            TokenFault::Storage => End::Fault(Fault::Storage),
             TokenFault::Offline => End::Lost,
             TokenFault::Grant => End::SignIn,
             TokenFault::Setup => End::Fault(Fault::AppSetup),
@@ -946,13 +1026,13 @@ pub struct SignIn {
 }
 
 impl SignIn {
-    pub fn start(env: Env, attempt: u64, client_id: String, emit: Emit) -> Option<Self> {
+    pub fn start(env: Env, attempt: u64, client_id: String, controls: bool, emit: Emit) -> Option<Self> {
         let control = Control::new().ok()?;
         let shared = control.clone();
         let thread = thread::Builder::new()
             .name("discord-sign-in".into())
             .spawn(move || {
-                let result = agree(&env, &client_id, &shared);
+                let result = agree(&env, &client_id, controls, &shared);
                 if !shared.stopped() {
                     emit(Msg::Discord(Update::SignedIn(attempt, result)));
                 }
@@ -968,7 +1048,7 @@ impl Drop for SignIn {
     }
 }
 
-fn agree(env: &Env, client_id: &str, control: &Control) -> Result<String, Fault> {
+fn agree(env: &Env, client_id: &str, controls: bool, control: &Control) -> Result<String, Fault> {
     let fault = |end| match end {
         End::Fault(f) => f,
         _ => Fault::Other,
@@ -976,8 +1056,9 @@ fn agree(env: &Env, client_id: &str, control: &Control) -> Result<String, Fault>
     let mut pipe = greet(env, client_id, control).map_err(fault)?;
     let verifier = random().map_err(|_| Fault::Other)?;
     let challenge = base64url_encode(&sha256(verifier.as_bytes()).ok_or(Fault::Other)?);
+    let scopes = if controls { &SCOPES[..] } else { &SCOPES[..3] };
     let ask = json!({ "cmd": "AUTHORIZE", "nonce": "agree", "args": {
-        "client_id": client_id, "scopes": SCOPES, "code_challenge": challenge, "code_challenge_method": "S256",
+        "client_id": client_id, "scopes": scopes, "code_challenge": challenge, "code_challenge_method": "S256",
     }});
     pipe.send(1, ask.to_string().as_bytes()).map_err(|_| Fault::Other)?;
     let reply = await_reply(&mut pipe, control, AGREE_WAIT, |v| v["nonce"] == "agree").map_err(fault)?;
@@ -1002,9 +1083,8 @@ fn agree(env: &Env, client_id: &str, control: &Control) -> Result<String, Fault>
     if reply["evt"] == "ERROR" {
         return Err(Fault::NoAccess);
     }
-    if control.stopped() || !save(env, client_id, &token) {
-        return Err(Fault::Other);
-    }
+    if control.stopped() { return Err(Fault::Other); }
+    if !save(env, client_id, &token) { return Err(Fault::Storage); }
     let user = &reply["data"]["user"];
     Ok(user["global_name"].as_str().or(user["username"].as_str()).unwrap_or_default().into())
 }

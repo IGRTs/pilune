@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Wizard {
+    pub controls: bool,
     pub open: bool,
     pub client_id: String,
     pub pending: Option<u64>,
@@ -18,6 +19,7 @@ pub enum Do {
     OpenGuide,
     ShowGuide,
     ClientId(String),
+    Controls(bool),
     Connect,
     Disconnect,
     CancelAttempt,
@@ -52,14 +54,7 @@ impl Settings {
 
     pub(crate) fn discord_do(&mut self, config: &DiscordConfig, bar: &mut BarConfig, what: Do, fx: &mut Vec<Effect>) {
         if matches!(what, Do::Disconnect) {
-            let cid = {
-                let w = &self.discord;
-                if DiscordConfig::valid_client_id(w.client_id.trim()) {
-                    w.client_id.trim().to_string()
-                } else {
-                    config.client_id.clone()
-                }
-            };
+            let cid = config.client_id.clone();
             self.discord.open = false;
             self.cancel_discord(fx);
             if !cid.is_empty() {
@@ -114,6 +109,7 @@ impl Settings {
                 }
             }
             Do::ClientId(text) => {
+                if w.pending.is_some() { return; }
                 w.client_id = text;
                 w.error = None;
             }
@@ -164,6 +160,7 @@ impl Settings {
                     fx.push(Effect::Settings(Ask::CancelDiscordSignIn(id)));
                 }
             }
+            Do::Controls(value) => w.controls = value,
             Do::Connect => {
                 if w.pending.is_some() {
                     return;
@@ -178,7 +175,7 @@ impl Settings {
                 static NEXT: AtomicU64 = AtomicU64::new(1);
                 let attempt = NEXT.fetch_add(1, Ordering::Relaxed);
                 w.pending = Some(attempt);
-                fx.push(Effect::Settings(Ask::DiscordSignIn(attempt, id_text.into())));
+                fx.push(Effect::Settings(Ask::DiscordSignIn(attempt, id_text.into(), w.controls)));
                 self.turn = self.turn.wrapping_add(1);
             }
             Do::Done(..) => unreachable!(),
@@ -202,6 +199,16 @@ mod tests {
     }
 
     #[test]
+    fn disconnect_targets_the_saved_app_even_after_editing() {
+        let mut app = App::new(Config::default(), Default::default());
+        app.config.discord.client_id = "100000000000000001".into();
+        open(&mut app);
+        run(&mut app, Do::ClientId("100000000000000002".into()));
+        let fx = run(&mut app, Do::Disconnect);
+        assert!(fx.contains(&Effect::Settings(Ask::DiscordForget(app.config.discord.client_id.clone()))));
+    }
+
+    #[test]
     fn stale_sign_in_attempt_ignored() {
         let mut app = App::new(Config::default(), Default::default());
         open(&mut app);
@@ -222,7 +229,7 @@ mod tests {
         run(&mut app, Do::ClientId("123456789012345678".into()));
         let fx = run(&mut app, Do::Connect);
         let pending = app.settings.as_ref().unwrap().discord.pending.unwrap();
-        assert!(fx.iter().any(|e| matches!(e, Effect::Settings(Ask::DiscordSignIn(id, _)) if *id == pending)));
+        assert!(fx.iter().any(|e| matches!(e, Effect::Settings(Ask::DiscordSignIn(id, _, _)) if *id == pending)));
         let fx = run(&mut app, Do::CancelAttempt);
         assert!(fx.contains(&Effect::Settings(Ask::CancelDiscordSignIn(pending))));
         assert!(app.settings.as_ref().unwrap().discord.pending.is_none());
@@ -236,7 +243,7 @@ mod tests {
         run(&mut app, Do::ClientId("123456789012345678".into()));
         let fx = run(&mut app, Do::Connect);
         let pending = app.settings.as_ref().unwrap().discord.pending.unwrap();
-        assert!(fx.iter().any(|e| matches!(e, Effect::Settings(Ask::DiscordSignIn(id, _)) if *id == pending)));
+        assert!(fx.iter().any(|e| matches!(e, Effect::Settings(Ask::DiscordSignIn(id, _, _)) if *id == pending)));
         let fx = app.on(
             0,
             Msg::Do(0, Action::Settings(crate::settings::Do::Escape)),

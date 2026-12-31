@@ -67,26 +67,25 @@ impl Peer {
     }
 }
 
-struct Store(String, #[expect(dead_code, reason = "held so that only one test touches the store")] std::sync::MutexGuard<'static, ()>);
-
-impl Drop for Store {
-    fn drop(&mut self) {
-        secrets::set(&self.0, ID, "").unwrap();
-    }
-}
+type Store = Arc<Mutex<Option<String>>>;
 
 fn setup(label: &str, http: Http) -> (Env, Store) {
-    let lock = secrets::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let exe = std::env::current_exe().unwrap().file_name().unwrap().to_string_lossy().into_owned();
-    let owner = format!("discord-test-{label}-{}", std::process::id());
+    let store = Store::default();
+    let (r, w) = (store.clone(), store.clone());
     let env = Env {
         pipes: vec![crate::hooks::pipe::test_name(&format!("discord-{label}"))],
         exes: vec![exe],
-        owner: owner.clone(),
+        publisher: |_| true,
+        read: Arc::new(move |_| r.lock().unwrap().clone()),
+        write: Arc::new(move |_, value| {
+            *w.lock().unwrap() = (!value.is_empty()).then(|| value.into());
+            true
+        }),
         http,
         retry: vec![Duration::from_millis(50)],
     };
-    (env, Store(owner, lock))
+    (env, store)
 }
 
 fn offline() -> Http {
@@ -228,10 +227,13 @@ fn signing_in_starts_the_whole_reading() {
 }
 
 #[test]
-fn a_token_that_may_not_change_settings_is_refused() {
+fn a_read_only_grant_keeps_the_room_and_blocks_commands() {
     let mut p = Play::new();
     let Out::Send(auth) = p.s.sign_in(p.now, "t") else { panic!() };
-    assert_eq!(p.reply(&auth, json!({ "user": {}, "scopes": ["identify", "rpc", "rpc.voice.read"] })), [Out::Refused]);
+    let out = p.reply(&auth, json!({ "user": {}, "scopes": ["rpc", "rpc.voice.read"] }));
+    assert!(out.contains(&Out::Emit(Update::ReadOnly(true))));
+    assert!(names(&out).contains(&"GET_SELECTED_VOICE_CHANNEL ".to_string()));
+    assert!(p.s.command(p.now, Ask::Leave).is_empty());
 }
 
 #[test]
@@ -399,7 +401,7 @@ fn the_client_reads_the_room_obeys_and_stops_at_once() {
         peer.greet();
         let auth = peer.expect("AUTHENTICATE");
         assert_eq!(auth["args"]["access_token"], "old-access");
-        peer.reply(&auth, json!({ "user": { "id": "1", "username": "me" } }));
+        peer.reply(&auth, json!({ "user": { "id": "1", "username": "me" }, "scopes": SCOPES }));
         for _ in 0..2 {
             peer.expect("SUBSCRIBE");
         }
@@ -518,7 +520,7 @@ fn sign_in(label: &str, http: Http, serve: impl FnOnce(Peer) + Send + 'static) -
     let peer = Peer::new(&env.pipes[0]);
     let server = thread::spawn(move || serve(peer.accept()));
     let (emit, rx) = listen();
-    let _attempt = SignIn::start(env.clone(), 3, ID.into(), emit).unwrap();
+    let _attempt = SignIn::start(env.clone(), 3, ID.into(), false, emit).unwrap();
     let Update::SignedIn(3, result) = rx.recv_timeout(LONG).unwrap() else { panic!() };
     server.join().unwrap();
     (result, env, store)
@@ -532,7 +534,7 @@ fn a_first_sign_in_stores_the_token() {
     let (result, env, _store) = sign_in("agree", answers(200, new_pair(), seen.clone()), move |mut peer| {
         peer.greet();
         let ask = peer.expect("AUTHORIZE");
-        assert_eq!(ask["args"]["scopes"], json!(SCOPES));
+        assert_eq!(ask["args"]["scopes"], json!(&SCOPES[..3]));
         assert_eq!(ask["args"]["code_challenge_method"], "S256");
         *sent.lock().unwrap() = ask["args"]["code_challenge"].as_str().unwrap().into();
         peer.reply(&ask, json!({ "code": "the-code" }));
@@ -589,7 +591,7 @@ fn a_cancelled_sign_in_ends_at_once_and_says_nothing() {
     let (env, _store) = setup("cancel", offline());
     let peer = Peer::new(&env.pipes[0]);
     let (emit, rx) = listen();
-    let mut attempt = SignIn::start(env.clone(), 1, ID.into(), emit).unwrap();
+    let mut attempt = SignIn::start(env.clone(), 1, ID.into(), false, emit).unwrap();
     let mut peer = peer.accept();
     peer.greet();
     peer.expect("AUTHORIZE");
@@ -608,11 +610,11 @@ fn forgetting_deletes_first_and_then_tells_discord() {
     let log = seen.clone();
     let http: Http = Arc::new(move |url, form| {
         log.lock().unwrap().push(format!("{url} {}", form.unwrap()));
-        Err(io::ErrorKind::NotConnected.into())
+        Ok((204, vec![]))
     });
     let (env, _store) = setup("forget", http);
     assert!(save(&env, ID, &token(100)));
-    forget(&env, ID);
+    assert_eq!(forget(&env, ID), Ok(true));
     assert_eq!(load(&env, ID), None);
     let seen = seen.lock().unwrap();
     assert!(seen.len() == 1 && seen[0].starts_with(REVOKE_URL) && seen[0].contains("token=old-refresh"));
@@ -622,4 +624,38 @@ fn forgetting_deletes_first_and_then_tells_discord() {
 fn a_token_never_shows_in_debug_text() {
     let text = format!("{:?}", token(1));
     assert!(!text.contains("old-"), "{text}");
+}
+
+#[test]
+fn failed_leave_and_subscription_require_resync() {
+    let mut p = Play::new();
+    let leave = sent(&p.s.command(p.now, Ask::Leave)).remove(0);
+    let out = p.error(&leave);
+    assert!(out.contains(&Out::Emit(Update::Failed(Fault::Leave))));
+    assert_eq!(names(&out), ["GET_SELECTED_VOICE_CHANNEL "]);
+    let sub = sent(&p.s.room_events(p.now, "SUBSCRIBE", "x")).remove(0);
+    assert_eq!(p.error(&sub), [Out::Emit(Update::Failed(Fault::Subscribe)), Out::Lost]);
+}
+
+#[test]
+fn failed_rotation_and_local_only_disconnect_are_reported() {
+    let (mut env, _store) = setup("storage", answers(200, new_pair(), Default::default()));
+    let old = token(30);
+    assert!(save(&env, ID, &old));
+    env.write = Arc::new(|_, _| false);
+    assert_eq!(refresh(&env, ID, &old), Err(TokenFault::Storage));
+    assert_eq!(forget(&env, ID), Err(Fault::Storage));
+    let (env, _store) = setup("offline", offline());
+    assert!(save(&env, ID, &old));
+    assert_eq!(forget(&env, ID), Ok(false));
+    assert!(load(&env, ID).is_none());
+}
+
+#[test]
+fn same_name_without_trusted_publisher_is_rejected() {
+    let (mut env, _store) = setup("publisher", offline());
+    env.publisher = |_| false;
+    let mut peer = Peer::new(&env.pipes[0]);
+    assert!(Pipe::first(&env).is_none());
+    assert_eq!(peer.read(), None);
 }

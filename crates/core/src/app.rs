@@ -2148,7 +2148,14 @@ impl App {
             Event::Mcp(id, data) => crate::settings::mcp_result(self, id, data, fx),
             Event::Discord(update) => {
                 use crate::discord::Update;
-                if let Update::SignedIn(attempt, result) = update.clone() {
+                if let Update::Disconnected(result) = update {
+                    let message = match result {
+                        Ok(true) => crate::t!("Discord đã xác nhận thu hồi quyền.", "Discord confirmed revocation."),
+                        Ok(false) => crate::t!("Đã đăng xuất trên máy. Discord chưa xác nhận thu hồi quyền.", "Signed out locally. Discord revocation is unconfirmed."),
+                        Err(fault) => fault.text(),
+                    };
+                    self.state.pill.show_said(now, message.into(), 5000);
+                } else if let Update::SignedIn(attempt, result) = update.clone() {
                     if let Some(s) = &mut self.settings {
                         s.discord_do(
                             &self.config.discord,
@@ -2158,6 +2165,9 @@ impl App {
                         );
                     }
                 } else if self.config.discord.enabled {
+                    if let Update::Failed(fault) = &update {
+                        self.state.pill.show_said(now, fault.text().into(), 5000);
+                    }
                     self.discord.apply(self.config.discord.enabled, update);
                 }
             }
@@ -2631,7 +2641,7 @@ impl App {
                 }
             }
             Action::Voice(ask) => {
-                if !self.config.discord.enabled {
+                if !self.config.discord.enabled || self.discord.read_only {
                     return;
                 }
                 self.discord.apply_voice_action(&ask);

@@ -108,7 +108,9 @@ fn header(cx: &Cx, name: &str) -> Node<Action> {
     if cx.app.voice_floating() {
         kids.push(small_button(t!("Đưa về thanh", "Put on the bar"), Action::VoiceDock));
     }
-    kids.push(small_button(t!("Rời phòng", "Leave"), change(Ask::Leave)).bg(BAD.alpha(0.85)).hover(BAD));
+    if !cx.app.discord.read_only {
+        kids.push(small_button(t!("Rời phòng", "Leave"), change(Ask::Leave)).bg(BAD.alpha(0.85)).hover(BAD));
+    }
     row(kids).w(Len::Px(W)).h(Len::Px(44.0)).gap(10.0).align(Align::Center)
 }
 
@@ -202,8 +204,8 @@ pub(super) fn card(cx: &Cx) -> Vec<Node<Action>> {
         _ => "",
     };
     let mut items = vec![header(cx, &room.channel).pad(0.0, 0.0, 0.0, 8.0)];
-    items.extend(own(&discord.shown_voice()));
+    if !discord.read_only { items.extend(own(&discord.shown_voice())); }
     items.push(space().h(Len::Px(8.0)));
-    items.extend(room.people.iter().map(|p| person(p, p.id == me)));
+    items.extend(room.people.iter().map(|p| person(p, discord.read_only || p.id == me)));
     items
 }
