@@ -1709,11 +1709,9 @@ No matching processes	Eşleşen işlem yok
 No matching themes.	Eşleşen tema yok.
 No matching windows	Eşleşen pencere yok
 No memory freed at {when}	{when} saatindeki temizlikte bellek boşaltılamadı
-No messages	Mesaj yok
 No messages yet	Henüz mesaj yok
 No music playing	Çalan müzik yok
 No networks found	Ağ bulunamadı
-No new messages	Yeni mesaj yok
 No news	Haber yok
 No news from selected feeds	Seçili akışlardan haber yok
 No notes yet	Henüz not yok
@@ -3517,3 +3515,83 @@ Folder name	Klasör adı
 Folder {}, {} apps	{} klasörü, {} uygulama
 This window cannot be kept in the pill	Bu pencere pill'de tutulamaz
 The window has closed	Pencere kapandı
+Another tool is being installed or signed in.	Başka bir araç yükleniyor veya oturum açılıyor.
+Command Code CLI is not on this PC	Bu bilgisayarda Command Code CLI yok
+Command Code needs Node.js 22 or newer	Command Code için Node.js 22 veya üzeri gerekir
+Could not check this tool.	Bu araç denetlenemedi.
+Cursor CLI is not on this PC	Bu bilgisayarda Cursor CLI yok
+Install Node.js	Node.js yükle
+Install and sign in	Yükle ve oturum aç
+Install failed. Check your connection and try again.	Yükleme başarısız. Bağlantını kontrol edip tekrar dene.
+Installing…	Yükleniyor…
+Node.js was not installed. Get it from nodejs.org, then try again.	Node.js yüklenmedi. nodejs.org adresinden yükleyip tekrar dene.
+Not signed in	Oturum açılmadı
+Pilune will install the command-code package from npm, then open a window for you to sign in.	Pilune command-code paketini npm üzerinden yükler, ardından oturum açman için bir pencere açar.
+Selected AI tool not found. Install it in Settings > Ask AI.	Seçili AI aracı bulunamadı. Ayarlar > AI’a sor bölümünden yükleyin.
+Sign-in did not finish.	Oturum açma tamamlanmadı.
+Uses winget, Windows asks for administrator rights	winget kullanır, Windows yönetici izni ister
+Waiting for you to sign in…	Oturum açmanız bekleniyor…
+Could not load models.	Model listesi yüklenemedi.
+Cursor keeps its own copy of the chat on this PC.	Cursor sohbetin bir kopyasını bu bilgisayarda kendi tutar.
+Filter by name…	Ada göre filtrele…
+Model name	Model adı
+No model list.	Model listesi yok.
+Cannot verify Cursor CLI. Install it from cursor.com and retry.	Cursor CLI doğrulanamıyor. cursor.com üzerinden yükleyip yeniden deneyin.
+Pilune requests read-only mode but cannot prevent file writes.	Pilune salt okunur mod ister ancak dosya yazmayı engelleyemez.
+Search the web	Web’de ara
+Round corners by the floating bar	Yüzen çubuk yanındaki köşeleri yuvarla
+Mask two maximized window corners in black.	Büyütülmüş pencerenin iki köşesini siyahla maskele.
+Could not update the saved Discord login.	Kayıtlı Discord oturumu güncellenemedi.
+Voice subscription failed. Reconnecting.	Ses aboneliği başarısız. Yeniden bağlanılıyor.
+Could not leave the channel. Resyncing.	Kanaldan çıkılamadı. Yeniden eşitleniyor.
+Discord confirmed revocation.	Discord erişim iptalini onayladı.
+Signed out locally. Discord revocation is unconfirmed.	Yerel oturum kapatıldı. Discord iptali doğrulanmadı.
+Only the app owner and invited testers can sign in. Discord may deny RPC access.	Yalnızca uygulama sahibi ve davetli testçiler oturum açabilir. Discord RPC erişimini reddedebilir.
+View only	Yalnızca görüntüle
+Allow voice controls	Ses denetimlerine izin ver
+Add this address under Redirects, then save	Bu adresi Redirects altına ekleyip kaydedin
+An Application ID has 17 to 20 digits. Copy it again in step 2.	Uygulama kimliği 17 ila 20 basamaktır. 2. adımda tekrar kopyalayın.
+Avatars on the bar. Point at them for voice controls	Çubuktaki avatarlara gelerek sesi yönetin
+Choose Authorize in the Discord window	Discord penceresinde Authorize seçeneğini seçin
+Connect and agree in Discord	Discord’a bağlanın ve onaylayın
+Connects once Discord is open	Discord açılınca bağlanır
+Copy the Application ID	Uygulama kimliğini kopyalayın
+Could not connect to Discord. Try again later.	Discord’a bağlanılamadı. Daha sonra tekrar deneyin.
+Could not reach the network to sign in to Discord.	Discord oturumu açmak için ağa erişilemedi.
+Create a Discord app	Discord uygulaması oluşturun
+Deafen	Sesi ve mikrofonu kapat
+Discord is not running. Open Discord and try again.	Discord çalışmıyor. Açıp tekrar deneyin.
+Discord must be open on this PC	Bu bilgisayarda Discord açık olmalı
+Discord no longer accepts the last sign-in	Discord son oturumu artık kabul etmiyor
+Discord voice	Discord sesi
+Discord voice channel	Discord ses kanalı
+Discord: {n} people in the voice channel	Discord ses kanalında {n} kişi
+Free. Choose New Application and name it Pilune	Ücretsiz. New Application seçip Pilune adını verin
+Hear {} again	{} kişisini tekrar duy
+Invalid Client ID or Discord rejected it. Check step 2.	İstemci kimliği geçersiz veya reddedildi. 2. adımı kontrol edin.
+Leave	Kanaldan ayrıl
+Microphone volume	Mikrofon ses düzeyi
+On the General Information page of the new app	Yeni uygulamanın General Information sayfasında
+On the OAuth2 page of the app	Uygulamanın OAuth2 sayfasında
+Open Discord site	Discord sitesini aç
+Open OAuth2 page	OAuth2 sayfasını aç
+Open the guide	Kılavuzu aç
+Paste the Application ID, digits only	Uygulama kimliğini yapıştırın, yalnızca rakamlar
+Pilune does not need the Client Secret. Do not paste it anywhere.	Pilune istemci sırrı gerektirmez. Hiçbir yere yapıştırmayın.
+Provider	Sağlayıcı
+Public Client or redirect http://127.0.0.1 is missing on OAuth2. Repeat steps 3 and 4.	OAuth2 üzerinde Public Client veya http://127.0.0.1 yönlendirmesi eksik. 3. ve 4. adımları tekrarlayın.
+Put on the bar	Çubuğa taşı
+Release to let it float	Yüzdürmek için bırakın
+Release to put it on the bar	Çubuğa taşımak için bırakın
+Sign-in needed	Oturum açılmalı
+Sound volume	Ses düzeyi
+Stop hearing {}	{} kişisini sustur
+This account cannot use the app. Add a tester on the Developer portal.	Bu hesap uygulamayı kullanamaz. Geliştirici portalında bir test kullanıcısı ekleyin.
+Turn on Public Client	Public Client seçeneğini açın
+Undeafen	Sesi geri aç
+Unmute	Mikrofonu aç
+Volume of {}	{} ses düzeyi
+Waiting for Discord	Discord bekleniyor
+You are not in a voice channel	Bir ses kanalında değilsiniz
+You did not approve in the Discord window.	Discord penceresinde onay vermediniz.
+discord.com to sign in, cdn.discordapp.com for avatars	Oturum açmak için discord.com, avatarlar için cdn.discordapp.com

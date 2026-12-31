@@ -890,12 +890,24 @@ pub fn same_spot(a: &Place, b: &Place) -> bool {
     }
 }
 
+/// The Discord item pulled off the bar, in a window of its own whose corner is the item's.
+pub fn voice_float(cx: &Cx) -> Frame<Action> {
+    let mut content = view::voice::bubble(cx);
+    let rect = layout(cx.ink, &content, cx.screen_w(), cx.screen_h()).rect;
+    let (_, radius) = lift(&mut content);
+    let theme = cx.theme();
+    // Any window can be behind it, so it is solid even when the bar is see-through or a notch.
+    let fill = Fill::Fade(vec![(0.0, theme.top), (1.0, theme.deep)]);
+    decorate(cx, Frame { fill, radius: [radius; 4], shadow: Shadow::Small, ..frame(Key::of("voice-float"), rect, content) }, true)
+}
+
 /// Khung của thẻ hoặc menu, chảy ra từ `anchor` và nằm trọn trong màn hình.
 pub fn pop(cx: &Cx, place: &Place, screen_w: f32, anchor: RectF) -> Option<Frame<Action>> {
     // Pill và thanh ở hai mép khác nhau thì thẻ đi theo thứ nó chảy ra.
     let low = anchor.y + anchor.h * 0.5 > cx.screen_h() * 0.5;
-    let side = cx.edge.vertical() && !matches!(place, Place::Menu(Menu::Pill | Menu::StartApp(_)));
-    let cx = &Cx { edge: if side || !cx.apart() { cx.edge } else if low { Edge::Bottom } else { Edge::Top }, ..*cx };
+    let floats = matches!(place, Place::Card(Card::Widget("discord"))) && cx.app.voice_floating();
+    let side = !floats && cx.edge.vertical() && !matches!(place, Place::Menu(Menu::Pill | Menu::StartApp(_)));
+    let cx = &Cx { edge: if floats { Edge::Top } else if side || !cx.apart() { cx.edge } else if low { Edge::Bottom } else { Edge::Top }, ..*cx };
     let (id, mut content, grows) = match place {
         Place::Card(c) => {
             let key = match c {
@@ -930,10 +942,21 @@ pub fn pop(cx: &Cx, place: &Place, screen_w: f32, anchor: RectF) -> Option<Frame
     };
     let previewing = matches!(place, Place::Card(Card::Windows(id)) if !id.is_empty())
         || matches!(place, Place::Card(Card::Group(_)));
+    let hover = match place {
+        _ if previewing => Some((Action::PreviewEnter, Action::PreviewLeave)),
+        Place::Card(Card::Widget("discord")) => Some((Action::VoiceEnter, Action::VoiceLeave)),
+        _ => None,
+    };
+    let (enter, leave) = hover.unzip();
     let room = if previewing { screen_w - 2.0 * EDGE } else { 440.0 };
     let size = layout(cx.ink, &content, room, f32::INFINITY).rect;
     let (fill, radius) = lift(&mut content);
     let x = (anchor.x + (anchor.w - size.w) * 0.5).clamp(EDGE, (screen_w - EDGE - size.w).max(EDGE));
+    let x = match () {
+        () if !floats => x,
+        () if anchor.x + anchor.w * 0.5 < screen_w * 0.5 => anchor.x + anchor.w + 8.0,
+        () => anchor.x - size.w - 8.0,
+    };
     let y = match place {
         // Menu của app trong Start nằm sát ô của app đó.
         Place::Menu(Menu::StartApp(_)) => {
@@ -943,6 +966,13 @@ pub fn pop(cx: &Cx, place: &Place, screen_w: f32, anchor: RectF) -> Option<Frame
         Place::Card(Card::Windows(_) | Card::Group(_)) | Place::Menu(Menu::App(_) | Menu::Group(_)) => {
             view::dock_height(cx) + cx.bar_gap()
         }
+        // Beside the floating item, and off a bar at the top or bottom.
+        _ if floats => {
+            let bar = cx.app.bar_edge(cx.monitor);
+            let taken = |edge| if bar == edge { cx.app.bar_height() + 8. + cx.bar_gap() } else { EDGE };
+            let top = taken(Edge::Top);
+            (anchor.y + (anchor.h - size.h) * 0.5).clamp(top, (cx.screen_h() - taken(Edge::Bottom) - size.h).max(top))
+        }
         _ => cx.app.bar_height() + 8. + cx.bar_gap(),
     };
     let rect = RectF { x, y, w: size.w, h: size.h };
@@ -950,8 +980,8 @@ pub fn pop(cx: &Cx, place: &Place, screen_w: f32, anchor: RectF) -> Option<Frame
     Some(decorate(
         cx,
         Frame {
-            enter: previewing.then_some(Action::PreviewEnter),
-            leave: previewing.then_some(Action::PreviewLeave),
+            enter,
+            leave,
             fill: glass_fill(cx, fill),
             radius: [radius; 4],
             shadow: Shadow::Large,

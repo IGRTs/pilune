@@ -3,6 +3,32 @@ use std::sync::Arc;
 
 pub const CLAUDE_CODE_MODELS: &[&str] = &["fable", "opus", "sonnet", "haiku"];
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Setup {
+    Checking,
+    Missing,
+    NeedsNode,
+    SignedOut,
+    Installing,
+    SigningIn,
+    Ready,
+    Failed(&'static str),
+}
+
+/// `cursor-agent status` may prefix the line with a check mark; never log this output.
+pub fn cursor_signed_in(output: &str) -> bool {
+    output.lines().any(|line| {
+        let t = line.trim();
+        t.contains("Logged in as") && !t.contains("Not logged in")
+    })
+}
+
+pub fn node_major(version: &str) -> Option<u32> {
+    let rest = version.strip_prefix('v').or_else(|| version.strip_prefix('V'))?;
+    let major = rest.split('.').next()?;
+    major.parse().ok()
+}
+
 pub fn valid_cli_model_name(name: &str) -> Result<(), &'static str> {
     let name = name.trim();
     let plain = name.bytes().all(|b| {
@@ -23,6 +49,47 @@ fn ask_ai_model_names() {
     for good in ["opus", "model-5.1", "vendor/model_2"] {
         assert!(valid_cli_model_name(good).is_ok());
     }
+}
+
+fn strip_zero_width(s: &str) -> String {
+    s.chars()
+        .filter(|c| !matches!(c, '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{feff}'))
+        .collect()
+}
+
+pub fn parse_cursor_agent_models(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let line = strip_zero_width(line.trim());
+        if line.eq_ignore_ascii_case("available models") || !line.contains(" - ") {
+            continue;
+        }
+        let id = line.split(" - ").next().unwrap_or("").trim();
+        if !id.is_empty() {
+            out.push(id.into());
+        }
+    }
+    out
+}
+
+pub fn parse_commandcode_models(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.ends_with(':') {
+            continue;
+        }
+        let word = trimmed.split_whitespace().next().unwrap_or("");
+        if !word.contains('/') {
+            continue;
+        }
+        let rest = trimmed.strip_prefix(word).unwrap_or("");
+        if rest.len() - rest.trim_start().len() < 2 {
+            continue;
+        }
+        out.push(word.into());
+    }
+    out
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -273,6 +340,44 @@ fn markdown(mut s: &str) -> Vec<Span> {
 mod tests {
     use super::*;
     use crate::{app::App, msg::*};
+
+    #[test]
+    fn cursor_signed_in_status() {
+        assert!(cursor_signed_in("Logged in as user@example.com"));
+        assert!(cursor_signed_in("  ✓ Logged in as user@example.com"));
+        assert!(!cursor_signed_in("Not logged in"));
+    }
+
+    #[test]
+    fn node_major_version() {
+        assert_eq!(node_major("v22.3.0"), Some(22));
+        assert_eq!(node_major("V21.0.0"), Some(21));
+        assert_eq!(node_major("bad"), None);
+    }
+
+    #[test]
+    fn cli_model_name_rules() {
+        assert!(valid_cli_model_name("composer-2.5").is_ok());
+        assert!(valid_cli_model_name("deepseek/deepseek-v4").is_ok());
+        assert!(valid_cli_model_name("").is_err());
+        assert!(valid_cli_model_name(" -x").is_err());
+        assert!(valid_cli_model_name(&"a".repeat(101)).is_err());
+        for bad in ["bad&name", "two words", "a%PATH%", "a\"b", "a^b", "a|b", "a>b"] {
+            assert!(valid_cli_model_name(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn parse_cli_model_lists() {
+        let cursor = "Available models\ncomposer-2.5 - Composer 2.5 (current)\ngpt-4 - Other\n";
+        assert_eq!(
+            parse_cursor_agent_models(cursor),
+            ["composer-2.5", "gpt-4"]
+        );
+        let cc = "Providers\n\ndeepseek/deepseek-v4-pro                hybrid-attention\nshort line\n";
+        assert_eq!(parse_commandcode_models(cc), ["deepseek/deepseek-v4-pro"]);
+    }
+
     #[test]
     fn off() {
         let mut app = App::new(Default::default(), Default::default());

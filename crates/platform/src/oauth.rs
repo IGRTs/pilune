@@ -51,7 +51,7 @@ pub fn request(url: &str, body: Option<(&str, &str)>) -> Result<Value> {
         _ => Err(bad()),
     }
 }
-fn random() -> Result<String> {
+pub(crate) fn random() -> Result<String> {
     let mut bytes = [0; 32];
     // SAFETY: Windows ghi đúng độ dài vùng đệm, dùng bộ sinh số của hệ thống.
     unsafe { BCryptGenRandom(None, &mut bytes, BCRYPT_USE_SYSTEM_PREFERRED_RNG) }
@@ -59,7 +59,7 @@ fn random() -> Result<String> {
         .map_err(|_| t!("Không tạo được số ngẫu nhiên", "Random number failed"))?;
     Ok(base64url_encode(&bytes))
 }
-fn form(fields: &[(&str, &str)]) -> String {
+pub(crate) fn form(fields: &[(&str, &str)]) -> String {
     fields
         .iter()
         .map(|(k, v)| format!("{k}={}", percent_encode(v)))

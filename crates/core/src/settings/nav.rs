@@ -137,7 +137,7 @@ impl Tab {
             about: || crate::t!("Chọn cạnh màn hình, chỉnh cỡ, tự ẩn và thao tác chuột", "Choose a screen edge, size, auto-hide and mouse actions"),
             parent: None, related: &[181, 177, 58],
             @fields
-            bar { app_alignment, auto_hide, background_opacity, desktop_corner, double_click, fullscreen, gap, height, locked, middle_click, position, reveal_delay, shadow, slide, wheel, width }
+            bar { app_alignment, auto_hide, background_opacity, round_window_corners, desktop_corner, double_click, fullscreen, gap, height, locked, middle_click, position, reveal_delay, shadow, slide, wheel, width }
         },
         Apps {
             category: Category::Bar, area: Area::Bar, icon: "k-apps-list",
@@ -356,7 +356,7 @@ impl Tab {
             about: || crate::t!("Bật khung trò chuyện nhanh với AI, chọn phím tắt và nguồn trả lời", "Enable quick Ask AI chat, set its shortcut and pick a provider"),
             parent: None, related: &[156],
             @fields
-            chat { address, api, enabled, model, claude_model, codex_model, mcp_profile, provider, shortcut, read_files, use_web, edit_files, run_commands, folder }
+            chat { address, api, enabled, model, claude_model, codex_model, cursor_model, command_code_model, mcp_profile, provider, shortcut, read_files, use_web, codex_web, edit_files, run_commands, folder }
         },
         Developer {
             category: Category::Ai, area: Area::Bar, icon: "k-bot-sparkle",

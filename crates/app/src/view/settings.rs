@@ -19,6 +19,7 @@ use super::{Cluster, Cx, ellipsis, library, small_button, tool_badge};
 
 use pilune_core::{settings::rows::row as spec, t};
 
+mod discord;
 mod mail;
 mod overview;
 use pilune_core::settings::mail::Step as MailStep;
@@ -127,7 +128,7 @@ pub fn settings(cx: &Cx, s: &Settings) -> N {
     let _page = PageWidth::set(win_w - SIDE_W);
     let theme = cx.theme();
     let searching = !s.find.trim().is_empty();
-    let changes = if searching || s.mail.step != MailStep::List || s.catalog_open {
+    let changes = if searching || s.mail.step != MailStep::List || s.discord.open || s.catalog_open {
         Vec::new()
     } else {
         pilune_core::config::page::changed(s.tab, &cx.app.config)
@@ -143,6 +144,7 @@ pub fn settings(cx: &Cx, s: &Settings) -> N {
             None if s.tab == Tab::Widgets && !s.query.trim().is_empty() => "Bar/tìm".into(),
             None if s.tab == Tab::Widgets => format!("Bar/{}", s.group.map_or("", Group::name)),
             None if s.tab == Tab::Mail && s.mail.step != MailStep::List => format!("Clock/{:?}", s.mail.step),
+            None if s.tab == Tab::Pill && s.discord.open => "Pill/discord".into(),
             None if s.tab == Tab::Pill => {
                 if s.arrange {
                     "Pill/tiles".into()
@@ -292,7 +294,11 @@ fn side(s: &Settings, win_h: f32) -> N {
     .grow()
     .key(Key::of("settings-find"), Motion::Slide);
     // Giữ bàn phím ở biểu mẫu thư, tránh gõ mật khẩu vào ô tìm cài đặt.
-    let find_input = if s.mail.step == MailStep::List { find_input } else { find_input.inert() };
+    let find_input = if s.mail.step == MailStep::List && !(s.tab == Tab::Pill && s.discord.open) {
+        find_input
+    } else {
+        find_input.inert()
+    };
     let find_box = row([icon("f-search", 14.0).color(MUTED), find_input])
         .gap(7.0)
         .align(Align::Center)
@@ -549,7 +555,7 @@ fn body(cx: &Cx, s: &Settings) -> Vec<N> {
         Tab::Bar => bar_style(cx, s),
         Tab::Look => look(cx, s),
         Tab::Walls => walls(cx, s),
-        Tab::Pill => pill(cx),
+        Tab::Pill => pill(cx, s),
         Tab::Music => music(cx, s),
         Tab::Alerts => alerts(cx, s),
         Tab::Plugins => match s.plugin.and_then(|id| cx.app.widgets.plugins.iter().find(|p| p.id == id)) {
@@ -2375,6 +2381,9 @@ fn bar_style(cx: &Cx, s: &Settings) -> Vec<N> {
                 if has_axis(false) { rows.push(size_slider(cx, BarSize::Height)); }
                 if has_axis(true) { rows.push(size_slider(cx, BarSize::Width)); }
                 rows.extend([app_alignment(cx), opacity_slider(cx)]);
+                rows.push(toggle(cx, t!("Bo góc cạnh thanh nổi", "Round corners by the floating bar"),
+                    t!("Phủ đen hai góc cửa sổ phóng to.", "Mask two maximized window corners in black."),
+                    bar.round_window_corners, "bar", "round_window_corners"));
                 rows
             },
         ),
@@ -3198,7 +3207,10 @@ fn about_tile(cx: &Cx, picked: Option<WidgetId>) -> N {
     base(kids)
 }
 
-fn pill(cx: &Cx) -> Vec<N> {
+fn pill(cx: &Cx, s: &Settings) -> Vec<N> {
+    if s.discord.open {
+        return discord::guide(cx, s);
+    }
     let c = &cx.app.config;
     // Chọn đúng mép của thanh thì để pill đi theo thanh, lần sau dời thanh nó cũng dời theo.
     let stay = |name, v: bool| (name, c.pill.reserve_space == v, put("pill", "reserve_space", Value::Bool(v)));
@@ -3261,6 +3273,7 @@ fn pill(cx: &Cx) -> Vec<N> {
     style.extend(hiding);
     vec![
         group("", style),
+        group("Discord", discord::rows(cx)),
         group(
             t!("Khi dùng", "Use"),
             vec![
@@ -4205,6 +4218,192 @@ fn switch_settings_sample() {
     }
 }
 
+fn cli_model_rows(cx: &Cx, s: &Settings, chat: &pilune_core::config::ChatConfig) -> Vec<N> {
+    use pilune_core::config::Provider;
+    let (key, pick): (&str, fn(&str) -> Action) = match chat.provider {
+        Provider::ClaudeCode => ("claude_model", |v| choose("chat", "claude_model", v)),
+        Provider::Codex => ("codex_model", |v| choose("chat", "codex_model", v)),
+        Provider::Cursor => ("cursor_model", |v| choose("chat", "cursor_model", v)),
+        Provider::CommandCode => ("command_code_model", |v| choose("chat", "command_code_model", v)),
+        Provider::ApiKey => return vec![],
+    };
+    let slot = Slot::Text("chat".into(), key.into());
+    let current = chat.cli_model();
+    let default_label = t!("Mặc định của công cụ", "Tool default");
+    let mut rows = vec![];
+    if s.editing.as_ref() == Some(&slot) {
+        rows.push(typing(cx, s, t!("Tên model", "Model name"), false));
+    } else {
+        let shown = if current.is_empty() { default_label } else { current };
+        let mut actions = vec![button(t!("Sửa", "Edit"), act(Do::Edit(Some(slot.clone()))))];
+        if chat.provider != Provider::Codex {
+            actions.push(button(t!("Chọn", "Choose"), act(Do::CliModelsLoad)));
+        }
+        rows.push(setting("Model", shown, row(actions).gap(6.0)));
+    }
+    if let Some(err) = s.cli_model_err {
+        rows.push(
+            line(vec![text(err, 13.0, 500).color(WARN)]).h(Len::Px(36.0)),
+        );
+    }
+    if s.cli_models_open {
+        if s.cli_models_loading {
+            rows.push(
+                line(vec![text(t!("Đang tải…", "Loading…"), 13.0, 500).color(MUTED)]).h(Len::Px(36.0)),
+            );
+        } else if let Some(err) = &s.cli_models_err {
+            rows.push(
+                line(vec![ellipsis(err, 13.0, 500).color(WARN)]).h(Len::Px(36.0)),
+            );
+        } else {
+            let search = Node::new(Kind::Input {
+                hint: t!("Lọc theo tên…", "Filter by name…").into(),
+                style: TextStyle::new(14.0, 500),
+                make: |t| act(Do::CliModelsQuery(t)),
+                live: Some(Live {
+                    value: s.cli_models_query.clone(),
+                    turn: s.turn,
+                    typed: |t| act(Do::CliModelsQuery(t)),
+                    nav: |_| None,
+                }),
+                secret: false,
+            })
+            .grow()
+            .key(Key::of("cli-models-search"), Motion::Slide);
+            rows.push(
+                line(vec![icon("f-search", 15.0).color(MUTED), search])
+                    .gap(8.0)
+                    .h(Len::Px(44.0)),
+            );
+            rows.push(setting(
+                default_label,
+                "",
+                button(t!("Chọn", "Choose"), pick("")),
+            ));
+            for &idx in &s.cli_models_hits {
+                let Some(name) = s.cli_models.get(idx) else { continue };
+                rows.push(setting(name, "", button(t!("Chọn", "Choose"), pick(name))));
+            }
+        }
+    }
+    rows
+}
+
+fn cli_setup_rows(s: &Settings, provider: pilune_core::config::Provider) -> Vec<N> {
+    use pilune_core::ask::Setup;
+    use pilune_core::config::Provider;
+    let Some((_, st)) = s.cli_setup.filter(|(p, _)| *p == provider) else {
+        return vec![setting("CLI", "", button(t!("Kiểm tra", "Check"), act(Do::CliSetupCheck)))];
+    };
+    match st {
+        Setup::Ready | Setup::Checking => vec![],
+        Setup::Missing if provider == Provider::Cursor => vec![
+            card_note(t!("Không thể xác minh bộ cài Cursor CLI. Hãy cài từ cursor.com rồi thử lại.", "Cannot verify Cursor CLI. Install it from cursor.com and retry.")),
+            setting(t!("Chưa có Cursor CLI trên máy này", "Cursor CLI is not on this PC"), "", button(t!("Thử lại", "Try again"), act(Do::CliSetupCheck))),
+        ],
+        Setup::Missing if s.cli_setup_ask => {
+            let note = match provider {
+                Provider::CommandCode => t!(
+                    "Pilune sẽ cài gói command-code từ npm, rồi mở cửa sổ để bạn đăng nhập.",
+                    "Pilune will install the command-code package from npm, then open a window for you to sign in."
+                ),
+                _ => return vec![],
+            };
+            let say = Node::new(Kind::Text(note.into(), TextStyle { lines: 4, line: 1.4, ..TextStyle::new(13.0, 500) }))
+                .color(MUTED)
+                .w(Len::Px(full_w() - 28.0));
+            let choices = row([
+                button(t!("Cài và đăng nhập", "Install and sign in"), act(Do::CliSetupRun)),
+                button(t!("Huỷ", "Cancel"), act(Do::CliSetupCancel)),
+            ]);
+            vec![col([say, choices.gap(6.0)]).gap(8.0).pad(15.0, 7.0, 13.0, 9.0).w(Len::Px(full_w()))]
+        }
+        Setup::Missing => {
+            let label = match provider {
+                Provider::Cursor => t!("Chưa có Cursor CLI trên máy này", "Cursor CLI is not on this PC"),
+                Provider::CommandCode => t!(
+                    "Chưa có Command Code CLI trên máy này",
+                    "Command Code CLI is not on this PC"
+                ),
+                _ => return vec![],
+            };
+            vec![setting(
+                label,
+                "",
+                button(t!("Cài đặt", "Install"), act(Do::CliSetupAsk)),
+            )]
+        }
+        Setup::NeedsNode => vec![setting(
+            t!(
+                "Command Code cần Node.js 22 trở lên",
+                "Command Code needs Node.js 22 or newer"
+            ),
+            t!("Tải bằng winget, Windows sẽ hỏi quyền quản trị", "Uses winget, Windows asks for administrator rights"),
+            button(t!("Cài Node.js", "Install Node.js"), act(Do::CliSetupRun)),
+        )],
+        Setup::SignedOut => vec![setting(
+            t!("Chưa đăng nhập", "Not signed in"),
+            "",
+            button(t!("Đăng nhập", "Sign in"), act(Do::CliSignIn)),
+        )],
+        Setup::Installing => vec![line(vec![text(t!("Đang cài…", "Installing…"), 13.0, 500).color(MUTED)]).h(Len::Px(36.0))],
+        Setup::SigningIn => vec![line(vec![
+            text(
+                t!("Đang chờ bạn đăng nhập…", "Waiting for you to sign in…"),
+                13.0,
+                500,
+            )
+            .color(MUTED),
+        ])
+        .h(Len::Px(36.0))],
+        Setup::Failed(msg) => vec![setting(
+            msg,
+            "",
+            button(t!("Thử lại", "Try again"), act(Do::CliSetupCheck)),
+        )],
+    }
+}
+
+fn provider_row(cx: &Cx, chat: &pilune_core::config::ChatConfig) -> N {
+    use pilune_core::config::Provider;
+    let label = t!("Nguồn", "Provider");
+    let options: &[(&str, bool, Action)] = &[
+        (
+            "Claude Code",
+            chat.provider == Provider::ClaudeCode,
+            choose("chat", "provider", "claude_code"),
+        ),
+        (
+            "Codex",
+            chat.provider == Provider::Codex,
+            choose("chat", "provider", "codex"),
+        ),
+        (
+            "Cursor",
+            chat.provider == Provider::Cursor,
+            choose("chat", "provider", "cursor"),
+        ),
+        (
+            "Command Code",
+            chat.provider == Provider::CommandCode,
+            choose("chat", "provider", "command_code"),
+        ),
+        (
+            t!("Khoá API", "API key"),
+            chat.provider == Provider::ApiKey,
+            choose("chat", "provider", "api_key"),
+        ),
+    ];
+    // Five choices leave no room for the label on the same line.
+    let choices = segments(cx, label, options);
+    let choices = if pilune_ui::layout(cx.ink, &choices, 1200., 48.).rect.w > full_w() - 28. {
+        col([segments(cx, label, &options[..3]), segments(cx, label, &options[3..])]).gap(6.)
+    } else {
+        choices
+    };
+    col([text(label, 14.0, 600), choices]).gap(8.0).pad(15.0, 9.0, 13.0, 9.0).w(Len::Px(full_w()))
+}
+
 fn ai(cx: &Cx, _s: &Settings) -> Vec<N> {
     let c = &cx.app.config;
     let mut out = vec![group(
@@ -4428,19 +4627,7 @@ fn chat(cx: &Cx, s: &Settings) -> Vec<N> {
             "enabled",
         ),
         field((spec(161).title)(), &chat.shortcut, t!("Để trống để tắt", "Blank for off"), "shortcut"),
-        setting(
-            (spec(162).title)(),
-            "",
-            segments(
-                cx,
-                (spec(162).title)(),
-                &[
-                    ("Claude Code", chat.provider == Provider::ClaudeCode, choose("chat", "provider", "claude_code")),
-                    ("Codex", chat.provider == Provider::Codex, choose("chat", "provider", "codex")),
-                    (t!("Khoá API", "API key"), chat.provider == Provider::ApiKey, choose("chat", "provider", "api_key")),
-                ],
-            ),
-        ),
+        provider_row(cx, chat),
     ];
     if chat.provider == Provider::ClaudeCode {
         let mut models = vec![(t!("Mặc định", "Default"), chat.claude_model.is_empty(), choose("chat", "claude_model", ""))];
@@ -4449,12 +4636,20 @@ fn chat(cx: &Cx, s: &Settings) -> Vec<N> {
         }
         rows.push(setting("Model", "", segments(cx, "Model", &models)));
     } else if chat.provider == Provider::Codex {
+        rows.push(toggle(cx, t!("Tìm trên web", "Search the web"), t!("Từ khoá và đường dẫn có thể được gửi ra ngoài.", "Searches and URLs may be shared externally."), chat.codex_web, "chat", "codex_web"));
         rows.push(field("Model", &chat.codex_model, t!("Mặc định của công cụ", "Tool default"), "codex_model"));
         if matches!(&s.editing, Some(Slot::Text(section, key)) if section == "chat" && key == "codex_model")
             && !s.text.trim().is_empty() && let Err(err) = pilune_core::ask::valid_cli_model_name(&s.text)
         {
             rows.push(card_note(err));
         }
+    } else if chat.provider != Provider::ApiKey {
+        if chat.provider == Provider::Cursor {
+            rows.push(card_note(t!("Cursor tự lưu một bản cuộc trò chuyện trên máy này.", "Cursor keeps its own copy of the chat on this PC.")));
+        }
+        rows.push(card_note(t!("Pilune yêu cầu chế độ chỉ đọc nhưng không thể ngăn công cụ ghi tệp.", "Pilune requests read-only mode but cannot prevent file writes.")));
+        rows.extend(cli_setup_rows(s, chat.provider));
+        rows.extend(cli_model_rows(cx, s, chat));
     } else {
         rows.push(setting(
             t!("Kiểu API", "API type"),
@@ -4810,6 +5005,11 @@ fn privacy(cx: &Cx) -> Vec<N> {
             "Claude Code, Codex, Antigravity or T3 Code queries its provider"
         ),
     );
+    add(
+        c.discord.enabled,
+        t!("Phòng thoại Discord", "Discord voice"),
+        t!("discord.com để đăng nhập, cdn.discordapp.com để tải avatar", "discord.com to sign in, cdn.discordapp.com for avatars"),
+    );
     add(c.music.lyrics, t!("Lời bài hát", "Lyrics"), t!("Better Lyrics nhận tên bài, ca sĩ, thời lượng và album. LRCLIB không nhận album.", "Better Lyrics receives title, artist, length and album. LRCLIB receives the first three on fallback."));
     add(
         c.music.motion_cover,
@@ -4849,7 +5049,11 @@ fn privacy(cx: &Cx) -> Vec<N> {
     );
     for id in cx.app.on_bar() {
         if let Some(i) = find(id).filter(|i| !i.net.is_empty()) {
-            let off = i.id == "github" && !c.github.enabled || i.id == "calendar" || i.id == "server" || i.id == "mail";
+            let off = i.id == "github" && !c.github.enabled
+                || i.id == "calendar"
+                || i.id == "server"
+                || i.id == "mail"
+                || i.id == "discord" && !c.discord.enabled;
             add(!off, i.name, i.net);
         }
         if let Some(p) = cx.app.widgets.plugins.iter().find(|p| p.id == id) {
@@ -5172,6 +5376,11 @@ fn ask_ai_pictures() {
     std::fs::create_dir_all(&dir).unwrap();
     let ink = Ink::new().unwrap();
     let mut app = pilune_core::sample::app(&|name| sample_pic(&ink, name));
+    app.config.bar.round_window_corners = true;
+    let cx = Cx::new(&app, 0, &ink);
+    let node = bar_style(&cx, &Settings::default())[0].clone().bg(cx.theme().deep).color(WHITE);
+    let laid = layout(&ink, &node, page_w(), 1200.);
+    save_png(&paint(&ink, &node, &laid, 1.), &dir.join("corner-settings.png")).unwrap();
     app.config.chat.enabled = true;
     app.config.chat.claude_model = "sonnet".into();
     app.config.chat.codex_model = "example-model".into();
@@ -5344,6 +5553,138 @@ fn update_panels() {
 }
 
 #[test]
+fn ask_ai_model_row_layout() {
+    use pilune_core::config::Provider;
+    use pilune_ui::{Ink, layout, paint, save_png, sample_pic};
+
+    let ink = Ink::new().unwrap();
+    let out_dir = std::env::var_os("PILUNE_OUT");
+    for name in ["default", "chosen", "loading", "list", "error"] {
+        let mut app = pilune_core::sample::app(&|id| sample_pic(&ink, id));
+        app.config.chat.provider = Provider::Cursor;
+        let mut state = Settings::default();
+        match name {
+            "chosen" => app.config.chat.cursor_model = "composer-2.5".into(),
+            "loading" => {
+                state.cli_models_open = true;
+                state.cli_models_loading = true;
+            }
+            "list" => {
+                state.cli_models_open = true;
+                state.cli_models = (0..12).map(|i| format!("model-{i}")).collect();
+                state.cli_models_query = "model-1".into();
+                state.cli_models_hits = vec![1, 10];
+            }
+            "error" => {
+                state.cli_models_open = true;
+                state.cli_models_err = Some("fail".into());
+            }
+            _ => {}
+        }
+        let cx = Cx::new(&app, 0, &ink);
+        let page = chat(&cx, &state);
+        let block = page[0].clone().bg(cx.theme().deep);
+        let laid = layout(&ink, &block, page_w(), 1200.);
+        assert!(laid.rect.w <= page_w() + 1., "{name}");
+        if let Some(dir) = &out_dir {
+            let path = std::path::Path::new(dir).join(format!("ask-ai-model-{name}.png"));
+            save_png(&paint(&ink, &block, &laid, 1.), &path).unwrap();
+        }
+    }
+}
+
+#[test]
+fn ask_ai_cli_setup_row_layout() {
+    use pilune_core::ask::Setup;
+    use pilune_core::config::Provider;
+    use pilune_ui::{Ink, layout, paint, save_png, sample_pic};
+
+    let ink = Ink::new().unwrap();
+    let out_dir = std::env::var_os("PILUNE_OUT");
+    for provider in [Provider::Cursor, Provider::CommandCode] {
+        let tag = match provider {
+            Provider::Cursor => "cursor",
+            Provider::CommandCode => "command_code",
+            _ => "other",
+        };
+        for name in [
+            "missing",
+            "confirm",
+            "needs_node",
+            "signed_out",
+            "installing",
+            "signing_in",
+            "failed",
+        ] {
+            let mut app = pilune_core::sample::app(&|id| sample_pic(&ink, id));
+            app.config.chat.provider = provider;
+            let mut state = Settings::default();
+            state.cli_setup = Some((
+                provider,
+                match name {
+                    "missing" => Setup::Missing,
+                    "confirm" => {
+                        state.cli_setup_ask = true;
+                        Setup::Missing
+                    }
+                    "needs_node" => Setup::NeedsNode,
+                    "signed_out" => Setup::SignedOut,
+                    "installing" => Setup::Installing,
+                    "signing_in" => Setup::SigningIn,
+                    _ => Setup::Failed("setup failed"),
+                },
+            ));
+            let cx = Cx::new(&app, 0, &ink);
+            let page = chat(&cx, &state);
+            let block = page[0].clone().bg(cx.theme().deep);
+            let laid = layout(&ink, &block, page_w(), 1200.);
+            assert!(laid.rect.w <= page_w() + 1., "{tag}-{name}");
+            if let Some(dir) = &out_dir {
+                let path =
+                    std::path::Path::new(dir).join(format!("ask-ai-cli-setup-{tag}-{name}.png"));
+                save_png(&paint(&ink, &block, &laid, 1.), &path).unwrap();
+            }
+        }
+    }
+}
+
+#[test]
+fn ask_ai_provider_row_fits() {
+    use pilune_core::config::Provider;
+    use pilune_ui::{Ink, layout, paint, save_png, sample_pic};
+
+    let ink = Ink::new().unwrap();
+    let out_dir = std::env::var_os("PILUNE_OUT");
+    let cases: &[(&str, Provider)] = &[
+        ("claude_code", Provider::ClaudeCode),
+        ("codex", Provider::Codex),
+        ("cursor", Provider::Cursor),
+        ("command_code", Provider::CommandCode),
+        ("api_key", Provider::ApiKey),
+    ];
+    fn max_right(n: &pilune_ui::Laid) -> f32 {
+        let here = n.rect.x + n.rect.w;
+        n.kids.iter().map(max_right).fold(here, f32::max)
+    }
+    for (name, provider) in cases {
+        let mut app = pilune_core::sample::app(&|id| sample_pic(&ink, id));
+        app.config.chat.provider = *provider;
+        let cx = Cx::new(&app, 0, &ink);
+        let page = chat(&cx, &Settings::default());
+        let ask = page[0].clone().bg(cx.theme().deep);
+        let laid = layout(&ink, &ask, page_w(), 1200.);
+        let row = &laid.kids[1].kids[2];
+        assert!(max_right(row) <= page_w() + 0.5, "{name}");
+        let (label, choices) = (row.kids[0].rect, row.kids[1].rect);
+        assert!(label.w > 20.0 && label.y + label.h <= choices.y, "{name}");
+        if let Some(dir) = &out_dir {
+            let path = std::path::Path::new(dir).join(format!("ask-ai-{name}.png"));
+            save_png(&paint(&ink, &ask, &laid, 1.), &path).unwrap();
+        }
+    }
+}
+
+#[test]
 fn taskbar_overview() {
     use pilune_ui::{Ink, layout, node::Kind, paint, sample_pic, save_png};
     fn offers_hide(n: &N) -> bool {
@@ -5375,9 +5716,10 @@ fn navigation_and_search_targets_exist() {
     let ink = pilune_ui::Ink::new().unwrap();
     let app = pilune_core::sample::app(&|s| pilune_ui::sample_pic(&ink, s));
     let cx = Cx::new(&app, 0, &ink);
-    assert_eq!(ROWS.len(), 210);
+    assert_eq!(ROWS.len(), 211);
     const QUERIES: &[(&str, usize)] = &[
         ("doi ngon ngu", 175),
+        ("phong thoai discord", 211),
         ("tu an thanh", 4),
         ("kinh mo", 58),
         ("trong suot", 3),

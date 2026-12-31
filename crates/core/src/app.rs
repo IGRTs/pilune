@@ -35,6 +35,7 @@ fn copy_failed<T>(label: impl FnOnce(&'static str, &'static str) -> T) -> T {
     label("Chưa chép được, bấm lại", "Copy failed, try again")
 }
 
+const READ_IDS: usize = 200;
 const HOVER_CLOSE_MS: Ms = 500;
 /// Kéo thanh tua thì chờ tay dừng chừng này rồi mới báo app nhạc, để nhạc không giật theo từng điểm ảnh.
 const SEEK_DELAY_MS: Ms = 150;
@@ -381,6 +382,11 @@ pub struct App {
     pub drawer: crate::drawer::State,
     /// Trạng thái bìa album động đang đệm trong RAM.
     pub artwork: ArtworkState,
+    pub discord: crate::discord::State,
+    /// Where the floating Discord item is held while it is dragged. The place it rests at is in the config.
+    pub voice_at: Option<[i32; 2]>,
+    /// Its size in physical pixels, from the shell.
+    pub voice_size: [i32; 2],
     /// Cửa sổ Cài đặt đang mở.
     pub settings: Option<Settings>,
     pub recent_settings: Vec<crate::config::page::Change>,
@@ -452,6 +458,8 @@ pub(crate) struct State {
     has_volume: bool,
     pub(crate) pill_hovered: Option<MonitorId>,
     hover_open: Option<(MonitorId, Ms)>,
+    /// The pointer is on the voice avatars, so hovering opens their page.
+    hover_voice: bool,
     pub(crate) hover_close: Option<Ms>,
     /// Đang kéo thanh tua: lúc này thì gửi chỗ mới cho app nhạc.
     seek_send: Option<Ms>,
@@ -499,9 +507,14 @@ pub(crate) struct State {
 }
 
 impl App {
-    /// The mouse is holding something of the bar.
+    /// The mouse is holding something of the bar, or the floating Discord item.
     pub fn dragging_on_bar(&self) -> bool {
-        self.sorting.as_ref().is_some_and(|s| s.bar.is_some()) || self.app_sorting.is_some()
+        self.sorting.as_ref().is_some_and(|s| s.bar.is_some()) || self.app_sorting.is_some() || self.voice_at.is_some()
+    }
+
+    /// People to draw on the Discord bar item; empty when the feature is off or not in a channel.
+    pub fn voice_people(&self) -> &[crate::discord::Person] {
+        self.discord.voice_people(self.config.discord.enabled)
     }
 
     pub fn new(config: Config, saved: Saved) -> Self {
@@ -594,6 +607,9 @@ impl App {
             lyrics: LyricsState::default(),
             drawer: crate::drawer::State::default(),
             artwork: ArtworkState::default(),
+            discord: Default::default(),
+            voice_at: None,
+            voice_size: [120, 44],
             settings: None,
             recent_settings: Vec::new(),
             taskmgr: None,
@@ -626,6 +642,7 @@ impl App {
                 has_volume: false,
                 pill_hovered: None,
                 hover_open: None,
+                hover_voice: false,
                 hover_close: None,
                 seek_send: None,
                 seek_hold: 0,
@@ -904,7 +921,7 @@ impl App {
                 self.media.as_ref(),
             )
         };
-        if self.shelf_drag || (self.pill.is_news() && !matches!(&self.pill, Pill::Notice(n) if !n.toast.buttons.is_empty())) {
+        if self.shelf_drag || (!self.state.hover_voice && self.pill.is_news() && !matches!(&self.pill, Pill::Notice(n) if !n.toast.buttons.is_empty())) {
             self.state.hover_open = None;
         }
     }
@@ -958,6 +975,30 @@ impl App {
         self.state.bar_near = None;
         self.state.bar_show = None;
         self.state.bar_hide = None;
+    }
+
+    /// Only mask a maximized frame that actually meets the reserved work area.
+    pub fn corner_frame(&self, mon: MonitorId) -> Option<Rect> {
+        use crate::config::{Edge, Shape};
+        let c = &self.config;
+        if !c.bar.round_window_corners || self.away || c.pill.shape != Shape::Floating
+            || c.bar.auto_hide.enabled() || self.fullscreen.get(mon) == Some(&true) || self.bar_tucked(mon)
+        {
+            return None;
+        }
+        let m = self.monitors.get(mon)?;
+        let mut area = m.rect;
+        let edge = self.bar_edge(mon);
+        let px = (c.reserved_at(edge) * m.scale).round() as i32;
+        match edge {
+            Edge::Top => { area.y += px; area.h -= px; }
+            Edge::Bottom => area.h -= px,
+            Edge::Left => { area.x += px; area.w -= px; }
+            Edge::Right => area.w -= px,
+        }
+        let (_, max, r) = self.state.bar_windows.iter().find(|(id, _, _)| *id == mon)?;
+        (*max && r.x.abs_diff(area.x) <= 2 && r.y.abs_diff(area.y) <= 2
+            && r.w.abs_diff(area.w) <= 4 && r.h.abs_diff(area.h) <= 4).then_some(area)
     }
 
     /// Thanh đang trượt khỏi màn hình này.
@@ -1291,7 +1332,11 @@ impl App {
             && now >= at
         {
             self.state.hover_open = None;
-            if self.open.is_none() && let Pill::Notice(n) = &self.pill && !n.toast.buttons.is_empty() {
+            if self.state.hover_voice {
+                if self.open.is_none() && self.sorting.is_none() && !self.voice_people().is_empty() {
+                    self.set_open(Some(Open { monitor: mon, place: Place::Card(Card::Widget("discord")), held: false }), fx);
+                }
+            } else if self.open.is_none() && let Pill::Notice(n) = &self.pill && !n.toast.buttons.is_empty() {
                 self.set_open(Some(Open { monitor: mon, place: Place::Panel(Page::Reply(n.id)), held: false }), fx);
             } else if self.config.pill.open_by == OpenBy::Hover && !self.pill.is_news() {
                 self.set_open(Some(Open { monitor: mon, place: Place::Panel(Page::Home), held: false }), fx);
@@ -1301,7 +1346,10 @@ impl App {
             && now >= at
         {
             self.state.hover_close = None;
-            if matches!(self.open, Some(Open { place: Place::Panel(_), held: false, .. })) {
+            if matches!(
+                self.open,
+                Some(Open { place: Place::Panel(_) | Place::Card(Card::Widget("discord")), held: false, .. })
+            ) {
                 self.set_open(None, fx);
             }
         }
@@ -1744,6 +1792,9 @@ impl App {
         if self.config.pill.pages != cfg.pill.pages && let Some(s) = &mut self.settings {
             s.delete_page = false;
         }
+        if !cfg.discord.enabled {
+            self.discord.on_disabled();
+        }
         if let Some(i) = self.start.folder
             && self.config.start.folders.get(i) != cfg.start.folders.get(i)
         {
@@ -2095,6 +2146,31 @@ impl App {
                 }
             }
             Event::Mcp(id, data) => crate::settings::mcp_result(self, id, data, fx),
+            Event::Discord(update) => {
+                use crate::discord::Update;
+                if let Update::Disconnected(result) = update {
+                    let message = match result {
+                        Ok(true) => crate::t!("Discord đã xác nhận thu hồi quyền.", "Discord confirmed revocation."),
+                        Ok(false) => crate::t!("Đã đăng xuất trên máy. Discord chưa xác nhận thu hồi quyền.", "Signed out locally. Discord revocation is unconfirmed."),
+                        Err(fault) => fault.text(),
+                    };
+                    self.state.pill.show_said(now, message.into(), 5000);
+                } else if let Update::SignedIn(attempt, result) = update.clone() {
+                    if let Some(s) = &mut self.settings {
+                        s.discord_do(
+                            &self.config.discord,
+                            &mut self.config.bar,
+                            crate::settings::discord::Do::Done(attempt, result),
+                            fx,
+                        );
+                    }
+                } else if self.config.discord.enabled {
+                    if let Update::Failed(fault) = &update {
+                        self.state.pill.show_said(now, fault.text().into(), 5000);
+                    }
+                    self.discord.apply(self.config.discord.enabled, update);
+                }
+            }
             Event::Chat(u) => self.chat.update(u),
             Event::DrawerMoveBegin { .. }
             | Event::DrawerMoveStart { .. }
@@ -2108,6 +2184,7 @@ impl App {
             | Event::DrawerRefused { .. }
             | Event::DrawerClosed(_)
             | Event::DrawerDockedFullscreen { .. } => self.drawer_on_event(ev, fx),
+            Event::Settings(data) => fx.extend(crate::settings::event(self, data)),
             Event::Snap(ev) => self.on_snap_event(now, ev, fx),
             Event::Copied(code, true) => {
                 let shown = self.state.pill.code() == Some(code.as_str());
@@ -2509,6 +2586,7 @@ impl App {
                 }
             }
             Action::PillEnter => {
+                self.state.hover_voice = false;
                 let tucked = self.pill_tucked(mon);
                 if self.state.hidden_pill == Some(mon) {
                     self.reveal_hidden_pill();
@@ -2546,6 +2624,35 @@ impl App {
                     self.state.hover_close = Some(now.saturating_add(HOVER_CLOSE_MS));
                 }
             }
+            Action::VoiceEnter => {
+                self.state.hover_voice = true;
+                self.state.hover_close = None;
+                if self.open.is_none() {
+                    self.state.hover_open = Some((mon, now.saturating_add(HOVER_OPEN_MS)));
+                }
+            }
+            Action::VoiceLeave => {
+                // The pill may already have taken over the timer.
+                if std::mem::take(&mut self.state.hover_voice) {
+                    self.state.hover_open = None;
+                }
+                if matches!(self.open, Some(Open { monitor: m, place: Place::Card(Card::Widget("discord")), held: false }) if m == mon) {
+                    self.state.hover_close = Some(now.saturating_add(HOVER_CLOSE_MS));
+                }
+            }
+            Action::Voice(ask) => {
+                if !self.config.discord.enabled || self.discord.read_only {
+                    return;
+                }
+                self.discord.apply_voice_action(&ask);
+                fx.push(Effect::Discord(ask));
+                // Same as [`Action::Seek`]: keep a hover-opened panel up while a slider moves.
+                if let Some(at) = &mut self.state.hover_close {
+                    *at = now.saturating_add(HOVER_CLOSE_MS);
+                }
+            }
+            Action::VoiceMoved { at, done } => self.voice_moved(now, at, done, fx),
+            Action::VoiceDock => self.voice_dock(fx),
             Action::DrawerBody(_, _)
             | Action::DrawerAppHover(_)
             | Action::DrawerReturn
@@ -2685,10 +2792,11 @@ impl App {
                 self.state.hover_open = None;
                 self.state.hover_close = None;
                 let same = self.open.as_ref().is_some_and(|o| o.monitor == mon && o.place == place);
-                if same {
-                    self.set_open(None, fx);
-                } else {
-                    self.set_open(Some(Open { monitor: mon, place, held: true }), fx);
+                match &mut self.open {
+                    // Pointing at the avatars already opened this card, so the click keeps it.
+                    Some(o) if same && !o.held && o.place == Place::Card(Card::Widget("discord")) => o.held = true,
+                    _ if same => self.set_open(None, fx),
+                    _ => self.set_open(Some(Open { monitor: mon, place, held: true }), fx),
                 }
             }
             Action::Back if self.bar_focus.is_some() => self.bar_focus = None,
@@ -3400,7 +3508,7 @@ impl App {
                     }
                 } else {
                     self.state.pill_unseen.clear();
-                    self.saved.notices_read = self.notices.iter().map(|n| n.at).max().unwrap_or_default();
+                    self.saved.notices_read = self.notices.iter().map(|n| n.at).max().unwrap_or_default().max(self.saved.notices_read);
                     self.saved.notices_read_ids.retain(|id| {
                         self.notices
                             .iter()
@@ -5002,9 +5110,13 @@ impl App {
     }
 
     fn prune_notices_read_ids(&mut self) {
-        self.saved
-            .notices_read_ids
-            .retain(|id| self.notices.iter().any(|n| n.id == *id));
+        // The list only holds the newest notices. One that was pushed out can come back, and must come back as read.
+        let mut spare = self.saved.notices_read_ids.len().saturating_sub(READ_IDS);
+        self.saved.notices_read_ids.retain(|id| {
+            let drop = spare > 0 && !self.notices.iter().any(|n| n.id == *id);
+            spare -= usize::from(drop);
+            !drop
+        });
     }
 
     fn prune_notices_picked(&mut self) {
@@ -5068,6 +5180,8 @@ impl App {
     }
 
     fn on_notice(&mut self, now: Ms, notice: Notice) {
+        // Windows may reuse an ID for a new notification.
+        self.saved.notices_read_ids.retain(|id| *id != notice.id);
         self.state.pill_unseen.retain(|&(id, _)| id != notice.id);
         let pl = notice.is_phone_link();
         let norm_title = normalize_notice_text(&notice.title);
@@ -5988,6 +6102,26 @@ mod tests {
         assert_ne!(app.next_wake(0), Some(1000));
         app.config.clock.pattern = "%a %d/%m".into();
         assert_eq!(app.bar_date(), "T5 24/12");
+    }
+
+    #[test]
+    fn floating_corner_masks_require_an_opted_in_maximized_work_area() {
+        let mut app = mk_app();
+        let area = app.monitors[0].rect;
+        let px = app.config.reserved_at(crate::config::Edge::Top).round() as i32;
+        let work = Rect { y: px, h: area.h - px, ..area };
+        app.state.bar_windows = vec![(0, true, work)];
+        assert_eq!(app.corner_frame(0), None);
+        app.config.bar.round_window_corners = true;
+        assert_eq!(app.corner_frame(0), Some(work));
+        assert_eq!(app.corner_frame(1), None);
+        app.state.bar_windows[0].1 = false;
+        assert_eq!(app.corner_frame(0), None);
+        app.state.bar_windows[0] = (0, true, area);
+        assert_eq!(app.corner_frame(0), None);
+        app.state.bar_windows[0] = (0, true, work);
+        app.fullscreen = vec![true];
+        assert_eq!(app.corner_frame(0), None);
     }
 
     #[test]
@@ -8210,6 +8344,36 @@ mod tests {
         let fx = app.on(6_100, Msg::Do(0, Action::TrayKill(2)));
         assert!(!fx.iter().any(|e| matches!(e, Effect::KillTray(_))));
         assert_eq!(app.tray_kill_confirm, None);
+    }
+
+    #[test]
+    fn a_read_notice_that_left_the_list_comes_back_as_read() {
+        let mut app = mk_app();
+        let list = |ids: &[u32]| Msg::Event(Event::Notices(ids.iter().map(|&id| mk_notice(id, "Zalo", "Lan", &format!("m{id}"))).collect()));
+        let read = |app: &mut App, now: Ms, id: u32| {
+            app.on(now, Msg::Do(0, Action::Open(Place::Panel(Page::Notices))));
+            app.on(now + 1, Msg::Do(0, Action::NoticeHold(id)));
+            app.on(now + 2, Msg::Do(0, Action::NoticesPickedRead));
+        };
+        app.on(0, list(&[1, 2]));
+        read(&mut app, 10, 1);
+        app.on(20, list(&[2, 3]));
+        read(&mut app, 30, 2);
+        app.on(40, list(&[1, 2, 3]));
+        assert_eq!(app.notices.iter().filter(|n| app.is_unread(n)).map(|n| n.id).collect::<Vec<_>>(), [3]);
+
+        // Reading an empty list does not bring old ones back.
+        app.on(50, Msg::Do(0, Action::Open(Place::Panel(Page::Notices))));
+        app.on(51, Msg::Do(0, Action::NoticesRead));
+        app.on(52, list(&[]));
+        app.on(53, Msg::Do(0, Action::NoticesRead));
+        app.on(54, list(&[1, 2, 3]));
+        assert_eq!(app.unread(), 0);
+
+        app.saved.notices_read_ids = (100..100 + READ_IDS as u32 + 5).chain([1]).collect();
+        app.prune_notices_read_ids();
+        assert_eq!(app.saved.notices_read_ids.len(), READ_IDS);
+        assert!(app.saved.notices_read_ids.contains(&1));
     }
 
     #[test]

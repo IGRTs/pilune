@@ -53,6 +53,9 @@ pub(super) fn glyph(cx: &Cx, g: &Glyph, size: f32) -> Node<Action> {
 
 /// Phần trong của cụm. `None` khi không còn tiện ích này, ví dụ plugin vừa bị xoá.
 pub(super) fn cluster(cx: &Cx, id: WidgetId) -> Option<Node<Action>> {
+    if id == "discord" {
+        return Some(super::voice::cluster(cx));
+    }
     let face = cx.app.face(id)?;
     let name = cx.app.cluster_name(id).to_string();
     let plugin = cx.app.widgets.plugins.iter().find(|p| p.id == id);
@@ -61,7 +64,7 @@ pub(super) fn cluster(cx: &Cx, id: WidgetId) -> Option<Node<Action>> {
         && let Some(mark) = super::billing::next_logo(cx, 18.0)
     {
         kids.push(mark);
-    } else if !matches!(face.chip.first(), Some(Bit::Glyph(_) | Bit::New(_))) {
+    } else if !matches!(face.chip.first(), Some(Bit::Glyph(_) | Bit::New(..))) {
         match (find(id), plugin.and_then(|p| p.icon.as_ref())) {
             (Some(i), _) => kids.push(glyph(cx, &Glyph::Icon(i.icon), 17.0)),
             (_, Some(g)) => kids.push(glyph(cx, g, 17.0)),
@@ -93,6 +96,8 @@ pub(super) fn cluster(cx: &Cx, id: WidgetId) -> Option<Node<Action>> {
             }
             let (symbol, label) = if media.playing { ("f-pause", t!("Tạm dừng", "Pause")) } else { ("f-play", t!("Phát", "Play")) };
             parts.push(row([icon(symbol, 15.)]).size(28., 24.).center().button(label, Action::Media(pilune_core::data::MediaKey::Toggle)));
+        } else if face.chip.iter().any(|b| matches!(b, Bit::New(..))) {
+            parts[0] = super::with_count(badge(cx, id, 18.), 18., chat::chat_unread_count(cx.app));
         } else if let Some(value) = face.chip.iter().find_map(|bit| match bit {
             Bit::Number(s) | Bit::Text(s, _) if !s.is_empty() => Some(s),
             _ => None,
@@ -143,7 +148,7 @@ fn bit(cx: &Cx, id: WidgetId, i: usize, b: &Bit) -> Node<Action> {
     let key = |what: &str| Key::at(what, format!("{id}/{i}"));
     match b {
         Bit::Glyph(g) => glyph(cx, g, 17.0),
-        Bit::New(g) => super::with_new_mark(glyph(cx, g, 17.0), 17.0),
+        Bit::New(g, n) => super::with_count_beside(glyph(cx, g, 17.0), 17.0, *n),
         Bit::Text(s, t) => {
             let weight = if *t == Tone::Muted { 500 } else { 600 };
             ellipsis(s, 14.5, weight).color(tone(cx, *t)).max_w(170.0)
@@ -185,6 +190,9 @@ pub(super) fn card(cx: &Cx, id: WidgetId) -> Vec<Node<Action>> {
     if id == "subscriptions" { return vec![super::billing::card(cx)]; }
     if id == "messages" {
         return messages_card(cx);
+    }
+    if id == "discord" {
+        return super::voice::card(cx);
     }
     let mut out = vec![title(&name).pad(0.0, 0.0, 0.0, 12.0)];
     if id == "downloads" {
@@ -816,6 +824,12 @@ pub(super) fn input(at: &str, hint: &str, w: f32, make: fn(String) -> Action) ->
 }
 
 pub(super) fn has(cx: &Cx, id: WidgetId) -> bool {
+    if id == "discord" {
+        return cx.app.config.discord.enabled
+            && !cx.app.voice_floating()
+            && (!cx.app.voice_people().is_empty()
+                || cx.app.sorting.as_ref().is_some_and(|s| s.id == "discord"));
+    }
     if id == "downloads" {
         return cx.app.widgets.downloads.show_on_bar();
     }

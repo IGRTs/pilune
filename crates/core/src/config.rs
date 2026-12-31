@@ -29,6 +29,7 @@ pub struct Config {
     pub mail: MailConfig,
     pub quick_commands: QuickConfig,
     pub t3code: T3Config,
+    pub discord: DiscordConfig,
     pub apps: AppsConfig,
     pub start: StartConfig,
     pub terminal: TerminalConfig,
@@ -68,6 +69,7 @@ pub struct BarConfig {
     pub locked: bool,
     pub gap: u8,
     pub shadow: u8,
+    pub round_window_corners: bool,
     pub hidden_screens: Vec<String>,
     pub hidden_clusters: Vec<String>,
     pub apps_per_screen: bool,
@@ -207,6 +209,7 @@ impl Default for BarConfig {
             locked: false,
             gap: 10,
             shadow: 18,
+            round_window_corners: false,
             hidden_screens: vec![],
             hidden_clusters: vec![],
             apps_per_screen: false,
@@ -1027,6 +1030,22 @@ pub struct T3Config {
     pub enabled: bool,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DiscordConfig {
+    pub enabled: bool,
+    pub client_id: String,
+    /// Top-left corner in physical pixels on the virtual screen; absent while on the bar.
+    pub floating: Option<[i32; 2]>,
+}
+
+impl DiscordConfig {
+    pub fn valid_client_id(s: &str) -> bool {
+        let n = s.len();
+        (17..=20).contains(&n) && s.bytes().all(|b| b.is_ascii_digit())
+    }
+}
+
 pub const GROUP_PREFIX: &str = "group:";
 
 pub fn group_key(index: usize) -> String {
@@ -1455,6 +1474,8 @@ pub enum Edit {
     Sites(Vec<SiteConfig>),
     /// Một khoá bất kỳ, từ cửa sổ Cài đặt: tên mục, tên khoá, giá trị. Mục con viết `plugin.name`.
     Put(String, String, Value),
+    /// Where the Discord item floats; `None` puts it back on the bar.
+    DiscordPlace(Option<[i32; 2]>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1478,12 +1499,14 @@ impl Value {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Provider {
     #[default]
     ClaudeCode,
     Codex,
+    Cursor,
+    CommandCode,
     ApiKey,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
@@ -1504,9 +1527,12 @@ pub struct ChatConfig {
     pub model: String,
     pub claude_model: String,
     pub codex_model: String,
+    pub cursor_model: String,
+    pub command_code_model: String,
     pub mcp_profile: String,
     pub read_files: bool,
     pub use_web: bool,
+    pub codex_web: bool,
     pub edit_files: bool,
     pub run_commands: bool,
     pub folder: String,
@@ -1521,6 +1547,8 @@ impl ChatConfig {
         match self.provider {
             Provider::ClaudeCode => &self.claude_model,
             Provider::Codex => &self.codex_model,
+            Provider::Cursor => &self.cursor_model,
+            Provider::CommandCode => &self.command_code_model,
             Provider::ApiKey => "",
         }
     }
@@ -1539,9 +1567,12 @@ impl Default for ChatConfig {
             mcp_profile: String::new(),
             read_files: false,
             use_web: false,
+            codex_web: false,
             edit_files: false,
             run_commands: false,
             folder: String::new(),
+            cursor_model: String::new(),
+            command_code_model: String::new(),
         }
     }
 }
@@ -1569,6 +1600,8 @@ locked = false
 # Gap around the floating bar in px, and shadow strength in percent.
 gap = 10
 shadow = 18
+# Click-through corner masks beside a floating bar.
+round_window_corners = false
 # Hashed screen ids. Numbers counted from 1 work too.
 hidden_screens = []
 # Hide single clusters, for example [\"2:machine\"].
@@ -1740,6 +1773,12 @@ ignored_apps = []
 # Read AI quotas and agent status from T3 Code.
 enabled = false
 
+[discord]
+# Discord voice on the bar (needs your own app Client ID in Settings).
+enabled = false
+client_id = \"\"
+# Where it floats, in physical pixels. It rests at the nearer side edge at this height, e.g. floating = [100, 200]
+
 [apps]
 # Apps pinned to the bar (AppUserModelID, or the lowercase path of the exe).
 # Leave this out on the first run to copy them from the Windows taskbar.
@@ -1826,7 +1865,7 @@ ctrl_shift_esc = true
 volume = true
 
 [chat]
-# Off by default. An empty shortcut turns it off. Provider: \"claude_code\", \"codex\" or \"api_key\".
+# Off by default. An empty shortcut turns it off. Provider: \"claude_code\", \"codex\", \"cursor\", \"command_code\" or \"api_key\".
 enabled = false
 shortcut = \"Alt+C\"
 provider = \"claude_code\"
@@ -1841,9 +1880,12 @@ mcp_profile = \"\"
 # Optional Claude Code tools. The folder is a starting point, not a sandbox.
 read_files = false
 use_web = false
+codex_web = false
 edit_files = false
 run_commands = false
 folder = \"\"
+cursor_model = \"\"
+command_code_model = \"\"
 
 [screenshot]
 # \"pilune\" or \"windows\".
@@ -2152,6 +2194,15 @@ pub fn edit(text: &str, e: &Edit) -> Result<String, String> {
             }
             set_value(t, key, value);
         }
+        Edit::DiscordPlace(at) => {
+            let t = table_mut(&mut doc, "discord")?;
+            match at {
+                Some([x, y]) => set_value(t, "floating", toml_edit::Array::from_iter([i64::from(*x), i64::from(*y)]).into()),
+                None => {
+                    t.remove("floating");
+                }
+            }
+        }
     }
 
     Ok(format!("{bom}{doc}"))
@@ -2200,7 +2251,7 @@ fn strip_paths_in_array(doc: &mut toml_edit::DocumentMut, section: &str, key: &s
 // File imports must never grant tools or select a local MCP profile.
 fn strip_chat_access(doc: &mut toml_edit::DocumentMut) {
     if let Some(t) = doc.get_mut("chat").and_then(toml_edit::Item::as_table_like_mut) {
-        for key in ["read_files", "use_web", "edit_files", "run_commands", "folder", "mcp_profile"] {
+        for key in ["read_files", "use_web", "codex_web", "edit_files", "run_commands", "folder", "mcp_profile"] {
             t.remove(key);
         }
     }
@@ -2208,7 +2259,7 @@ fn strip_chat_access(doc: &mut toml_edit::DocumentMut) {
 
 pub fn imported_chat_defaults(text: String) -> Result<String, String> {
     let c = parse(&text)?.chat;
-    if !(c.read_files || c.use_web || c.edit_files || c.run_commands)
+    if !(c.read_files || c.use_web || c.codex_web || c.edit_files || c.run_commands)
         && c.folder.is_empty() && c.mcp_profile.is_empty()
     {
         return Ok(text);
@@ -2830,6 +2881,9 @@ tiles = ["music", "weather", "agent", "project", "quota", "timer", "focus", "tod
         let old = parse("[chat]").unwrap().chat;
         assert_eq!(old.cli_model(), "");
         assert!(old.mcp_profile.is_empty());
+        assert!(!parse("[chat]\nuse_web=true").unwrap().chat.codex_web);
+        let imported = imported_chat_defaults("[chat]\ncodex_web=true".into()).unwrap();
+        assert!(!parse(&imported).unwrap().chat.codex_web);
         assert!(!old.read_files && !old.edit_files && !old.use_web && !old.run_commands);
         assert_eq!(page::changed(crate::settings::Tab::Chat, &c).len(), 3);
     }
@@ -2857,6 +2911,31 @@ groups = [
         // group:0 (trống) bị bỏ, group:1 -> group:0, group:2 còn 1 app ("edge") tự tan thành "edge",
         // group:3 -> group:1, group:99 & nhom:abc bị bỏ, "code" đã nằm trong group:0 nên không lặp ở thu_tu.
         assert_eq!(cfg.apps.order, vec!["group:0", "edge", "group:1"]);
+    }
+
+    #[test]
+    fn discord_client_id_validation() {
+        assert!(DiscordConfig::valid_client_id("12345678901234567"));
+        assert!(DiscordConfig::valid_client_id("123456789012345678"));
+        assert!(!DiscordConfig::valid_client_id("1234567890123456"));
+        assert!(!DiscordConfig::valid_client_id("123456789012345678901"));
+        assert!(!DiscordConfig::valid_client_id("12345678901234567a"));
+    }
+
+    #[test]
+    fn discord_config_round_trip() {
+        let src = r#"
+[discord]
+enabled = true
+client_id = "123456789012345678"
+"#;
+        let cfg = parse(src).unwrap();
+        assert!(cfg.discord.enabled);
+        assert_eq!(cfg.discord.client_id, "123456789012345678");
+        let edited = edit(DEFAULT, &Edit::Put("discord".into(), "enabled".into(), Value::Bool(false))).unwrap();
+        let again = parse(&edited).unwrap();
+        assert!(!again.discord.enabled);
+        assert!(again.discord.client_id.is_empty());
     }
 }
 

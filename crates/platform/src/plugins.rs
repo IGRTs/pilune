@@ -397,6 +397,7 @@ impl Plugins {
                 self.shared.1.notify_one();
             }
             Ask::Mcp(..) | Ask::Mail(..) | Ask::CancelMail(_)
+            | Ask::DiscordSignIn(..) | Ask::CancelDiscordSignIn(_) | Ask::DiscordForget(_)
             | Ask::Minimize
             | Ask::Maximize
             | Ask::KeyPage
@@ -408,7 +409,9 @@ impl Plugins {
             | Ask::SaveThemes(_)
             | Ask::PickColor(_)
             | Ask::Reset(_)
-            | Ask::PasteThemeCode => {}
+            | Ask::PasteThemeCode
+            | Ask::ListCliModels(_)
+            | Ask::CliSetup(..) => {}
         }
     }
 }

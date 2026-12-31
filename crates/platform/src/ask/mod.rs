@@ -1,10 +1,13 @@
 //! Chỉ tạo luồng khi gửi. Luồng điều phối giữ Job để dừng được cả khi stdout đang chờ.
+mod setup;
+
 use pilune_core::t;
 use crate::{http, quota, secrets, worker};
 use pilune_core::{
-    ask::{Request, Update},
+    ask::{self, Request, Update},
     config::{Api, ChatConfig, Provider},
     msg::{Emit, Event},
+    settings::{self, Data},
 };
 use serde_json::{Value, json};
 use std::{
@@ -58,18 +61,18 @@ struct Decoder {
     line: Vec<u8>,
     seen: bool,
     bytes: usize,
+    source: Provider,
+    sources: Vec<String>,
 }
 impl Decoder {
     fn feed(&mut self, buf: &[u8], out: &mut impl FnMut(&str)) -> Result<()> {
         self.bytes += buf.len();
-        if self.bytes > LIMIT {
-            return Err(long());
-        }
         for part in buf.split_inclusive(|b| *b == b'\n') {
             self.line.extend_from_slice(part);
             if !part.ends_with(b"\n") {
                 continue;
             }
+            let line_len = self.line.len();
             let line = std::str::from_utf8(&self.line).map_err(|_| failed())?.trim();
             let data = line.strip_prefix("data:").unwrap_or(line).trim();
             if data.starts_with('{') {
@@ -81,23 +84,99 @@ impl Decoder {
                 {
                     return Err(reason(data));
                 }
-                let text = match kind {
-                    "stream_event" => &v["event"]["delta"]["text"],
-                    "content_block_delta" => &v["delta"]["text"],
-                    "item.completed" if v["item"]["type"] == "agent_message" => &v["item"]["text"],
-                    "result" if !self.seen => &v["result"],
-                    _ => &v["choices"][0]["delta"]["content"],
-                };
-                if let Some(t) = text.as_str().filter(|t| !t.is_empty()) {
+                if self.source == Provider::Codex && kind == "item.completed" {
+                    let item = &v["item"];
+                    for list in [&item["annotations"], &item["sources"], &item["action"]["sources"]] {
+                        for entry in list.as_array().into_iter().flatten() {
+                            if let Some(url) = entry["url"].as_str().or_else(|| entry["url_citation"]["url"].as_str())
+                                && self.sources.len() < 12 && url.len() <= 1024
+                                && url.starts_with("https://") && !url.contains(['(', ')', '[', ']', '\\'])
+                                && !url.chars().any(|c| c.is_control() || c.is_whitespace())
+                                && !self.sources.iter().any(|s| s == url)
+                            {
+                                self.sources.push(url.to_owned());
+                            }
+                        }
+                    }
+                }
+                let skip_bytes = self.ignore_limit_bytes(&v, kind);
+                if let Some(t) = self.text(&v, kind).filter(|t| !t.is_empty()) {
                     self.seen = true;
-                    out(t)
+                    out(t);
+                    for url in self.sources.drain(..) {
+                        if !t.contains(&url) {
+                            out(&format!("\n[{url}]({url})"));
+                        }
+                    }
+                }
+                if skip_bytes {
+                    self.bytes = self.bytes.saturating_sub(line_len);
                 }
             }
             self.line.clear();
         }
+        if self.bytes > LIMIT {
+            return Err(long());
+        }
         Ok(())
     }
+
+    fn ignore_limit_bytes(&self, v: &Value, kind: &str) -> bool {
+        self.source == Provider::CommandCode
+            && kind == "event"
+            && v["event"]["type"].as_str() == Some("message_update")
+    }
+
+    fn text<'a>(&self, v: &'a Value, kind: &str) -> Option<&'a str> {
+        match self.source {
+            Provider::Cursor => cursor_text(v, kind, self.seen),
+            Provider::CommandCode => command_text(v, kind, self.seen),
+            _ => default_text(v, kind, self.seen),
+        }
+    }
 }
+
+fn cursor_text<'a>(v: &'a Value, kind: &str, seen: bool) -> Option<&'a str> {
+    match kind {
+        "assistant" if v.get("timestamp_ms").is_some() && v.get("model_call_id").is_none() => v["message"]["content"]
+            .as_array()
+            .and_then(|items| {
+                items.iter().find_map(|c| {
+                    (c["type"].as_str() == Some("text")).then_some(()).and_then(|()| c["text"].as_str())
+                })
+            }),
+        "thinking" | "user" | "assistant" => None,
+        "result" if !seen => v["result"].as_str(),
+        _ => None,
+    }
+}
+
+fn command_text<'a>(v: &'a Value, kind: &str, seen: bool) -> Option<&'a str> {
+    match kind {
+        "event" => match v["event"]["type"].as_str()? {
+            "text_delta" => v["event"]["delta"].as_str(),
+            "thinking_delta" | "message_update" => None,
+            _ => None,
+        },
+        "result" if !seen => v["finalText"].as_str().or(v["result"].as_str()),
+        _ => None,
+    }
+}
+
+fn default_text<'a>(v: &'a Value, kind: &str, seen: bool) -> Option<&'a str> {
+    if kind == "assistant" {
+        return None;
+    }
+    let text = match kind {
+        "stream_event" => &v["event"]["delta"]["text"],
+        "content_block_delta" => &v["delta"]["text"],
+        "item.completed" if v["item"]["type"] == "agent_message" => &v["item"]["text"],
+        "result" if !seen => &v["result"],
+        _ => &v["choices"][0]["delta"]["content"],
+    };
+    text.as_str()
+}
+
 pub struct Run(Arc<AtomicBool>);
 impl Drop for Run {
     fn drop(&mut self) {
@@ -114,7 +193,7 @@ pub fn start(c: ChatConfig, req: Request, emit: Emit) -> Run {
         let mut pending = String::new();
         let mut last = Instant::now();
         let mut total = 0;
-        let mut decoder = Decoder::default();
+        let mut decoder = Decoder { source: c.provider, ..Decoder::default() };
         let send = |text, done, error| {
             emit(Event::Chat(Update {
                 id: req.id,
@@ -288,6 +367,58 @@ fn ask_ai_all_permission_combinations() {
     }
 }
 
+const LIST_TIMEOUT: Duration = Duration::from_secs(40);
+
+fn cli_tool_not_found(provider: Provider) -> &'static str {
+    match provider {
+        Provider::Cursor | Provider::CommandCode => t!(
+            "Không tìm thấy công cụ AI đã chọn. Cài trong Cài đặt → Hỏi AI.",
+            "Selected AI tool not found. Install it in Settings > Ask AI."
+        ),
+        _ => t!(
+            "Không tìm thấy chương trình AI đã chọn trên máy.",
+            "Selected AI tool not found"
+        ),
+    }
+}
+
+pub fn cli_setup(provider: Provider, job: settings::CliSetupJob, emit: Emit) {
+    worker::aside(move || {
+        let setup = setup::run(provider, job);
+        emit(Event::Settings(Data::CliSetup(provider, job, setup)));
+    });
+}
+
+pub fn list_cli_models(source: Provider, emit: Emit) {
+    worker::aside(move || {
+        let result = match source {
+            Provider::ClaudeCode => Ok(ask::CLAUDE_CODE_MODELS.iter().map(|m| (*m).into()).collect()),
+            Provider::Codex | Provider::ApiKey => Err(t!("Không có danh sách model.", "No model list.").into()),
+            Provider::Cursor => run_list(Provider::Cursor, &["--list-models"], ask::parse_cursor_agent_models),
+            Provider::CommandCode => run_list(Provider::CommandCode, &["--list-models"], ask::parse_commandcode_models),
+        };
+        emit(Event::Settings(Data::CliModels(source, result)));
+    });
+}
+
+fn run_list(
+    provider: Provider,
+    args: &[&str],
+    parse: fn(&str) -> Vec<String>,
+) -> std::result::Result<Vec<String>, String> {
+    let path = setup::find_cli(provider).ok_or_else(|| cli_tool_not_found(provider).to_string())?;
+    let search = setup::child_path();
+    let out = crate::repos::run_hidden_output(&path, args, None, &[("PATH", &search)], LIST_TIMEOUT, None)
+        .filter(|o| o.code == Some(0))
+        .ok_or_else(|| t!("Không tải được danh sách model.", "Could not load models.").to_string())?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let models: Vec<_> = parse(&text).into_iter().filter(|id| ask::valid_cli_model_name(id).is_ok()).collect();
+    if models.is_empty() {
+        return Err(t!("Không tải được danh sách model.", "Could not load models.").into());
+    }
+    Ok(models)
+}
+
 fn cli(
     c: &ChatConfig,
     req: &Request,
@@ -302,8 +433,8 @@ fn cli(
             return Err(failed());
         }
     }
-    let (tool, args): (&str, &[&str]) = if source == Provider::ClaudeCode {
-        (
+    let (tool, args): (&str, &[&str]) = match source {
+        Provider::ClaudeCode => (
             "claude",
             &[
                 "-p",
@@ -319,9 +450,8 @@ fn cli(
                 "--system-prompt",
                 "Answer only the last user message.",
             ],
-        )
-    } else {
-        (
+        ),
+        Provider::Codex => (
             "codex",
             &[
                 "exec",
@@ -334,7 +464,7 @@ fn cli(
                 "--sandbox",
                 "read-only",
                 "--web-search",
-                "disabled",
+                if c.codex_web { "live" } else { "disabled" },
                 "--disable",
                 "shell_tool",
                 "--disable",
@@ -354,7 +484,38 @@ fn cli(
                 "--disable",
                 "apps",
             ],
-        )
+        ),
+        Provider::Cursor => (
+            "cursor-agent",
+            &[
+                "-p",
+                "--mode",
+                "ask",
+                "--trust",
+                "--output-format",
+                "stream-json",
+                "--stream-partial-output",
+            ],
+        ),
+        Provider::CommandCode => (
+            "commandcode",
+            &[
+                "-p",
+                "--output-format",
+                "json",
+                "--no-session",
+                "--trust",
+                "--skip-onboarding",
+                "--no-auto-update",
+                "--safe-mode",
+                "--no-skills",
+                "--permission-mode",
+                "plan",
+                "--max-turns",
+                "1",
+            ],
+        ),
+        Provider::ApiKey => return Err(failed()),
     };
     let profile = if source == Provider::ClaudeCode && !c.mcp_profile.trim().is_empty() {
         mcp::prepare(c, &mcp::load()?, &mcp::secret)?
@@ -376,7 +537,10 @@ fn cli(
     if source == Provider::Codex {
         args.push("-");
     }
-    let path = quota::find(tool).ok_or(t!("Không tìm thấy chương trình AI đã chọn trên máy.", "Selected AI tool not found"))?;
+    let path = match source {
+        Provider::Cursor | Provider::CommandCode => setup::find_cli(source).ok_or(cli_tool_not_found(source))?,
+        _ => quota::find(tool).ok_or(cli_tool_not_found(source))?,
+    };
     let claude = source == Provider::ClaudeCode;
     let tools = claude && (c.read_files || c.edit_files || c.use_web || c.run_commands);
     if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("cmd")) {
@@ -394,6 +558,9 @@ fn cli(
         return Err(failed());
     }
     let mut command = Command::new(path);
+    if matches!(source, Provider::Cursor | Provider::CommandCode) {
+        command.env("PATH", setup::child_path());
+    }
     if claude {
         command.envs(profile.env.iter().map(|(k, v)| (k, v)))
             .env("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")
@@ -430,7 +597,7 @@ fn cli(
     let mut stdout = child.stdout.take().ok_or(failed())?;
     let input = format!(
         "Answer the last user message in this JSON conversation.{}\n{}",
-        if claude { "" } else { " Do not use tools." },
+        if claude { "" } else if source == Provider::Codex && c.codex_web { " Only web search is permitted. Cite sources as Markdown links." } else { " Do not use tools." },
         Value::Array(messages(req))
     );
     worker::aside(move || {
@@ -534,15 +701,35 @@ fn ask_ai_errors_are_bounded_and_private() {
 
 #[test]
 fn chunks() {
-    for line in [
-        r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"text":"Việt"}}}"#,
-        r#"{"type":"item.completed","item":{"type":"agent_message","text":"Việt"}}"#,
-        r#"data: {"type":"content_block_delta","delta":{"text":"Việt"}}"#,
-        r#"data: {"choices":[{"delta":{"content":"Việt"}}]}"#,
+    for (source, line) in [
+        (
+            Provider::ClaudeCode,
+            r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"text":"Việt"}}}"#,
+        ),
+        (
+            Provider::ClaudeCode,
+            r#"{"type":"item.completed","item":{"type":"agent_message","text":"Việt"}}"#,
+        ),
+        (
+            Provider::ClaudeCode,
+            r#"data: {"type":"content_block_delta","delta":{"text":"Việt"}}"#,
+        ),
+        (
+            Provider::ClaudeCode,
+            r#"data: {"choices":[{"delta":{"content":"Việt"}}]}"#,
+        ),
+        (
+            Provider::Cursor,
+            r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Việt"}]},"timestamp_ms":1}"#,
+        ),
+        (
+            Provider::CommandCode,
+            r#"{"type":"event","event":{"type":"text_delta","delta":"Việt"}}"#,
+        ),
     ] {
         let data = format!("{line}\r\n");
         for i in 0..data.len() {
-            let mut d = Decoder::default();
+            let mut d = Decoder { source, ..Decoder::default() };
             let mut answer = String::new();
             for b in [&data.as_bytes()[..i], &data.as_bytes()[i..]] {
                 d.feed(b, &mut |t| answer.push_str(t)).unwrap();
@@ -553,14 +740,96 @@ fn chunks() {
 }
 
 #[test]
+fn cursor_and_command_code_noise() {
+    let cursor_repeat = r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Hi"}]}}"#;
+    let cursor_delta = r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Hi"}]},"timestamp_ms":1}"#;
+    let mut d = Decoder { source: Provider::Cursor, ..Decoder::default() };
+    let mut answer = String::new();
+    d.feed(format!("{cursor_delta}\n{cursor_repeat}\n").as_bytes(), &mut |t| answer.push_str(t))
+        .unwrap();
+    assert_eq!(answer, "Hi");
+    let mut extra = String::new();
+    d.feed(
+        b"{\"type\":\"thinking\",\"text\":\"x\"}\n{\"type\":\"user\",\"message\":{}}\n",
+        &mut |t| extra.push_str(t),
+    )
+    .unwrap();
+    assert!(extra.is_empty());
+
+    let update = format!(
+        "{}\n",
+        json!({"type":"event","event":{"type":"message_update","text":"long".repeat(100)}})
+    );
+    let mut d = Decoder {
+        source: Provider::CommandCode,
+        ..Decoder::default()
+    };
+    d.feed(update.as_bytes(), &mut |_| {}).unwrap();
+    assert!(d.bytes < LIMIT);
+
+    let ok = r#"{"type":"result","subtype":"success","finalText":"Done"}"#;
+    let mut d = Decoder {
+        source: Provider::CommandCode,
+        ..Decoder::default()
+    };
+    let mut only = String::new();
+    d.feed(format!("{ok}\n").as_bytes(), &mut |t| only.push_str(t)).unwrap();
+    assert_eq!(only, "Done");
+
+    let mut d = Decoder {
+        source: Provider::CommandCode,
+        ..Decoder::default()
+    };
+    let mut with_delta = String::new();
+    d.feed(
+        format!("{}\n{ok}\n", json!({"type":"event","event":{"type":"text_delta","delta":"Hi"}})).as_bytes(),
+        &mut |t| with_delta.push_str(t),
+    )
+    .unwrap();
+    assert_eq!(with_delta, "Hi");
+}
+
+#[test]
+fn command_code_limit_and_endless_line() {
+    let mut d = Decoder {
+        source: Provider::CommandCode,
+        ..Decoder::default()
+    };
+    let chunk = json!({"type":"event","event":{"type":"message_update","text":"x".repeat(LIMIT / 4)}});
+    let blob = format!("{chunk}\n").repeat(5);
+    assert!(blob.len() > LIMIT);
+    assert!(d.feed(blob.as_bytes(), &mut |_| {}).is_ok());
+
+    let mut d = Decoder {
+        source: Provider::CommandCode,
+        ..Decoder::default()
+    };
+    d.line = vec![b'{'];
+    d.bytes = LIMIT;
+    assert!(d.feed(b"x", &mut |_| {}).is_err());
+}
+
+#[test]
 #[ignore = "Gửi một câu ngắn cho mỗi CLI đã đăng nhập"]
 fn live_pair() {
     let mut results = vec![];
-    for source in [Provider::ClaudeCode, Provider::Codex] {
-        let mut decoder = Decoder::default();
+    for source in [
+        Provider::ClaudeCode,
+        Provider::Codex,
+        Provider::Cursor,
+        Provider::CommandCode,
+    ] {
+        let mut decoder = Decoder { source, ..Decoder::default() };
         let mut text = String::new();
+        let c = ChatConfig {
+            provider: source,
+            claude_model: "haiku".into(),
+            cursor_model: "composer-2.5".into(),
+            command_code_model: "deepseek/deepseek-v4-flash".into(),
+            ..ChatConfig::default()
+        };
         let r = cli(
-            &ChatConfig { provider: source, ..Default::default() },
+            &c,
             &Request {
                 id: 1,
                 messages: vec![(true, "Reply only OK.".into())],
@@ -568,10 +837,35 @@ fn live_pair() {
             &AtomicBool::new(false),
             &mut |b| decoder.feed(b, &mut |s| text.push_str(s)),
         );
-        results.push((source, r, text.trim() == "OK"));
+        results.push((source, r, text.trim().trim_end_matches('.') == "OK"));
     }
     assert!(
         results.iter().all(|(_, r, ok)| r.is_ok() && *ok),
         "{results:?}"
     );
+}
+
+#[test]
+#[ignore = "Hỏi danh sách model của CLI đã cài"]
+fn live_models() {
+    let cursor = run_list(Provider::Cursor, &["--list-models"], ask::parse_cursor_agent_models);
+    let command = run_list(Provider::CommandCode, &["--list-models"], ask::parse_commandcode_models);
+    for list in [cursor.unwrap(), command.unwrap()] {
+        assert!(list.len() > 20, "{list:?}");
+        assert!(list.iter().all(|m| ask::valid_cli_model_name(m).is_ok()), "{list:?}");
+    }
+}
+
+#[test]
+fn codex_web_sources_are_links_and_ignore_untrusted_markup() {
+    let mut decoder = Decoder { source: Provider::Codex, ..Default::default() };
+    let mut text = String::new();
+    for item in [
+        json!({"type":"web_search","action":{"sources":[{"url":"https://example.org/a"},{"url":"file:///x"}]}}),
+        json!({"type":"agent_message","text":"Answer","annotations":[{"url":"https://example.org/a"},{"url":"https://example.org/]()"}]}),
+    ] {
+        let event = json!({"type":"item.completed","item":item});
+        decoder.feed(format!("{event}\n").as_bytes(), &mut |s| text.push_str(s)).unwrap();
+    }
+    assert_eq!(text, "Answer\n[https://example.org/a](https://example.org/a)");
 }
