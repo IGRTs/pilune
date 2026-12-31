@@ -5390,7 +5390,8 @@ fn about(cx: &Cx, s: &Settings) -> Vec<N> {
         let mut rows = vec![setting(language, env!("CARGO_PKG_VERSION"),
             button(t!("Quay lại", "Back"), act(Do::Open(Tab::About))))];
         rows.extend(include_str!(concat!(env!("OUT_DIR"), "/notes.txt")).lines()
-            .filter(|line| !line.trim().is_empty()).map(card_note));
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| card_note(line.strip_prefix("- ").map_or(line.into(), |text| format!("•  {text}")))));
         return vec![group(title, rows)];
     }
 vec![

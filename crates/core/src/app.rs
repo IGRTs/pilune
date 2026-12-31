@@ -4750,7 +4750,10 @@ impl App {
     }
 
     pub fn tray_name<'a>(&'a self, key: &'a str) -> &'a str {
-        self.state.raw_tray.iter().find(|t| t.key == key && !t.app.is_empty()).map_or(key, |t| &t.app)
+        if let Some(icon) = self.state.raw_tray.iter().find(|t| t.key == key && !t.app.is_empty()) { return &icon.app; }
+        // Not running now: the key is `app.exe:1` or a GUID.
+        if key.starts_with('{') { return crate::t!("App chưa chạy", "App not running"); }
+        key.rsplit_once(".exe:").map_or(key, |(name, _)| name)
     }
 
     pub fn tray_lists(&self) -> [Vec<String>; 3] {
@@ -7833,6 +7836,8 @@ mod tests {
         assert_eq!(app.tray_pinned, [list[0].clone()]);
         assert_eq!(app.tray_hidden, [list[1].clone()]);
         assert_eq!(app.tray_name("excluded"), "updated");
+        assert_eq!(app.tray_name("offline.exe:1"), "offline");
+        assert!(!app.tray_name("{7820ae73-23e3-4229-82c1-e41cb67d5b9c}").contains('{'));
         assert_eq!(app.tray_picked, Some(0));
         list[0].key = "other".into();
         app.on(3, Msg::Event(Event::Tray(list.clone())));

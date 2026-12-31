@@ -448,3 +448,28 @@ fn white_folder_icons_have_contrast_on_light_surfaces() {
         act(&mut a, Action::StartFolder(Folder::Open(0)));
     }
 }
+
+#[test]
+fn a_resized_start_fills_its_width_and_keeps_the_footer_clear() {
+    let ink = Ink::new().unwrap();
+    for (w, h) in [(520., 450.), (646., 420.), (900., 700.)] {
+        for page in [View::Home, View::All] {
+            let mut app = app(&ink);
+            app.start.custom = Some((w, h));
+            app.start.view = page;
+            let (node, laid) = view(&ink, &app);
+            let nodes = all(&node, &laid);
+            let find = |key| nodes.iter().find(|(n, _)| n.key == Some(Key::of(key))).map(|(_, r)| *r);
+            let foot = find("start-foot").unwrap();
+            assert!(foot.y + foot.h <= laid.rect.h + 0.5, "{w}x{h} {page:?}: footer leaves the page");
+            if let Some(list) = find(if page == View::All { "start-all-scroll" } else { "start-home-scroll" }) {
+                assert!(list.y + list.h <= foot.y + 0.5, "{w}x{h} {page:?}: list covers the footer");
+            } else { assert!(h > 450., "a short page scrolls"); }
+            if page == View::Home {
+                let right = nodes.iter().filter(|(n, _)| n.on.iter().any(|(_, a)| matches!(a, Action::RepoOpen(..))))
+                    .map(|(_, r)| r.x + r.w).fold(0., f32::max);
+                assert!((right - (laid.rect.w - 20.)).abs() < 5., "{w}: projects end at {right}");
+            }
+        }
+    }
+}
