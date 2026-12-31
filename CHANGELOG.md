@@ -21,11 +21,14 @@
 - The direction of new tiles has its own button beside the workspaces, and pill pages stay above other windows (#118).
 - The What's new pill has even margins. Thanks to nauqpm (#113, #117).
 - Chinese and Korean lyrics without a romanization get one on your PC (#70).
+- The pill shows a slider when the brightness of a built-in display changes, also with the Fn keys (#120).
+- Long to-dos wrap, and a task or the whole list can be pinned above other windows. Thanks to Phamezan (#119).
 - Devices and folders that stop answering can no longer hold up Pilune.
 - Shortcuts keep working if Windows refuses to renew them after sleep or unlocking.
 - Countdowns hidden in the pill no longer wake the PC every second, and the dots between verses follow the playback speed.
 - A waiting Windows permission prompt no longer keeps Pilune busy, which more than halves its idle work in that case.
 - Updates respect a startup entry you turned off in Task Manager, and emptying the Recycle Bin reports when Windows stopped it.
+- The number of changed files beside the project on the bar stays current without opening the panel.
 - The list of active connections in Settings > Privacy includes the ones used by tiles in the pill, such as weather and news.
 
 ## 0.1.10 (2026-12-31)
