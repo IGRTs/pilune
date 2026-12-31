@@ -1014,11 +1014,18 @@ fn several(cx: &Cx, tool: Tool, accounts: &[&Quota]) -> Node<Action> {
 
 fn notices(cx: &Cx) -> Node<Action> {
     let mut head = vec![text(t!("Thông báo", "Notifications"), 15.0, 600).color(WHITE).grow()];
-    if cx.app.unread() > 0 {
-        head.push(super::small_button(t!("Đã đọc tất cả", "Mark all read"), Action::NoticesRead));
-    }
-    if !cx.app.notices.is_empty() {
-        head.push(super::small_button(t!("Xoá tất cả", "Clear all"), Action::NoticesClear));
+    if let Some(picked) = &cx.app.notices_picked {
+        let on = !picked.is_empty();
+        head.push(super::notice_pick::pick_btn(t!("Đã đọc", "Mark read"), Action::NoticesPickedRead, on));
+        head.push(super::notice_pick::pick_btn(t!("Xoá", "Delete"), Action::NoticesPickedClose, on));
+        head.push(super::small_button(t!("Xong", "Done"), Action::NoticePickEnd));
+    } else {
+        if cx.app.unread() > 0 {
+            head.push(super::small_button(t!("Đã đọc tất cả", "Mark all read"), Action::NoticesRead));
+        }
+        if !cx.app.notices.is_empty() {
+            head.push(super::small_button(t!("Xoá tất cả", "Clear all"), Action::NoticesClear));
+        }
     }
     let list = if cx.app.notices.is_empty() {
         super::panel::empty_state(t!("Không có thông báo", "No notifications"))

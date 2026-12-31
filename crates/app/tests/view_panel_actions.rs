@@ -96,6 +96,9 @@ fn picture() {
     let mut app = app(&ink);
     app.config.pill.panel_menu = true;
     app.autostart = true;
+    let notices = view::card(&Cx::new(&app, 0, &ink), &pilune_core::msg::Card::Notices);
+    let layout_card = layout(&ink, &notices, 380., 600.);
+    save_png(&paint(&ink, &notices, &layout_card, 1.), &std::path::Path::new(&dir).join("notices.png")).unwrap();
     let calm = view::panel(&Cx::new(&app, 0, &ink), Page::Home);
     app.quit_asked = true;
     let asked = view::panel(&Cx::new(&app, 0, &ink), Page::Home);

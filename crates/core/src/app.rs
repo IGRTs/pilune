@@ -2713,7 +2713,7 @@ impl App {
             Action::Back => {
                 self.state.hover_open = None;
                 self.state.hover_close = None;
-                if self.notices_picked.is_some() && self.notice_pick_ui_open() {
+                if self.notices_picked.is_some() && Self::notice_pick_ui(&self.open) {
                     self.end_notice_pick();
                     return;
                 }
@@ -3763,11 +3763,7 @@ impl App {
             self.group_preview = None;
             self.group_rename = None;
         }
-        let pick_ui = |open: &Option<Open>| -> bool {
-            matches!(open, Some(Open { place: Place::Panel(Page::Notices), .. }))
-                || matches!(open, Some(Open { place: Place::Card(Card::Widget("messages")), .. }))
-        };
-        if pick_ui(&self.open) && !pick_ui(&next) {
+        if Self::notice_pick_ui(&self.open) && !Self::notice_pick_ui(&next) {
             self.end_notice_pick();
         }
         if !matches!(next, Some(Open { place: Place::Card(Card::Tray), .. })) {
@@ -4997,9 +4993,10 @@ impl App {
         notice.at > self.saved.notices_read
     }
 
-    fn notice_pick_ui_open(&self) -> bool {
-        matches!(self.open, Some(Open { place: Place::Panel(Page::Notices), .. }))
-            || matches!(self.open, Some(Open { place: Place::Card(Card::Widget("messages")), .. }))
+    fn notice_pick_ui(open: &Option<Open>) -> bool {
+        matches!(open, Some(Open {
+            place: Place::Panel(Page::Notices) | Place::Card(Card::Notices | Card::Widget("messages")), ..
+        }))
     }
 
     fn messages_pick_scope(&self) -> bool {
@@ -8348,6 +8345,18 @@ mod tests {
         assert_eq!(app.notices.iter().map(|n| n.id).collect::<Vec<_>>(), [4, 3, 1]);
         let fx = app.on(4, Msg::Do(0, Action::NoticesClear));
         assert!(fx.contains(&Effect::CloseNotice(None)) && app.notices.is_empty());
+    }
+
+    #[test]
+    fn closing_the_bar_notice_card_clears_its_selection() {
+        let mut app = mk_app();
+        app.on(1, Msg::Event(Event::Notices(vec![mk_notice(1, "Example", "Test", "")])));
+        app.on(2, Msg::Do(0, Action::Open(Place::Card(Card::Notices))));
+        app.on(3, Msg::Do(0, Action::NoticeHold(1)));
+        assert!(app.notices_picked.is_some());
+        assert!(App::notice_pick_ui(&app.open));
+        app.on(4, Msg::Do(0, Action::Dismiss));
+        assert!(app.notices_picked.is_none());
     }
 
     #[test]
