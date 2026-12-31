@@ -4314,12 +4314,12 @@ fn cli_setup_rows(s: &Settings, provider: pilune_core::config::Provider) -> Vec<
             };
             let say = Node::new(Kind::Text(note.into(), TextStyle { lines: 4, line: 1.4, ..TextStyle::new(13.0, 500) }))
                 .color(MUTED)
-                .w(Len::Px(W - 28.0));
+                .w(Len::Px(page_w() - 28.0));
             let choices = row([
                 button(t!("Cài và đăng nhập", "Install and sign in"), act(Do::CliSetupRun)),
                 button(t!("Huỷ", "Cancel"), act(Do::CliSetupCancel)),
             ]);
-            vec![col([say, choices.gap(6.0)]).gap(8.0).pad(15.0, 7.0, 13.0, 9.0).w(Len::Px(W))]
+            vec![col([say, choices.gap(6.0)]).gap(8.0).pad(15.0, 7.0, 13.0, 9.0).w(Len::Px(page_w()))]
         }
         Setup::Missing => {
             let label = match provider {
@@ -4398,7 +4398,7 @@ fn provider_row(cx: &Cx, chat: &pilune_core::config::ChatConfig) -> N {
         ),
     ];
     // Five choices leave no room for the label on the same line.
-    col([text(label, 14.0, 600), segments(cx, label, options)]).gap(8.0).pad(15.0, 9.0, 13.0, 9.0).w(Len::Px(W))
+    col([text(label, 14.0, 600), segments(cx, label, options)]).gap(8.0).pad(15.0, 9.0, 13.0, 9.0).w(Len::Px(page_w()))
 }
 
 fn ai(cx: &Cx, _s: &Settings) -> Vec<N> {
@@ -5376,7 +5376,7 @@ fn ask_ai_pictures() {
     app.config.bar.round_window_corners = true;
     let cx = Cx::new(&app, 0, &ink);
     let node = bar_style(&cx, &Settings::default())[0].clone().bg(cx.theme().deep).color(WHITE);
-    let laid = layout(&ink, &node, W, 1200.);
+    let laid = layout(&ink, &node, page_w(), 1200.);
     save_png(&paint(&ink, &node, &laid, 1.), &dir.join("corner-settings.png")).unwrap();
     app.config.chat.enabled = true;
     app.config.chat.claude_model = "sonnet".into();
@@ -5581,8 +5581,8 @@ fn ask_ai_model_row_layout() {
         let cx = Cx::new(&app, 0, &ink);
         let page = chat(&cx, &state);
         let block = page[0].clone().bg(cx.theme().deep);
-        let laid = layout(&ink, &block, W, 1200.);
-        assert!(laid.rect.w <= W + 1., "{name}");
+        let laid = layout(&ink, &block, page_w(), 1200.);
+        assert!(laid.rect.w <= page_w() + 1., "{name}");
         if let Some(dir) = &out_dir {
             let path = std::path::Path::new(dir).join(format!("ask-ai-model-{name}.png"));
             save_png(&paint(&ink, &block, &laid, 1.), &path).unwrap();
@@ -5634,8 +5634,8 @@ fn ask_ai_cli_setup_row_layout() {
             let cx = Cx::new(&app, 0, &ink);
             let page = chat(&cx, &state);
             let block = page[0].clone().bg(cx.theme().deep);
-            let laid = layout(&ink, &block, W, 1200.);
-            assert!(laid.rect.w <= W + 1., "{tag}-{name}");
+            let laid = layout(&ink, &block, page_w(), 1200.);
+            assert!(laid.rect.w <= page_w() + 1., "{tag}-{name}");
             if let Some(dir) = &out_dir {
                 let path =
                     std::path::Path::new(dir).join(format!("ask-ai-cli-setup-{tag}-{name}.png"));
@@ -5669,9 +5669,9 @@ fn ask_ai_provider_row_fits() {
         let cx = Cx::new(&app, 0, &ink);
         let page = chat(&cx, &Settings::default());
         let ask = page[0].clone().bg(cx.theme().deep);
-        let laid = layout(&ink, &ask, W, 1200.);
+        let laid = layout(&ink, &ask, page_w(), 1200.);
         let row = &laid.kids[1].kids[2];
-        assert!(max_right(row) <= W + 0.5, "{name}");
+        assert!(max_right(row) <= page_w() + 0.5, "{name}");
         let (label, choices) = (row.kids[0].rect, row.kids[1].rect);
         assert!(label.w > 20.0 && label.y + label.h <= choices.y, "{name}");
         if let Some(dir) = &out_dir {
