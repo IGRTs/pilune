@@ -3534,6 +3534,7 @@ struct WinState<A> {
     sort_scroll_timer: bool,
 }
 
+type AccessKey<A> = fn(u8) -> A;
 type RawInput = Box<dyn Fn(u32, usize, isize) -> bool>;
 
 struct WinInner<A> {
@@ -3541,7 +3542,7 @@ struct WinInner<A> {
     ui: Rc<Ui>,
     hwnd: HWND,
     takes_keys: Cell<bool>,
-    access_keys: Cell<Option<fn(u8) -> A>>,
+    access_keys: Cell<Option<AccessKey<A>>>,
     /// Cửa sổ thường: có trong Alt+Tab, kéo đi được, không nằm đè lên app khác. Khung duy nhất của nó đặt ở (0, 0).
     framed: bool,
     /// The frame follows the window instead of the other way round, see [`Win::resizable`].
@@ -4140,6 +4141,7 @@ impl<A: Clone + PartialEq + 'static> Win<A> {
         self.inner.access_keys.set(make);
     }
 
+    /// Cho phép hay thôi lấy quyền gõ khi được bấm. Bảng mở bằng rê chuột thì không, mở bằng cách bấm thì có.
     pub fn takes_keys(&self, on: bool) {
         self.inner.takes_keys.set(on);
     }
