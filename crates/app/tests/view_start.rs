@@ -461,7 +461,7 @@ fn a_resized_start_fills_its_width_and_keeps_the_footer_clear() {
             let nodes = all(&node, &laid);
             let find = |key| nodes.iter().find(|(n, _)| n.key == Some(Key::of(key))).map(|(_, r)| *r);
             let foot = find("start-foot").unwrap();
-            assert!(foot.y + foot.h <= laid.rect.h + 0.5, "{w}x{h} {page:?}: footer leaves the page");
+            assert!((foot.y + foot.h - laid.rect.h).abs() < 1., "{w}x{h} {page:?}: footer is not at the bottom of the page");
             if let Some(list) = find(if page == View::All { "start-all-scroll" } else { "start-home-scroll" }) {
                 assert!(list.y + list.h <= foot.y + 0.5, "{w}x{h} {page:?}: list covers the footer");
             } else { assert!(h > 450., "a short page scrolls"); }

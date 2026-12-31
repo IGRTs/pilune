@@ -234,7 +234,8 @@ fn home(cx: &Cx) -> Node<Action> {
     }
     let mut body = col(kids);
     // Ghim rất nhiều app thì cuộn được, hàng dưới luôn thấy.
-    let room = page_h(cx).unwrap_or(s.room - 24.) - 64. - 72.;
+    // The search box takes 54; without a chosen size, 10 more keep the page off the screen edge.
+    let room = page_h(cx).unwrap_or(s.room - 24. - 10.) - 54. - 72.;
     if (s.room > 0.0 || s.custom.is_some()) && layout(cx.ink, &body, page_w(cx), f32::INFINITY).rect.h > room {
         if s.folder.is_none() && s.moving.is_none() {
             let title = t!("Tất cả ứng dụng", "All apps");
@@ -432,7 +433,7 @@ fn every_app(cx: &Cx) -> Node<Action> {
             _ => groups.push((l, vec![(i, app)])),
         }
     }
-    let h = if let Some(h) = page_h(cx) { (h - 64. - 34. - 72.).max(1.) } else if s.room > 0.0 { LIST_H.min(s.room - 24.0 - 64.0 - 34.0 - 72.0) } else { LIST_H };
+    let h = if let Some(h) = page_h(cx) { (h - 54. - 34. - 72.).max(1.) } else if s.room > 0.0 { LIST_H.min(s.room - 24.0 - 64.0 - 34.0 - 72.0) } else { LIST_H };
     let letters = groups.iter().map(|g| {
         row([text(g.0.to_string(), 12.0, 600).color(MUTED)])
             .center()
