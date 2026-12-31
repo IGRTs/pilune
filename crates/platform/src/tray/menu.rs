@@ -9,7 +9,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::BOOL;
 
-/// App chậm tới mấy cũng mở menu trong chừng này.
+/// Stop watching after this grace period. A missed popup may still be open.
 const OPEN_MS: Ms = 1_500;
 /// App lên trước bằng cửa sổ thật của nó: chờ chừng này xem có phải nó sắp mở menu không.
 const WINDOW_MS: Ms = 600;
@@ -30,8 +30,6 @@ pub struct Front {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
     Wait,
-    /// Menu đã đóng: thẻ lấy lại quyền gõ.
-    Back,
     /// Người dùng đã sang chỗ khác, hoặc app vừa mở cửa sổ của nó.
     Leave,
 }
@@ -78,7 +76,7 @@ impl MenuWatch {
             return if self.seen.is_some() || waited >= WINDOW_MS { Step::Leave } else { Step::Wait };
         }
         let closed = self.seen.map_or(waited >= OPEN_MS, |at| now.saturating_sub(at) >= GONE_MS);
-        if closed { Step::Back } else { Step::Wait }
+        if closed { Step::Leave } else { Step::Wait }
     }
 }
 
@@ -143,7 +141,7 @@ mod tests {
     }
 
     #[test]
-    fn the_card_waits_for_the_menu_and_takes_the_focus_back_when_it_closes() {
+    fn hidden_foreground_owner_never_loses_focus_on_timeout_or_popup_disappearance() {
         // Cửa sổ ẩn lên trước, menu mở chậm, người dùng xem một lúc rồi bấm Esc.
         let mut w = MenuWatch::new(0);
         assert_eq!(w.step(0, None), Step::Wait);
@@ -151,12 +149,12 @@ mod tests {
         assert_eq!(w.step(900, at(7, true, false)), Step::Wait);
         assert_eq!(w.step(60_000, at(7, true, false)), Step::Wait);
         assert_eq!(w.step(60_100, at(7, false, false)), Step::Wait);
-        assert_eq!(w.step(60_300, at(7, false, false)), Step::Back);
+        assert_eq!(w.step(60_300, at(7, false, false)), Step::Leave);
 
         // App không mở menu nào.
         let mut w = MenuWatch::new(0);
         assert_eq!(w.step(1_499, at(7, false, false)), Step::Wait);
-        assert_eq!(w.step(1_500, at(7, false, false)), Step::Back);
+        assert_eq!(w.step(1_500, at(7, false, false)), Step::Leave);
     }
 
     #[test]

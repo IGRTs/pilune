@@ -29,8 +29,8 @@ impl Tray {
         self.0.pause(on);
     }
 
-    pub fn click(&self, id: TrayId, c: TrayClick, at: Rect) {
-        self.0.click(id, c, at);
+    pub fn click(&self, id: TrayId, c: TrayClick, at: Rect) -> bool {
+        self.0.click(id, c, at)
     }
 
     pub fn place(&self, rects: Vec<(TrayId, Rect)>) {
@@ -203,6 +203,15 @@ mod tests {
         assert_eq!(s.get_live(1), Some((55, 42, Some(0x8009))));
         s.apply(IconMsg { op: Op::Modify, hwnd: 66, uid: 0, ..icon() }, None, exe);
         assert_eq!(s.get_live(1), Some((66, 42, Some(0x8009))));
+    }
+
+    #[test]
+    fn guid_icon_with_zero_id_keeps_zero_after_window_replacement() {
+        let mut store = Store::default();
+        let icon = IconMsg { key: IconKey::Guid(7), uid: 0, ..parse_icon(&sample()).unwrap() };
+        store.apply(icon.clone(), None, |_| meta("app.exe"));
+        store.apply(IconMsg { op: Op::Modify, hwnd: 66, callback: None, ..icon }, None, |_| meta("app.exe"));
+        assert_eq!(store.get_live(1), Some((66, 0, Some(0x8009))));
     }
 
     #[test]

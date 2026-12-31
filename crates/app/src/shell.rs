@@ -3361,15 +3361,10 @@ impl Shell {
             self.timer(TIMER_TRAY, None);
             return;
         };
-        match (watch.step(now(), front), front) {
-            (Step::Wait, _) | (_, None) => {}
-            (Step::Back, Some(front)) => {
-                self.pop.focus();
-                // Mục vừa chọn trong menu vẫn được mở cửa sổ của app lên trước thẻ.
-                // SAFETY: Chỉ cấp quyền lên trước cho tiến trình của app khay.
-                let _ = unsafe { AllowSetForegroundWindow(front.pid) };
-            }
-            (Step::Leave, _) => {
+        // Popup detection is heuristic. Even a hidden owner may still have a menu open.
+        match watch.step(now(), front) {
+            Step::Wait => {}
+            Step::Leave => {
                 self.tray_menu = None;
                 self.timer(TIMER_TRAY, None);
                 self.queue.push(Item::Msg(Msg::Do(0, Action::Dismiss)));
@@ -4192,11 +4187,20 @@ impl Shell {
                     } else {
                         at
                     };
-                    if click == TrayClick::Right {
-                        let now = now();
-                        self.tray_right = Some((now, MenuWatch::new(now)));
+                    let menu = matches!(click, TrayClick::Right | TrayClick::KeyMenu);
+                    if menu {
+                        self.tray_right = self.tray_open().then(|| {
+                            let now = now();
+                            (now, MenuWatch::new(now))
+                        });
                     }
-                    tray.click(id, click, at);
+                    if !tray.click(id, click, at) && menu {
+                        self.tray_right = None;
+                        (self.emit)(Event::Say(pilune_core::t!(
+                            "Không mở được menu khay. Hãy mở trực tiếp ứng dụng.",
+                            "Could not open the tray menu. Open the app directly."
+                        ).into()));
+                    }
                 }
             }
             Effect::KillTray(id) => {

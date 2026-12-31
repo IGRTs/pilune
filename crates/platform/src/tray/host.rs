@@ -1499,24 +1499,25 @@ impl Host {
         }
     }
 
-    pub fn click(&self, id: TrayId, c: TrayClick, at: Rect) {
+    pub fn click(&self, id: TrayId, c: TrayClick, at: Rect) -> bool {
         let target = self.targets.lock().ok().and_then(|map| map.get(&id).cloned());
         match target {
             Some(ClickTarget::Live { hwnd, uid, version, callback, .. }) => {
-                let _ = send_live_click(hwnd, callback, version, uid, c, at);
+                send_live_click(hwnd, callback, version, uid, c, at)
             }
             Some(ClickTarget::Fallback { pid, path, .. })
                 if should_open_fallback(c) && !focus_pid_window(pid) =>
             {
-                if let Ok(mut q) = self.launch_queue.lock() {
-                    q.push_back(path);
-                }
+                let Ok(mut q) = self.launch_queue.lock() else { return false };
+                q.push_back(path);
+                drop(q);
                 // SAFETY: Gửi tin nội bộ tới cửa sổ của chính luồng khay để mở app không chặn giao diện.
                 unsafe {
-                    let _ = PostMessageW(Some(HWND(self.hwnd.load(Ordering::Acquire) as _)), self.launch_msg, WPARAM(0), LPARAM(0));
+                    PostMessageW(Some(HWND(self.hwnd.load(Ordering::Acquire) as _)), self.launch_msg, WPARAM(0), LPARAM(0)).is_ok()
                 }
             }
-            Some(ClickTarget::Fallback { .. }) | None => {}
+            Some(ClickTarget::Fallback { .. }) => should_open_fallback(c),
+            None => false,
         }
     }
 
