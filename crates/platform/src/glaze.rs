@@ -3,7 +3,7 @@
 //! One thread waits on the socket. GlazeWM pushes an event when something changes, and the workspaces are read again.
 
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpStream};
+use std::net::{Ipv4Addr, Shutdown, TcpStream};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -18,7 +18,6 @@ use windows::Win32::Security::Cryptography::{
 };
 
 const PORT: u16 = 6123;
-const CONNECT: Duration = Duration::from_millis(500);
 const HANDSHAKE: Duration = Duration::from_millis(if cfg!(test) { 300 } else { 2_000 });
 /// GlazeWM is not running: how long until the next look.
 const RETRY: Duration = Duration::from_secs(5);
@@ -117,7 +116,8 @@ fn accept_key(key: &str) -> io::Result<String> {
 }
 
 fn connect(s: &Shared, port: u16) -> io::Result<BufReader<TcpStream>> {
-    let mut stream = TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), CONNECT)?;
+    // Not `connect_timeout`: Windows then sometimes takes the copy in `cancel` for unconnected and shutting it down fails.
+    let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port))?;
     {
         let mut st = s.state.lock().unwrap();
         if st.stopped {
