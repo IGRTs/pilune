@@ -60,7 +60,7 @@ pub fn enabled() -> bool {
 }
 
 pub(crate) fn enabled_in(run_key: &str, task: &str) -> bool {
-    task_on(task) || enabled_at(run_key)
+    task_on(task) || (enabled_at(run_key) && (run_key != RUN_KEY || !blocked_by_windows()))
 }
 
 fn task_on(name: &str) -> bool {
