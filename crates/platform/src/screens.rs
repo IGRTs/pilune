@@ -94,7 +94,7 @@ struct DisplaySourceMeta {
 
 fn query_display_sources() -> Vec<DisplaySourceMeta> {
     let mut paths = Vec::new();
-    for _ in 0..4 {
+    for attempt in 0..4 {
         let mut path_count = 0u32;
         let mut mode_count = 0u32;
         // SAFETY: Truyền con trỏ ghi hợp lệ cho GetDisplayConfigBufferSizes.
@@ -121,7 +121,7 @@ fn query_display_sources() -> Vec<DisplaySourceMeta> {
             paths.truncate(path_count as usize);
             break;
         }
-        if status != ERROR_INSUFFICIENT_BUFFER {
+        if status != ERROR_INSUFFICIENT_BUFFER || attempt == 3 {
             return Vec::new();
         }
     }
