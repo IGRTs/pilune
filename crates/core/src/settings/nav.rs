@@ -356,7 +356,7 @@ impl Tab {
             about: || crate::t!("Bật khung trò chuyện nhanh với AI, chọn phím tắt và nguồn trả lời", "Enable quick Ask AI chat, set its shortcut and pick a provider"),
             parent: None, related: &[156],
             @fields
-            chat { address, api, enabled, model, claude_model, codex_model, cursor_model, command_code_model, mcp_profile, provider, shortcut, read_files, use_web, edit_files, run_commands, folder }
+            chat { address, api, enabled, model, claude_model, codex_model, cursor_model, command_code_model, mcp_profile, provider, shortcut, read_files, use_web, codex_web, edit_files, run_commands, folder }
         },
         Developer {
             category: Category::Ai, area: Area::Bar, icon: "k-bot-sparkle",

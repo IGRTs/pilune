@@ -1511,6 +1511,7 @@ pub struct ChatConfig {
     pub mcp_profile: String,
     pub read_files: bool,
     pub use_web: bool,
+    pub codex_web: bool,
     pub edit_files: bool,
     pub run_commands: bool,
     pub folder: String,
@@ -1545,6 +1546,7 @@ impl Default for ChatConfig {
             mcp_profile: String::new(),
             read_files: false,
             use_web: false,
+            codex_web: false,
             edit_files: false,
             run_commands: false,
             folder: String::new(),
@@ -1849,6 +1851,7 @@ mcp_profile = \"\"
 # Optional Claude Code tools. The folder is a starting point, not a sandbox.
 read_files = false
 use_web = false
+codex_web = false
 edit_files = false
 run_commands = false
 folder = \"\"
@@ -2210,7 +2213,7 @@ fn strip_paths_in_array(doc: &mut toml_edit::DocumentMut, section: &str, key: &s
 // File imports must never grant tools or select a local MCP profile.
 fn strip_chat_access(doc: &mut toml_edit::DocumentMut) {
     if let Some(t) = doc.get_mut("chat").and_then(toml_edit::Item::as_table_like_mut) {
-        for key in ["read_files", "use_web", "edit_files", "run_commands", "folder", "mcp_profile"] {
+        for key in ["read_files", "use_web", "codex_web", "edit_files", "run_commands", "folder", "mcp_profile"] {
             t.remove(key);
         }
     }
@@ -2218,7 +2221,7 @@ fn strip_chat_access(doc: &mut toml_edit::DocumentMut) {
 
 pub fn imported_chat_defaults(text: String) -> Result<String, String> {
     let c = parse(&text)?.chat;
-    if !(c.read_files || c.use_web || c.edit_files || c.run_commands)
+    if !(c.read_files || c.use_web || c.codex_web || c.edit_files || c.run_commands)
         && c.folder.is_empty() && c.mcp_profile.is_empty()
     {
         return Ok(text);
@@ -2840,6 +2843,9 @@ tiles = ["music", "weather", "agent", "project", "quota", "timer", "focus", "tod
         let old = parse("[chat]").unwrap().chat;
         assert_eq!(old.cli_model(), "");
         assert!(old.mcp_profile.is_empty());
+        assert!(!parse("[chat]\nuse_web=true").unwrap().chat.codex_web);
+        let imported = imported_chat_defaults("[chat]\ncodex_web=true".into()).unwrap();
+        assert!(!parse(&imported).unwrap().chat.codex_web);
         assert!(!old.read_files && !old.edit_files && !old.use_web && !old.run_commands);
         assert_eq!(page::changed(crate::settings::Tab::Chat, &c).len(), 3);
     }

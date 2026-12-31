@@ -2,6 +2,7 @@
 
 ## 0.1.9
 
+- Codex can search the web on request and show links to returned sources.
 - Ask AI supports Cursor and Command Code with per-tool models and sign-in. Command Code installation requires confirmation.
 
 ## 0.1.8 (2026-12-31)

@@ -62,6 +62,7 @@ struct Decoder {
     seen: bool,
     bytes: usize,
     source: Provider,
+    sources: Vec<String>,
 }
 impl Decoder {
     fn feed(&mut self, buf: &[u8], out: &mut impl FnMut(&str)) -> Result<()> {
@@ -83,10 +84,30 @@ impl Decoder {
                 {
                     return Err(reason(data));
                 }
+                if self.source == Provider::Codex && kind == "item.completed" {
+                    let item = &v["item"];
+                    for list in [&item["annotations"], &item["sources"], &item["action"]["sources"]] {
+                        for entry in list.as_array().into_iter().flatten() {
+                            if let Some(url) = entry["url"].as_str().or_else(|| entry["url_citation"]["url"].as_str())
+                                && self.sources.len() < 12 && url.len() <= 1024
+                                && url.starts_with("https://") && !url.contains(['(', ')', '[', ']', '\\'])
+                                && !url.chars().any(|c| c.is_control() || c.is_whitespace())
+                                && !self.sources.iter().any(|s| s == url)
+                            {
+                                self.sources.push(url.to_owned());
+                            }
+                        }
+                    }
+                }
                 let skip_bytes = self.ignore_limit_bytes(&v, kind);
                 if let Some(t) = self.text(&v, kind).filter(|t| !t.is_empty()) {
                     self.seen = true;
-                    out(t)
+                    out(t);
+                    for url in self.sources.drain(..) {
+                        if !t.contains(&url) {
+                            out(&format!("\n[{url}]({url})"));
+                        }
+                    }
                 }
                 if skip_bytes {
                     self.bytes = self.bytes.saturating_sub(line_len);
@@ -443,7 +464,7 @@ fn cli(
                 "--sandbox",
                 "read-only",
                 "--web-search",
-                "disabled",
+                if c.codex_web { "live" } else { "disabled" },
                 "--disable",
                 "shell_tool",
                 "--disable",
@@ -576,7 +597,7 @@ fn cli(
     let mut stdout = child.stdout.take().ok_or(failed())?;
     let input = format!(
         "Answer the last user message in this JSON conversation.{}\n{}",
-        if claude { "" } else { " Do not use tools." },
+        if claude { "" } else if source == Provider::Codex && c.codex_web { " Only web search is permitted. Cite sources as Markdown links." } else { " Do not use tools." },
         Value::Array(messages(req))
     );
     worker::aside(move || {
@@ -833,4 +854,18 @@ fn live_models() {
         assert!(list.len() > 20, "{list:?}");
         assert!(list.iter().all(|m| ask::valid_cli_model_name(m).is_ok()), "{list:?}");
     }
+}
+
+#[test]
+fn codex_web_sources_are_links_and_ignore_untrusted_markup() {
+    let mut decoder = Decoder { source: Provider::Codex, ..Default::default() };
+    let mut text = String::new();
+    for item in [
+        json!({"type":"web_search","action":{"sources":[{"url":"https://example.org/a"},{"url":"file:///x"}]}}),
+        json!({"type":"agent_message","text":"Answer","annotations":[{"url":"https://example.org/a"},{"url":"https://example.org/]()"}]}),
+    ] {
+        let event = json!({"type":"item.completed","item":item});
+        decoder.feed(format!("{event}\n").as_bytes(), &mut |s| text.push_str(s)).unwrap();
+    }
+    assert_eq!(text, "Answer\n[https://example.org/a](https://example.org/a)");
 }

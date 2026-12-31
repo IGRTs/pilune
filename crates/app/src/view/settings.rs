@@ -4620,6 +4620,7 @@ fn chat(cx: &Cx, s: &Settings) -> Vec<N> {
         }
         rows.push(setting("Model", "", segments(cx, "Model", &models)));
     } else if chat.provider == Provider::Codex {
+        rows.push(toggle(cx, t!("Tìm trên web", "Search the web"), t!("Từ khoá và đường dẫn có thể được gửi ra ngoài.", "Searches and URLs may be shared externally."), chat.codex_web, "chat", "codex_web"));
         rows.push(field("Model", &chat.codex_model, t!("Mặc định của công cụ", "Tool default"), "codex_model"));
         if matches!(&s.editing, Some(Slot::Text(section, key)) if section == "chat" && key == "codex_model")
             && !s.text.trim().is_empty() && let Err(err) = pilune_core::ask::valid_cli_model_name(&s.text)
