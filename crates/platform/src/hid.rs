@@ -292,6 +292,10 @@ impl Port {
         Self::with_access(path, input, GENERIC_READ.0 | GENERIC_WRITE.0)
     }
 
+    pub(crate) fn read_only(path: &str, input: u16) -> Option<Self> {
+        Self::with_access(path, input, GENERIC_READ.0)
+    }
+
     pub(crate) fn open_feature(path: &str) -> Option<Self> {
         // Feature IOCTLs require no read/write access to the interrupt endpoints.
         Self::with_access(path, 0, 0)
@@ -344,14 +348,21 @@ impl Port {
         let end = Instant::now() + wait;
         loop {
             let left = end.checked_duration_since(Instant::now())?;
-            // SAFETY: The request owns the entire output buffer through completion.
-            let (frame, n) = self.transfer(left, vec![0; self.input], |file, frame, op| unsafe {
-                ReadFile(file, Some(frame), None, Some(op))
-            })?;
-            if let Some(answer) = read(frame.get(..n)?) {
+            let frame = self.read_frame(left)?;
+            if let Some(answer) = read(&frame) {
                 return Some(answer);
             }
         }
+    }
+
+    pub(crate) fn read_frame(&self, wait: Duration) -> Option<Vec<u8>> {
+        // SAFETY: The request owns the entire output buffer through completion.
+        let (mut frame, n) = self.transfer(wait, vec![0; self.input], |file, frame, op| unsafe {
+            ReadFile(file, Some(frame), None, Some(op))
+        })?;
+        if n > frame.len() { return None; }
+        frame.truncate(n);
+        Some(frame)
     }
 
     /// Send once, then retrieve the delayed response without repeating the command.

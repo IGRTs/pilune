@@ -25,14 +25,8 @@ use windows::Win32::Devices::DeviceAndDriverInstallation::{
     CM_Register_Notification, CM_Unregister_Notification, CR_SUCCESS, HCMNOTIFICATION,
 };
 use windows::Win32::Devices::HumanInterfaceDevice::GUID_DEVINTERFACE_HID;
-use windows::Win32::Foundation::{CloseHandle, ERROR_IO_PENDING, GENERIC_READ, HANDLE, WAIT_OBJECT_0};
-use windows::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_FLAG_OVERLAPPED, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING, ReadFile,
-};
-use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
-use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
-use windows::core::{HSTRING, PCWSTR, s, w};
+use windows::core::{PCWSTR, s, w};
 
 /// Batteries drain over hours, so a slow poll is enough and only runs while a gamepad is connected.
 const POLL_INTERVAL: Duration = Duration::from_secs(30);
@@ -677,38 +671,10 @@ fn is_minimal_bt_report(vid: u16, bluetooth: bool, frame: &[u8]) -> bool {
 
 // ---- Read-only HID access & PnP metadata ----
 
-struct OwnedHandle(HANDLE);
-
-impl Drop for OwnedHandle {
-    fn drop(&mut self) {
-        // SAFETY: Handle is exclusively owned by OwnedHandle and closed once on drop.
-        unsafe {
-            let _ = CloseHandle(self.0);
-        }
-    }
-}
-
 /// Opens a HID gamepad interface strictly read-only, reads at most two incoming input frames within `HID_READ_WAIT`,
 /// and closes the handle immediately. Returns `None` if no packet arrived before the timeout.
 fn read_hid_battery(path: &str, input_len: u16, vid: u16, pid: u16, bluetooth: bool) -> Option<HidReport> {
-    let cap = usize::from(input_len).max(78);
-    // SAFETY: Opens existing HID device path with GENERIC_READ only and shared read/write access.
-    let file = unsafe {
-        CreateFileW(
-            &HSTRING::from(path),
-            GENERIC_READ.0,
-            FILE_SHARE_READ | FILE_SHARE_WRITE,
-            None,
-            OPEN_EXISTING,
-            FILE_FLAG_OVERLAPPED,
-            None,
-        )
-    }
-    .map(OwnedHandle)
-    .ok()?;
-    // SAFETY: Creates an unnamed manual-reset event owned and closed by OwnedHandle.
-    let event = unsafe { CreateEventW(None, true, false, PCWSTR::null()) }.map(OwnedHandle).ok()?;
-
+    let port = crate::hid::Port::read_only(path, input_len.max(78))?;
     let deadline = Instant::now() + HID_READ_WAIT;
     let mut saw_packet = false;
     for _ in 0..2 {
@@ -716,28 +682,10 @@ fn read_hid_battery(path: &str, input_len: u16, vid: u16, pid: u16, bluetooth: b
         if left.is_zero() {
             break;
         }
-        let mut frame = vec![0u8; cap];
-        let mut op = OVERLAPPED { hEvent: event.0, ..Default::default() };
-        // SAFETY: op and frame live on the stack until GetOverlappedResult(..., true) confirms completion or cancellation.
-        let started = unsafe { ReadFile(file.0, Some(&mut frame), None, Some(&mut op)) };
-        if let Err(e) = started
-            && e.code() != ERROR_IO_PENDING.to_hresult()
-        {
-            break;
-        }
-        let mut bytes = 0u32;
-        // SAFETY: Waits at most `left` ms, cancels I/O on timeout, and blocks in GetOverlappedResult until kernel releases buffers.
-        let ok = unsafe {
-            if WaitForSingleObject(event.0, left.as_millis().min(u128::from(u32::MAX)) as u32) != WAIT_OBJECT_0 {
-                let _ = CancelIoEx(file.0, Some(&op));
-            }
-            GetOverlappedResult(file.0, &op, &mut bytes, true).is_ok()
-        };
-        if !ok || bytes == 0 {
-            break;
-        }
+        let Some(frame) = port.read_frame(left) else { break };
+        if frame.is_empty() { break; }
         saw_packet = true;
-        let slice = &frame[..(bytes as usize).min(frame.len())];
+        let slice = frame.as_slice();
         let parsed = parse_hid_report(vid, pid, bluetooth, slice);
         if matches!(parsed, HidReport::Battery(_) | HidReport::Disconnected) {
             return Some(parsed);
