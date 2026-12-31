@@ -191,6 +191,7 @@ struct Inner {
     watch_bounds: bool,
     last_bounds: Vec<(MonitorId, bool, Rect)>,
     last_fullscreen: Vec<bool>,
+    exclusive_probe: Option<(WindowId, Frame, bool)>,
     fg_hwnd: WindowId,
     fg_hook: Option<HWINEVENTHOOK>,
     fg_hook_target: (u32, u32),
@@ -316,6 +317,7 @@ impl Apps {
             watch_bounds: false,
             last_bounds: vec![],
             last_fullscreen: initial_fs,
+            exclusive_probe: None,
             fg_hwnd: 0,
             fg_hook: None,
             fg_hook_target: (0, 0),
@@ -394,6 +396,7 @@ impl Apps {
         let mut st = self.inner.borrow_mut();
         st.screens = s.to_vec();
         st.last_fullscreen.resize(s.len(), false);
+        st.exclusive_probe = None;
         st.scan_and_emit();
     }
 
@@ -1053,7 +1056,7 @@ impl Inner {
             self.last_fullscreen.resize(self.screens.len(), false);
         }
         let rects: Vec<Rect> = self.screens.iter().map(|s| s.info.rect).collect();
-        let next = detect_monitors_fullscreen(&rects, all_own, &self.drawer_docked);
+        let next = detect_monitors_fullscreen(&rects, all_own, &self.drawer_docked, &mut self.exclusive_probe);
         let mut changes = Vec::new();
         for (idx, fs) in next.into_iter().enumerate() {
             if self.last_fullscreen[idx] != fs {
@@ -2995,7 +2998,10 @@ unsafe extern "system" fn enum_fs_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
     BOOL(if search.remaining == 0 { 0 } else { 1 })
 }
 
-fn detect_monitors_fullscreen(monitors: &[Rect], own: &[WindowId], skip: &HashSet<WindowId>) -> Vec<bool> {
+fn detect_monitors_fullscreen(
+    monitors: &[Rect], own: &[WindowId], skip: &HashSet<WindowId>,
+    cache: &mut Option<(WindowId, Frame, bool)>,
+) -> Vec<bool> {
     let mut done = Vec::with_capacity(monitors.len());
     let mut remaining = 0usize;
     for r in monitors {
@@ -3012,15 +3018,26 @@ fn detect_monitors_fullscreen(monitors: &[Rect], own: &[WindowId], skip: &HashSe
     // SAFETY: GetDesktopWindow và GetShellWindow luôn an toàn.
     let (desktop, shell) = unsafe { (GetDesktopWindow(), GetShellWindow()) };
     // SAFETY: QUNS là tín hiệu toàn hệ thống, chỉ xét trên cửa sổ trước phủ kín màn hình.
-    let exclusive = unsafe {
-        let h = GetForegroundWindow();
-        if !own.contains(&(h.0 as isize))
-            && SHQueryUserNotificationState().is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN)
-        { h } else { HWND::default() }
+    let h = unsafe { GetForegroundWindow() };
+    let id = h.0 as isize;
+    // SAFETY: This shell query reads notification state without changing the display.
+    let exclusive = if h.is_invalid() || own.contains(&id) {
+        *cache = None;
+        HWND::default()
+    } else if unsafe { SHQueryUserNotificationState() }.is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN) {
+        *cache = None;
+        h
+    } else {
+        // Shell events can rescan unrelated windows. Only a changed foreground or frame
+        // warrants opening the adapter again. Display changes invalidate the cache too.
+        let frame = frame_of(id);
+        let owned = match *cache {
+            Some((old, rect, owned)) if (old, rect) == (id, frame) => owned,
+            _ => exclusive_foreground() == Some(h),
+        };
+        *cache = Some((id, frame, owned));
+        if owned { h } else { HWND::default() }
     };
-    let exclusive = if exclusive.is_invalid() {
-        exclusive_foreground().unwrap_or_default()
-    } else { exclusive };
     EXCLUSIVE.store(exclusive.0 as isize, MemoryOrder::Relaxed);
     let mut search = MultiFsSearch {
         exclusive,

@@ -338,6 +338,7 @@ struct Shell {
     taskbar_starting: bool,
     next_ram: Ms,
     bar_asleep: bool,
+    feedback_probe: Option<(HWND, bool)>,
     term: term::Terminal,
     app: App,
     src: Sources,
@@ -739,6 +740,7 @@ fn start(opt: Options) -> windows::core::Result<()> {
         focus_read: None,
         next_ram: now() + 60_000,
         bar_asleep: false,
+        feedback_probe: None,
         term: Default::default(),
         app,
         src,
@@ -1969,6 +1971,7 @@ impl Shell {
         for m in &mut self.monitors {
             passive_pill(&m.pill, &mut m.interactive_style, false);
         }
+        self.feedback_probe = None;
         self.monitors.truncate(screens.len());
         for (i, screen) in screens.iter().enumerate() {
             if i == self.monitors.len() {
@@ -2264,8 +2267,11 @@ impl Shell {
             Some(Role::Pill(i)) if self.app.fullscreen.get(i) == Some(&true) && self.typing != typing => Some(i),
             _ => None,
         });
-        let feedback = self.app.fullscreen_feedback() && self.app.fullscreen.contains(&true)
-            && !apps::known_exclusive() && apps::exclusive_foreground().is_none();
+        let feedback = self.app.fullscreen_feedback() && self.app.fullscreen.contains(&true);
+        let feedback = allow_feedback(&mut self.feedback_probe, feedback, || {
+            // SAFETY: Read only, and only during a feedback burst.
+            unsafe { GetForegroundWindow() }
+        }, || apps::exclusive_foreground().is_none()) && !apps::known_exclusive();
         for i in 0..self.monitors.len() {
             let passive = feedback && self.app.fullscreen.get(i) == Some(&true)
                 && self.app.has_bar(i) && !self.monitors[i].wait_for_display
@@ -4858,6 +4864,38 @@ fn show(win: &Win<Action>, on: bool) -> bool {
         raise(win);
     }
     shown
+}
+
+fn allow_feedback(
+    cache: &mut Option<(HWND, bool)>, active: bool,
+    foreground: impl FnOnce() -> HWND, probe: impl FnOnce() -> bool,
+) -> bool {
+    if !active {
+        *cache = None;
+        return false;
+    }
+    let hwnd = foreground();
+    if let Some((previous, allowed)) = *cache && previous == hwnd {
+        return allowed;
+    }
+    let allowed = probe();
+    *cache = Some((hwnd, allowed));
+    allowed
+}
+
+#[test]
+fn feedback_probes_once_per_foreground_and_burst() {
+    let mut cache = None;
+    let mut calls = 0;
+    let mut render = |active, id: usize| allow_feedback(&mut cache, active, || HWND(id as _), || {
+        calls += 1;
+        id == 1
+    });
+    for _ in 0..120 { assert!(render(true, 1)); }
+    for _ in 0..120 { assert!(!render(true, 2)); }
+    assert!(!render(false, 2));
+    assert!(!render(true, 2));
+    assert_eq!(calls, 3);
 }
 
 #[test]
