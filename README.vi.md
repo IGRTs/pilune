@@ -181,7 +181,11 @@ Mọi đoạn động dưới đây là giao diện do chính Pilune vẽ ra. G�
 
 <img src="docs/media/planning.webp" width="100%" alt="Lịch, thư, gói đăng ký, việc cần làm và ghi chú">
 
-- **Lịch** từ Google, Outlook hoặc bất kỳ liên kết ICS nào, có âm lịch. Hai lần nhắc và nút Tham gia cho cuộc họp trực tuyến.
+- **Lịch** từ Google, Outlook hoặc bất kỳ liên kết ICS nào; có thể hiện ngày âm lịch Việt Nam khi dùng dương lịch. Hai lần nhắc và nút Tham gia cho cuộc họp trực tuyến.
+- **Hệ lịch:** vào Cài đặt → Lịch và nhắc hẹn → Hệ lịch để chọn **Dương lịch** (mặc định), **Jalali** (lịch Ba Tư theo mặt trời), hoặc **Cả hai**. Jalali dùng ngày theo lịch Ba Tư trong lưới tháng và ô **Hôm nay**. Cả hai hiển thị ngày Jalali bên dưới ngày dương lịch trong lưới tháng.
+- **Dải tuần của ô Hôm nay:** ở chế độ Cả hai, mỗi cột trong bảy ngày hiển thị ngày dương lịch trong vòng tròn và ngày Jalali bên dưới. Ví dụ, ngày 30 tháng 12 năm 2026 hiển thị `30` phía trên và `9` phía dưới. Ngày đầu tháng Jalali còn kèm số tháng, chẳng hạn `1/11`. Bấm một ngày để xem sự kiện của đúng ngày đó.
+- **Pill ngày và ngày trên thanh:** chế độ Cả hai hiển thị cả hai ngày, ví dụ `Wed, Dec 30 / Dey 09` khi giao diện dùng tiếng Anh. Thanh dọc dùng hai dòng ngày ngắn gọn. Tiện ích **Lịch** và ô **Hôm nay** dùng cùng hệ lịch; để hiện tiện ích trên thanh, vào Cài đặt → Tiện ích → Lịch → Hiện trên thanh. Thời điểm sự kiện và lời nhắc không thay đổi. Cấu hình cũ `jalali = true` chọn chế độ Jalali nếu chưa có `mode`; khi có `mode`, giá trị đó được ưu tiên.
+- **Ngày bắt đầu tuần:** trong Cài đặt → Lịch và nhắc hẹn → Ngày bắt đầu tuần, chọn **Thứ Hai**, **Chủ nhật**, hoặc **Thứ Bảy**. Lưới tháng, dải tuần của ô Hôm nay và biểu đồ bảy ngày dùng cùng lựa chọn này. Thứ Hai vẫn là mặc định.
 - **Thư:** số thư chưa đọc, người gửi và tiêu đề của nhiều tài khoản. Có thể tự nhập máy chủ IMAP, cổng, kiểu bảo mật (TLS, STARTTLS hoặc không mã hoá trên mạng riêng) và tên đăng nhập, hoặc dùng mật khẩu ứng dụng và tự tìm máy chủ (mặc định TLS). Đăng nhập Google và Microsoft qua trình duyệt cần [đăng ký ứng dụng](docs/mail-sign-in.md).
 - **Gói đăng ký:** nhắc gia hạn và hết hạn dùng thử, tổng tháng và năm theo từng loại tiền.
 

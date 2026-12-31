@@ -626,3 +626,37 @@ macro_rules! pictures {
     )* } };
 }
 pictures!(live: online, cards: gallery, big_windows: windows, screens: desktop, motion: moving, film: film, tools: film_tools);
+
+fn jalali_preview(s: &Scene, pic: &dyn Fn(&str) -> Pic) {
+    let mut app = sample::app(pic);
+    app.clock.year = 2026; app.clock.month = 12; app.clock.day = 30; app.clock.weekday = 2;
+    app.config.bar.left = vec!["calendar".into()];
+    app.config.bar.right = vec!["date".into(), "time".into()];
+    app.config.clock.weekday = true;
+    app.config.clock.date = pilune_core::config::DateStyle::Text;
+    app.config.pill.tiles = vec!["calendar".into()];
+    app.config.music.album_background = pilune_core::config::AlbumBackground::Off;
+    app.themes[0].top = Color::rgb(0x232428);
+    app.themes[0].deep = Color::rgb(0x1b1c1f);
+    app.themes[0].accent = Color::rgb(0xf0a64a);
+    app.themes[0].accent_light = Color::rgb(0xf0a64a);
+    app.themes[0].backdrop = None;
+    app.themes[0].surface.panel_backdrop = false;
+    app.config.calendar.week_start = pilune_core::config::WeekStart::Saturday;
+    for (name, mode) in [("gregorian", pilune_core::config::CalendarMode::Gregorian), ("jalali", pilune_core::config::CalendarMode::Jalali), ("both", pilune_core::config::CalendarMode::Both)] {
+        app.config.calendar.mode = mode;
+        let cx = Cx::new(&app,0,s.ink);
+        s.node(&format!("calendar-{name}"), view::card(&cx, &Card::Widget("calendar")), 376.0);
+        s.save(&format!("bar-{name}"), frames::bar(&cx, W).0);
+        app.pill = Pill::Date;
+        app.waiting = false;
+        let cx = Cx::new(&app,0,s.ink);
+        s.node(&format!("date-pill-{name}"), view::pill(&cx), 440.0);
+        app.open = Some(Open { monitor: 0, place: Place::Panel(Page::Home), held: true });
+        s.panel(&app, &format!("tiles-{name}"));
+        if name == "both" { s.save("calendar-settings", vec![frames::settings(&Cx::new(&app,0,s.ink), &Settings { tab: Tab::Calendar, ..Settings::default() })]); }
+    }
+}
+#[test]
+#[ignore = "Render calendar previews with PILUNE_SCENES set"]
+fn render_jalali_preview() { draw(jalali_preview); }

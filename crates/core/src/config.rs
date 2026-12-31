@@ -588,6 +588,7 @@ pub enum WeekStart {
     #[default]
     Monday,
     Sunday,
+    Saturday,
 }
 
 impl WeekStart {
@@ -597,6 +598,7 @@ impl WeekStart {
         match self {
             Self::Monday => w,
             Self::Sunday => (w + 1) % 7,
+            Self::Saturday => (w + 2) % 7,
         }
     }
 
@@ -605,11 +607,13 @@ impl WeekStart {
             return match self {
                 Self::Monday => ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
                 Self::Sunday => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+                Self::Saturday => ["Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri"],
             };
         }
         match self {
             Self::Monday => ["T2", "T3", "T4", "T5", "T6", "T7", "CN"],
             Self::Sunday => ["CN", "T2", "T3", "T4", "T5", "T6", "T7"],
+            Self::Saturday => ["T7", "CN", "T2", "T3", "T4", "T5", "T6"],
         }
     }
 }
@@ -635,17 +639,23 @@ impl Default for ClockConfig {
 #[serde(rename_all = "snake_case")]
 pub enum DateStyle { #[default] Numeric, Text, Year }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CalendarMode { #[default] Gregorian, Jalali, Both }
+
 #[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(from = "CalendarConfigInput")]
 pub struct CalendarConfig {
+    /// Calendar system shared by the card, home tile and bar date.
+    pub mode: CalendarMode,
     pub early_reminder: u8,
     pub final_reminder: u8,
     pub chime: bool,
     /// Hiện ngày âm lịch.
     pub lunar: bool,
-    /// Use Solar Hijri dates on the clock and in the calendar's secondary row.
+    /// Legacy preference, read only when mode is absent from the configuration.
     pub jalali: bool,
-    /// Ngày đầu tuần: `"thu_hai"` hoặc `"chu_nhat"`.
+    /// First weekday: "monday", "sunday" or "saturday".
     pub week_start: WeekStart,
     /// Tên các lịch đã nối. Địa chỉ của chúng là bí mật nên nằm trong Credential Manager.
     pub sources: Vec<String>,
@@ -653,7 +663,37 @@ pub struct CalendarConfig {
 
 impl Default for CalendarConfig {
     fn default() -> Self {
-        Self { early_reminder:5, final_reminder:1, chime:true, lunar: true, jalali: false, week_start: WeekStart::Monday, sources: vec![] }
+        Self { mode: CalendarMode::Gregorian, early_reminder:5, final_reminder:1, chime:true, lunar: true, jalali: false, week_start: WeekStart::Monday, sources: vec![] }
+    }
+}
+
+// Accept the previous boolean preference without letting it override an explicit mode.
+#[derive(Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct CalendarConfigInput {
+    mode: Option<CalendarMode>,
+    early_reminder: u8,
+    final_reminder: u8,
+    chime: bool,
+    lunar: bool,
+    jalali: bool,
+    week_start: WeekStart,
+    sources: Vec<String>,
+}
+
+impl Default for CalendarConfigInput {
+    fn default() -> Self {
+        let c = CalendarConfig::default();
+        Self { mode: None, early_reminder: c.early_reminder, final_reminder: c.final_reminder,
+            chime: c.chime, lunar: c.lunar, jalali: c.jalali, week_start: c.week_start, sources: c.sources }
+    }
+}
+
+impl From<CalendarConfigInput> for CalendarConfig {
+    fn from(c: CalendarConfigInput) -> Self {
+        Self { mode: c.mode.unwrap_or(if c.jalali { CalendarMode::Jalali } else { CalendarMode::Gregorian }),
+            early_reminder: c.early_reminder, final_reminder: c.final_reminder, chime: c.chime,
+            lunar: c.lunar, jalali: c.jalali, week_start: c.week_start, sources: c.sources }
     }
 }
 
@@ -1652,11 +1692,11 @@ date = \"numeric\"
 pattern = \"\"
 
 [calendar]
-# Vietnamese lunar dates in the Calendar card.
+# \"gregorian\" (default), \"jalali\" or \"both\". Applies to the calendar, tile and date pill.
+mode = \"gregorian\"
+# Vietnamese lunar dates in the Gregorian Calendar card.
 lunar = true
-# Show Solar Hijri dates on the clock and instead of lunar dates in the calendar.
-jalali = false
-# \"monday\" or \"sunday\".
+# \"monday\", \"sunday\" or \"saturday\".
 week_start = \"monday\"
 
 [pill]
@@ -2640,6 +2680,9 @@ height = 38
         assert_eq!((0..7).map(|w| WeekStart::Sunday.offset(w)).collect::<Vec<_>>(), [1, 2, 3, 4, 5, 6, 0]);
         assert_eq!(WeekStart::Sunday.names()[0], "CN");
         assert_eq!(WeekStart::Monday.names()[0], "T2");
+        assert_eq!(parse("[calendar]\nweek_start = \"saturday\"\n").unwrap().calendar.week_start, WeekStart::Saturday);
+        assert_eq!((0..7).map(|w| WeekStart::Saturday.offset(w)).collect::<Vec<_>>(), [2, 3, 4, 5, 6, 0, 1]);
+        assert_eq!(WeekStart::Saturday.names(), ["T7", "CN", "T2", "T3", "T4", "T5", "T6"]);
     }
 
     #[test]
@@ -2814,5 +2857,20 @@ groups = [
         // group:0 (trống) bị bỏ, group:1 -> group:0, group:2 còn 1 app ("edge") tự tan thành "edge",
         // group:3 -> group:1, group:99 & nhom:abc bị bỏ, "code" đã nằm trong group:0 nên không lặp ở thu_tu.
         assert_eq!(cfg.apps.order, vec!["group:0", "edge", "group:1"]);
+    }
+}
+
+#[cfg(test)] mod calendar_mode_tests {
+    use super::*;
+    #[test] fn default_and_saved_modes() {
+        assert_eq!(parse("").unwrap().calendar.mode, CalendarMode::Gregorian);
+        for (name, mode) in [("gregorian", CalendarMode::Gregorian), ("jalali", CalendarMode::Jalali), ("both", CalendarMode::Both)] {
+            assert_eq!(parse(&format!("[calendar]\nmode = \"{name}\"\n")).unwrap().calendar.mode, mode);
+        }
+        assert!(parse("[calendar]\nmode = \"unknown\"").is_err());
+        assert_eq!(parse("[calendar]\njalali = true").unwrap().calendar.mode, CalendarMode::Jalali);
+        assert_eq!(parse("[calendar]\njalali = false").unwrap().calendar.mode, CalendarMode::Gregorian);
+        assert_eq!(parse("[calendar]\njalali = true\nmode = \"gregorian\"").unwrap().calendar.mode, CalendarMode::Gregorian);
+        assert_eq!(parse("[calendar]\njalali = true\nmode = \"both\"").unwrap().calendar.mode, CalendarMode::Both);
     }
 }

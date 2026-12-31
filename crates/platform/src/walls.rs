@@ -437,7 +437,7 @@ fn crop_thumb(src: &Pic) -> Pic {
             let ix0 = ((x0 + f64::from(dx) * cw / f64::from(tw)).floor() as u32).min(b.w - 1);
             let ix1 = ((x0 + f64::from(dx + 1) * cw / f64::from(tw)).ceil() as u32).clamp(ix0 + 1, b.w);
             let (mut sum, mut n) = ([0u32; 4], 0u32);
-            for sy in iy0..iy1 { for sx in ix0..ix1 { let i = ((sy * b.w + sx) * 4) as usize; for c in 0..4 { sum[c] += u32::from(b.px[i + c]); } n += 1; } }
+            for sy in iy0..iy1 { for sx in ix0..ix1 { let i = ((sy * b.w + sx) * 4) as usize; for (c, value) in sum.iter_mut().enumerate() { *value += u32::from(b.px[i + c]); } n += 1; } }
             let di = ((dy * tw + dx) * 4) as usize;
             for c in 0..4 { px[di + c] = ((sum[c] + n / 2) / n.max(1)) as u8; }
         }

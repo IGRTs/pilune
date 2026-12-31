@@ -181,7 +181,11 @@ Every animation below is Pilune drawing its own interface. Almost everything can
 
 <img src="docs/media/planning.webp" width="100%" alt="Calendar, mail, subscriptions, to-do and notes">
 
-- **Calendar** from Google, Outlook or any ICS link, with lunar dates. Two reminders and a Join button for online meetings.
+- **Calendar** from Google, Outlook or any ICS link, with optional Vietnamese lunar dates in Gregorian mode. Two reminders and a Join button for online meetings.
+- **Calendar systems:** Settings → Calendar and reminders → Calendar system offers **Gregorian** (default), **Jalali** (Solar Hijri), and **Both**. Jalali uses Solar Hijri dates in the month grid and the **Today** home tile. Both shows Jalali dates beneath Gregorian days in the month grid.
+- **Today week strip:** in Both mode, each of the seven weekday columns shows its Gregorian day in the circle and its Jalali day underneath. For example, December 30, 2026 shows `30` above `9`. The first day of a Jalali month also shows the month number, such as `1/11`. Selecting a day shows the events for that same civil day.
+- **Date pill and bar date:** Both mode displays both dates, for example `Wed, Dec 30 / Dey 09`. Side bars use two compact date lines. The existing **Calendar** widget and **Today** tile use the same calendar setting; show the standalone widget with Settings → Widgets → Calendar → Show on bar. Event timestamps and reminders are unchanged. Existing `jalali = true` settings select Jalali mode when `mode` is absent; an explicit `mode` takes precedence.
+- **Week starts:** choose **Monday**, **Sunday**, or **Saturday** in Settings → Calendar and reminders → Week starts. The month grid, Today week strip and seven-day charts follow this choice. Monday remains the default.
 - **Mail:** unread count, senders and subjects from several accounts. You can enter the IMAP host, port, security (TLS, STARTTLS or none on a private network) and sign-in name, or use app passwords and automatic discovery (TLS by default). Google and Microsoft browser sign-in needs an [app registration](docs/mail-sign-in.md).
 - **Subscriptions:** renewals and trials with reminders, and totals per month and year for each currency.
 

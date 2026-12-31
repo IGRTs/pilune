@@ -1420,11 +1420,12 @@ impl App {
 
     fn jalali_date(&self) -> Option<crate::widget::jalali::Jalali> {
         let c = self.clock;
-        (self.config.calendar.jalali && c.year != 0 && c.month != 0 && c.day != 0)
-            .then(|| crate::widget::jalali::Jalali::from_solar(c.year, c.month, c.day))
+        (self.config.calendar.mode == crate::config::CalendarMode::Jalali && c.year != 0 && c.month != 0 && c.day != 0)
+            .then(|| crate::widget::jalali::Jalali::from_solar(c.year, c.month, c.day)).flatten()
     }
 
     pub fn full_date(&self) -> String {
+        if self.config.calendar.mode == crate::config::CalendarMode::Both { return self.bar_date(); }
         self.jalali_date().map_or_else(|| crate::fmt::date(&self.clock), |date| date.label())
     }
 
@@ -1435,7 +1436,13 @@ impl App {
 
     pub fn bar_date(&self) -> String {
         use crate::config::DateStyle;
-        let mut c = self.clock;
+        let c = self.clock;
+        if self.config.calendar.mode == crate::config::CalendarMode::Both && c.year > 0 && c.month > 0 && c.day > 0
+            && let Some(j) = crate::jalali::short(crate::widget::time::day_number(c.year, c.month, c.day)) {
+            let day = crate::config::WeekStart::Monday.names()[usize::from(c.weekday % 7)];
+            return format!("{day}, {} {} / {j}", crate::fmt::month(c.month), c.day);
+        }
+        let mut c = c;
         let jalali = self.jalali_date();
         if let Some(date) = jalali {
             (c.year, c.month, c.day) = (date.year, date.month, date.day);

@@ -1,7 +1,127 @@
-//! Solar Hijri dates. The modern 33-year leap pattern is an approximation
-//! outside Gregorian years 1799–2256.
-
-use super::time::day_number;
+//! Solar Hijri dates using the Borkowski break-year algorithm (-61..3177).
+use crate::widget::time::day_number;
+pub const MONTHS: [&str; 12] = [
+    "Farvardin",
+    "Ordibehesht",
+    "Khordad",
+    "Tir",
+    "Mordad",
+    "Shahrivar",
+    "Mehr",
+    "Aban",
+    "Azar",
+    "Dey",
+    "Bahman",
+    "Esfand",
+];
+fn new_year(jy: i32) -> i64 {
+    let breaks = [
+        -61, 9, 38, 199, 426, 686, 756, 818, 1111, 1181, 1210, 1635, 2060, 2097, 2192, 2262, 2324,
+        2394, 2456, 3178,
+    ];
+    let gy = jy + 621;
+    let mut leap_j = -14;
+    let mut jp = breaks[0];
+    let mut jump = 0;
+    for jm in breaks.into_iter().skip(1) {
+        jump = jm - jp;
+        if jy < jm {
+            break;
+        }
+        leap_j += jump / 33 * 8 + jump % 33 / 4;
+        jp = jm;
+    }
+    let n = jy - jp;
+    leap_j += n / 33 * 8 + (n % 33 + 3) / 4;
+    if jump % 33 == 4 && jump - n == 4 {
+        leap_j += 1;
+    }
+    let leap_g = gy / 4 - (gy / 100 + 1) * 3 / 4 - 150;
+    day_number(gy, 3, (20 + leap_j - leap_g) as u8)
+}
+/// Convert a valid Jalali date to a civil day, within years -61..=3177.
+pub fn to_day(y: i32, m: u8, d: u8) -> Option<i64> {
+    if !(-61..=3177).contains(&y) || !(1..=12).contains(&m) {
+        return None;
+    }
+    let count = if m <= 6 {
+        31
+    } else if m < 12 {
+        30
+    } else {
+        new_year(y + 1) - new_year(y) - 336
+    };
+    if d == 0 || i64::from(d) > count {
+        return None;
+    }
+    Some(
+        new_year(y)
+            + if m <= 7 {
+                i64::from(m - 1) * 31
+            } else {
+                186 + i64::from(m - 7) * 30
+            }
+            + i64::from(d - 1),
+    )
+}
+/// Convert a civil day; dates outside the break-year table return None.
+pub fn from_day(dn: i64) -> Option<(i32, u8, u8)> {
+    if dn < new_year(-61) || dn >= new_year(3178) {
+        return None;
+    }
+    let mut y = crate::widget::time::date_of(dn).0 - 621;
+    if dn < new_year(y) {
+        y -= 1;
+    }
+    let n = dn - new_year(y);
+    Some(if n < 186 {
+        (y, (n / 31 + 1) as u8, (n % 31 + 1) as u8)
+    } else {
+        (y, ((n - 186) / 30 + 7) as u8, ((n - 186) % 30 + 1) as u8)
+    })
+}
+pub fn short(dn: i64) -> Option<String> {
+    let (_, m, d) = from_day(dn)?;
+    Some(format!("{} {d:02}", MONTHS[usize::from(m - 1)]))
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn anchors_and_round_trip() {
+        assert_eq!(from_day(day_number(2026, 12, 30)), Some((1405, 10, 9)));
+        assert_eq!(from_day(day_number(2025, 3, 20)), Some((1403, 12, 30)));
+        assert_eq!(from_day(day_number(2025, 3, 21)), Some((1404, 1, 1)));
+        for dn in day_number(1900, 1, 1)..day_number(2101, 1, 1) {
+            let (y, m, d) = from_day(dn).unwrap();
+            assert_eq!(to_day(y, m, d), Some(dn));
+        }
+    }
+    #[test]
+    fn leap_days_invalid_dates_and_supported_boundaries() {
+        assert!(to_day(1403, 12, 30).is_some());
+        assert!(to_day(1404, 12, 30).is_none());
+        for date in [
+            (1405, 0, 1),
+            (1405, 13, 1),
+            (1405, 1, 0),
+            (1405, 7, 31),
+            (-62, 1, 1),
+            (3178, 1, 1),
+        ] {
+            assert!(to_day(date.0, date.1, date.2).is_none());
+        }
+        for y in -61..=3177 {
+            for m in 1..=12 {
+                let dn = to_day(y, m, 1).unwrap();
+                assert_eq!(from_day(dn), Some((y, m, 1)));
+            }
+        }
+        assert!(from_day(new_year(-61) - 1).is_none());
+        assert!(from_day(new_year(3178)).is_none());
+        assert!(short(i64::MAX).is_none());
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Jalali {
@@ -10,27 +130,9 @@ pub(crate) struct Jalali {
     pub day: u8,
 }
 
-fn nowruz(year: i32) -> i64 {
-    // Count leap days before the year. The eight leap years in a cycle
-    // have residues 1, 5, 9, 13, 17, 22, 26 and 30.
-    let elapsed = |y: i64| y * 365 + (8 * y + 21).div_euclid(33);
-    day_number(2024, 3, 20) + elapsed(i64::from(year)) - elapsed(1403)
-}
-
 impl Jalali {
-    pub fn from_solar(y: i32, m: u8, d: u8) -> Self {
-        let n = day_number(y, m, d);
-        let mut year = y - 621;
-        if n < nowruz(year) {
-            year -= 1;
-        }
-        let offset = n - nowruz(year);
-        let (month, day) = if offset < 186 {
-            (1 + offset / 31, 1 + offset % 31)
-        } else {
-            (7 + (offset - 186) / 30, 1 + (offset - 186) % 30)
-        };
-        Self { year, month: month as u8, day: day as u8 }
+    pub fn from_solar(y: i32, m: u8, d: u8) -> Option<Self> {
+        from_day(day_number(y, m, d)).map(|(year, month, day)| Self { year, month, day })
     }
 
     pub fn name(self) -> &'static str {
@@ -56,12 +158,16 @@ impl Jalali {
     }
 
     pub fn cell_label(self) -> String {
-        if self.day == 1 { format!("1/{}", self.month) } else { self.day.to_string() }
+        if self.day == 1 {
+            format!("1/{}", self.month)
+        } else {
+            self.day.to_string()
+        }
     }
 }
 
 #[cfg(test)]
-mod tests {
+mod compatibility_tests {
     use super::*;
     use crate::widget::time::date_of;
 
@@ -79,10 +185,10 @@ mod tests {
             (2025, 3, 21, 1404, 1, 1),
             (2026, 3, 21, 1405, 1, 1),
         ] {
-            let date = Jalali::from_solar(y, m, d);
+            let date = Jalali::from_solar(y, m, d).unwrap();
             assert_eq!(date, Jalali { year, month, day });
             let months = i64::from(date.month - 1);
-            let n = nowruz(date.year) + 30 * months + months.min(6) + i64::from(date.day - 1);
+            let n = new_year(date.year) + 30 * months + months.min(6) + i64::from(date.day - 1);
             assert_eq!(date_of(n), (y, m, d));
         }
     }

@@ -115,7 +115,7 @@ impl Change {
                         | ("music", "cover_quality" | "lyrics_script")
                         | ("dock", "magnify")
                         | ("start", "alt_tab_style")
-                        | ("calendar", "week_start")
+                        | ("calendar", "week_start" | "mode")
                         | ("screenshot", "tool")
                 ) =>
             {
@@ -205,4 +205,15 @@ fn recent_change_preserves_absence_comments_and_later_edits() {
         }
     }
     assert!(Change::new("chat", "api", &Value::Text("private".into())).is_none());
+}
+
+#[test]
+fn calendar_mode_and_saturday_reset_and_undo_together() {
+    use super::{Edit, edit, parse};
+    let source = "[calendar]\nmode = \"both\"\nweek_start = \"saturday\"\n";
+    let backup = PageReset::default();
+    let reset = edit(source, &Edit::Page(Tab::Calendar, backup.clone(), false)).unwrap();
+    assert_eq!(parse(&reset).unwrap().calendar, Config::default().calendar);
+    let restored = edit(&reset, &Edit::Page(Tab::Calendar, backup, true)).unwrap();
+    assert_eq!(parse(&restored).unwrap().calendar, parse(source).unwrap().calendar);
 }

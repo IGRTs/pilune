@@ -562,6 +562,7 @@ fn home_today(cx: &Cx) -> Node<Action> {
     .h(Len::Px(28.0));
 
     let mut kids = vec![head];
+    if cx.app.config.calendar.mode != pilune_core::config::CalendarMode::Gregorian { kids.push(text(cx.app.bar_date(), 14.0, 600)); }
 
     if c.year > 0 && c.month > 0 && c.day > 0 {
         let today_dn = time::day_number(c.year, c.month, c.day);
@@ -571,6 +572,9 @@ fn home_today(cx: &Cx) -> Node<Action> {
         for i in 0..7i64 {
             let dn = monday_dn + i;
             let (y, m, d) = time::date_of(dn);
+            let mode = cx.app.config.calendar.mode;
+            let jalali = pilune_core::jalali::from_day(dn);
+            let display_day = if mode == pilune_core::config::CalendarMode::Jalali { jalali.map_or(d, |j| j.2) } else { d };
             let is_today = dn == today_dn;
             let is_picked = (y, m, d) == picked;
             let n_dots = events.iter().filter(|e| days::event_on_day(e, dn)).take(3).count();
@@ -579,19 +583,19 @@ fn home_today(cx: &Cx) -> Node<Action> {
                 .color(if is_today || is_picked { WHITE } else { MUTED });
 
             let circle = if is_today {
-                row([text(d.to_string(), 14.0, 700).color(BLACK)])
+                row([text(display_day.to_string(), 14.0, 700).color(BLACK)])
                     .size(30.0, 30.0)
                     .center()
                     .bg(accent)
                     .radius(15.0)
             } else if is_picked {
-                row([text(d.to_string(), 14.0, 600).color(WHITE)])
+                row([text(display_day.to_string(), 14.0, 600).color(WHITE)])
                     .size(30.0, 30.0)
                     .center()
                     .bg(WHITE.alpha(0.18))
                     .radius(15.0)
             } else {
-                row([text(d.to_string(), 14.0, 600).color(WHITE)]).size(30.0, 30.0).center()
+                row([text(display_day.to_string(), 14.0, 600).color(WHITE)]).size(30.0, 30.0).center()
             };
 
             let dots = if n_dots > 0 {
@@ -604,8 +608,28 @@ fn home_today(cx: &Cx) -> Node<Action> {
                 Node::new(Kind::Space).size(4.0, 5.0)
             };
 
+            let secondary = if mode == pilune_core::config::CalendarMode::Both {
+                jalali.map(|(_, jm, jd)| {
+                    let label = if jd == 1 { format!("{jd}/{jm}") } else { jd.to_string() };
+                    text(label, 10.5, 500)
+                        .color(if is_today || is_picked { cx.theme().accent_light } else { MUTED })
+                        .h(Len::Px(14.0))
+                })
+            } else {
+                None
+            };
+            let gregorian_label = t!(format!("{}, {d}/{m}", names[i as usize]), format!("{}, {} {d}", names[i as usize], super::month(m)));
+            let day_label = match (mode, jalali) {
+                (pilune_core::config::CalendarMode::Jalali, Some((jy, jm, jd))) => {
+                    format!("{}, {} {jd:02}, {jy}", names[i as usize], pilune_core::jalali::MONTHS[usize::from(jm - 1)])
+                }
+                (pilune_core::config::CalendarMode::Both, Some((_, jm, jd))) => {
+                    format!("{gregorian_label} / {} {jd:02}", pilune_core::jalali::MONTHS[usize::from(jm - 1)])
+                }
+                _ => gregorian_label,
+            };
             day_cols.push(
-                col([wd, circle].into_iter().chain(super::billing::marks(cx, dn, WHITE)).chain([dots]).collect::<Vec<_>>())
+                col([wd, circle].into_iter().chain(secondary).chain(super::billing::marks(cx, dn, WHITE)).chain([dots]).collect::<Vec<_>>())
                     .align(Align::Center)
                     .gap(4.0)
                     .pad(0.0, 4.0, 0.0, 4.0)
@@ -613,7 +637,7 @@ fn home_today(cx: &Cx) -> Node<Action> {
                     .hover(WHITE.alpha(0.08))
                     .grow()
                     .button(
-                        t!(format!("{}, {d}/{m}", names[i as usize]), format!("{}, {} {d}", names[i as usize], super::month(m))),
+                        day_label,
                         Action::Widget(widget::Do::Time(time::Do::HomePickDay(y, m, d))),
                     ),
             );
