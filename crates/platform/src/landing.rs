@@ -70,9 +70,7 @@ impl Drop for Landing {
     fn drop(&mut self) {
         if let Some((tid, thread)) = self.thread.take() {
             // SAFETY: Nhờ vòng tin của luồng do chính đối tượng này mở tự thoát.
-            unsafe {
-                let _ = PostThreadMessageW(tid, WM_QUIT, WPARAM(0), LPARAM(0));
-            }
+            crate::worker::post_shutdown(|| unsafe { PostThreadMessageW(tid, WM_QUIT, WPARAM(0), LPARAM(0)) });
             let _ = thread.join();
         }
     }

@@ -1584,9 +1584,7 @@ impl Drop for Host {
         let hwnd = self.hwnd.swap(-1, Ordering::AcqRel);
         if hwnd != 0 {
             // SAFETY: Gửi `WM_CLOSE` tới cửa sổ khay riêng để luồng sở hữu huỷ cửa sổ gọn gàng.
-            unsafe {
-                let _ = PostMessageW(Some(HWND(hwnd as _)), WM_CLOSE, WPARAM(0), LPARAM(0));
-            }
+            crate::worker::post_shutdown(|| unsafe { PostMessageW(Some(HWND(hwnd as _)), WM_CLOSE, WPARAM(0), LPARAM(0)) });
         }
         if let Some(handle) = self.thread.take() {
             handle.thread().unpark();

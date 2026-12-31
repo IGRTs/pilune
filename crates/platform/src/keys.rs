@@ -1351,9 +1351,7 @@ impl Drop for Keys {
     fn drop(&mut self) {
         if self.id != 0 {
             // SAFETY: chỉ gửi mã tin, không truyền con trỏ giữa các luồng.
-            unsafe {
-                let _ = PostThreadMessageW(self.id, WM_QUIT, WPARAM(0), LPARAM(0));
-            }
+            crate::worker::post_shutdown(|| unsafe { PostThreadMessageW(self.id, WM_QUIT, WPARAM(0), LPARAM(0)) });
         }
         for handle in [self.hook.take(), self.dispatch.take()].into_iter().flatten() {
             if handle.thread().id() != thread::current().id() {

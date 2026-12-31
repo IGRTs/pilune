@@ -245,11 +245,63 @@ fn perf_poll_idle() {
     measure_poll("idle", 2, 100000, crate::idle::still_ms);
 }
 
+/// A full queue can drop the only exit message before we join its owner.
+/// Retry only while the queue is full, never for a thread that has gone away.
+pub(crate) fn post_shutdown(mut post: impl FnMut() -> windows::core::Result<()>) {
+    use windows::Win32::Foundation::ERROR_NOT_ENOUGH_QUOTA;
+
+    while let Err(e) = post() {
+        if e.code() != ERROR_NOT_ENOUGH_QUOTA.to_hresult() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[test]
+#[ignore = "Đo chi phí xếp việc như hạn mức, không gọi dịch vụ"]
+fn perf_startup_slow() {
+    let worker = Worker::start();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let start = Instant::now();
+    worker.slow(move || tx.send(()).unwrap());
+    eprintln!("Xếp việc chậm {:?}", start.elapsed());
+    rx.recv().unwrap();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::mpsc;
+
+    #[test]
+    fn full_queue_does_not_lose_shutdown() {
+        use windows::Win32::{
+            Foundation::{LPARAM, WPARAM},
+            System::Threading::GetCurrentThreadId,
+            UI::WindowsAndMessaging::*,
+        };
+
+        thread::spawn(|| {
+            // SAFETY: Only this windowless thread's own queue receives the test messages.
+            unsafe {
+                let id = GetCurrentThreadId();
+                let mut msg = MSG::default();
+                let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
+                while PostThreadMessageW(id, WM_NULL, WPARAM(0), LPARAM(0)).is_ok() {}
+                post_shutdown(|| {
+                    let result = PostThreadMessageW(id, WM_QUIT, WPARAM(0), LPARAM(0));
+                    if result.is_err() {
+                        assert!(PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool());
+                    }
+                    result
+                });
+                assert!(PeekMessageW(&mut msg, None, WM_QUIT, WM_QUIT, PM_REMOVE).as_bool());
+                assert_eq!(msg.message, WM_QUIT);
+            }
+        }).join().unwrap();
+    }
 
     #[test]
     fn drop_releases_paused_source_and_stops_after_queued_jobs() {
@@ -350,15 +402,4 @@ mod tests {
         w.run(move || tx.send(()).unwrap());
         rx.recv_timeout(Duration::from_millis(300)).unwrap();
     }
-}
-
-#[test]
-#[ignore = "Đo chi phí xếp việc như hạn mức, không gọi dịch vụ"]
-fn perf_startup_slow() {
-    let worker = Worker::start();
-    let (tx, rx) = std::sync::mpsc::channel();
-    let start = Instant::now();
-    worker.slow(move || tx.send(()).unwrap());
-    eprintln!("Xếp việc chậm {:?}", start.elapsed());
-    rx.recv().unwrap();
 }
