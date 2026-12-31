@@ -179,3 +179,25 @@ fn paged_panels_share_the_viewport_background() {
         assert_eq!(tree.layers[body].motion, Motion::PageBack);
     }
 }
+
+/// The "What's new" pill keeps its words off the rounded ends and its close mark centred.
+#[test]
+fn release_pill_has_even_margins() {
+    let ink = Ink::new().unwrap();
+    let mut app = sample::coding(&|name| sample_pic(&ink, name));
+    app.release_hint = true;
+    app.pill = pilune_core::app::Pill::Date;
+    app.config.pill.shape = Shape::Floating;
+    let n = view::pill::pill(&Cx::new(&app, 0, &ink));
+    let laid = layout(&ink, &n, f32::INFINITY, 200.);
+    save(&ink, "release", &n, &laid);
+    let tree = hit::build(&n, &laid, (0., 0.), &Default::default());
+    let rect = |show| {
+        let action = Action::Settings(Do::ReleaseNotes(show));
+        tree.targets.iter().find(|t| t.on.iter().any(|(_, a)| *a == action)).unwrap().rect
+    };
+    let (open, close) = (rect(true), rect(false));
+    assert!(open.x - laid.rect.x >= 12., "{open:?} {:?}", laid.rect);
+    assert!(laid.rect.x + laid.rect.w - close.x - close.w >= 5.);
+    assert!((close.y + close.h / 2. - laid.rect.y - laid.rect.h / 2.).abs() < 0.6);
+}

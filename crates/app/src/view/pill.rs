@@ -130,8 +130,8 @@ fn pill_content(cx: &Cx) -> Node<Action> {
             let action = |show| Action::Settings(pilune_core::settings::Do::ReleaseNotes(show));
             let body = row([
                 text(title, 13., 600).button(title, action(true)),
-                text("×", 18., 500).size(24., h).button(t!("Đóng", "Dismiss"), action(false)),
-            ]).gap(10.).center();
+                row([icon("f-dismiss", 12.).color(MUTED)]).size(24., h).center().button(t!("Đóng", "Dismiss"), action(false)),
+            ]).gap(6.).center().h(Len::Px(h)).pad(14., 0., if show_wait { 16. } else { 6. }, 0.);
             ("release", body, None, None)
         }
         Pill::Date => ("date", pill_date(cx, h), None, None),
