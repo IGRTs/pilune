@@ -36,6 +36,7 @@ pub struct Config {
     pub terminal: TerminalConfig,
     pub permissions: RightsConfig,
     pub keys: KeysConfig,
+    pub touchpad: crate::touchpad::Bindings,
     pub screenshot: SnapConfig,
     pub chat: ChatConfig,
     pub tray: TrayConfig,

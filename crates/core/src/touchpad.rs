@@ -143,10 +143,160 @@ impl Recognizer {
     }
 }
 
+use crate::{
+    data::MediaKey,
+    desks::Tile,
+    msg::{Action, Hot},
+};
+use serde::Deserialize;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Binding {
+    Nothing,
+    Switch,
+    Start,
+    Search,
+    Control,
+    Notifications,
+    Clipboard,
+    Tray,
+    Workspace,
+    Play,
+    Track,
+    Volume,
+    Screenshot,
+    Terminal,
+    TaskManager,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Bindings {
+    pub enabled: bool,
+    pub three_horizontal: Binding,
+    pub three_up: Binding,
+    pub three_down: Binding,
+    pub three_tap: Binding,
+    pub four_horizontal: Binding,
+    pub four_up: Binding,
+    pub four_down: Binding,
+    pub four_tap: Binding,
+}
+
+impl Default for Bindings {
+    fn default() -> Self {
+        use Binding::*;
+        Self {
+            enabled: false,
+            three_horizontal: Switch,
+            three_up: Start,
+            three_down: Control,
+            three_tap: Nothing,
+            four_horizontal: Workspace,
+            four_up: Notifications,
+            four_down: Clipboard,
+            four_tap: Nothing,
+        }
+    }
+}
+
+impl Bindings {
+    pub fn rows(self, four: bool) -> [(&'static str, Binding); 4] {
+        if four {
+            [
+                ("four_horizontal", self.four_horizontal),
+                ("four_up", self.four_up),
+                ("four_down", self.four_down),
+                ("four_tap", self.four_tap),
+            ]
+        } else {
+            [
+                ("three_horizontal", self.three_horizontal),
+                ("three_up", self.three_up),
+                ("three_down", self.three_down),
+                ("three_tap", self.three_tap),
+            ]
+        }
+    }
+    pub fn conflict(self, four: bool, windows: [bool; 4], spaces: bool) -> Option<usize> {
+        if !self.enabled {
+            return None;
+        }
+        self.rows(four).iter().enumerate().find_map(|(i, (_, b))| {
+            let tap = usize::from(i == 3);
+            (b.available(spaces) != Binding::Nothing && windows[2 * usize::from(four) + tap])
+                .then_some(tap)
+        })
+    }
+}
+
+impl Binding {
+    pub fn available(self, spaces: bool) -> Self {
+        if self == Self::Workspace && !spaces {
+            Self::Nothing
+        } else {
+            self
+        }
+    }
+    pub fn action(self, back: bool) -> Option<Action> {
+        use Binding::*;
+        Some(Action::Hot(match self {
+            Nothing => return None,
+            Switch => Hot::Switch { back },
+            Start => Hot::Win,
+            Search => Hot::Search,
+            Control => Hot::Control,
+            Notifications => Hot::Notices,
+            Clipboard => Hot::Clips,
+            Tray => Hot::Tray,
+            Workspace => Hot::Tile(if back { Tile::Previous } else { Tile::Next }),
+            Play => return Some(Action::Media(MediaKey::Toggle)),
+            Track => {
+                return Some(Action::Media(if back {
+                    MediaKey::Prev
+                } else {
+                    MediaKey::Next
+                }));
+            }
+            Volume => {
+                if back {
+                    Hot::VolumeDown
+                } else {
+                    Hot::VolumeUp
+                }
+            }
+            Screenshot => Hot::Snap,
+            Terminal => Hot::Terminal,
+            TaskManager => Hot::TaskManager,
+        }))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use Gesture::{Cancel, End, Start, Step, Tap};
+    #[test]
+    fn config_and_conflicts() {
+        use crate::config::{Edit, Value, edit, parse};
+        let text = edit(
+            "[touchpad]\nenabled = true",
+            &Edit::Put(
+                "touchpad".into(),
+                "four_tap".into(),
+                Value::Text("task_manager".into()),
+            ),
+        )
+        .unwrap();
+        let b = parse(&text).unwrap().touchpad;
+        assert_eq!(b.four_tap, Binding::TaskManager);
+        assert_eq!(b.conflict(false, [false, true, false, true], true), None);
+        assert_eq!(b.conflict(true, [false, true, false, true], true), Some(1));
+        assert_eq!(b.conflict(false, [true; 4], true), Some(0));
+        assert_eq!(Bindings::default().conflict(false, [true; 4], true), None);
+        assert_eq!(b.conflict(true, [false; 4], false), None);
+    }
     fn feed(r: &mut Recognizer, t: u16, n: usize, x: f32, y: f32) -> Vec<Gesture> {
         let mut out = vec![];
         let points: [Contact; 5] = std::array::from_fn(|i| Contact { id: i as _, x, y });

@@ -270,6 +270,7 @@ impl Tab {
             about: || crate::t!("Bật tắt các tổ hợp phím mở nhanh bảng của Pilune và chặn phím Win khi chơi game", "Toggle global shortcuts for Pilune panels and block Win key in games"),
             parent: None, related: &[83, 109, 113],
             @fields
+            touchpad { enabled, three_horizontal, three_up, three_down, three_tap, four_horizontal, four_up, four_down, four_tap }
             keys { block_win_in_games, ctrl_shift_esc, volume, win_a, win_b, win_n, win_s, win_v, win_x }
         },
         Capture {
