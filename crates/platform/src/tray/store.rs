@@ -60,6 +60,8 @@ struct LiveEntry {
 }
 
 struct StoredFallback {
+    // Registry history does not establish that the process still owns an icon.
+    hidden: Option<bool>,
     id: TrayId,
     entry: FallbackEntry,
 }
@@ -77,7 +79,7 @@ impl Default for Store {
 }
 
 fn visible(m: &IconMsg) -> bool {
-    m.hidden != Some(true)
+    m.hidden != Some(true) && m.icon != Some(0) && (m.icon.is_some() || m.tip.as_ref().is_some_and(|s| !s.is_empty()))
 }
 
 fn same_bitmap(pic: &Option<Pic>, bmp: &Bitmap) -> bool {
@@ -103,12 +105,12 @@ impl Store {
     }
 
     pub fn len(&self) -> usize {
-        self.live.iter().filter(|e| visible(&e.msg)).count() + self.fallback.len()
+        self.live.iter().filter(|e| visible(&e.msg)).count() + self.fallback.iter().filter(|f| f.hidden == Some(false)).count()
     }
 
     #[cfg(test)]
     pub fn is_empty(&self) -> bool {
-        !self.live.iter().any(|e| visible(&e.msg)) && self.fallback.is_empty()
+        !self.live.iter().any(|e| visible(&e.msg)) && !self.fallback.iter().any(|f| f.hidden == Some(false))
     }
 
     pub fn contains(&self, key: &IconKey) -> bool {
@@ -134,6 +136,7 @@ impl Store {
         };
         m.hwnd != old.hwnd || m.uid != old.uid
             || m.callback.is_some_and(|cb| Some(cb) != old.callback)
+            || m.icon.is_some_and(|icon| (icon == 0) != (old.icon == Some(0)))
             || m.hidden.is_some_and(|hidden| hidden != old.hidden.unwrap_or(false))
     }
 
@@ -185,9 +188,9 @@ impl Store {
                 reused_pic = removed.entry.pic;
                 replaced_fallback = true;
             } else if let Some(ref exe_name) = meta.exe {
-                let before = self.fallback.len();
+                let before = self.fallback.iter().filter(|f| f.hidden == Some(false)).count();
                 self.fallback.retain(|f| f.entry.exe != *exe_name);
-                replaced_fallback = self.fallback.len() != before;
+                replaced_fallback = self.fallback.iter().filter(|f| f.hidden == Some(false)).count() != before;
             }
 
             let pic = match bmp {
@@ -275,6 +278,13 @@ impl Store {
         let Some(f) = self.fallback.iter_mut().find(|f| f.entry.key == key) else {
             return false;
         };
+        let was = f.hidden == Some(false);
+        if m.hidden.is_some() {
+            f.hidden = m.hidden;
+        } else if f.hidden.is_none() && bmp.is_some() {
+            f.hidden = Some(false);
+        }
+        let visible = f.hidden == Some(false);
         let mut changed = false;
         if let Some(b) = bmp
             && !same_bitmap(&f.entry.pic, &b)
@@ -288,7 +298,7 @@ impl Store {
             f.entry.tip.clone_from(tip);
             changed = true;
         }
-        changed
+        was != visible || (visible && changed)
     }
 
     /// Nạp bản lưu registry cho các app đang chạy nhưng chưa gửi lại icon sau 3 giây.
@@ -299,7 +309,7 @@ impl Store {
                 continue;
             }
             let id = self.alloc_id();
-            self.fallback.push(StoredFallback { id, entry });
+            self.fallback.push(StoredFallback { id, entry, hidden: None });
             changed = true;
         }
         changed
@@ -352,7 +362,7 @@ impl Store {
                 });
             }
         }
-        for f in &self.fallback {
+        for f in self.fallback.iter().filter(|f| f.hidden == Some(false)) {
             out.push(TrayIcon {
                 id: f.id,
                 key: f.entry.key.clone(),
@@ -367,7 +377,7 @@ impl Store {
 
     /// Bảng tra nhanh mục tiêu bấm theo `TrayId` để xử lý bấm ngay trên luồng gọi.
     pub fn click_targets(&self) -> HashMap<TrayId, ClickTarget> {
-        let mut map = HashMap::with_capacity(self.live.len() + self.fallback.len());
+        let mut map = HashMap::with_capacity(self.live.len() + self.fallback.iter().filter(|f| f.hidden == Some(false)).count());
         for e in &self.live {
             if visible(&e.msg)
                 && let Some(cb) = e.msg.callback
@@ -386,7 +396,7 @@ impl Store {
                 );
             }
         }
-        for f in &self.fallback {
+        for f in self.fallback.iter().filter(|f| f.hidden == Some(false)) {
             map.insert(
                 f.id,
                 ClickTarget::Fallback {
@@ -419,7 +429,7 @@ impl Store {
             .or_else(|| {
                 if let IconKey::Guid(g) = *query_key {
                     let gkey = format_guid(g);
-                    self.fallback.iter().find(|f| f.entry.key == gkey).map(|f| f.id)
+                    self.fallback.iter().find(|f| f.hidden == Some(false) && f.entry.key == gkey).map(|f| f.id)
                 } else {
                     None
                 }

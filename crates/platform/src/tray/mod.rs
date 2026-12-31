@@ -573,6 +573,13 @@ mod tests {
             tip: Some("RAM 62%".into()),
             ..parse_icon(&sample()).unwrap()
         };
+        assert!(s.snapshot().is_empty(), "registry history alone is not an icon");
+        let hidden = |value| IconMsg { hidden: Some(value), icon: None, ..modify(None) };
+        s.apply(hidden(true), None, exe);
+        s.apply(modify(None), Some(solid_bmp(20, 20, [0, 0, 7, 255])), exe);
+        assert!(s.snapshot().is_empty());
+        assert!(s.apply(hidden(false), None, exe));
+        assert_eq!(s.snapshot().len(), 1);
         // Chỉ có hình và tên mới: bản lưu đổi theo, vẫn là một icon.
         assert!(s.apply(modify(None), Some(solid_bmp(20, 20, [9, 8, 7, 255])), exe));
         let snap = s.snapshot();
@@ -612,6 +619,14 @@ mod tests {
                 pic: None,
             },
         ]));
+        assert!(s.is_empty());
+        for name in ["AdminApp.exe", "Other.exe"] {
+            let update = IconMsg {
+                op: Op::Modify, callback: None, hidden: Some(false), icon: None, tip: None,
+                key: IconKey::Window { hwnd: 77, uid: 1 }, ..parse_icon(&sample()).unwrap()
+            };
+            assert!(s.apply(update, None, |_| meta(name)));
+        }
         assert_eq!(s.len(), 2);
         assert_eq!(s.snapshot()[0].tip, "Admin App");
 
