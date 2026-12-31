@@ -24,6 +24,8 @@
 - Devices and folders that stop answering can no longer hold up Pilune.
 - Shortcuts keep working if Windows refuses to renew them after sleep or unlocking.
 - Countdowns hidden in the pill no longer wake the PC every second, and the dots between verses follow the playback speed.
+- A waiting Windows permission prompt no longer keeps Pilune busy, which more than halves its idle work in that case.
+- Updates respect a startup entry you turned off in Task Manager, and emptying the Recycle Bin reports when Windows stopped it.
 
 ## 0.1.10 (2026-12-31)
 
