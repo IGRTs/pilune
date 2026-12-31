@@ -469,3 +469,8 @@ mod tests {
         }
     }
 }
+
+/// Scale envelope for offscreen sampling of the compositor's opening animation.
+pub fn opening_zoom(width_ratio: f32, height_ratio: f32) -> f32 {
+    width_ratio.max(height_ratio).max(0.86 + 0.14 * width_ratio.min(height_ratio))
+}

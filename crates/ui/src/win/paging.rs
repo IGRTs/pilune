@@ -260,7 +260,10 @@ fn place<A>(st: &mut WinState<A>) {
 impl<A: Clone + PartialEq + 'static> WinInner<A> {
     fn start_page(&self, st: &mut WinState<A>) {
         // Vị trí của lớp đang do biểu thức căn giữa điều khiển. Gắn lại khi thả.
-        let _ = st.frames[0].view.root.StopAnimation(h!("Offset"));
+        let root = &st.frames[0].view.root;
+        let _ = root.StopAnimation(h!("Offset"));
+        let _ = root.StopAnimation(h!("Scale"));
+        let _ = root.SetScale(Vector3 { x: 1., y: 1., z: 1. });
         self.release_active_press(st);
         self.cancel_tip(st);
         if let Some(ho) = &mut st.hover_overlay { ho.hide(self.ui.compositor(), true); }

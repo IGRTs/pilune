@@ -598,3 +598,36 @@ fn status_icon_buttons_have_names() {
 
 #[path = "view_themes/light.rs"]
 mod light;
+
+#[test]
+fn opening_panel_covers_the_spring_even_at_overshoot() {
+    use pilune_ui::spring::Spring;
+    let ink = Ink::new().unwrap();
+    let mut app = make_rich_sample(&ink);
+    app.open = None;
+    let start = frames::pill(&Cx::new(&app, 0, &ink), 1920.).remove(0).rect;
+    app.open = Some(Open { monitor: 0, place: Place::Panel(Page::Home), held: true });
+    let panel = frames::pill(&Cx::new(&app, 0, &ink), 1920.).remove(0);
+    let mut misses = vec![];
+    for ms in [100, 240, 380, 500, 900] {
+        let at = |from, to| Spring::Open.sample(from, 0., to, ms as f32 / 1000.).0;
+        let w = at(start.w, panel.rect.w).round() as u32;
+        let h = at(start.h, panel.rect.h).round() as u32;
+        // Same scale envelope as the compositor, with the viewport anchored at top centre.
+        let zoom = pilune_ui::spring::opening_zoom(w as f32 / panel.rect.w, h as f32 / panel.rect.h);
+        let mut layer = paint_frame(&ink, &panel, zoom);
+        if layer.w < w || layer.h < h { misses.push((ms, w, h, layer.w, layer.h)); }
+        if std::env::var_os("PILUNE_OUT").is_none() { continue; }
+        for opacity in [255u16, 145] {
+            if opacity < 255 {
+                for c in &mut layer.px { *c = (u16::from(*c) * opacity / 255) as u8; }
+            }
+            for gray in [30, 240] {
+                let mut dst = Bitmap { w, h, px: [gray, gray, gray, 255].repeat((w * h) as usize) };
+                blit_over(&mut dst, &layer, (w as i32 - layer.w as i32) / 2, 0);
+                save_out(&format!("spring-{ms}-{gray}-{opacity}"), &dst);
+            }
+        }
+    }
+    assert!(misses.is_empty(), "exposed shell {misses:?}");
+}

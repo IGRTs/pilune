@@ -1106,6 +1106,16 @@ fn remove_glass_visual(shell: &ContainerVisual, vis: SpriteVisual) {
     let _ = vis.Close();
 }
 
+// The decorated surface and the clip must share a clock, including on a spring reversal.
+fn open_surface(comp: &Compositor, outer: &ContainerVisual, view: &LayerSet) -> windows::core::Result<()> {
+    let ratio = "Max(Max(outer.Size.X / w, outer.Size.Y / h), 0.86 + 0.14 * Min(outer.Size.X / w, outer.Size.Y / h))";
+    let expr = comp.CreateExpressionAnimationWithExpression(&HSTRING::from(format!("Vector3({ratio}, {ratio}, 1.0)")))?;
+    expr.SetReferenceParameter(h!("outer"), outer)?;
+    expr.SetScalarParameter(h!("w"), view.width_px.max(1.))?;
+    expr.SetScalarParameter(h!("h"), view.height_px.max(1.))?;
+    view.root.StartAnimation(h!("Scale"), &expr)
+}
+
 fn build_fill_brush(
     ui: &Ui,
     fill: &Fill,
@@ -1454,10 +1464,7 @@ impl<A: Clone + PartialEq> FrameVisual<A> {
                 z: 1.0,
             })?;
             view.root.SetOpacity(0.0)?;
-            view.root.StartAnimation(
-                h!("Scale"),
-                &Spring::Open.vector3(comp, Vector3 { x: 1.0, y: 1.0, z: 1.0 }, None)?,
-            )?;
+            open_surface(comp, &shell_outer, &view)?;
             let vv: Visual = view.root.cast()?;
             start_scalar_fade(comp, &vv, h!("Opacity"), Some(0.0), 1.0, 190, 0);
             opacity_until = Some(now + Duration::from_millis(200));
@@ -1870,10 +1877,14 @@ impl<A: Clone + PartialEq> FrameVisual<A> {
                         z: 1.0,
                     })?;
                     self.view.root.SetOpacity(0.0)?;
-                    self.view.root.StartAnimation(
-                        h!("Scale"),
-                        &spring.vector3(comp, Vector3 { x: 1.0, y: 1.0, z: 1.0 }, None)?,
-                    )?;
+                    if new_area >= old_area {
+                        open_surface(comp, &self.shell_outer, &self.view)?;
+                    } else {
+                        self.view.root.StartAnimation(
+                            h!("Scale"),
+                            &spring.vector3(comp, Vector3 { x: 1.0, y: 1.0, z: 1.0 }, None)?,
+                        )?;
+                    }
                     let nv: Visual = self.view.root.cast()?;
                     start_scalar_fade(comp, &nv, h!("Opacity"), Some(0.0), 1.0, 190, 0);
                 }
@@ -1884,6 +1895,10 @@ impl<A: Clone + PartialEq> FrameVisual<A> {
                 expires_at: now + Duration::from_millis(210),
             });
         } else {
+            if geom_changed {
+                self.view.root.StopAnimation(h!("Scale"))?;
+                self.view.root.SetScale(Vector3 { x: 1., y: 1., z: 1. })?;
+            }
             let old_w = self.view.width_px;
             let d = self.view.sync(
                 comp,
