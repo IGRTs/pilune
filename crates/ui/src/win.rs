@@ -1116,6 +1116,34 @@ fn open_surface(comp: &Compositor, outer: &ContainerVisual, view: &LayerSet) -> 
     view.root.StartAnimation(h!("Scale"), &expr)
 }
 
+// Leaving keyframe zero implicit lets Composition sample the interrupted animation.
+fn retint(comp: &Compositor, brush: &CompositionBrush, old: &Fill, next: &Fill) -> windows::core::Result<bool> {
+    use windows::UI::Composition::{CompositionColorBrush, CompositionLinearGradientBrush};
+    let fade = |c| -> windows::core::Result<_> {
+        let anim = comp.CreateColorKeyFrameAnimation()?;
+        anim.SetDuration(windows::Foundation::TimeSpan { duration: 2_000_000 })?;
+        anim.InsertKeyFrame(1., to_ui_color(c))?;
+        Ok(anim)
+    };
+    match (old, next) {
+        (Fill::Glass(a), Fill::Glass(b)) => return retint(comp, brush, a, b),
+        (Fill::Color(_), Fill::Color(c)) => {
+            brush.cast::<CompositionColorBrush>()?.StartAnimation(h!("Color"), &fade(*c)?)?;
+        }
+        (Fill::Down(a), Fill::Down(b)) | (Fill::Fade(a), Fill::Fade(b))
+            if a.len() == b.len() && a.len() > 1 && a.iter().zip(b).all(|(a, b)| a.0 == b.0) => {
+            let Ok(gradient) = brush.cast::<CompositionLinearGradientBrush>() else { return Ok(false) };
+            let stops = gradient.ColorStops()?;
+            if stops.Size()? as usize != b.len() { return Ok(false); }
+            for (i, &(_, c)) in b.iter().enumerate() {
+                stops.GetAt(i as u32)?.StartAnimation(h!("Color"), &fade(c)?)?;
+            }
+        }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
 fn build_fill_brush(
     ui: &Ui,
     fill: &Fill,
@@ -1584,7 +1612,10 @@ impl<A: Clone + PartialEq> FrameVisual<A> {
                     let _ = liquid_edge(ui, &self.bg_visual, &self.clip_geom);
                 }
             }
-            if next.fill != old_fill || scale_changed {
+            let tinted = !reduced && !scale_changed && !rebuild_edge && next.fill != old_fill
+                && (!want_glass || self.glass_visual.is_some())
+                && retint(comp, &self.bg_brush, &old_fill, &next.fill).unwrap_or(false);
+            if !tinted && (next.fill != old_fill || scale_changed) {
                 let effective_fill = if want_glass && self.glass_visual.is_none() {
                     opaque_fill(&next.fill)
                 } else {
@@ -11055,6 +11086,19 @@ mod tests {
         }
 
         let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn tint_retargets_translucent_and_solid_brush_colors_in_place() {
+        let ui = Ui::new().unwrap();
+        for (a, b) in [(Fill::Color(BLACK), Fill::Color(WHITE)), (
+            Fill::Glass(Box::new(Fill::Down(vec![(0., BLACK), (32., WHITE)]))),
+            Fill::Glass(Box::new(Fill::Down(vec![(0., WHITE), (32., BLACK)]))),
+        )] {
+            let (brush, _) = build_fill_brush(&ui, &a, 1.).unwrap();
+            assert!(retint(ui.compositor(), &brush, &a, &b).unwrap());
+            assert!(retint(ui.compositor(), &brush, &b, &a).unwrap());
+        }
     }
 
     #[test]

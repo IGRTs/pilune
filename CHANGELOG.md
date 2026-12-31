@@ -2,6 +2,7 @@
 
 ## 0.1.9
 
+- Fade app tints on the compositor, including glass and partially transparent bars (#94).
 - Blend page backgrounds as the pill is swiped, including when reversing direction (#92).
 - Keep the decorated panel surface over the opening spring’s overshoot (#93).
 - Experimental Discord voice display and optional controls use your own app and require restricted RPC permissions.
