@@ -117,7 +117,7 @@ Every animation below is Pilune drawing its own interface. Almost everything can
   - a calendar event or a task
   - `!g`, `!b`, `!ddg`, `!cc`, `!q`, `!k` or your own prefix to search the web
   - a question for the AI
-- Sleep, restart and shut down, with a second press to confirm.
+- Sleep, restart and shut down, with a second press to confirm. Hibernate is there too when Windows has it turned on.
 - Right-click your name or open Settings → Start to use your Windows picture, choose a local image or show initials.
 
 #### Alt+Tab and window layouts

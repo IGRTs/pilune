@@ -117,7 +117,7 @@ Mọi đoạn động dưới đây là giao diện do chính Pilune vẽ ra. G�
   - sự kiện lịch hoặc việc cần làm
   - `!g`, `!b`, `!ddg`, `!cc`, `!q`, `!k` hoặc tiền tố của bạn để tìm trên web
   - câu hỏi cho AI
-- Ngủ, khởi động lại và tắt máy, bấm lần hai để xác nhận.
+- Ngủ, khởi động lại và tắt máy, bấm lần hai để xác nhận. Có thêm nút Ngủ đông khi Windows đã bật tính năng này.
 - Bấm phải vào tên bạn hoặc vào Cài đặt → Start để dùng ảnh tài khoản Windows, chọn ảnh trên máy hoặc hiện chữ cái đầu.
 
 #### Alt+Tab và bố cục cửa sổ
