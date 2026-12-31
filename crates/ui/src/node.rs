@@ -49,6 +49,8 @@ pub enum Fill {
     Fade(Vec<(f32, Color)>),
     /// Ảnh phủ kín, giữ tỉ lệ. Thừa hai bên thì cắt đều, thừa chiều cao thì cắt phía dưới.
     Pic(Pic),
+    /// Screen-aligned wallpaper, with the monitor bounds relative to the frame in DIPs.
+    Mica(Pic, [f32; 4]),
     /// Nền kính mờ phía sau khung (`HostBackdropBrush` + Gaussian Blur), phủ lớp màu bán trong suốt bên trên.
     Glass(Box<Fill>),
 }
@@ -979,6 +981,7 @@ fn scale_fill(fill: Fill, k: f32) -> Fill {
         Fill::Down(stops) => Fill::Down(stops.into_iter().map(|(y, c)| (y * k, c)).collect()),
         Fill::Fade(stops) => Fill::Fade(stops),
         Fill::Pic(p) => Fill::Pic(p),
+        Fill::Mica(p, bounds) => Fill::Mica(p, bounds.map(|v| v * k)),
         Fill::Glass(inner) => Fill::Glass(Box::new(scale_fill(*inner, k))),
     }
 }

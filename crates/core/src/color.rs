@@ -336,7 +336,7 @@ impl Theme {
                     mix_color(base_top, boost_chroma(self.top, 1.4, 0.02), 0.24),
                     mix_color(base_deep, boost_chroma(self.deep, 1.4, 0.01), 0.24),
                 ),
-                Material::Solid | Material::FrostedGlass | Material::LiquidGlass => (base_top, base_deep),
+                _ => (base_top, base_deep),
             }
         };
 

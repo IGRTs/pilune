@@ -229,7 +229,7 @@ fn draw_node<A>(
     };
     let needs_rounded_clip = rad > 0.0
         && (has_kids
-            || matches!(n.fill, Some(Fill::Pic(_)))
+            || matches!(n.fill, Some(Fill::Pic(_) | Fill::Mica(..)))
             || matches!(n.kind, Kind::Pic(_) | Kind::Surface(_) | Kind::Shape(Shape::Line { .. }))
             || n.scroll);
     let needs_opacity = opacity < 0.999;
@@ -348,6 +348,17 @@ fn draw_fill(rt: &ID2D1RenderTarget, r: RectF, rad: f32, fill: &Fill, scale: f32
         Fill::Fade(stops) => {
             let px = stops.iter().map(|&(t, c)| (t * r.h, c)).collect();
             draw_fill(rt, r, rad, &Fill::Down(px), scale);
+        }
+        Fill::Mica(pic, [x, y, w, h]) => {
+            let b = &pic.0;
+            let k = (w / b.w as f32).max(h / b.h as f32);
+            let left = (b.w as f32 - w / k) * 0.5 - x / k;
+            let top = (b.h as f32 - h / k) * 0.5 - y / k;
+            let src = D2D_RECT_F { left, top, right: left + r.w / k, bottom: top + r.h / k };
+            if let Some(bitmap) = upload_pbgra(rt, b.w, b.h, &b.px) {
+                // SAFETY: Both rectangles and the bitmap belong to this draw call.
+                unsafe { rt.DrawBitmap(&bitmap, Some(&d2d_rect(r)), 1., D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, Some(&src)); }
+            }
         }
         Fill::Pic(pic) => draw_pic_cover(rt, pic, r, scale),
         Fill::Glass(inner) => draw_fill(rt, r, rad, inner, scale),
@@ -1283,6 +1294,63 @@ fn box_blur_rgb(buf: &mut [[f32; 3]], tmp: &mut [[f32; 3]], w: usize, h: usize, 
             acc[2] += pa[2] - ps[2];
         }
     }
+}
+
+/// Reuse the wallpaper thumbnail. Only the sample picker needs a simulated live backdrop.
+pub fn material_sample(src: &Pic, material: pilune_core::look::Material, light: bool) -> Pic {
+    use pilune_core::look::Material;
+    use std::sync::Weak;
+    type Entry = (Weak<Bitmap>, Material, bool, Weak<Bitmap>);
+    thread_local! { static CACHE: RefCell<Vec<Entry>> = const { RefCell::new(Vec::new()) }; }
+    CACHE.with_borrow_mut(|cache| {
+        cache.retain(|(source, _, _, result)| source.strong_count() != 0 && result.strong_count() != 0);
+        if let Some(entry) = cache.iter().find(|(source, m, l, _)| {
+            source.as_ptr() == Arc::as_ptr(&src.0) && *m == material && *l == light
+        }) && let Some(pic) = entry.3.upgrade() {
+            return Pic(pic);
+        }
+        let small = src.0.shrunk(64);
+        if small.0.w == 0 || small.0.h == 0 || small.0.w > 64 || small.0.h > 64
+            || small.0.px.len() != (small.0.w * small.0.h * 4) as usize {
+            let v = if light { 240 } else { 32 };
+            return Pic(Arc::new(Bitmap { w: 1, h: 1, px: vec![v, v, v, 255] }));
+        }
+        let (w, h) = (small.0.w as usize, small.0.h as usize);
+        let mut buf: Vec<_> = small.0.px.as_chunks::<4>().0.iter()
+            .map(|&[b, g, r, _]| [b as f32, g as f32, r as f32]).collect();
+        let mut tmp = vec![[0.; 3]; buf.len()];
+        let (radius, base, amount) = match material {
+            Material::Mica => (6, if light { 246. } else { 32. }, 0.14),
+            Material::MicaDark => (6, if light { 226. } else { 15. }, 0.11),
+            Material::LiquidGlass => (1, 0., 1.),
+            _ => (2, 0., 1.),
+        };
+        for _ in 0..3 { box_blur_rgb(&mut buf, &mut tmp, w, h, radius); }
+        let mut px = Vec::with_capacity(w * h * 4);
+        for mut pixel in buf {
+            if material == Material::Acrylic {
+                let [b, g, r] = pixel;
+                let luma = b * 0.11 + g * 0.59 + r * 0.30;
+                let target = if light { 230. } else { 52. };
+                // Keep hue while bringing out-of-gamut channels back into range.
+                let spread = pixel.iter().fold(1.15_f32, |s, &v| {
+                    if v < luma { s.min(target / (luma - v)) }
+                    else if v > luma { s.min((255. - target) / (v - luma)) }
+                    else { s }
+                });
+                pixel = pixel.map(|v| {
+                    let lit = target + (v - luma) * spread;
+                    let saturated = (luma + (v - luma) * 1.15).clamp(0., 255.);
+                    saturated + (lit - saturated) * (160. / 255.)
+                });
+            }
+            let [b, g, r] = pixel.map(|v| (base + (v - base) * amount).round() as u8);
+            px.extend([b, g, r, 255]);
+        }
+        let result = Pic(Arc::new(Bitmap { w: w as u32, h: h as u32, px }));
+        cache.push((Arc::downgrade(&src.0), material, light, Arc::downgrade(&result.0)));
+        result
+    })
 }
 
 /// Thu nhỏ và làm mờ ảnh khớp lớp `.art` trong mockup; ảnh đầu ra luôn không vượt quá `128×256`.

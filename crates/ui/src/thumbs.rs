@@ -100,7 +100,7 @@ fn color_at(fill: &Fill, y: f32, h: f32) -> Color {
         Fill::Color(c) => return *c,
         Fill::Down(stops) => (stops, y),
         Fill::Fade(stops) => (stops, y / h.max(1.0)),
-        Fill::Pic(_) => return BLACK,
+        Fill::Pic(_) | Fill::Mica(..) => return BLACK,
         Fill::Glass(inner) => return color_at(inner, y, h),
     };
     let Some(next) = stops.iter().position(|s| s.0 >= at) else {

@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, Once};
 use std::time::{Duration, Instant};
 
 use pilune_core::color::{Color, WHITE};
-use pilune_core::data::GlassBlock;
+use pilune_core::data::{GlassBlock, Bitmap, Pic};
 use pilune_core::config::Edge;
 use pilune_core::msg::{Nav, Sorted, TrayNav};
 use windows::Foundation::Numerics::{Vector2, Vector3};
@@ -35,7 +35,7 @@ use windows::Win32::Foundation::{
 };
 use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_BORDER_MODE_HARD};
 use windows::Win32::Graphics::Direct2D::{
-    CLSID_D2D1GaussianBlur, CLSID_D2D1Saturation, CLSID_D2D12DAffineTransform, D2D1_GAUSSIANBLUR_OPTIMIZATION_BALANCED,
+    CLSID_D2D1Blend, CLSID_D2D1Border, CLSID_D2D1GaussianBlur, CLSID_D2D1Saturation, CLSID_D2D12DAffineTransform, D2D1_GAUSSIANBLUR_OPTIMIZATION_BALANCED,
     D2D1_GAUSSIANBLUR_PROP_BORDER_MODE, D2D1_GAUSSIANBLUR_PROP_OPTIMIZATION,
     D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION,
 };
@@ -384,6 +384,7 @@ struct GlassEffect {
     blur_amount: f32,
     effect_id: GUID,
     source: AgileReference<IGraphicsEffectSource>,
+    second: Option<AgileReference<IGraphicsEffectSource>>,
 }
 
 impl IGraphicsEffectSource_Impl for GlassEffect_Impl {}
@@ -430,10 +431,18 @@ impl IGraphicsEffectD2D1Interop_Impl for GlassEffect_Impl {
     }
 
     fn GetPropertyCount(&self) -> windows::core::Result<u32> {
-        Ok(if self.effect_id == CLSID_D2D1Saturation { 1 } else if self.effect_id == CLSID_D2D12DAffineTransform { 4 } else { 3 })
+        if self.effect_id == CLSID_D2D1Border { return Ok(2); }
+        Ok(if self.effect_id == CLSID_D2D1Saturation || self.effect_id == CLSID_D2D1Blend { 1 } else if self.effect_id == CLSID_D2D12DAffineTransform { 4 } else { 3 })
     }
 
     fn GetProperty(&self, index: u32) -> windows::core::Result<IPropertyValue> {
+        if self.effect_id == CLSID_D2D1Blend && index == 0 {
+            use windows::Win32::Graphics::Direct2D::Common::D2D1_BLEND_MODE_LUMINOSITY;
+            return PropertyValue::CreateUInt32(D2D1_BLEND_MODE_LUMINOSITY.0 as u32)?.cast();
+        }
+        if self.effect_id == CLSID_D2D1Border && index < 2 {
+            return PropertyValue::CreateUInt32(1)?.cast(); // Wrap both axes.
+        }
         if self.effect_id == CLSID_D2D1Saturation && index == 0 {
             return PropertyValue::CreateSingle(1.15)?.cast();
         }
@@ -456,13 +465,15 @@ impl IGraphicsEffectD2D1Interop_Impl for GlassEffect_Impl {
     fn GetSource(&self, index: u32) -> windows::core::Result<IGraphicsEffectSource> {
         if index == 0 {
             self.source.resolve()
+        } else if index == 1 && let Some(second) = &self.second {
+            second.resolve()
         } else {
             Err(E_INVALIDARG.into())
         }
     }
 
     fn GetSourceCount(&self) -> windows::core::Result<u32> {
-        Ok(1)
+        Ok(1 + u32::from(self.second.is_some()))
     }
 }
 
@@ -473,7 +484,7 @@ fn optical_brush(comp: &Compositor, backdrop: &CompositionBackdropBrush, sigma: 
         if !bend && effect_id == CLSID_D2D12DAffineTransform { break; }
         let effect: IGraphicsEffect = GlassEffect {
             effect_id, name: Mutex::new(HSTRING::from(name)),
-            blur_amount: sigma, source: AgileReference::new(&source)?,
+            blur_amount: sigma, second: None, source: AgileReference::new(&source)?,
         }.into();
         source = effect.cast()?;
     }
@@ -490,6 +501,47 @@ struct GlassBrush {
 }
 
 impl GlassBrush {
+    fn acrylic(ui: &Ui) -> windows::core::Result<Self> {
+        let comp = ui.compositor();
+        let backdrop = comp.CreateHostBackdropBrush()?;
+        let layer = |effect_id, name: &str, source: &IGraphicsEffectSource, second: Option<&IGraphicsEffectSource>| {
+            let effect: IGraphicsEffect = GlassEffect {
+                effect_id, name: Mutex::new(HSTRING::from(name)),
+                blur_amount: ui.glass_blur.get().clamp(1., 48.),
+                source: AgileReference::new(source)?,
+                second: second.map(AgileReference::new).transpose()?,
+            }.into();
+            effect.cast::<IGraphicsEffectSource>()
+        };
+        let input = CompositionEffectSourceParameter::Create(h!("source"))?.cast()?;
+        let blur = layer(CLSID_D2D1GaussianBlur, "Blur", &input, None)?;
+        let color = layer(CLSID_D2D1Saturation, "Color", &blur, None)?;
+        let grain = CompositionEffectSourceParameter::Create(h!("grain"))?.cast()?;
+        let tile = layer(CLSID_D2D1Border, "Wrap", &grain, None)?;
+        let blend: IGraphicsEffect = layer(CLSID_D2D1Blend, "Light", &color, Some(&tile))?.cast()?;
+        let effect = comp.CreateEffectFactory(&blend)?.CreateBrush()?;
+        effect.SetSourceParameter(h!("source"), &backdrop)?;
+
+        // Fold fine grain into the luminosity layer. One 64px tile per compositor.
+        let mut seed = 0x4172u32;
+        let mut px = Vec::with_capacity(64 * 64 * 4);
+        for _ in 0..64 * 64 {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            let v = if ui.light() { 137 } else { 25 } + (seed >> 28) as u8;
+            px.extend([v, v, v, 160]);
+        }
+        let pic = Pic(Arc::new(Bitmap { w: 64, h: 64, px }));
+        let (surface, _, _) = ui.painter().paint_surface(64., 64., 0, 1., &|rt| {
+            draw_pic_cover(rt, &pic, RectF { x: 0., y: 0., w: 64., h: 64. }, 1.);
+        })?;
+        let noise = comp.CreateSurfaceBrushWithSurface(&surface)?;
+        noise.SetStretch(CompositionStretch::None)?;
+        noise.SetHorizontalAlignmentRatio(0.)?;
+        noise.SetVerticalAlignmentRatio(0.)?;
+        effect.SetSourceParameter(h!("grain"), &noise)?;
+        Ok(Self { backdrop, brush: effect.cast()?, rim: None })
+    }
+
     fn create(comp: &Compositor, blur_amount: f32, liquid: bool) -> windows::core::Result<Self> {
         if liquid {
             let backdrop = comp.CreateHostBackdropBrush()?;
@@ -504,7 +556,7 @@ impl GlassBrush {
             effect_id: CLSID_D2D1GaussianBlur,
             name: Mutex::new(HSTRING::from("PiluneGlassBlur")),
             blur_amount: blur_amount.clamp(1.0, 48.0),
-            source: AgileReference::new(&source)?,
+            second: None, source: AgileReference::new(&source)?,
         }
         .into();
         let factory = comp.CreateEffectFactory(&effect)?;
@@ -531,6 +583,8 @@ pub struct Ui {
     glass: RefCell<Option<GlassBrush>>,
     light: Cell<bool>,
     liquid: Cell<bool>,
+    acrylic: Cell<bool>,
+    mica: RefCell<Vec<(std::sync::Weak<Bitmap>, CompositionDrawingSurface)>>,
     glass_blur: Cell<f32>,
     glass_gen: Cell<u32>,
     build: u32,
@@ -555,14 +609,24 @@ struct TrimState {
 
 impl Ui {
     pub fn set_liquid(&self, liquid: bool) -> bool {
-        if self.liquid.replace(liquid) == liquid { return false; }
+        self.set_glass_kind(liquid, false)
+    }
+
+    pub fn set_glass_kind(&self, liquid: bool, acrylic: bool) -> bool {
+        let old = (self.liquid.replace(liquid), self.acrylic.replace(acrylic));
+        if old == (liquid, acrylic) { return false; }
         self.glass_gen.set(self.glass_gen.get().wrapping_add(1));
         self.release_glass();
         true
     }
 
     pub fn set_light(&self, light: bool) -> bool {
-        self.light.replace(light) != light
+        if self.light.replace(light) == light { return false; }
+        if self.acrylic.get() {
+            self.glass_gen.set(self.glass_gen.get().wrapping_add(1));
+            self.release_glass();
+        }
+        true
     }
 
     pub fn light(&self) -> bool {
@@ -620,6 +684,8 @@ impl Ui {
             glass: RefCell::new(None),
             light: Cell::new(false),
             liquid: Cell::new(false),
+            acrylic: Cell::new(false),
+            mica: RefCell::new(Vec::new()),
             glass_blur: Cell::new(GLASS_BLUR_AMOUNT),
             glass_gen: Cell::new(0),
             build,
@@ -703,7 +769,12 @@ impl Ui {
             return Some(g.brush.clone());
         }
         let make = |liquid| GlassBrush::create(&self.compositor, self.glass_blur.get(), liquid);
-        match if self.liquid.get() { make(true).or_else(|_| make(false)) } else { make(false) } {
+        let result = if self.acrylic.get() {
+            GlassBrush::acrylic(self)
+        } else if self.liquid.get() {
+            make(true).or_else(|_| make(false))
+        } else { make(false) };
+        match result {
             Ok(g) => {
                 let brush = g.brush.clone();
                 *slot = Some(g);
@@ -1020,7 +1091,7 @@ fn is_opaque(fill: &Fill) -> bool {
     match fill {
         Fill::Color(c) => c.a >= 1.0,
         Fill::Down(stops) | Fill::Fade(stops) => stops.iter().all(|s| s.1.a >= 1.0),
-        Fill::Pic(_) => true,
+        Fill::Pic(_) | Fill::Mica(..) => true,
         Fill::Glass(_) => false,
     }
 }
@@ -1031,7 +1102,7 @@ fn opaque_fill(fill: &Fill) -> Fill {
         Fill::Color(c) => Fill::Color(c.alpha(1.0)),
         Fill::Down(stops) => Fill::Down(stops.iter().map(|&(y, c)| (y, c.alpha(1.0))).collect()),
         Fill::Fade(stops) => Fill::Fade(stops.iter().map(|&(t, c)| (t, c.alpha(1.0))).collect()),
-        Fill::Pic(p) => Fill::Pic(p.clone()),
+        Fill::Pic(_) | Fill::Mica(..) => fill.clone(),
     }
 }
 
@@ -1205,6 +1276,30 @@ fn build_fill_brush(
                 list.Append(&stop)?;
             }
             Ok((brush.cast()?, None))
+        }
+        Fill::Mica(pic, [x, y, w, h]) => {
+            let mut cache = ui.mica.borrow_mut();
+            cache.retain(|(key, _)| key.strong_count() != 0);
+            let pw = pic.0.w as f32;
+            let ph = pic.0.h as f32;
+            let surface = if let Some((_, s)) = cache.iter().find(|(key, _)| key.as_ptr() == Arc::as_ptr(&pic.0)) {
+                s.clone()
+            } else {
+                let (s, _, _) = ui.painter().paint_surface(pw, ph, 0, 1., &|rt| {
+                    draw_pic_cover(rt, pic, RectF { x: 0., y: 0., w: pw, h: ph }, 1.);
+                })?;
+                cache.push((Arc::downgrade(&pic.0), s.clone()));
+                s
+            };
+            let sb = comp.CreateSurfaceBrushWithSurface(&surface)?;
+            sb.SetStretch(CompositionStretch::None)?;
+            sb.SetHorizontalAlignmentRatio(0.)?;
+            sb.SetVerticalAlignmentRatio(0.)?;
+            let k = (w / pw).max(h / ph);
+            sb.SetScale(Vector2 { x: k * scale, y: k * scale })?;
+            sb.SetOffset(Vector2 { x: (x + (w - pw * k) * 0.5) * scale, y: (y + (h - ph * k) * 0.5) * scale })?;
+            sb.SetBitmapInterpolationMode(CompositionBitmapInterpolationMode::Linear)?;
+            Ok((sb.cast()?, None))
         }
         Fill::Pic(pic) => {
             let pw = pic.0.w.max(1) as f32;
@@ -1623,7 +1718,8 @@ impl<A: Clone + PartialEq> FrameVisual<A> {
                     next.fill.clone()
                 };
                 let (brush, surf) = build_fill_brush(ui, &effective_fill, scale)?;
-                if !reduced && !scale_changed && next.background_opacity == 1. && is_opaque(&next.fill) && is_opaque(&old_fill) {
+                let moved = matches!((&next.fill, &old_fill), (Fill::Mica(a, _), Fill::Mica(b, _)) if a == b);
+                if !moved && !reduced && !scale_changed && next.background_opacity == 1. && is_opaque(&next.fill) && is_opaque(&old_fill) {
                     // Phủ lớp nền mới mờ dần 0 -> 1 trong 220 ms trên nền cũ để đổi chủ đề mượt không nháy.
                     let new_vis = comp.CreateSpriteVisual()?;
                     new_vis.SetSize(Vector2 { x: tw, y: th })?;
@@ -11276,7 +11372,7 @@ mod tests {
             effect_id: CLSID_D2D1GaussianBlur,
             name: Mutex::new(HSTRING::from("PiluneGlassBlurTest")),
             blur_amount: GLASS_BLUR_AMOUNT,
-            source: AgileReference::new(&src_iface).unwrap(),
+            second: None, source: AgileReference::new(&src_iface).unwrap(),
         }
         .into();
         let factory = ui.compositor().CreateEffectFactory(&effect).unwrap();
@@ -11348,7 +11444,7 @@ mod tests {
             effect_id: CLSID_D2D1GaussianBlur,
             name: Mutex::new(HSTRING::from("PiluneGlassBlur")),
             blur_amount: GLASS_BLUR_AMOUNT,
-            source: AgileReference::new(&src_iface).unwrap(),
+            second: None, source: AgileReference::new(&src_iface).unwrap(),
         }
         .into();
         let factory = comp.CreateEffectFactory(&effect).unwrap();

@@ -1992,7 +1992,7 @@ impl App {
                 if let Some(s) = &mut self.settings {
                     s.material_menu = false;
                 }
-                let glass_on = matches!(mat, Material::FrostedGlass | Material::LiquidGlass);
+                let glass_on = mat.is_glass();
                 self.config.appearance.material = mat;
                 self.config.appearance.glass = glass_on;
                 put(fx, "appearance", "material", Value::Text(mat.key().into()));
@@ -2163,7 +2163,7 @@ impl App {
                     g.background_top = sh.top.map(look::hex_string).unwrap_or_default();
                     g.background_bottom = sh.deep.map(look::hex_string).unwrap_or_default();
                     g.material = sh.material;
-                    g.glass = matches!(sh.material, Material::FrostedGlass | Material::LiquidGlass);
+                    g.glass = sh.material.is_glass();
                     g.corners = sh.corners;
                     g.thin_border = sh.thin_border;
                     g.glass_blur = sh.glass.blur;

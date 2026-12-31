@@ -183,7 +183,7 @@ fn panel_shell_with(
     }
     layers.push(content);
     let rounded = stack(layers).w(Len::Px(w)).max_h(max_h).radius(rad);
-    if cx.notch() {
+    if cx.notch() && draw_bg {
         // Nền vuông phía dính mép, hai góc còn lại bo theo bán kính bảng.
         let cap = Node::new(Kind::Space).w(Len::Fill(1.0)).h(Len::Px(rad)).bg(cx.theme().surface.notch);
         let edge = if cx.below() { Align::End } else { Align::Start };
@@ -372,7 +372,7 @@ fn wrap_panel(cx: &Cx, page: Page, content: Node<Action>, max_h: f32) -> Node<Ac
     let shell = if page == Page::Home && !cx.app.config.pill.pages.is_empty() {
         Motion::PageShell
     } else { Motion::Slide };
-    let mut root = panel_shell_with(cx, page_node, aura, pw, max_h, 1.0, !cx.glass())
+    let mut root = panel_shell_with(cx, page_node, aura, pw, max_h, 1.0, !cx.glass() && !cx.theme().surface.material.is_mica())
         .key(Key::of("panel"), shell)
         .on(Gesture::Right, Action::Open(Place::Menu(Menu::Pill)));
     if let Some(overlay) = super::drawer::panel_drop_overlay(cx) {

@@ -598,6 +598,8 @@ fn status_icon_buttons_have_names() {
 
 #[path = "view_themes/light.rs"]
 mod light;
+#[path = "view_themes/materials.rs"]
+mod materials;
 
 #[test]
 fn opening_panel_covers_the_spring_even_at_overshoot() {

@@ -863,13 +863,19 @@ fn apply_look_ui(ui: &Ui, c: &Config) {
     ui.set_ui_scale(c.appearance.size.factor());
     ui.set_weight_shift(c.appearance.font_weight.delta());
     ui.set_motion(c.appearance.motion == MotionFeel::Smooth, c.appearance.motion_speed.factor());
-    ui.set_liquid(c.appearance.material == pilune_core::look::Material::LiquidGlass);
+    ui.set_glass_kind(
+        c.appearance.material == pilune_core::look::Material::LiquidGlass,
+        c.appearance.material == pilune_core::look::Material::Acrylic,
+    );
     ui.set_glass_blur(glass_blur_sigma(c));
 }
 
 /// Đồng bộ độ mờ kính mờ với `Ui` sau mỗi đợt xử lý tin nhắn, xoá bộ nhớ đệm khung khi độ mờ thật sự đổi.
 fn sync_glass_blur_after_batch(ui: &Ui, c: &Config, clear_frames: impl FnOnce()) -> bool {
-    let material_changed = ui.set_liquid(c.appearance.material == pilune_core::look::Material::LiquidGlass);
+    let material_changed = ui.set_glass_kind(
+        c.appearance.material == pilune_core::look::Material::LiquidGlass,
+        c.appearance.material == pilune_core::look::Material::Acrylic,
+    );
     if !ui.set_glass_blur(glass_blur_sigma(c)) && !material_changed {
         return false;
     }

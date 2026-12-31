@@ -1799,6 +1799,28 @@ fn theme_presets_group(cx: &Cx) -> N {
     col([header, boxed]).pad(0.0, 0.0, 0.0, 20.0)
 }
 
+fn material_preview(cx: &Cx, material: Material) -> N {
+    let raw = cx.app.raw_theme(cx.monitor).unwrap_or(cx.theme());
+    let mut look = cx.app.look();
+    look.material = material;
+    let theme = raw.with(&look);
+    let swatch = || space().size(56., 32.).radius(7.);
+    let gradient = Fill::Fade(vec![(0., theme.top), (1., theme.deep)]);
+    let source = raw.thumb.as_ref().or(raw.backdrop.as_ref());
+    match material {
+        Material::Mica | Material::MicaDark => source.map_or_else(|| swatch().fill(gradient), |p| {
+            swatch().fill(Fill::Pic(pilune_ui::paint::material_sample(p, material, look.light)))
+        }),
+        Material::FrostedGlass | Material::LiquidGlass | Material::Acrylic => {
+            let base = source.map_or_else(|| swatch().bg(theme.accent), |p| {
+                swatch().fill(Fill::Pic(pilune_ui::paint::material_sample(p, material, look.light)))
+            });
+            stack([base, swatch().fill(crate::frames::glass_tint(&theme, gradient, None))]).size(56., 32.)
+        }
+        _ => swatch().fill(gradient),
+    }
+}
+
 /// Nhóm "Chất liệu nền" (độc lập với chủ đề).
 fn material_group(cx: &Cx, s: &Settings) -> N {
     let mat = cx.app.material();
@@ -1830,6 +1852,7 @@ fn material_group(cx: &Cx, s: &Settings) -> N {
             .map(|m| {
                 let on = mat == m;
                 let mut kids = vec![
+                    material_preview(cx, m),
                     col([
                         ellipsis(m.name(), 13.5, 600).color(if on { WHITE } else { WHITE.alpha(0.9) }),
                         ellipsis(m.about(), 12.0, 500).color(MUTED),
@@ -1852,7 +1875,7 @@ fn material_group(cx: &Cx, s: &Settings) -> N {
         rows.push(col(items).gap(2.0).pad(12.0, 4.0, 12.0, 8.0).w(Len::Px(full_w())));
     }
 
-    if matches!(mat, Material::FrostedGlass | Material::LiquidGlass) {
+    if mat.is_glass() {
         rows.extend(cx.app.glass_block.map(glass_help));
         rows.push(
             line(vec![

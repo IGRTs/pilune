@@ -846,8 +846,12 @@ impl App {
         if self.config.appearance.brightness == crate::look::Brightness::System {
             look.light = self.windows_light;
         }
-        if self.glass_block.is_some() && matches!(look.material, Material::FrostedGlass | Material::LiquidGlass) {
-            look.material = Material::Wallpaper;
+        if self.glass_block.is_some() {
+            look.material = match look.material {
+                Material::FrostedGlass | Material::LiquidGlass => Material::Wallpaper,
+                Material::Mica | Material::MicaDark | Material::Acrylic => Material::Solid,
+                other => other,
+            };
         }
         look
     }
@@ -880,8 +884,7 @@ impl App {
 
     /// Đang bật kính mờ và môi trường Windows hỗ trợ.
     pub fn glass(&self) -> bool {
-        matches!(self.material(), crate::look::Material::FrostedGlass | crate::look::Material::LiquidGlass)
-            && self.glass_block.is_none()
+        self.material().is_glass() && self.glass_block.is_none()
     }
 
     fn any_fullscreen(&self) -> bool {

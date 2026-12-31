@@ -143,6 +143,11 @@ impl Hasher {
                 self.u32(p.0.w);
                 self.u32(p.0.h);
             }
+            Fill::Mica(pic, bounds) => {
+                self.byte(6);
+                self.u64(Arc::as_ptr(&pic.0) as usize as u64);
+                for &v in bounds { self.f32_q(v); }
+            }
             Fill::Glass(inner) => {
                 self.byte(5);
                 self.fill(inner);

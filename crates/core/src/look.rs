@@ -44,20 +44,34 @@ impl Brightness {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Material {
-    /// Lấy tông màu từ hình nền (tương đương Mica). Mặc định.
+    /// Lấy tông màu từ hình nền. Mặc định.
     #[default]
     Wallpaper,
-    /// Lấy tông màu từ hình nền, nhiều sắc hơn (tương đương Mica Alt).
+    /// Lấy tông màu từ hình nền, nhiều sắc hơn.
     WallpaperVivid,
-    /// Kính mờ làm mờ trực tiếp nền phía sau (tương đương Acrylic).
+    /// Kính mờ làm mờ trực tiếp nền phía sau.
     FrostedGlass,
     /// Đúng màu của chủ đề, không lấy gì từ hình nền, nhẹ nhất.
     Solid,
     LiquidGlass,
+    Mica,
+    MicaDark,
+    Acrylic,
 }
 
 impl Material {
-    pub const VISIBLE: [Self; 5] = [Self::Wallpaper, Self::WallpaperVivid, Self::FrostedGlass, Self::LiquidGlass, Self::Solid];
+    pub const VISIBLE: [Self; 8] = [
+        Self::Wallpaper, Self::WallpaperVivid, Self::Mica, Self::MicaDark,
+        Self::FrostedGlass, Self::Acrylic, Self::LiquidGlass, Self::Solid,
+    ];
+
+    pub const fn is_glass(self) -> bool {
+        matches!(self, Self::FrostedGlass | Self::LiquidGlass | Self::Acrylic)
+    }
+
+    pub const fn is_mica(self) -> bool {
+        matches!(self, Self::Mica | Self::MicaDark)
+    }
 
     pub const fn key(self) -> &'static str {
         match self {
@@ -66,6 +80,9 @@ impl Material {
             Self::FrostedGlass => "frosted_glass",
             Self::Solid => "solid",
             Self::LiquidGlass => "liquid_glass",
+            Self::Mica => "mica",
+            Self::MicaDark => "mica_dark",
+            Self::Acrylic => "acrylic",
         }
     }
 
@@ -76,6 +93,9 @@ impl Material {
             Self::FrostedGlass => crate::t!("Kính mờ", "Frosted glass"),
             Self::Solid => crate::t!("Màu đơn", "Solid"),
             Self::LiquidGlass => crate::t!("Kính lỏng", "Liquid glass"),
+            Self::Mica => crate::t!("Mica", "Mica"),
+            Self::MicaDark => crate::t!("Mica tối", "Mica dark"),
+            Self::Acrylic => crate::t!("Acrylic", "Acrylic"),
         }
     }
 
@@ -86,6 +106,9 @@ impl Material {
             Self::FrostedGlass => crate::t!("Làm mờ trực tiếp những gì ở phía sau thanh, bảng, thẻ và Start.", "Blur the background of the bar, panels, cards and Start."),
             Self::Solid => crate::t!("Giữ đúng màu của chủ đề, không pha hình nền và nhẹ nhất.", "Use the theme color. Lowest resource use."),
             Self::LiquidGlass => crate::t!("Nền mờ nhẹ với viền sáng như mép kính.", "Light blur with a softly lit glass edge."),
+            Self::Mica => crate::t!("Làm mờ hình nền theo vị trí của từng bảng.", "Blur the wallpaper at each panel’s position."),
+            Self::MicaDark => crate::t!("Giảm độ sáng của lớp Mica.", "Use a darker Mica surface."),
+            Self::Acrylic => crate::t!("Làm mờ nền trực tiếp, tăng sắc màu và thêm hạt mịn.", "Blur live content with richer color and fine grain."),
         }
     }
 
@@ -96,6 +119,9 @@ impl Material {
             Self::FrostedGlass => 2,
             Self::Solid => 3,
             Self::LiquidGlass => 4,
+            Self::Mica => 5,
+            Self::MicaDark => 6,
+            Self::Acrylic => 7,
         }
     }
 
@@ -106,6 +132,9 @@ impl Material {
             2 => Some(Self::FrostedGlass),
             3 => Some(Self::Solid),
             4 => Some(Self::LiquidGlass),
+            5 => Some(Self::Mica),
+            6 => Some(Self::MicaDark),
+            7 => Some(Self::Acrylic),
             _ => None,
         }
     }
@@ -1057,9 +1086,13 @@ mod tests {
     }
 
     #[test]
-    fn liquid_glass_keeps_its_material_in_share_codes() {
-        let look = Look { material: Material::LiquidGlass, ..Look::default() };
-        assert_eq!(decode_share(&encode_share(&look.to_share())).unwrap().material, Material::LiquidGlass);
+    fn material_share_numbers_are_append_only() {
+        use Material::*;
+        for (id, material) in [Wallpaper, WallpaperVivid, FrostedGlass, Solid, LiquidGlass, Mica, MicaDark, Acrylic].into_iter().enumerate() {
+            let look = Look { material, ..Look::default() };
+            assert_eq!(material.to_u8(), id as u8);
+            assert_eq!(decode_share(&encode_share(&look.to_share())).unwrap().material, material);
+        }
     }
 
     #[test]

@@ -68,7 +68,10 @@ fn tinted_glass(cx: &Cx, fill: Fill, album: Option<(Color, Color)>) -> Fill {
     if !cx.glass() || is_clear(&fill) || cx.app.fullscreen.get(cx.monitor) == Some(&true) {
         return fill;
     }
-    let t = cx.theme();
+    glass_tint(cx.theme(), fill, album)
+}
+
+pub(crate) fn glass_tint(t: &pilune_core::color::Theme, fill: Fill, album: Option<(Color, Color)>) -> Fill {
     let tune = t.surface.glass;
     let mut base_a = tune.wash_alpha();
     let chroma = tune.chroma_scale();
@@ -113,7 +116,7 @@ fn tinted_glass(cx: &Cx, fill: Fill, album: Option<(Color, Color)>) -> Fill {
             (1.0, deep_c.alpha(base_a)),
         ]),
         Fill::Color(_) | Fill::Pic(_) => Fill::Color(deep_c.alpha(base_a)),
-        Fill::Glass(_) => return fill,
+        Fill::Glass(_) | Fill::Mica(..) => return fill,
     };
     Fill::Glass(Box::new(tint))
 }
@@ -286,6 +289,12 @@ fn decorate(cx: &Cx, f: Frame<Action>, allow_border: bool) -> Frame<Action> {
     decorate_frame(cx, f, allow_border, cx.theme().surface.light)
 }
 
+// Only these frames use monitor-relative coordinates. Standalone windows keep their own backgrounds.
+fn decorate_overlay(cx: &Cx, mut f: Frame<Action>, allow_border: bool) -> Frame<Action> {
+    apply_mica(cx, &mut f);
+    decorate(cx, f, allow_border)
+}
+
 fn decorate_frame(cx: &Cx, mut f: Frame<Action>, allow_border: bool, light: bool) -> Frame<Action> {
     let s = cx.theme().surface;
     let factor = s.corners.factor();
@@ -304,7 +313,7 @@ fn decorate_frame(cx: &Cx, mut f: Frame<Action>, allow_border: bool, light: bool
         .radius(edge_r);
         f.content = stack([f.content, border]).size(f.rect.w, f.rect.h);
     }
-    let album = light && f.id == Key::of("pill") && match open_place(cx) {
+    let album = light && !matches!(f.fill, Fill::Mica(..)) && f.id == Key::of("pill") && match open_place(cx) {
         Some(Place::Start | Place::Chat | Place::Panel(_)) => false,
         _ => view::pill::album_colors(cx).is_some(),
     };
@@ -677,6 +686,20 @@ fn bar_contrast(node: &mut Node<Action>) {
     }
 }
 
+fn apply_mica(cx: &Cx, frame: &mut Frame<Action>) {
+    let t = cx.theme();
+    let mat = t.surface.material;
+    if mat.is_mica() && !is_clear(&frame.fill) {
+        frame.fill = match &t.thumb {
+            Some(src) => Fill::Mica(
+                pilune_ui::paint::material_sample(src, mat, t.surface.light),
+                [-frame.rect.x, -frame.rect.y, cx.screen_w(), cx.screen_h()],
+            ),
+            None => Fill::Color(t.deep),
+        };
+    }
+}
+
 fn bar_background(cx: &Cx, mut frame: Frame<Action>) -> Frame<Action> {
     let opacity = cx.app.background_opacity();
     if opacity == 0 {
@@ -685,6 +708,7 @@ fn bar_background(cx: &Cx, mut frame: Frame<Action>) -> Frame<Action> {
     } else {
         frame.background_opacity = f32::from(opacity) / 100.;
         frame.fill = glass_fill(cx, frame.fill);
+        apply_mica(cx, &mut frame);
     }
     frame
 }
@@ -840,9 +864,9 @@ pub fn pill(cx: &Cx, screen_w: f32) -> Vec<Frame<Action>> {
             } else {
                 (main.fill, main.radius, main.shadow) = (tinted_glass(cx, fill, album), [radius; 4], bar_shadow(cx));
             }
-            let main = decorate(cx, main, !notch);
+            let main = decorate_overlay(cx, main, !notch);
             let mut frames = vec![main];
-            if notch && !cx.glass() {
+            if notch && !cx.glass() && !matches!(frames[0].fill, Fill::Mica(..)) {
                 let (left, right) = view::shoulders(cx);
                 let s = view::SHOULDER_SZ;
                 let at = |x| at_edge(cx, RectF { x, y: 0.0, w: s, h: s });
@@ -874,7 +898,7 @@ fn grown(cx: &Cx, mut content: Node<Action>, screen_w: f32, y: f32) -> Frame<Act
     } else {
         (glass_fill(cx, Fill::Down(vec![(0.0, cx.theme().top), (210.0, cx.theme().surface.bottom)])), [r; 4])
     };
-    decorate(
+    decorate_overlay(
         cx,
         Frame {
             fill,
@@ -1000,7 +1024,7 @@ pub fn pop(cx: &Cx, place: &Place, screen_w: f32, anchor: RectF) -> Option<Frame
     };
     let rect = RectF { x, y, w: size.w, h: size.h };
     let in_start = matches!(place, Place::Menu(Menu::StartApp(_)));
-    Some(decorate(
+    Some(decorate_overlay(
         cx,
         Frame {
             enter,
@@ -1024,7 +1048,7 @@ pub fn switch(cx: &Cx, screen_w: f32) -> Frame<Action> {
     let mut content = view::switch(cx, room);
     let size = layout(cx.ink, &content, room, f32::INFINITY).rect;
     let (fill, radius) = lift(&mut content);
-    decorate(
+    decorate_overlay(
         cx,
         Frame {
             fill: glass_fill(cx, fill),
