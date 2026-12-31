@@ -161,6 +161,14 @@ fn windows() -> Result<Vec<WindowId>, ()> {
     Ok(list)
 }
 
+/// Close the hide gate before scheduling recovery off the UI thread.
+pub fn schedule(worker: &Worker) {
+    BLOCKED.store(true, Ordering::Release);
+    worker.slow(|| {
+        scan();
+    });
+}
+
 pub fn scan() -> bool {
     if stopping() {
         return scan_windows();

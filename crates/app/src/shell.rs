@@ -563,7 +563,7 @@ fn start(opt: Options) -> windows::core::Result<()> {
     pilune_ui::measure::startup("vùng thanh");
     let ui_health = UiHealth::new(host.0 as isize, WM_UI_PING);
     let log = |what: &str, e: String| files.log(what, &e);
-    if !opt.check && hidden.is_some() { pilune_platform::recovery::scan(); }
+    if !opt.check && hidden.is_some() { pilune_platform::recovery::schedule(&worker); }
     let tray = opt.take_over.then(|| Tray::start(emit.clone()).map_err(|e| log("tray", e)).ok()).flatten();
     let keys = opt
         .take_over
@@ -1351,6 +1351,7 @@ impl Shell {
                                 let (screens, heights) = self.taskbar_targets();
                                 hidden.update(&screens, &heights);
                                 self.src.hidden = Some(hidden);
+                                if !self.opt.check { pilune_platform::recovery::schedule(&self.worker); }
                                 self.taskbar_attempt = 0;
                                 self.taskbar_changed();
                             }
@@ -4257,14 +4258,13 @@ impl Shell {
             Effect::ShowAllWindows => {
                 self.src.spaces = None;
                 self.app.workspaces = None;
-                let owner = self.src.hidden.is_some();
-                self.worker.run(move || {
-                    if owner {
-                        pilune_platform::recovery::scan();
-                    } else {
+                if self.src.hidden.is_some() {
+                    pilune_platform::recovery::schedule(&self.worker);
+                } else {
+                    self.worker.slow(|| {
                         let _ = pilune_platform::taskbar::show_hidden_windows();
-                    }
-                });
+                    });
+                }
             }
             Effect::ShowTaskbar => self.toggle_taskbar(),
             Effect::SetAutostart(on) => {
