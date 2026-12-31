@@ -3660,8 +3660,10 @@ impl Shell {
             Effect::CloseWindow(w) => self.close_windows(&[w]),
             Effect::CloseApp(windows) => self.close_windows(&windows),
             Effect::FocusWorkspace(name) => {
-                if let Some(s) = &self.src.spaces {
-                    if let Ok(n @ 1..=9) = name.parse::<usize>() { s.focus(n - 1); }
+                if let Some(s) = &self.src.spaces
+                    && let Ok(n @ 1..=9) = name.parse::<usize>()
+                {
+                    s.focus(n - 1);
                 }
             }
             Effect::SendToWorkspace(n) => {

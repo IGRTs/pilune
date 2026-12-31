@@ -2632,7 +2632,7 @@ fn apps(cx: &Cx, s: &Settings) -> Vec<N> {
                     Value::Bool(b) => b.to_string(),
                     Value::Number(n) => n.to_string(),
                 };
-                import.push(note(&format!("{section}.{key} = {value}")));
+                import.push(note(format!("{section}.{key} = {value}")));
             }
             import.push(setting(&tf!("Bỏ qua {} mục", "Skipped {} entries", plan.skipped.len()), "",
                 button(t!("Áp dụng", "Apply"), act(Do::FinishGlaze(true)))));
