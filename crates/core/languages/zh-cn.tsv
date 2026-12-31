@@ -1992,6 +1992,8 @@ Pilune will stop, restore the Windows taskbar and disconnect from Start and AI t
 Pilune {version} is ready. Click to update	Pilune {version} 已就绪，点击更新
 Pin	固定
 Pin (Ctrl+P)	固定 (Ctrl+P)
+Pin list to screen	将列表固定到屏幕
+Pin task to screen	将任务固定到屏幕
 Pin terminal	固定终端
 Pin to Start	固定到开始菜单
 Pin to bar	固定到任务栏
@@ -2002,6 +2004,8 @@ Pink	粉色
 Pinned	已固定
 Pinned and open apps	已固定和打开的应用
 Pinned apps only	仅已固定的应用
+Pinned task	已固定的任务
+Pinned to-do list	已固定的待办列表
 Pins changed in another session	固定项已在其他会话中更改
 Choose a screen edge, size, auto-hide and mouse actions	选择屏幕边缘、尺寸、自动隐藏和鼠标操作
 Play	播放

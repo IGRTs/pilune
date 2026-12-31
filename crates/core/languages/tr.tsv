@@ -1992,6 +1992,8 @@ Pilune will stop, restore the Windows taskbar and disconnect from Start and AI t
 Pilune {version} is ready. Click to update	Pilune {version} hazır. Güncellemek için tıkla
 Pin	Sabitle
 Pin (Ctrl+P)	Sabitle (Ctrl+P)
+Pin list to screen	Listeyi ekrana sabitle
+Pin task to screen	Görevi ekrana sabitle
 Pin terminal	Terminali sabitle
 Pin to Start	Başlat'a sabitle
 Pin to bar	Çubuğa sabitle
@@ -2002,6 +2004,8 @@ Pink	Pembe
 Pinned	Sabitlenenler
 Pinned and open apps	Sabitli ve açık uygulamalar
 Pinned apps only	Yalnızca sabitli uygulamalar
+Pinned task	Sabitlenmiş görev
+Pinned to-do list	Sabitlenmiş yapılacaklar listesi
 Pins changed in another session	Sabitlenenler başka bir oturumda değişti
 Choose a screen edge, size, auto-hide and mouse actions	Ekran kenarını, boyutu, otomatik gizlemeyi ve fare eylemlerini seç
 Play	Oynat

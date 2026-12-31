@@ -1806,7 +1806,18 @@ fn todo_pin_button(cx: &Cx, pin: TodoPin) -> Node<Action> {
         (TodoPin::Task(_), false) => t!("Ghim việc lên màn hình", "Pin task to screen"),
         (_, true) => t!("Bỏ ghim", "Unpin"),
     };
-    super::icon_button(if pinned { "f-pin-off" } else { "f-pin" }, 14.0, label, Action::PinTodo(pin)).tip(label)
+    let glyph = if pinned { "f-pin-off" } else { "f-pin" };
+    match pin {
+        TodoPin::List => super::icon_button(glyph, 14.0, label, Action::PinTodo(pin)),
+        // Flat like the other buttons of the row.
+        TodoPin::Task(_) => row([icon(glyph, 14.0).color(MUTED)])
+            .size(28.0, 28.0)
+            .radius(8.0)
+            .hover(WHITE.alpha(0.14))
+            .center()
+            .button(label, Action::PinTodo(pin)),
+    }
+    .tip(label)
 }
 
 pub(crate) fn pinned_todo(cx: &Cx, pin: TodoPin, width: f32, max_h: f32) -> Option<Node<Action>> {
