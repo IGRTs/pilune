@@ -167,7 +167,7 @@ fn window_alive(id: WindowId) -> bool {
     unsafe { IsWindow(Some(hwnd(id))).as_bool() }
 }
 
-fn window_pid_start(id: WindowId) -> Option<(u32, u64)> {
+pub(crate) fn window_pid_start(id: WindowId) -> Option<(u32, u64)> {
     let h = hwnd(id);
     let mut pid = 0;
     // SAFETY: Reads process id for a live top-level window.
@@ -552,9 +552,16 @@ fn run_lane(rx: Receiver<Cmd>, path: PathBuf, emit: Emit, live: Arc<Mutex<HashMa
         }
         while let Some(cmd) = pending.pop_front() {
             run_cmd(cmd, &path, &emit, &live, &hidden);
+            tell_workspaces(&live);
         }
     }
     release_all(&path, &live, &hidden);
+}
+
+/// The workspaces do not move or hide a window that a page holds.
+fn tell_workspaces(live: &Mutex<HashMap<WindowId, LiveDock>>) {
+    let ids = live.lock().unwrap().keys().copied().collect();
+    crate::desks::in_pill(ids);
 }
 
 fn run_cmd(cmd: Cmd, path: &Path, emit: &Emit, live: &Mutex<HashMap<WindowId, LiveDock>>, hidden: &Mutex<Vec<WindowId>>) {
@@ -750,6 +757,8 @@ impl Drawer {
         if live.remove(&window).is_some() {
             save_journal(&self.path, &journal_entries(&live));
         }
+        drop(live);
+        tell_workspaces(&self.live);
         self.hidden.lock().unwrap().retain(|w| *w != window);
     }
 

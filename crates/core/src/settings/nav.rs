@@ -146,7 +146,12 @@ impl Tab {
             parent: None, related: &[184, 105, 89],
             @fields
             bar { icon_size, icon_spacing }
-            dock { browser_profiles, labels, magnify, middle_click_closes, previews, split_windows }
+            dock { browser_profiles, labels, magnify, middle_click_closes, previews, split_windows,
+                workspaces, workspace_source, workspace_keys, workspace_primary_only, workspace_other_screens, workspace_toggle,
+                workspace_names, workspace_keep, workspace_displays }
+            tiling { enabled, gap, edge, edge_top, smart_edges, new_windows, center_floating, full_screen, border,
+                border_width, cursor_jump, focus_follows_mouse, float_apps, ignore_apps, workspace_apps, keys }
+            start { alt_tab_this_workspace }
             apps { hidden, icons }
         },
         Widgets {

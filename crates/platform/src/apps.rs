@@ -61,7 +61,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, CURSOR_SHOWING, CURSORINFO,
     CreateWindowExW, DefWindowProcW, DeregisterShellHookWindow, DestroyWindow,
     EVENT_OBJECT_CLOAKED, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_OBJECT_LOCATIONCHANGE,
-    EVENT_OBJECT_SHOW, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND,
+    EVENT_OBJECT_SHOW, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_FOREGROUND,
     EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, EnumChildWindows, EnumWindows, FLASHW_STOP,
     FLASHWINFO, FlashWindowEx, GA_ROOT, GA_ROOTOWNER,
     GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW, GetClipCursor, GetCursorInfo,
@@ -197,6 +197,7 @@ struct Inner {
     frame_watch: Option<FrameWatch>,
     locations: LocationBurst,
     away: bool,
+    desktop_hook: bool,
     static_hooks: Vec<HWINEVENTHOOK>,
     pending_refresh: Option<RefreshKind>,
     /// Every docked window while Pilune runs, visible or hidden, still watched for destroy.
@@ -321,6 +322,7 @@ impl Apps {
             frame_watch: None,
             locations: LocationBurst::default(),
             away: false,
+            desktop_hook: false,
             static_hooks: Vec::new(),
             pending_refresh: None,
             drawer_docked: HashSet::new(),
@@ -407,6 +409,7 @@ impl Apps {
         pins.extend(config.start.pinned.iter().flatten().cloned());
         {
             let mut st = self.inner.borrow_mut();
+            st.watch_desktop(&Rc::downgrade(&self.inner), config.dock.workspaces);
             st.profile_options = Some((pins, config.dock.browser_profiles));
             st.profiles_dirty = true;
         }
@@ -501,7 +504,27 @@ impl Inner {
             (EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE),
             (EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED),
         ];
-        for (min_ev, max_ev) in ranges {
+        self.install_ranges(weak, &ranges);
+        self.watch_desktop(weak, false);
+    }
+
+    fn watch_desktop(&mut self, weak: &Weak<RefCell<Inner>>, enabled: bool) {
+        if !self.desktop_hook && (enabled || crate::recovery::watching()) {
+            let n = self.static_hooks.len();
+            self.install_ranges(weak, &[(EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_DESKTOPSWITCH)]);
+            self.desktop_hook = self.static_hooks.len() > n;
+        } else if self.desktop_hook && !enabled && !crate::recovery::watching()
+            && let Some(hook) = self.static_hooks.pop()
+        {
+            self.desktop_hook = false;
+            unregister_hook(hook);
+            // SAFETY: The desktop hook is installed last and owned by this thread.
+            unsafe { let _ = UnhookWinEvent(hook); }
+        }
+    }
+
+    fn install_ranges(&mut self, weak: &Weak<RefCell<Inner>>, ranges: &[(u32, u32)]) {
+        for &(min_ev, max_ev) in ranges {
             // SAFETY: WINEVENT_OUTOFCONTEXT chạy đồng bộ trong vòng thông điệp của luồng này, không chèn DLL.
             let h = unsafe {
                 SetWinEventHook(
@@ -933,7 +956,7 @@ impl Inner {
             self.front_icons.resize(self.screens.len(), None);
             for (mon, slot) in self.front_icons.iter_mut().enumerate() {
                 let icon = raw_windows.iter()
-                    .find(|w| !desktop && w.monitor == mon && !w.minimized)
+                    .find(|w| !desktop && w.monitor == mon && !w.minimized && !crate::recovery::wanted(w.id))
                     .and_then(|w| meta_snapshot.get(&w.app_id))
                     .and_then(|m| m.icon.as_ref());
                 if slot.as_ref() != icon {
@@ -1355,6 +1378,12 @@ unsafe extern "system" fn win_event_proc(
     _event_thread: u32,
     event_time: u32,
 ) {
+    if matches!(event, EVENT_SYSTEM_DESKTOPSWITCH | EVENT_SYSTEM_FOREGROUND | EVENT_OBJECT_CLOAKED | EVENT_OBJECT_UNCLOAKED)
+        && let Some((rc, _)) = lookup_by_hook(hook)
+        && let Ok(st) = rc.try_borrow()
+    {
+        crate::recovery::event(&st.worker);
+    }
     let bucket = if hwnd.0.is_null() { 0 } else if id_object != OBJID_WINDOW.0 { 1 }
         else if id_child != CHILDID_SELF as i32 { 2 } else { 3 };
     let mut counts = EVENT_COUNTS.get();
@@ -2359,7 +2388,7 @@ fn current_desktop(h: HWND) -> bool {
 
 /// A frameless always-on-top window shown without focus, such as the message popup of Zalo. Electron keeps
 /// it off the Windows taskbar with `ITaskbarList::DeleteTab`, which leaves nothing to read on the window.
-fn notification_popup(h: HWND) -> bool {
+pub(crate) fn notification_popup(h: HWND) -> bool {
     use windows::Win32::UI::WindowsAndMessaging::GWL_STYLE;
     let mut r = RECT::default();
     // SAFETY: Only reads attributes of a window from a WinEvent.
@@ -2478,6 +2507,10 @@ fn inspect_candidate(h: HWND, own: &[WindowId], desktop: HWND, shell: HWND) -> C
         )
         .is_err();
         let small = IsIconic(h).as_bool();
+        // On another of Pilune's workspaces. It is still a window the user can pick.
+        if cloak == DWM_CLOAKED_SHELL && (crate::recovery::wanted(h.0 as isize) || crate::cloak::is_coming(h.0 as isize)) {
+            cloak = 0;
+        }
         let retained = if cloak == DWM_CLOAKED_SHELL && store_frame(h) {
             let current = current_desktop(h);
             let titled = current && !read_window_title(h).trim().is_empty();
@@ -2554,7 +2587,6 @@ fn collect_candidate(st: &mut EnumAppsState<'_>, h: HWND) {
     }
 }
 
-#[cfg(test)]
 pub(crate) fn enumerate_app_windows(own: &[WindowId]) -> impl Iterator<Item = HWND> {
     app_window_states(own).into_iter().map(|(h, _)| h)
 }

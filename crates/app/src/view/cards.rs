@@ -1600,6 +1600,9 @@ pub fn menu(cx: &Cx, m: &Menu) -> Node<Action> {
                 entry(if ask { question } else { name }, image, Action::Sys(what), hint, ask)
             };
             kids.push(power(t!("Ngủ", "Sleep"), "", "f-sleep", Sys::Sleep));
+            if cx.app.config.dock.workspaces {
+                kids.insert(5, item(t!("Hiện tất cả cửa sổ đã ẩn", "Show all hidden windows"), Some("f-desktop"), Action::ShowAllWindows));
+            }
             if cx.app.can_hibernate {
                 kids.push(power(t!("Ngủ đông", "Hibernate"), "", "f-weather-moon", Sys::Hibernate));
             }

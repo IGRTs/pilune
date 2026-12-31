@@ -43,6 +43,8 @@ pub enum Event {
     /// Danh sách đầy đủ, theo thứ tự mở. Đã gộp cửa sổ theo app.
     Apps(Vec<AppEntry>),
     Workspaces(Option<Vec<crate::data::Workspace>>),
+    WorkspaceRest(Option<crate::data::WorkspaceRest>),
+    GlazePreview(Option<crate::glaze::Import>),
     /// An app showed its own notification window. Carries the app id.
     AppPopup(String),
     FrontIcons(Vec<Option<Pic>>),
@@ -367,6 +369,16 @@ pub enum Hot {
     /// Phím Print Screen hoặc phím chụp người dùng đặt.
     Snap,
     Chat,
+    /// Go to one of Pilune's own workspaces, counted from 0.
+    Workspace(usize),
+    /// Take the window in use there.
+    ToWorkspace(usize),
+    /// Go back to the workspace before this one.
+    LastWorkspace,
+    /// A window of Pilune's own workspaces takes another place.
+    Tile(crate::desks::Tile),
+    /// A line of `[tiling] keys`, counted from 0. With `held` it goes on while the key is down.
+    Own { line: usize, held: bool },
     /// Alt+Tab, hoặc Alt+Shift+Tab khi `back`. Lần đầu thì mở, những lần sau thì đi tiếp.
     Switch { back: bool },
     // Các phím dưới đây chỉ gửi khi đang giữ Alt để chọn cửa sổ.
@@ -589,6 +601,8 @@ pub enum Action {
     GroupRenameSave,
     WindowClick(WindowId),
     WindowClose(WindowId),
+    /// Switch to the workspace with this name.
+    Workspace(String),
     /// Chuột đi trên hàng app, theo chiều ngang của màn hình. `None` khi rời đi.
     Dock(Option<i32>),
     DragApp(String),
@@ -761,6 +775,7 @@ pub enum Action {
 
     OpenConfig,
     OpenLicenses,
+    ShowAllWindows,
     ShowTaskbar,
     Autostart(bool),
     CheckUpdate,
@@ -812,6 +827,11 @@ pub enum Effect {
     Activate(WindowId),
     Minimize(WindowId),
     CloseWindow(WindowId),
+    FocusWorkspace(String),
+    /// Move the window in use to one of Pilune's own workspaces, counted from 0.
+    SendToWorkspace(usize),
+    LastWorkspace,
+    Tile(crate::desks::Tile),
     /// Đóng mọi cửa sổ của một app.
     CloseApp(Vec<WindowId>),
     /// Hỏi `IsHungAppWindow` và quyền buộc tắt cho các cửa sổ của app đang mở menu.
@@ -934,6 +954,7 @@ pub enum Effect {
     EditConfig(Edit),
     OpenConfig,
     OpenLicenses,
+    ShowAllWindows,
     ShowTaskbar,
     SetAutostart(bool),
     CheckUpdate,

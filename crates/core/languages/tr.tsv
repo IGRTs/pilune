@@ -3605,6 +3605,7 @@ Workspaces	Çalışma alanları
 Read-only list from GlazeWM on this PC	Bu bilgisayardaki GlazeWM'den salt okunur liste
 Reads from GlazeWM on this PC. The list is hidden while disconnected.	Bu bilgisayardaki GlazeWM'den okur. Bağlantı kesildiğinde liste gizlenir.
 Workspace {}	Çalışma alanı {}
+Show all hidden windows	Tüm gizli pencereleri göster
 In the panel	Panelde
 Hidden	Gizli
 Tray icons	Tepsi simgeleri
@@ -3617,6 +3618,22 @@ Pilune runs at sign-in. Continue only if other users cannot change files in this
 Choose folder	Klasör seç
 Change…	Değiştir…
 No AI tools found. Install Claude Code or Codex and sign in. For Antigravity desktop, install the agy CLI and sign in to see usage.	Yapay zekâ aracı bulunamadı. Claude Code veya Codex kurup oturum açın. Antigravity desktop kullanımını görmek için agy CLI kurup oturum açın.
+keys that start local files ([tiling].keys)	Yerel dosyaları başlatan tuşlar ([tiling].keys)
+Pilune workspaces (experimental)	Pilune çalışma alanları (deneysel)
+Pilune hides windows on other workspaces. Use the button below to show them all.	Pilune diğer çalışma alanlarındaki pencereleri gizler. Hepsini göstermek için aşağıdaki düğmeyi kullanın.
+Paused while GlazeWM is running.	GlazeWM çalışırken duraklatıldı.
+Window management is unavailable.	Pencere yönetimi kullanılamıyor.
+Click to switch, right-click to send a window.	Geçiş için tıklayın, pencere göndermek için sağ tıklayın.
+Workspace shortcuts (1–9)	Çalışma alanı kısayolları (1–9)
+Tiling (experimental)	Döşeme (deneysel)
+Tile windows automatically	Pencereleri otomatik döşe
+Manual layouts pause automatic tiling.	Elle yerleştirme otomatik döşemeyi duraklatır.
+Add Shift to send a window.	Pencere göndermek için Shift ekleyin.
+Alt+Tab on the current workspace	Geçerli çalışma alanında Alt+Tab
+The file is empty	Dosya boş
+Reads settings on preview only. Shell commands are skipped.	Ayarlar yalnızca önizlemede okunur. Kabuk komutları atlanır.
+Skipped {} entries	{} giriş atlandı
+Could not read GlazeWM settings.	GlazeWM ayarları okunamadı.
 Press a power key	Güç işlemi için tuşa basın
 Esc to go back	Esc ile geri dön
 Second [display]	İkinci ekran
