@@ -265,6 +265,8 @@ impl<'a> BarItem<'a> {
 }
 
 pub struct App {
+    /// Windows swipe and tap preferences for three and four fingers, if connected.
+    pub touchpad: Option<[bool; 4]>,
     pub terminal_shells: Option<Vec<String>>,
     pub terminal_alert: Option<u64>,
     pub now: Ms,
@@ -582,6 +584,7 @@ impl App {
             contexts: Contexts::new(),
             trees: Trees::default(),
             agents: None,
+            touchpad: None,
             terminal_shells: None,
             terminal_alert: None,
             quotas,

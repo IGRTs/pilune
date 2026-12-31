@@ -32,6 +32,8 @@ use pilune_platform::glaze::Glaze;
 use pilune_platform::desks::Engine as Spaces;
 use pilune_core::config::{WorkspaceSource, WorkspaceKeys};
 use pilune_platform::hooks::Hooks;
+use pilune_core::touchpad::{Gesture as PadGesture, Binding};
+use pilune_platform::touchpad;
 use pilune_platform::keys::{Keys, ShortcutRecorder, UiHealth, Want};
 use pilune_platform::landing::Landing;
 use pilune_platform::lyrics::LyricsSource;
@@ -181,6 +183,8 @@ fn admin_hint() -> &'static str {
 }
 
 enum Item {
+    Pad(isize, PadGesture),
+    PadChanged,
     Stage(pilune_platform::desks::stage::Update),
     StageClick(usize, stage::Click),
     PreparePage(MonitorId, usize),
@@ -274,6 +278,8 @@ struct Sources {
     spaces: Option<Spaces>,
     glaze: Option<Glaze>,
     update: Updater,
+    touchpad: Option<touchpad::Listener>,
+    gesture: Option<(isize, bool, Binding, bool)>,
     keys: Option<Keys>,
     admin: Option<pilune_platform::elevation::Client>,
     admin_busy: bool,
@@ -591,6 +597,8 @@ fn start(opt: Options) -> windows::core::Result<()> {
         admin_game: None,
         admin_notified: false,
         keys,
+        touchpad: listen_pad(&queue, &config, opt),
+        gesture: None,
         tray,
         _status: Status::start(&worker, emit.clone()),
         wallpaper: Wallpaper::start(
@@ -690,6 +698,7 @@ fn start(opt: Options) -> windows::core::Result<()> {
     #[cfg(feature = "measure")]
     pilune_ui::measure::startup("cửa sổ phụ");
     let mut app = App::new(config, saved);
+    app.touchpad = touchpad::connected().then(touchpad::windows_gestures);
     if !opt.check {
         let version = env!("CARGO_PKG_VERSION");
         let legacy = (app.saved.seen_version.is_empty() && !first_open)
@@ -1096,6 +1105,13 @@ fn admin_keys(queue: &Arc<Queue>, c: &Config, hidden: bool, health: &UiHealth) -
     .ok()
 }
 
+fn listen_pad(queue: &Arc<Queue>, config: &Config, opt: Options) -> Option<touchpad::Listener> {
+    if !opt.take_over || opt.check || !config.touchpad.enabled { return None; }
+    let events = queue.clone();
+    let changes = queue.clone();
+    touchpad::Listener::start(move |id, event| events.push(Item::Pad(id, event)), move || changes.push(Item::PadChanged))
+}
+
 fn hot_keys(queue: &Arc<Queue>, config: &Config, hidden: bool, health: &UiHealth) -> std::io::Result<Keys> {
     let queue = queue.clone();
     let want = keys_want(config, hidden);
@@ -1312,6 +1328,11 @@ impl Shell {
                         if let Some(s) = &mut self.app.settings {
                             s.io_note = Some((text, error));
                         }
+                    }
+                    Item::Pad(id, event) => self.pad_event(id, event, &mut effects),
+                    Item::PadChanged => {
+                        self.app.touchpad = touchpad::connected().then(touchpad::windows_gestures);
+                        self.cancel_pad(&mut effects);
                     }
                     Item::Msg(msg) => self.feed(msg, &mut effects),
                     Item::PreparePage(i, page) => self.prepare_page(i, page),
@@ -1855,7 +1876,67 @@ impl Shell {
         changed
     }
 
+    fn cancel_pad(&mut self, effects: &mut Vec<Effect>) {
+        if let Some((_, _, Binding::Switch, _)) = self.src.gesture.take() {
+            self.feed(Msg::Do(0, Action::Hot(Hot::Cancel)), effects);
+        }
+    }
+
+    fn pad_event(&mut self, id: isize, event: PadGesture, effects: &mut Vec<Effect>) {
+        use pilune_core::touchpad::Direction::{Left, Right, Up, Down};
+        if self.src.touchpad.is_none() || self.app.away || apps::exclusive_foreground().is_some() {
+            self.cancel_pad(effects);
+            return;
+        }
+        let b = self.app.config.touchpad;
+        let spaces = self.app.config.dock.workspaces;
+        if let PadGesture::Start(n) = event {
+            if self.src.gesture.is_none() && self.app.switch.is_none()
+                && let Some(win) = self.app.touchpad
+                && b.conflict(n == 4, win, spaces).is_none()
+            {
+                self.src.gesture = Some((id, n == 4, Binding::Nothing, false));
+            }
+            return;
+        }
+        let Some((owner, four, active, vertical)) = self.src.gesture else { return };
+        if owner != id { return; }
+        let action = match event {
+            PadGesture::Direction(_) | PadGesture::Tap => {
+                let (index, back) = match event {
+                    PadGesture::Direction(Left) => (0, true),
+                    PadGesture::Direction(Right) => (0, false),
+                    PadGesture::Direction(Up) => (1, true),
+                    PadGesture::Direction(Down) => (2, false),
+                    _ => (3, false),
+                };
+                let binding = b.rows(four)[index].1.available(spaces);
+                let vertical = matches!(index, 1 | 2);
+                self.src.gesture = Some((id, four, binding, vertical));
+                binding.action(back ^ (vertical && binding == Binding::Volume))
+            }
+            PadGesture::Step(back) if matches!(active, Binding::Switch | Binding::Volume) => {
+                active.action(back ^ (vertical && active == Binding::Volume))
+            }
+            PadGesture::End | PadGesture::Cancel => {
+                self.src.gesture = None;
+                (active == Binding::Switch).then_some(Action::Hot(if event == PadGesture::End { Hot::Commit } else { Hot::Cancel }))
+            }
+            _ => None,
+        };
+        if let Some(action) = action {
+            self.feed(Msg::Do(self.cursor_monitor(), action), effects);
+        }
+    }
+
     fn config_changed(&mut self, old: &Config, effects: &mut Vec<Effect>) {
+        if old.touchpad != self.app.config.touchpad || old.dock.workspaces != self.app.config.dock.workspaces {
+            self.cancel_pad(effects);
+        }
+        if old.touchpad.enabled != self.app.config.touchpad.enabled {
+            self.src.touchpad = listen_pad(&self.queue, &self.app.config, self.opt);
+            self.app.touchpad = touchpad::connected().then(touchpad::windows_gestures);
+        }
         if let Some(stage) = &mut self.stage { stage.dirty = true; }
         if old.terminal != self.app.config.terminal || old.bar.position != self.app.config.bar.position || old.bar.screen_edges != self.app.config.bar.screen_edges { self.term_config_changed(); }
         let hidden = self.src.hidden.is_some();
@@ -5166,6 +5247,12 @@ unsafe extern "system" fn host_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 }
             });
             pilune_platform::banners::restore();
+            LRESULT(0)
+        }
+        windows::Win32::UI::WindowsAndMessaging::WM_DEVICECHANGE if wp.0 == 7 => {
+            if let Some(queue) = HOST_QUEUE.with_borrow(std::sync::Weak::upgrade) {
+                queue.push(Item::PadChanged);
+            }
             LRESULT(0)
         }
         WM_OPEN_SETTINGS => {
