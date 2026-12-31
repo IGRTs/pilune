@@ -563,6 +563,7 @@ mod tests {
             can_kill: true,
             tip: "RAM 60%".into(),
             pic: None,
+            trusted: false,
         }]);
         let modify = |callback| IconMsg {
             op: Op::Modify,
@@ -592,6 +593,30 @@ mod tests {
     }
 
     #[test]
+    fn trusted_saved_icon_shows_until_the_app_hides_it() {
+        let mut s = Store::default();
+        s.apply_fallback(vec![FallbackEntry {
+            key: "adminapp.exe:1".into(),
+            exe: "adminapp.exe".into(),
+            app: "AdminApp".into(),
+            path: r"C:\Apps\adminapp.exe".into(),
+            pid: 4242,
+            start: Some(50),
+            can_kill: true,
+            tip: "AdminApp".into(),
+            pic: None,
+            trusted: true,
+        }]);
+        assert_eq!(s.snapshot().len(), 1);
+        let hide = IconMsg {
+            op: Op::Modify, callback: None, hidden: Some(true), icon: None, tip: None,
+            key: IconKey::Window { hwnd: 77, uid: 1 }, ..parse_icon(&sample()).unwrap()
+        };
+        assert!(s.apply(hide, None, |_| meta("AdminApp.exe")));
+        assert!(s.snapshot().is_empty());
+    }
+
+    #[test]
     fn fallback_replaced_by_live_icon_and_dropped_when_process_exits() {
         let mut s = Store::default();
         let pic = Pic(Arc::new(solid_bmp(20, 20, [1, 2, 3, 255])));
@@ -606,6 +631,7 @@ mod tests {
                 can_kill: true,
                 tip: "Admin App".into(),
                 pic: Some(pic.clone()),
+                trusted: false,
             },
             FallbackEntry {
                 key: "other.exe:1".into(),
@@ -617,6 +643,7 @@ mod tests {
                 can_kill: true,
                 tip: "Other".into(),
                 pic: None,
+                trusted: false,
             },
         ]));
         assert!(s.is_empty());

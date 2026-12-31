@@ -11,7 +11,7 @@ use pilune_core::data::{Bitmap, Pic, Rect, TrayClick, TrayId};
 use pilune_core::msg::{Emit, Event};
 use windows::Win32::Foundation::{
     CloseHandle, ERROR_ACCESS_DENIED, ERROR_CLASS_ALREADY_EXISTS, ERROR_INVALID_WINDOW_HANDLE, ERROR_NO_MORE_ITEMS,
-    ERROR_NOT_FOUND, ERROR_SUCCESS, FILETIME, GetLastError, HWND, LPARAM, LRESULT, RECT,
+    ERROR_NOT_FOUND, ERROR_SUCCESS, FILETIME, GetLastError, HANDLE, HWND, LPARAM, LRESULT, RECT,
     STILL_ACTIVE, WPARAM,
 };
 use windows::Win32::Graphics::Gdi::{
@@ -22,6 +22,7 @@ use windows::Win32::Graphics::Imaging::{
     CLSID_WICImagingFactory, GUID_WICPixelFormat32bppPBGRA, IWICImagingFactory,
     WICBitmapDitherTypeNone, WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnLoad,
 };
+use windows::Win32::Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, CoCreateInstance,
     CoTaskMemFree,
@@ -33,7 +34,7 @@ use windows::Win32::System::Registry::{
     RRF_RT_REG_SZ, RegCloseKey, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW,
 };
 use windows::Win32::System::Threading::{
-    GetExitCodeProcess, OpenProcess, PROCESS_NAME_WIN32,
+    GetExitCodeProcess, OpenProcess, OpenProcessToken, PROCESS_NAME_WIN32,
     PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::HiDpi::{
@@ -831,9 +832,27 @@ fn load_running_fallbacks(store: &Store, slot_px: u32, win_dir: &str) -> Vec<Fal
             can_kill,
             tip,
             pic,
+            trusted: entry.promoted || runs_elevated(pid),
         });
     }
     out
+}
+
+/// Windows keeps `TaskbarCreated` from reaching apps with administrator rights, so they never send their icon again.
+fn runs_elevated(pid: u32) -> bool {
+    // SAFETY: Both handles are closed here and the output fits `TOKEN_ELEVATION`.
+    unsafe {
+        let Ok(p) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
+        let mut token = HANDLE::default();
+        let opened = OpenProcessToken(p, TOKEN_QUERY, &mut token);
+        let _ = CloseHandle(p);
+        // An ordinary Pilune may open such a process, but not its token.
+        if let Err(e) = opened { return e.code() == ERROR_ACCESS_DENIED.to_hresult(); }
+        let (mut info, mut len) = (TOKEN_ELEVATION::default(), 0);
+        let read = GetTokenInformation(token, TokenElevation, Some((&raw mut info).cast()), size_of::<TOKEN_ELEVATION>() as u32, &mut len);
+        let _ = CloseHandle(token);
+        read.is_ok() && info.TokenIsElevated != 0
+    }
 }
 
 // ---- Luồng cửa sổ ẩn `Shell_TrayWnd` ----

@@ -28,6 +28,8 @@ pub struct FallbackEntry {
     pub can_kill: bool,
     pub tip: String,
     pub pic: Option<Pic>,
+    /// Shown before the app confirms it: the user promoted it in Windows, or the app cannot hear the request to send it again.
+    pub trusted: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -309,7 +311,7 @@ impl Store {
                 continue;
             }
             let id = self.alloc_id();
-            self.fallback.push(StoredFallback { id, entry, hidden: None });
+            self.fallback.push(StoredFallback { id, hidden: entry.trusted.then_some(false), entry });
             changed = true;
         }
         changed
