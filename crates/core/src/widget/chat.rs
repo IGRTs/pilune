@@ -106,7 +106,7 @@ fn is_browser(app: &str, app_id: &str) -> bool {
         "waterfox", "floorp", "zen",
     ];
     let a = app.to_lowercase();
-    let id = app_id.to_ascii_lowercase();
+    let id = app_id.rsplit(['/', '\\']).next().unwrap_or_default().to_ascii_lowercase();
     BROWSERS.iter().any(|&b| has_word(&a, b) || a.contains("cốc cốc") || has_word(&id, b) || id.contains("msedge"))
 }
 
@@ -344,6 +344,10 @@ mod tests {
         assert!(marks.count([&beta]) == 0);
         assert!(marks.count([&entry(r"C:\Apps\Telegram.EXE")]) == 1);
         assert_eq!(classify(&notice(2, "Viewer", r"C:\Telegram Downloads\viewer.exe", "", "", 42, None)), None);
+        let native = notice(3, "Telegram", r"C:\Users\Zen\Apps\Telegram.exe", "", "", 42, None);
+        assert_eq!(classify(&native), Some(ChatApp::Telegram));
+        let web = notice(4, "Browser", "C:/Apps/Edge/msedge.exe", "discord.com", "", 42, None);
+        assert_eq!(classify(&web), Some(ChatApp::Discord));
         app.saved.notices_read_ids.push(1);
         assert!(Marks::new(&app).count([&entry(r"C:\Apps\Telegram.EXE")]) == 0);
     }
