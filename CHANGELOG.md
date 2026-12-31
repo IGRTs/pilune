@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.10
+## 0.1.10 (2026-12-31)
 
 - Workspaces, tiling and their shortcuts, all experimental and off by default. GlazeWM settings can be previewed. Show all hidden windows, in Settings and Win+X, turns workspaces off and brings every window back. Thanks to hairbui76 (#73).
 - Remove leftover program backups after successful installations and updates.
