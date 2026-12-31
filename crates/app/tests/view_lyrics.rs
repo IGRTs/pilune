@@ -506,6 +506,27 @@ fn lyrics_swipe_both_ways_with_scrolling_and_shared_art() {
 }
 
 #[test]
+fn interlude_dots_finish_when_the_next_line_starts() {
+    let ink = Ink::new().unwrap();
+    let mut app = sample::app(&|name| sample_pic(&ink, name));
+    let m = app.media.as_mut().unwrap();
+    (m.length, m.position, m.at, m.playing) = (57_000, 31_500, 0, true);
+    app.lyrics.insert(track_key(m).unwrap(), Some(parse_lrc(SONG)));
+    app.on(0, Msg::Do(0, Action::Open(Place::Panel(Page::Lyrics))));
+    for rate in [1000, 500, 2000] {
+        app.media.as_mut().unwrap().rate_milli = rate;
+        let n = view::panel(&Cx::new(&app, 0, &ink), Page::Home);
+        let l = layout(&ink, &n, view::PANEL_W, 900.);
+        let tree = layer::extract(Key::of("panel"), &n, &l);
+        let end = tree.layers.iter().filter_map(|s| match s.motion {
+            Motion::Interlude { delay, duration } => Some(delay + duration),
+            _ => None,
+        }).max();
+        assert_eq!(end, Some(5_500_000 / rate));
+    }
+}
+
+#[test]
 fn lyrics_contrast_and_interlude_on_bright_covers() {
     use pilune_core::{color::WHITE, config::AlbumBackground, data::{Bitmap, Pic}};
     use pilune_ui::surface::wcag_contrast;

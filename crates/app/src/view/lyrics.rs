@@ -118,6 +118,7 @@ fn verses(cx: &Cx, lyr: &Lyrics, pos: u64, id: u64, w: f32, h: f32) -> Node<Acti
     let m = app.media.as_ref().unwrap();
     let animated = app.config.bar.slide != 0 && !app.reduced_motion;
     let moving = m.playing && app.now >= m.at && animating(cx);
+    let wall = |ms: u64| ms.saturating_mul(1000) / u64::from(m.rate_milli.max(1));
     let active = lyr.active_rows(pos);
     let focus = app.lyrics.preview.unwrap_or(active.start).min(lyr.lines.len() - 1);
     let intro = !lyr.plain && active.is_empty() && app.lyrics.preview.is_none();
@@ -134,8 +135,9 @@ fn verses(cx: &Cx, lyr: &Lyrics, pos: u64, id: u64, w: f32, h: f32) -> Node<Acti
             let progress = if current && b > a {
                 (pos.saturating_sub(a) as f32 / (b - a) as f32).min(1.)
             } else { 0. };
-            let delay = a.saturating_sub(pos) as u32;
-            let duration = if current && moving { b.saturating_sub(pos.max(a)) as u32 } else { 0 };
+            let delay = wall(a.saturating_sub(pos));
+            let duration = if current && moving { wall(b.saturating_sub(pos)) - delay } else { 0 };
+            let (delay, duration) = (delay as u32, duration as u32);
             space().size(8., 8.).radius(4.).bg(WHITE).color(WHITE).opacity(0.28 + 0.72 * progress)
                 .key(Key::at("lyric-dot", key.0.wrapping_add(i)), Motion::Interlude { delay, duration })
         }).collect::<Vec<_>>()).h(Len::Px(46.)).gap(7.).pad(20., 0., 0., 0.)
@@ -157,7 +159,6 @@ fn verses(cx: &Cx, lyr: &Lyrics, pos: u64, id: u64, w: f32, h: f32) -> Node<Acti
                     line.words.clone()
                 };
                 if !marks.is_empty() {
-                    let wall = |ms: u64| ms.saturating_mul(1000) / u64::from(m.rate_milli.max(1));
                     let mut marks = marks;
                     if m.rate_milli != 1000 {
                         for (ms, _) in &mut marks { *ms = wall(*ms); }
