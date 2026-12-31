@@ -1555,44 +1555,63 @@ pub fn menu(cx: &Cx, m: &Menu) -> Node<Action> {
             (kids, None)
         }
         Menu::Windows => {
-            let go = |name: &str, image, what: Sys| item(name, image, Action::Sys(what));
-            // Whatever closes apps asks in place, and the second press does it.
-            let power = |name: &str, question: &str, image: &'static str, what: Sys| {
-                if cx.app.control.confirm != Some(what) {
-                    return go(name, Some(image), what);
+            use pilune_core::control::{POWER_KEYS, TOOL_KEYS};
+            let keys = cx.app.config.keys.win_x;
+            let waiting = keys && cx.app.control.power_keys;
+            let entry = |name: &str, image: &'static str, action: Action, hint: String, ask: bool| {
+                let mut n = item(name, Some(image), action);
+                if let Kind::Row(children) = &mut n.kind {
+                    if ask {
+                        for child in children.iter_mut() { child.color = Some(WARN); }
+                    }
+                    if keys {
+                        children.push(space());
+                        children.push(text(hint, 12., 500).color(MUTED).w(Len::Px(30.)).justify(Align::End));
+                    }
                 }
-                row([icon(image, 16.0).color(WARN), text(question, 14.0, 600).color(WARN)])
-                    .h(Len::Px(34.0))
-                    .gap(10.0)
-                    .pad(10.0, 0.0, 10.0, 0.0)
-                    .radius(10.0)
-                    .bg(WARN.alpha(0.16))
-                    .button(question, Action::Sys(what))
+                if ask { n.bg(WARN.alpha(0.16)) } else { n }
             };
-            let mut kids = vec![
-                go("Terminal", Some("f-window-console"), Sys::Terminal),
-                go(t!("Terminal (quyền quản trị)", "Terminal (admin)"), Some("f-shield-checkmark"), Sys::TerminalAdmin),
-                rule(),
-                go("File Explorer", Some("f-folder"), Sys::Explorer),
-                item(t!("Cài đặt Pilune", "Pilune settings"), Some("f-settings"), Action::Settings(settings::Do::Open(settings::Tab::Hello))),
-                go(t!("Trình quản lý tác vụ", "Task manager"), Some("f-pulse"), Sys::TaskManager),
-                go(t!("Quản lý ổ đĩa", "Disk management"), Some("f-hard-drive"), Sys::Disks),
-                go(t!("Quản lý thiết bị", "Device manager"), Some("f-developer-board"), Sys::Devices),
-                rule(),
-                go(t!("Ngủ", "Sleep"), Some("f-sleep"), Sys::Sleep),
-            ];
+            let go = |name: &str, image, what: Sys| {
+                let key = TOOL_KEYS.iter().find(|(_, s)| *s == what).unwrap().0 as char;
+                entry(name, image, Action::Sys(what), key.to_string(), false)
+            };
+            let mut kids = if waiting {
+                vec![row([text(t!("Chọn phím nguồn", "Press a power key"), 14., 600), space(),
+                    text(t!("Esc để quay lại", "Esc to go back"), 12., 500).color(MUTED)])
+                    .h(Len::Px(34.)).pad(10., 0., 10., 0.), rule()]
+            } else {
+                vec![
+                    go("Terminal", "f-window-console", Sys::Terminal),
+                    go(t!("Terminal (quyền quản trị)", "Terminal (admin)"), "f-shield-checkmark", Sys::TerminalAdmin),
+                    rule(),
+                    go("File Explorer", "f-folder", Sys::Explorer),
+                    entry(t!("Cài đặt Pilune", "Pilune settings"), "f-settings",
+                        Action::Settings(settings::Do::Open(settings::Tab::Hello)), "N".into(), false),
+                    go(t!("Trình quản lý tác vụ", "Task manager"), "f-pulse", Sys::TaskManager),
+                    go(t!("Quản lý ổ đĩa", "Disk management"), "f-hard-drive", Sys::Disks),
+                    go(t!("Quản lý thiết bị", "Device manager"), "f-developer-board", Sys::Devices),
+                    rule(),
+                ]
+            };
+            let power = |name: &str, question: &str, image, what| {
+                let key = POWER_KEYS.iter().find(|(_, s)| *s == what).unwrap().0 as char;
+                let hint = if waiting { key.to_string() } else { format!("U {key}") };
+                let ask = cx.app.control.confirm == Some(what);
+                entry(if ask { question } else { name }, image, Action::Sys(what), hint, ask)
+            };
+            kids.push(power(t!("Ngủ", "Sleep"), "", "f-sleep", Sys::Sleep));
             if cx.app.config.dock.workspaces {
                 kids.insert(5, item(t!("Hiện tất cả cửa sổ đã ẩn", "Show all hidden windows"), Some("f-desktop"), Action::ShowAllWindows));
             }
             if cx.app.can_hibernate {
-                kids.push(go(t!("Ngủ đông", "Hibernate"), Some("f-weather-moon"), Sys::Hibernate));
+                kids.push(power(t!("Ngủ đông", "Hibernate"), "", "f-weather-moon", Sys::Hibernate));
             }
             kids.extend([
                 power(t!("Đăng xuất", "Sign out"), t!("Đăng xuất?", "Sign out?"), "f-person", Sys::SignOut),
                 power(t!("Khởi động lại", "Restart"), t!("Khởi động lại?", "Restart?"), "f-arrow-clockwise", Sys::Restart),
                 power(t!("Tắt máy", "Shut down"), t!("Tắt máy?", "Shut down?"), "f-power", Sys::ShutDown),
             ]);
-            (kids, None)
+            (kids, keys.then_some(298.))
         }
         Menu::StatusIcon(id) => (
             vec![

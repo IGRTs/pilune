@@ -2450,6 +2450,22 @@ fn resize_edge(r: RECT, at: LPARAM) -> Option<u32> {
     Some(edges[side(y, r.top, r.bottom)][side(x, r.left, r.right)]).filter(|e| *e != HTCLIENT)
 }
 
+#[test]
+fn quick_access_uses_virtual_keys_and_ignores_auto_repeat() {
+    assert_eq!(menu_key(0x55, 1, || false), Some(b'U'));
+    assert_eq!(menu_key(0x55, 1 << 30 | 1, || false), None);
+    assert_eq!(menu_key(0x55, 1, || true), None);
+    assert_eq!(menu_key(VK_RETURN.0, 1, || false), None);
+    assert_eq!(menu_key(VK_ESCAPE.0, 1, || false), None);
+    assert_eq!(menu_key(VK_BACK.0, 1, || false), Some(8));
+}
+
+fn menu_key(vk: u16, flags: isize, modified: impl FnOnce() -> bool) -> Option<u8> {
+    let key = u8::try_from(vk).ok()?;
+    // Bit 30 means the key was already down, even when the repeat count is one.
+    ((key.is_ascii_uppercase() || vk == VK_BACK.0) && flags & (1 << 30) == 0 && !modified()).then_some(key)
+}
+
 fn escape_down() -> bool {
     // SAFETY: Chỉ đọc trạng thái phím. Thanh không bao giờ giữ bàn phím nên không nhận được `WM_KEYDOWN`.
     unsafe { GetAsyncKeyState(VK_ESCAPE.0.into()) < 0 }
@@ -3518,6 +3534,7 @@ struct WinState<A> {
     sort_scroll_timer: bool,
 }
 
+type AccessKey<A> = fn(u8) -> A;
 type RawInput = Box<dyn Fn(u32, usize, isize) -> bool>;
 
 struct WinInner<A> {
@@ -3525,6 +3542,7 @@ struct WinInner<A> {
     ui: Rc<Ui>,
     hwnd: HWND,
     takes_keys: Cell<bool>,
+    access_keys: Cell<Option<AccessKey<A>>>,
     /// Cửa sổ thường: có trong Alt+Tab, kéo đi được, không nằm đè lên app khác. Khung duy nhất của nó đặt ở (0, 0).
     framed: bool,
     /// The frame follows the window instead of the other way round, see [`Win::resizable`].
@@ -3698,6 +3716,7 @@ impl<A: Clone + PartialEq + 'static> Win<A> {
             ui: Rc::clone(ui),
             hwnd,
             takes_keys: Cell::new(takes_keys),
+            access_keys: Cell::new(None),
             framed,
             resizable,
             host_backdrop: Cell::new(false),
@@ -4115,6 +4134,11 @@ impl<A: Clone + PartialEq + 'static> Win<A> {
         unsafe {
             let _ = ShowWindow(self.inner.hwnd, show_cmd);
         }
+    }
+
+    /// Install a virtual-key handler only on the popup that owns the keyboard.
+    pub fn access_keys(&self, make: Option<fn(u8) -> A>) {
+        self.inner.access_keys.set(make);
     }
 
     /// Cho phép hay thôi lấy quyền gõ khi được bấm. Bảng mở bằng rê chuột thì không, mở bằng cách bấm thì có.
@@ -6987,6 +7011,16 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                     // SAFETY: only read the current thread's modifier state.
                     unsafe { GetKeyState(i32::from(key.0)) < 0 }
                 }) { return None; }
+                if let Some(make) = self.access_keys.get()
+                    && self.takes_keys.get()
+                    && let Some(key) = menu_key(vk, lparam.0, || {
+                        // SAFETY: Read modifiers only for this thread's keyboard message.
+                        [VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN].iter().any(|k| unsafe { GetKeyState(i32::from(k.0)) < 0 })
+                    })
+                {
+                    self.emit(vec![Input::Do(make(key))]);
+                    return Some(LRESULT(0));
+                }
                 let inputs = self.handle_key_down(vk);
                 self.emit(inputs);
                 Some(LRESULT(0))

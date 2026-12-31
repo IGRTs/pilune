@@ -3,6 +3,8 @@
 ## 0.1.10
 
 - Experimental workspaces, tiling, keyboard shortcuts and a GlazeWM settings preview are available under Bar apps. Choose Show all hidden windows to turn workspaces off and recover windows (#73, hairbui76).
+- Remove leftover program backups after successful installations and updates.
+- Use letter shortcuts in Win+X and press U for the power choices (#100).
 
 ## 0.1.9 (2026-12-31)
 

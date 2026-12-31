@@ -1666,7 +1666,12 @@ impl Shell {
         let drawer_hover_start =
             crate::drawer_shell::hover_timer_on(&msg, drawer_active);
         let drawer_hover_stop = crate::drawer_shell::hover_timer_off(&msg);
+        let power_keys = self.app.control.power_keys;
         effects.extend(self.app.on(now(), msg));
+        if power_keys != self.app.control.power_keys {
+            // The old keyboard index may point to a power command in the new menu.
+            self.pop.focus_buttons(None, false);
+        }
         let was_enabled = self.drawer_move.is_some();
         self.sync_drawer_enabled();
         if self.drawer_move.is_some() && (apps_changed || !was_enabled) {
@@ -2408,10 +2413,7 @@ impl Shell {
             let s = &mut self.app.start;
             s.display.clone_from(&screen.key);
             s.bounds = bounds;
-            s.custom = self.app.saved.start_sizes.get(&screen.key).map(|&(w, h)| {
-                let size = |share, limit: f32, min: f32| (f32::from(share) * limit / 10000.).round().max(min).min(limit);
-                (size(w, bounds.0, 520.), size(h, bounds.1, 300.))
-            });
+            s.custom = self.app.saved.start_sizes.get(&screen.key).map(|&share| view::start::restored_size(share, bounds));
             s.room = s.custom.map_or(screen.info.rect.h as f32 / screen.info.scale, |(_, h)| h + 24.);
         }
         let art_surf = self.art_surface_for(i);
@@ -2625,6 +2627,9 @@ impl Shell {
     }
 
     fn render_pop(&mut self) {
+        let quick = self.app.config.keys.win_x
+            && matches!(self.app.open, Some(Open { place: Place::Menu(Menu::Windows), held: true, .. }));
+        self.pop.access_keys(quick.then_some(Action::QuickKey));
         self.pop.unlink_sort();
         let open = self.app.open.clone().and_then(|mut o| {
             match (&o.place, &self.app.start.menu) {

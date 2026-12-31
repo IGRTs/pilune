@@ -3634,3 +3634,5 @@ The file is empty	Dosya boş
 Reads settings on preview only. Shell commands are skipped.	Ayarlar yalnızca önizlemede okunur. Kabuk komutları atlanır.
 Skipped {} entries	{} giriş atlandı
 Could not read GlazeWM settings.	GlazeWM ayarları okunamadı.
+Press a power key	Güç işlemi için tuşa basın
+Esc to go back	Esc ile geri dön

@@ -473,3 +473,32 @@ fn a_resized_start_fills_its_width_and_keeps_the_footer_clear() {
         }
     }
 }
+
+#[test]
+fn saved_start_fits_after_a_display_change() {
+    use pilune_core::{app::Open, config::Edge, msg::Place};
+    let ink = Ink::new().unwrap();
+    for (w, h, scale, edge) in [(1280, 720, 1., Edge::Top), (1280, 720, 2., Edge::Bottom),
+        (1024, 768, 1.5, Edge::Left), (1366, 768, 2., Edge::Right)] {
+        let mut a = app(&ink);
+        a.open = Some(Open { monitor: 0, place: Place::Start, held: true });
+        a.start.display = "test".into();
+        a.start.bounds = (1900., 1000.);
+        act(&mut a, Action::StartSize(1870, 995));
+        let share = a.saved.start_sizes["test"];
+        a.config.bar.position = edge;
+        a.monitors[0] = MonitorInfo { rect: Rect { x: 0, y: 0, w, h }, scale, hz: 60 };
+        let (sw, sh) = (w as f32 / scale, h as f32 / scale);
+        let limits = if edge.vertical() { (sw - 64., sh - 24.) } else { (sw - 24., sh - 64.) };
+        a.start.custom = Some(view::start::restored_size(share, limits));
+        let frame = frames::pill(&Cx::new(&a, 0, &ink), sw).remove(0);
+        let r = frame.rect;
+        assert!(r.x >= -0.5 && r.y >= -0.5 && r.x + r.w <= sw + 0.5 && r.y + r.h <= sh + 0.5, "{edge:?} {r:?}");
+        let (node, laid) = view(&ink, &a);
+        let nodes = all(&node, &laid);
+        let rect = |key| nodes.iter().find(|(n, _)| n.key == Some(key)).unwrap().1;
+        let foot = rect(Key::of("start-foot"));
+        let first = rect(Key::at("start-app", &a.start.pinned[0]));
+        assert!(foot.y + foot.h <= r.h + 0.5 && first.y >= 0. && first.y + first.h <= foot.y + 0.5);
+    }
+}
