@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.10
+
+- Experimental workspaces, tiling, keyboard shortcuts and a GlazeWM settings preview are available under Bar apps. Choose Show all hidden windows to turn workspaces off and recover windows (#73, hairbui76).
+
 ## 0.1.9 (2026-12-31)
 
 - Start can be resized by dragging the edges away from the bar. It remembers its size per display; double-click an edge to reset it (#89).

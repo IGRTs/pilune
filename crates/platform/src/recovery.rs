@@ -108,12 +108,15 @@ pub(crate) fn set(id: WindowId, on: bool) -> Result<(), &'static str> {
 }
 
 pub(crate) fn hide(id: WindowId) -> bool {
-    let _lock = SERIAL.lock().unwrap();
+    let _lock = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     if STOP.load(Ordering::Acquire) || BLOCKED.load(Ordering::Acquire) {
         return false;
     }
     let mut w = Window(id);
     if prepare(&mut w).is_err() {
+        return false;
+    }
+    if STOP.load(Ordering::Acquire) {
         return false;
     }
     WATCH.store(true, Ordering::Release);
@@ -129,7 +132,7 @@ pub(crate) fn forget(id: WindowId) {
     WANTED.lock().unwrap().retain(|x| *x != id);
 }
 pub(crate) fn show(id: WindowId) -> bool {
-    let _lock = SERIAL.lock().unwrap();
+    let _lock = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     forget(id);
     restore_one(&mut Window(id), false).is_ok()
 }
@@ -152,7 +155,7 @@ fn windows() -> Result<Vec<WindowId>, ()> {
 }
 
 pub fn scan() -> bool {
-    let _lock = SERIAL.lock().unwrap();
+    let _lock = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let _com = crate::icons::ComGuard::init();
     let ok = windows().is_ok_and(|ids| {
         WATCH.store(!ids.is_empty(), Ordering::Release);
@@ -182,13 +185,20 @@ pub(crate) fn watching() -> bool {
     WATCH.load(Ordering::Acquire)
 }
 
+pub(crate) fn release() {
+    WANTED.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    scan();
+}
+
 pub(crate) fn shutdown() {
-    {
-        let _lock = SERIAL.lock().unwrap();
-        STOP.store(true, Ordering::Release);
-        WANTED.lock().unwrap().clear();
-    }
-    recover_after_exit();
+    // Even an unresponsive COM call must not keep the orphaned taskbar worker alive.
+    STOP.store(true, Ordering::Release);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _ = std::thread::Builder::new().name("workspace-restore".into()).spawn(move || {
+        release();
+        let _ = tx.send(());
+    });
+    let _ = rx.recv_timeout(std::time::Duration::from_millis(1200));
 }
 
 pub fn recover_after_exit() -> bool {

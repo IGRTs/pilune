@@ -15,7 +15,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use pilune_core::color::Color;
-use pilune_core::config::{WindowCorners, CursorJump};
+use pilune_core::config::CursorJump;
 use pilune_core::data::{Rect, WindowId, Workspace, WorkspaceRest};
 use pilune_core::desks::{AppRules, Area, Desks, Fate, Place, Rules, Seen, Then, Tile};
 use serde::{Deserialize, Serialize};
@@ -89,13 +89,9 @@ pub struct Options {
     /// `None` leaves windows where they are.
     pub rules: Option<Rules>,
     /// Colors for the frame of the window in use and of the others. `None` leaves it to Windows.
-    pub borders: [Option<Color>; 2],
+    pub border: Option<Color>,
     /// How thick the frame of the window in use is, in pixels at 100%. Windows itself draws one pixel.
     pub border_width: u16,
-    /// How solid the window in use and the others are.
-    pub alphas: [u8; 2],
-    pub corners: WindowCorners,
-    pub no_titles: bool,
     pub jump: CursorJump,
     /// The window under the mouse gets the keyboard.
     pub follow: bool,
@@ -109,11 +105,8 @@ impl Default for Options {
             bound: Default::default(),
             toggle: false,
             rules: None,
-            borders: [None; 2],
+            border: None,
             border_width: 0,
-            alphas: [255; 2],
-            corners: WindowCorners::Auto,
-            no_titles: false,
             jump: CursorJump::Off,
             follow: false,
             apps: AppRules::default(),
@@ -135,7 +128,7 @@ enum Cmd {
 #[serde(default)]
 struct Journal {
     desks: Desks,
-    /// Every window that may be hidden, with its process.
+    /// Hints for restarting the layout. The lifetime HWND property drives recovery.
     hidden: Vec<(WindowId, u32, u64)>,
 }
 
@@ -176,7 +169,6 @@ pub fn journal_path(local: &Path) -> PathBuf {
     local.join("workspaces.json")
 }
 
-/// The engine that hides windows now, for [`leave`].
 // Raised before queuing manual work so a location event cannot retile it.
 static MANUAL: AtomicBool = AtomicBool::new(false);
 
@@ -184,6 +176,7 @@ pub fn manual_layout() {
     MANUAL.store(true, Ordering::Release);
 }
 
+/// The engine that hides windows now, for [`leave`].
 static LIVE: Mutex<Option<Live>> = Mutex::new(None);
 
 struct Live {
@@ -197,20 +190,11 @@ impl Live {
     fn leave(self, limit: Duration) {
         self.quit.store(true, Ordering::SeqCst);
         wake(self.thread_id);
-        if !matches!(self.done.recv_timeout(limit), Err(mpsc::RecvTimeoutError::Timeout)) {
-            return;
-        }
-        // It hangs. What it hid is in the file. On another thread, because the shell may hang too.
-        let (tx, rx) = mpsc::channel::<()>();
-        let _ = thread::Builder::new().name("workspace-restore".into()).spawn(move || {
-            let _tx = tx;
-            crate::recovery::shutdown();
-        });
-        let _ = rx.recv_timeout(limit);
+        let _ = self.done.recv_timeout(limit);
     }
 }
 
-/// Show every window again because this process ends without dropping its [`Engine`]. Waits up to twice `limit`.
+/// Show every window again because this process ends without dropping its [`Engine`]. Waits up to `limit`.
 pub fn leave(limit: Duration) {
     let live = LIVE.lock().unwrap_or_else(|e| e.into_inner()).take();
     if let Some(live) = live {
@@ -227,6 +211,11 @@ pub(crate) fn in_pill(ids: Vec<WindowId>) {
     if let Some(live) = LIVE.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
         wake(live.thread_id);
     }
+}
+
+pub(crate) fn in_drawer(id: WindowId) -> bool {
+    let main = root(id);
+    IN_PILL.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|&w| w == id || root(w) == main)
 }
 
 fn wake(thread_id: u32) {
@@ -299,6 +288,10 @@ impl Engine {
         log: impl Fn(&str) + Send + 'static,
         emit: impl Fn(Now) + Send + 'static,
     ) -> std::io::Result<Self> {
+        let mut owner = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+        if owner.is_some() {
+            return Err(std::io::ErrorKind::AlreadyExists.into());
+        }
         let (tx, rx) = mpsc::channel();
         let (ready, id) = mpsc::channel();
         let quit = Arc::new(AtomicBool::new(false));
@@ -313,11 +306,16 @@ impl Engine {
                 let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
                 let _ = ready.send(GetCurrentThreadId());
             }
-            State::new(journal, options, Box::new(log), Box::new(emit)).run(&rx, &asked);
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                State::new(journal, options, Box::new(log), Box::new(emit)).run(&rx, &asked);
+            }));
+            if result.is_err() {
+                crate::recovery::release();
+            }
             cloak::disconnect();
         })?;
         let thread_id = id.recv().map_err(|_| std::io::ErrorKind::BrokenPipe)?;
-        *LIVE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Live { thread_id, quit, done });
+        *owner = Some(Live { thread_id, quit, done });
         Ok(Self { tx: Some(tx), thread_id, thread: Some(thread) })
     }
 
@@ -528,6 +526,7 @@ struct State {
     /// On their way to filling a display without workspaces.
     fill: HashSet<WindowId>,
     /// Windows a page of the pill holds, as of the last look.
+    saved: RefCell<Vec<(WindowId, u32, u64)>>,
     requested: HashSet<(WindowId, usize)>,
     in_pill: Vec<WindowId>,
     /// Timer and last place of the mouse, while the keyboard follows it.
@@ -592,6 +591,7 @@ impl State {
             fates: HashMap::new(),
             told: HashMap::new(),
             fill: HashSet::new(),
+            saved: RefCell::new(Vec::new()),
             requested: HashSet::new(),
             in_pill: vec![],
             hover: 0,
@@ -716,6 +716,7 @@ impl State {
         if !entered && self.display_of(id) != Some(0) {
             self.entered = None;
         }
+        let moved = moved && !self.requested.iter().any(|p| p.0 == id);
         if moved || entered || self.desks.astray().iter().any(|p| !self.requested.contains(p)) || self.displays_changed() {
             self.later();
         }
@@ -1041,6 +1042,7 @@ impl State {
         }
         self.told.retain(|id, _| places.iter().any(|p| p.0 == *id));
         for (id, place) in places {
+            if in_drawer(id) || MANUAL.load(Ordering::Acquire) { continue; }
             let h = self.face(id);
             if self.drag.as_ref().is_some_and(|d| d.id == id) || owner(id).is_none() {
                 continue;
@@ -1116,13 +1118,9 @@ impl State {
     /// Draw the thick frame around the window in use, as long as it is on screen and does not fill it.
     fn outline(&mut self) {
         let around = || {
-            let color = self.options.borders[0].filter(|_| self.active.is_some())?;
+            let color = self.options.border.filter(|_| self.active.is_some())?;
             let front = foreground();
             let h = self.framed(front)?;
-            // Windows itself draws a single pixel, but only around the windows Pilune dresses.
-            if self.options.border_width < 2 && h == self.face(root(front)) && self.desks.holds(root(front)) {
-                return None;
-            }
             // SAFETY: Only reads.
             let gone = unsafe { IsIconic(h).as_bool() || !IsWindowVisible(h).as_bool() };
             if gone || cloak::is_hidden(h.0 as WindowId) || arrange::zoomed(h) {
@@ -1144,6 +1142,7 @@ impl State {
     /// Floating windows stay in front of the tiles.
     fn lift_floating(&self) {
         for id in self.desks.floating() {
+            if in_drawer(id) { continue; }
             // SAFETY: Only changes the order of windows. An app that hangs does not hold this up.
             unsafe {
                 let _ = SetWindowPos(self.face(id), Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
@@ -1325,6 +1324,12 @@ impl State {
             if cloak::is_coming(id) {
                 self.quick.insert(root(id), Instant::now());
             }
+            let owner = crate::drawer::window_pid_start(id);
+            if !self.saved.borrow().iter().any(|&(h, p, start)| h == id && owner == Some((p, start)))
+                || in_drawer(id) || glaze_runs()
+            {
+                continue;
+            }
             if let Err(e) = crate::recovery::set(id, true) {
                 // A dialog may follow its main window without being asked.
                 if !cloak::is_hidden(id) {
@@ -1368,14 +1373,14 @@ impl State {
             Some((id, pid, start))
         };
         let Some(hidden) = hidden.map(with_owner).collect::<Option<Vec<_>>>() else { return false };
+        *self.saved.borrow_mut() = hidden.clone();
         Journal { desks: self.desks.clone(), hidden }.write(&self.path).is_ok()
     }
 
     /// Move windows that sit on another display than their workspace.
     fn bring_home(&mut self) {
         let mut list = self.desks.astray();
-        self.requested.retain(|pair| list.contains(pair));
-        list.retain(|pair| self.requested.insert(*pair));
+        pending_moves(&mut self.requested, &mut list);
         if list.is_empty() {
             return;
         }
@@ -1491,5 +1496,23 @@ impl State {
             self.desks.reveal(now, main).unwrap_or_default()
         };
         self.switch(then);
+    }
+}
+
+
+fn pending_moves(requested: &mut HashSet<(WindowId, usize)>, list: &mut Vec<(WindowId, usize)>) {
+    requested.retain(|pair| list.contains(pair));
+    list.retain(|pair| requested.insert(*pair));
+}
+
+#[test]
+fn a_stalled_move_is_not_repeated_until_the_destination_changes() {
+    let mut requested = HashSet::new();
+    for target in [2, 0] {
+        for attempt in 0..50 {
+            let mut moves = vec![(7, target)];
+            pending_moves(&mut requested, &mut moves);
+            assert_eq!(moves.len(), usize::from(attempt == 0));
+        }
     }
 }

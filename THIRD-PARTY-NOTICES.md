@@ -8,6 +8,9 @@ Everything that ships inside `pilune.exe` and `pilune-clean.exe`. Mockup artwork
 
 ## Local integrations
 
+- [GlazeWM](https://github.com/glzr-io/glazewm) (GPL-3.0). The contributor identifies the tiling algorithms in `core/src/tiling.rs`, workspace layout rules and default shortcuts in `core/src/desks.rs`, command vocabulary in `core/src/binds.rs` and shell cloaking in `platform/src/cloak.rs` as rewrites based on GlazeWM or a fork. Pilune adds its own window exclusions and recovery logic. The original sample rules are excluded. No later-version grant for the referenced material is assumed.
+
+
 - The optional Workspaces widget reads the local WebSocket protocol of [GlazeWM](https://github.com/glzr-io/glazewm). Pilune ships its own client. It does not bundle GlazeWM, its sample configuration or its window rules.
 
 ## Device protocols

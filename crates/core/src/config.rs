@@ -507,7 +507,7 @@ pub struct DockConfig {
     pub browser_profiles: bool,
     /// Dừng chuột trên app thì hiện hình các cửa sổ của nó.
     pub previews: bool,
-    /// Workspaces take the place of the app icons.
+    /// Opt into the experimental workspace controller.
     pub workspaces: bool,
     pub workspace_source: WorkspaceSource,
     pub workspace_keys: WorkspaceKeys,
@@ -541,15 +541,8 @@ pub struct TilingConfig {
     pub full_screen: FullScreen,
     /// Color of the frame around the window in use, like `#8ab4ff`. Empty leaves it to Windows.
     pub border: String,
-    /// The same for all other windows.
-    pub border_other: String,
     /// How thick the frame around the window in use is. The others keep the thin one of Windows.
     pub border_width: u16,
-    /// How solid the window in use and the others are, in percent.
-    pub opacity: u8,
-    pub opacity_other: u8,
-    pub corners: WindowCorners,
-    pub hide_title_bars: bool,
     pub cursor_jump: CursorJump,
     /// The window under the mouse gets the keyboard.
     pub focus_follows_mouse: bool,
@@ -573,12 +566,7 @@ impl Default for TilingConfig {
             center_floating: true,
             full_screen: FullScreen::Maximize,
             border: String::new(),
-            border_other: String::new(),
             border_width: 3,
-            opacity: 100,
-            opacity_other: 100,
-            corners: WindowCorners::Auto,
-            hide_title_bars: false,
             cursor_jump: CursorJump::Off,
             focus_follows_mouse: false,
             float_apps: vec![],
@@ -613,16 +601,6 @@ impl TilingConfig {
             .collect()
     }
 
-    /// The colors of the frames around the window in use and around the others.
-    pub fn borders(&self) -> [Option<crate::color::Color>; 2] {
-        [&self.border, &self.border_other].map(|c| crate::color::hex(c).filter(|_| self.enabled))
-    }
-
-    /// From 0 to 255, for the window in use and the others. One that cannot be seen could not be found again.
-    pub fn alphas(&self) -> [u8; 2] {
-        [self.opacity, self.opacity_other].map(|p| if self.enabled { (u32::from(p.clamp(20, 100)) * 255 / 100) as u8 } else { 255 })
-    }
-
     pub fn rules(&self) -> Option<crate::desks::Rules> {
         // More than this leaves no room for windows.
         let px = |n: u16| i32::from(n.min(200));
@@ -644,18 +622,6 @@ pub enum NewWindows {
     #[default]
     Tile,
     Float,
-}
-
-/// The corners of windows. Windows 10 has only square ones.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum WindowCorners {
-    /// As Windows and the app want.
-    #[default]
-    Auto,
-    Square,
-    Round,
-    Small,
 }
 
 /// When the mouse pointer goes along with the keyboard.
@@ -684,7 +650,7 @@ pub enum FullScreen {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkspaceSource {
-    /// GlazeWM while it runs, else Pilune.
+    /// Suspend Pilune while GlazeWM runs.
     #[default]
     Auto,
     Pilune,
@@ -1970,9 +1936,9 @@ browser_profiles = true
 magnify = \"large\"
 # Rest the pointer on an app to see its windows.
 previews = true
-# Show workspaces and the apps in each one instead of the app icons.
+# Enable experimental workspaces. This may hide windows.
 workspaces = false
-# Who manages them: \"auto\" (GlazeWM while it runs, else Pilune), \"pilune\" or \"glazewm\".
+# Who manages them: \"auto\" (suspend while GlazeWM runs), \"pilune\" or \"glazewm\".
 workspace_source = \"auto\"
 # Hold this with 1-9 to switch Pilune's own workspaces, with D to go back, and add Shift to take the window along:
 # \"alt\", \"ctrl_alt\" or \"off\".
@@ -2004,18 +1970,10 @@ new_windows = \"tile\"
 center_floating = true
 # The key for full screen: \"maximize\" or \"cover\" (over the bar too).
 full_screen = \"maximize\"
-# Color of the frame around the window in use and around the others, like \"#8ab4ff\". Empty leaves it to Windows.
+# Color of the frame around the window in use (overlay), like \"#8ab4ff\". Empty leaves it to Windows.
 border = \"\"
-border_other = \"\"
 # Pixels, for the window in use. 1 is the thin frame of Windows.
 border_width = 3
-# How solid the window in use and the others are, from 20 to 100 percent.
-opacity = 100
-opacity_other = 100
-# \"auto\", \"square\", \"round\" or \"small\".
-corners = \"auto\"
-# Some apps draw wrong without their title bar.
-hide_title_bars = false
 # The mouse pointer goes along when a key goes to another display or window: \"off\", \"display\" or \"window\".
 cursor_jump = \"off\"
 # The window under the mouse gets the keyboard.

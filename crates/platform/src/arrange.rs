@@ -57,7 +57,7 @@ impl Arrange {
         let Some(&(full, scale)) = screens.get(monitor) else { return };
         let work = works(screens)[monitor];
         let gap = (layout::GAP * scale).round() as i32;
-        let usable = ids.iter().map(|&id| hwnd(id)).filter(|&h| !crate::recovery::wanted(h.0 as _) && !crate::cloak::is_hidden(h.0 as _) && resizable(h, full));
+        let usable = ids.iter().map(|&id| hwnd(id)).filter(|&h| !crate::desks::in_drawer(h.0 as _) && !crate::recovery::wanted(h.0 as _) && !crate::cloak::is_hidden(h.0 as _) && resizable(h, full));
         let mut undo = self.undo.lock().unwrap();
         undo.clear();
         for (h, cell) in usable.zip(grid.cells()) {
@@ -72,7 +72,7 @@ impl Arrange {
             undo.clear();
         }
         for &(id, spot) in list {
-            if crate::recovery::wanted(id) || crate::cloak::is_hidden(id) { continue; }
+            if crate::desks::in_drawer(id) || crate::recovery::wanted(id) || crate::cloak::is_hidden(id) { continue; }
             // Màn hình đã rút thì về màn hình đầu tiên.
             if let Some(work) = works.get(spot.monitor).or(works.first()) {
                 put(hwnd(id), rect_of(spot.cell, *work), spot.max, &mut undo);
@@ -85,7 +85,7 @@ impl Arrange {
         let works: Vec<_> = screens.iter().map(|m| m.work).collect();
         for was in std::mem::take(&mut *self.undo.lock().unwrap()) {
             let id = match &was { Was::Normal(id, _) | Was::Placement(id, _) => *id };
-            if crate::recovery::wanted(id) || crate::cloak::is_hidden(id) { continue; }
+            if crate::desks::in_drawer(id) || crate::recovery::wanted(id) || crate::cloak::is_hidden(id) { continue; }
             match was {
                 Was::Normal(id, rect) => {
                     unzoom(hwnd(id));

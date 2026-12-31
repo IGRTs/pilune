@@ -30,7 +30,7 @@ use pilune_platform::find::Finder;
 use pilune_platform::github::GitHubSource;
 use pilune_platform::glaze::Glaze;
 use pilune_platform::desks::Engine as Spaces;
-use pilune_core::config::{WorkspaceSource, WorkspaceKeys, WindowCorners};
+use pilune_core::config::{WorkspaceSource, WorkspaceKeys};
 use pilune_platform::hooks::Hooks;
 use pilune_platform::keys::{Keys, ShortcutRecorder, UiHealth, Want};
 use pilune_platform::landing::Landing;
@@ -575,7 +575,7 @@ fn start(opt: Options) -> windows::core::Result<()> {
     let (cached, name) = ready.recv().unwrap_or_else(|_| (Catalog::cached(files.local()), desktop::display_name()));
     let src = Sources {
         spaces: spaces(&config, &files, hidden.is_some() && !opt.check, &emit),
-        glaze: external(&config).then(|| Glaze::start(&worker, emit.clone())),
+        glaze: external(&config, None).then(|| Glaze::start(&worker, emit.clone())),
         admin: (opt.take_over && !opt.check && config.permissions.admin)
             .then(|| admin_keys(&queue, &config, hidden.is_some(), &ui_health))
             .flatten(),
@@ -981,12 +981,23 @@ fn first_run(files: &Files, config: &mut Config, write: bool) {
 }
 
 fn space_options(c: &Config) -> pilune_platform::desks::Options {
-    pilune_platform::desks::Options { apps: c.tiling.apps(), bound: c.dock.bound(), primary_only: c.dock.workspace_primary_only, toggle: c.dock.workspace_toggle, rules: c.tiling.rules(), borders: c.tiling.borders(), border_width: c.tiling.border_width.min(20), alphas: c.tiling.alphas(), corners: if c.tiling.enabled { c.tiling.corners } else { WindowCorners::Auto }, no_titles: c.tiling.enabled && c.tiling.hide_title_bars, jump: if c.tiling.enabled { c.tiling.cursor_jump } else { Default::default() }, follow: c.tiling.enabled && c.tiling.focus_follows_mouse }
+    pilune_platform::desks::Options {
+        apps: c.tiling.apps(),
+        bound: c.dock.bound(),
+        primary_only: c.dock.workspace_primary_only,
+        toggle: c.dock.workspace_toggle,
+        rules: c.tiling.rules(),
+        border: pilune_core::color::hex(&c.tiling.border).filter(|_| c.tiling.enabled),
+        border_width: c.tiling.border_width.min(20),
+        jump: if c.tiling.enabled { c.tiling.cursor_jump } else { Default::default() },
+        follow: c.tiling.enabled && c.tiling.focus_follows_mouse,
+    }
 }
 
-/// Pilune hides windows itself only when a guard would show them again after a crash.
-fn external(c: &Config) -> bool {
-    c.bar.has("workspaces") && (!c.dock.workspaces || c.dock.workspace_source == WorkspaceSource::Glazewm)
+fn external(c: &Config, rest: Option<pilune_core::data::WorkspaceRest>) -> bool {
+    c.bar.has("workspaces") && (!c.dock.workspaces
+        || c.dock.workspace_source == WorkspaceSource::Glazewm
+        || c.dock.workspace_source == WorkspaceSource::Auto && rest == Some(pilune_core::data::WorkspaceRest::Glazewm))
 }
 
 fn spaces(c: &Config, files: &Files, owner: bool, emit: &Emit) -> Option<Spaces> {
@@ -1499,6 +1510,12 @@ impl Shell {
     }
 
     fn feed(&mut self, msg: Msg, effects: &mut Vec<Effect>) {
+        if let Msg::Event(Event::WorkspaceRest(rest)) = &msg {
+            let subscribe = external(&self.app.config, *rest);
+            if subscribe != self.src.glaze.is_some() {
+                self.src.glaze = subscribe.then(|| Glaze::start(&self.worker, self.emit.clone()));
+            }
+        }
         if matches!(&msg, Msg::Do(_, Action::Lyric(pilune_core::lyrics::LyricDo::Retry))) {
             self.src.lyrics.retry(self.app.media.as_ref().and_then(pilune_core::lyrics::track_key));
         }
@@ -1833,8 +1850,8 @@ impl Shell {
         }
         self.src.apps.watch_bounds(c.bar.auto_hide.smart() || c.bar.round_window_corners);
         self.src.apps.configure(c);
-        if external(c) != self.src.glaze.is_some() {
-            self.src.glaze = external(c).then(|| Glaze::start(&self.worker, self.emit.clone()));
+        if external(c, self.app.workspace_rest) != self.src.glaze.is_some() {
+            self.src.glaze = external(c, self.app.workspace_rest).then(|| Glaze::start(&self.worker, self.emit.clone()));
             self.app.workspaces = None;
         }
         if (c.dock.workspaces, c.dock.workspace_source) != (old.dock.workspaces, old.dock.workspace_source) {
@@ -5734,3 +5751,18 @@ mod chat_tests {
 }
 
 mod prompt;
+
+#[test]
+fn auto_uses_read_only_ipc_while_glaze_owns_windows() {
+    let mut config = Config::default();
+    config.bar.left.push("workspaces".into());
+    config.dock.workspaces = true;
+    assert!(!external(&config, None));
+    let rest = Some(pilune_core::data::WorkspaceRest::Glazewm);
+    assert!(external(&config, rest));
+    config.dock.workspace_source = WorkspaceSource::Pilune;
+    assert!(!external(&config, rest));
+    config.dock.workspaces = false;
+    config.tiling.enabled = true;
+    assert!(!keys_want(&config, true).tiles);
+}

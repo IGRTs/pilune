@@ -908,7 +908,7 @@ fn start_button(n: Node<Action>) -> Node<Action> {
 const CHIP_INSET: f32 = 4.;
 
 fn workspaces(cx: &Cx) -> Node<Action> {
-    let native = cx.app.config.dock.workspaces && cx.app.config.dock.workspace_source != pilune_core::config::WorkspaceSource::Glazewm;
+    let native = cx.app.config.dock.workspaces && cx.app.workspace_rest.is_none() && cx.app.config.dock.workspace_source != pilune_core::config::WorkspaceSource::Glazewm;
     let list = cx.app.workspaces.iter().flatten().filter(|w| native || w.shown || !w.windows.is_empty());
     if cx.edge.vertical() {
         return col(list.map(|w| workspace_chip(cx, w, 0)).collect::<Vec<_>>()).gap(CHIP_INSET);
@@ -928,6 +928,10 @@ fn workspace_chip(cx: &Cx, w: &Workspace, icons: usize) -> Node<Action> {
     let color = if w.focused || w.shown { WHITE } else { WHITE.alpha(0.75) };
     let label_w = if cx.edge.vertical() { cx.thickness() - 2.0 * CHIP_INSET - 4.0 } else { 120.0 };
     let mut kids = vec![super::ellipsis(cx.app.workspace_label(w), 13.0, 600).color(color).max_w(label_w)];
+    if w.focused && let Some(axis) = w.axis {
+        let direction = match axis { pilune_core::tiling::Axis::Row => "↔", pilune_core::tiling::Axis::Column => "↕" };
+        kids.push(text(direction, 12., 600).color(color));
+    }
     for app in apps.iter().take(icons) {
         kids.push(match cx.app.app_icon(&app.id).or(app.icon.as_ref()) {
             Some(p) => pic(p, side, side),
@@ -956,7 +960,7 @@ fn workspace_chip(cx: &Cx, w: &Workspace, icons: usize) -> Node<Action> {
         .bg(back)
         .key(Key::at("workspace", &w.name), Motion::Slide)
         .tip(tip);
-    if cx.app.config.dock.workspaces && cx.app.config.dock.workspace_source != pilune_core::config::WorkspaceSource::Glazewm {
+    if cx.app.config.dock.workspaces && cx.app.workspace_rest.is_none() && cx.app.config.dock.workspace_source != pilune_core::config::WorkspaceSource::Glazewm {
         let chip = chip.button(&title, Action::Workspace(w.name.clone()));
         if let Ok(n @ 1..=9) = w.name.parse::<usize>() {
             return chip.on(Gesture::Right, Action::Hot(pilune_core::msg::Hot::ToWorkspace(n - 1)));

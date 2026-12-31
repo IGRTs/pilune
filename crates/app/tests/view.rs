@@ -2200,3 +2200,32 @@ fn glaze_list_is_optional_and_disappears_when_disconnected() {
     app.on(2, Msg::Event(Event::Workspaces(None)));
     assert!(!present(&app));
 }
+
+#[test]
+fn native_workspace_views() {
+    use pilune_core::settings::{Settings, Tab};
+    let ink = Ink::new().unwrap();
+    let mut app = sample_app(&ink);
+    app.config.dock.workspaces = true;
+    app.config.tiling.enabled = true;
+    app.config.bar.left_edge = vec!["workspaces".into()];
+    app.workspaces = Some(pilune_core::desks::Desks::default().list());
+    let settings = Settings { tab: Tab::Apps, ..Default::default() };
+    for edge in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right] {
+        app.config.bar.position = edge;
+        let cx = Cx::new(&app, 0, &ink);
+        let bar = view::cluster(&cx, Cluster::of("workspaces"));
+        assert!(collect_text(&bar).contains('1'));
+        let menu = view::menu(&cx, &Menu::Windows);
+        let page = view::settings::settings(&cx, &settings);
+        let Some(dir) = std::env::var_os("PILUNE_OUT") else { continue };
+        for (name, node, w, h) in [("bar", bar, if edge.vertical() { 52. } else { 720. }, if edge.vertical() { 720. } else { 52. }),
+            ("apps", page, 1040., 800.), ("quick", menu, 360., 620.)] {
+            if name != "bar" && edge != Edge::Top { continue; }
+            let laid = layout(&ink, &node, w, h);
+            for scale in [1., 2.] {
+                save_png(&paint(&ink, &node, &laid, scale), &std::path::Path::new(&dir).join(format!("native-{name}-{edge:?}-{scale}.png"))).unwrap();
+            }
+        }
+    }
+}

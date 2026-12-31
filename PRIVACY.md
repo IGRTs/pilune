@@ -1,5 +1,10 @@
 # Privacy
 
+## Experimental workspaces
+
+When enabled, Pilune matches app paths and window titles locally. It saves layout and window identifiers, process IDs and process start times in `workspaces.json` in its local data folder. A private property stays on each window Pilune may have hidden until the window closes. Recovery checks these properties at startup even if workspaces are disabled. Use Show all hidden windows or `--show-all-hidden-windows` after exiting Pilune to recover windows on the current Windows desktop. Windows on other desktops are checked when you switch to them. Pilune reads GlazeWM YAML only on request and applies settings only after a preview. Imported shell commands never run.
+
+
 The optional Workspaces widget subscribes to GlazeWM events and queries workspace names and window handles through a local WebSocket at `127.0.0.1:6123`. Pilune uses the results in memory for the bar. Removing the widget stops the connection. No window titles or workspace names are sent to a remote service.
 
 Focus keeps the block list and up to 90 days of start times, elapsed seconds and optional task names in local state.json. Clear it in Settings → Apps. During a session with site rules, a local helper checks the foreground browser address bar on activation or title changes. It skips unreadable addresses. No addresses or window titles are logged or sent over the network.
