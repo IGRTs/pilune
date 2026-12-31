@@ -10,7 +10,7 @@ use std::thread::{self, JoinHandle};
 use pilune_core::data::{Bitmap, Pic, Rect, TrayClick, TrayId};
 use pilune_core::msg::{Emit, Event};
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_ACCESS_DENIED, ERROR_CLASS_ALREADY_EXISTS, ERROR_INVALID_WINDOW_HANDLE, ERROR_NO_MORE_ITEMS,
+    CloseHandle, ERROR_ACCESS_DENIED, ERROR_CLASS_ALREADY_EXISTS, ERROR_INVALID_WINDOW_HANDLE,
     ERROR_NOT_FOUND, ERROR_SUCCESS, FILETIME, GetLastError, HANDLE, HWND, LPARAM, LRESULT, RECT,
     STILL_ACTIVE, WPARAM,
 };
@@ -625,11 +625,8 @@ fn read_notify_icon_settings(with_png: bool) -> Vec<RegIconEntry> {
             )
         };
         index += 1;
-        if err == ERROR_NO_MORE_ITEMS {
-            break;
-        }
         if err != ERROR_SUCCESS {
-            continue;
+            break;
         }
         let mut sub_raw = HKEY::default();
         // SAFETY: `name_buf` đã được Windows ghi NUL tại `len`, mở khoá con chỉ đọc.

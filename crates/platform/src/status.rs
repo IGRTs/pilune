@@ -18,7 +18,7 @@ use pilune_core::data::{Battery, Clock, Net, Privacy, Volume};
 use pilune_core::msg::{Emit, Event};
 use windows::Win32::Foundation::{
     CloseHandle, E_NOINTERFACE, E_POINTER, ERROR_BUFFER_OVERFLOW, ERROR_INSUFFICIENT_BUFFER,
-    ERROR_NO_MORE_ITEMS, ERROR_SUCCESS, FILETIME, HANDLE, HINSTANCE, HWND, INVALID_HANDLE_VALUE,
+    ERROR_SUCCESS, FILETIME, HANDLE, HINSTANCE, HWND, INVALID_HANDLE_VALUE,
     LPARAM, LRESULT, PROPERTYKEY, S_OK, SYSTEMTIME, WPARAM,
 };
 use windows::Win32::Globalization::LCIDToLocaleName;
@@ -2258,12 +2258,10 @@ fn enum_subkeys(hkey: HKEY) -> Vec<String> {
                 None,
             )
         };
-        if rc == ERROR_NO_MORE_ITEMS {
+        if rc != ERROR_SUCCESS {
             break;
         }
-        if rc == ERROR_SUCCESS {
-            names.push(String::from_utf16_lossy(&buf[..len as usize]));
-        }
+        names.push(String::from_utf16_lossy(&buf[..len as usize]));
         index += 1;
     }
     names
@@ -3651,6 +3649,11 @@ mod tests {
 
         // Tin lặp cùng giá trị -> bỏ qua.
         assert!(!volume_callback_should_emit(other, own, Volume { level: 50, muted: false }, &mut last));
+    }
+
+    #[test]
+    fn privacy_enumeration_stops_on_invalid_handle() {
+        assert!(enum_subkeys(HKEY::default()).is_empty());
     }
 
     #[test]

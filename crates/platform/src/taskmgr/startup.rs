@@ -436,11 +436,12 @@ fn read_approved_map(scope: &RegScope, is_hklm: bool, subkey: &str) -> HashMap<S
                 Some(&mut data_len),
             )
         };
-        if err == ERROR_NO_MORE_ITEMS {
+        // Oversized values can be skipped. A deleted key fails at every index.
+        if err != ERROR_SUCCESS && err != ERROR_MORE_DATA {
             break;
         }
         idx += 1;
-        if err != ERROR_SUCCESS || val_type != REG_BINARY.0 {
+        if err == ERROR_MORE_DATA || val_type != REG_BINARY.0 {
             continue;
         }
         let name = String::from_utf16_lossy(&name_buf[..name_len as usize]);
@@ -484,13 +485,11 @@ fn enum_subkeys(key: &RegKey) -> Vec<String> {
                 None,
             )
         };
-        if err == ERROR_NO_MORE_ITEMS {
+        if err != ERROR_SUCCESS {
             break;
         }
         idx += 1;
-        if err == ERROR_SUCCESS {
-            out.push(String::from_utf16_lossy(&buf[..len as usize]));
-        }
+        out.push(String::from_utf16_lossy(&buf[..len as usize]));
     }
     out
 }
