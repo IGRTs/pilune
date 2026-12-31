@@ -93,6 +93,7 @@ Mọi đoạn động dưới đây là giao diện do chính Pilune vẽ ra. G�
 - Lời đồng bộ từ Better Lyrics, dự phòng bằng LRCLIB, sáng từng chữ, trên pill hoặc cả trang. Bài chỉ có giờ theo dòng thì giờ từng chữ là ước lượng.
 - Khi bật lời bài hát, Pilune gửi tên bài, nghệ sĩ, album và thời lượng đến [Better Lyrics](https://docs.betterlyrics.org/) để tra trong bộ nhớ đệm. Nếu thiếu mốc từng từ hoặc cần đối chiếu xem có đúng bài không, Pilune gửi tên bài, nghệ sĩ và thời lượng đến LRCLIB. Pilune lưu thông tin bài hát và lời nếu có trong các tệp JSON không mã hóa tại `%LOCALAPPDATA%\Pilune\lyrics` (tối đa 32 MiB). Sau bảy ngày, Pilune ngừng dùng lời đã lưu. Kết quả trống chỉ được dùng trong 15 phút. Tệp vẫn còn cho đến khi bị ghi đè hoặc xóa.
 - Kéo để cuộn lời, theo lại bài hát, chép một dòng hoặc cả bài.
+- Lời tiếng Trung và tiếng Hàn chưa có phiên âm được phiên âm ngay trên máy, bằng thư viện có sẵn của Windows.
 - Có thể bật bìa động của Apple Music, ba mức chất lượng, lưu sẵn trên máy.
 - Nhạc đang phát vẫn giữ chỗ trên pill khi có video chạy ở nơi khác.
 

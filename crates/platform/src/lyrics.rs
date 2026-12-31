@@ -2,6 +2,7 @@
 
 mod better;
 mod cache;
+mod romanize;
 
 use std::io;
 use std::sync::Arc;
@@ -91,7 +92,10 @@ impl LyricsSource {
             };
             if !cancelled() {
                 emit(match result {
-                    Ok(lyrics) => Event::Lyrics(key, lyrics),
+                    Ok(mut lyrics) => {
+                        if let Some(song) = &mut lyrics { romanize::fill(song); }
+                        Event::Lyrics(key, lyrics)
+                    }
                     Err(_) => Event::LyricsFailed(key),
                 });
             }
