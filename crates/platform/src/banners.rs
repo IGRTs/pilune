@@ -8,7 +8,7 @@ use std::fs::File;
 use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
 
-use windows::Win32::Foundation::ERROR_SUCCESS;
+use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, WIN32_ERROR};
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_READ, REG_DWORD, RRF_RT_REG_DWORD, RegCloseKey, RegCreateKeyW, RegDeleteKeyValueW,
     RegEnumKeyExW, RegGetValueW, RegOpenKeyExW, RegSetValueExW,
@@ -234,9 +234,8 @@ impl Banners {
                 || low.starts_with(ALWAYS_SHOWN)
                 || self.skip.iter().any(|s| *s == low || *s == name.to_lowercase())
             {
-                if let Some(at) = at {
-                    let app = self.off.swap_remove(at);
-                    self.put_back(&app);
+                if let Some(at) = at && self.put_back(&self.off[at]) {
+                    self.off.swap_remove(at);
                     self.save();
                 }
                 continue;
@@ -244,7 +243,7 @@ impl Banners {
             if id.is_empty() || at.is_some() {
                 continue;
             }
-            let old = read(&self.root, id);
+            let Ok(old) = read(&self.root, id) else { continue };
             // Người dùng đã tự tắt thì không ghi nhận, để lúc trả lại không bật lên.
             if old != Some(0) {
                 let Some(created) = ensure_key(&self.root, id) else {
@@ -270,26 +269,27 @@ impl Banners {
     }
 
     /// Đang là 0 mới trả lại: khác 0 nghĩa là người dùng vừa tự đổi trong Cài đặt Windows.
-    fn put_back(&self, Saved(id, old, created): &Saved) {
+    fn put_back(&self, Saved(id, old, created): &Saved) -> bool {
         if !valid(id) {
-            return;
+            return true;
         }
-        if read(&self.root, id) == Some(0) {
-            write(&self.root, id, *old);
+        let Ok(current) = read(&self.root, id) else { return false };
+        if current == Some(0) && !write(&self.root, id, *old) {
+            return false;
         }
         if *created && empty(&self.root, id) {
             let path = HSTRING::from(format!(r"{}\{id}", self.root));
             // SAFETY: Khoá riêng đã kiểm tra trống, không xoá đệ quy.
             let _ = unsafe { windows::Win32::System::Registry::RegDeleteKeyW(HKEY_CURRENT_USER, &path) };
         }
+        true
     }
 
     pub(crate) fn restore(&mut self) {
         let Some(_lock) = self.owned() else { return };
-        for app in std::mem::take(&mut self.off) {
-            self.put_back(&app);
-        }
-        let _ = std::fs::remove_file(&self.file);
+        let mut off = std::mem::take(&mut self.off);
+        restore_saved(&self.file, &mut off, |app| self.put_back(app));
+        self.off = off;
     }
 
     fn save(&self) -> bool {
@@ -303,6 +303,15 @@ impl Drop for Banners {
     }
 }
 
+fn restore_saved(file: &Path, off: &mut Vec<Saved>, put_back: impl Fn(&Saved) -> bool) {
+    off.retain(|app| !put_back(app));
+    if off.is_empty() {
+        let _ = std::fs::remove_file(file);
+    } else {
+        save(file, off);
+    }
+}
+
 fn save(file: &Path, off: &impl serde::Serialize) -> bool {
     let temp = file.with_extension("tmp");
     serde_json::to_vec(off).is_ok_and(|b| {
@@ -312,7 +321,7 @@ fn save(file: &Path, off: &impl serde::Serialize) -> bool {
     })
 }
 
-fn read(root: &str, id: &str) -> Option<u32> {
+fn read(root: &str, id: &str) -> Result<Option<u32>, WIN32_ERROR> {
     let path = HSTRING::from(format!(r"{root}\{id}"));
     let (mut value, mut size) = (0u32, 4u32);
     // SAFETY: Vùng ghi đúng 4 byte, sống suốt lời gọi, chỉ nhận DWORD.
@@ -327,22 +336,27 @@ fn read(root: &str, id: &str) -> Option<u32> {
             Some(&mut size),
         )
     };
-    (err == ERROR_SUCCESS).then_some(value)
+    match err {
+        ERROR_SUCCESS => Ok(Some(value)),
+        ERROR_FILE_NOT_FOUND => Ok(None),
+        _ => Err(err),
+    }
 }
 
-fn write(root: &str, id: &str, value: Option<u32>) {
+fn write(root: &str, id: &str, value: Option<u32>) -> bool {
     let path = HSTRING::from(format!(r"{root}\{id}"));
     // SAFETY: Chuỗi sống suốt lời gọi. Khoá mở được thì đóng ngay trong hàm này.
     unsafe {
         let Some(value) = value else {
-            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, &path, w!("ShowBanner"));
-            return;
+            return RegDeleteKeyValueW(HKEY_CURRENT_USER, &path, w!("ShowBanner")) == ERROR_SUCCESS;
         };
         let mut key = HKEY::default();
-        if RegCreateKeyW(HKEY_CURRENT_USER, &path, &mut key) == ERROR_SUCCESS {
-            let _ = RegSetValueExW(key, w!("ShowBanner"), None, REG_DWORD, Some(&value.to_le_bytes()));
-            let _ = RegCloseKey(key);
+        if RegCreateKeyW(HKEY_CURRENT_USER, &path, &mut key) != ERROR_SUCCESS {
+            return false;
         }
+        let result = RegSetValueExW(key, w!("ShowBanner"), None, REG_DWORD, Some(&value.to_le_bytes()));
+        let _ = RegCloseKey(key);
+        result == ERROR_SUCCESS
     }
 }
 
@@ -387,7 +401,7 @@ mod tests {
             Banners::load(self.0.clone(), self.1.clone(), &skip).unwrap()
         }
         fn get(&self, id: &str) -> Option<u32> {
-            read(&self.0, id)
+            read(&self.0, id).unwrap()
         }
     }
     impl Drop for Box_ {
@@ -397,6 +411,22 @@ mod tests {
             let _ = std::fs::remove_file(&self.1);
             let _ = std::fs::remove_file(self.1.with_extension("lock"));
         }
+    }
+
+    #[test]
+    fn failed_banner_restore_remains_in_the_journal() {
+        let dir = std::env::temp_dir().join(format!("pilune-banner-retry-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("banner.json");
+        let mut off = vec![Saved("ok".into(), Some(1), false), Saved("retry".into(), None, false)];
+        assert!(save(&path, &off));
+        restore_saved(&path, &mut off, |app| app.0 == "ok");
+        let retained = std::fs::read(&path).ok();
+        restore_saved(&path, &mut off, |_| true);
+        std::fs::remove_dir(dir).unwrap();
+        let saved: Vec<Saved> = serde_json::from_slice(&retained.unwrap()).unwrap();
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].0, "retry");
     }
 
     #[test]
