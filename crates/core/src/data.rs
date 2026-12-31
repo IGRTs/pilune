@@ -1294,6 +1294,15 @@ pub struct Trees {
     pub seq: u64,
 }
 
+/// Why Pilune's own workspaces are off although they are wanted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorkspaceRest {
+    /// GlazeWM runs and would hide the same windows.
+    Glazewm,
+    /// Windows no longer hides windows for Pilune, or the file that brings them back cannot be written.
+    Broken,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1311,13 +1320,4 @@ mod tests {
         assert_eq!((odd.shrunk(128).0.w, odd.shrunk(128).0.h), (128, 1));
         assert!(odd.shrunk(128).0.px.iter().all(|&v| v == 9));
     }
-}
-
-/// Why Pilune's own workspaces are off although they are wanted.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WorkspaceRest {
-    /// GlazeWM runs and would hide the same windows.
-    Glazewm,
-    /// Windows no longer hides windows for Pilune, or the file that brings them back cannot be written.
-    Broken,
 }
