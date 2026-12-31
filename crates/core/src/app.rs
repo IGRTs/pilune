@@ -3855,6 +3855,7 @@ impl App {
 
     pub(crate) fn set_open(&mut self, next: Option<Open>, fx: &mut Vec<Effect>) {
         self.bar_focus = None;
+        self.start.sizing = None;
         if let Some(Open { monitor, place: Place::Panel(_) | Place::Chat | Place::Start, .. }) = &next
             && self.state.hidden_pill == Some(*monitor)
         {

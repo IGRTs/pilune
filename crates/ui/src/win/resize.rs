@@ -1,5 +1,6 @@
 use super::*;
 use pilune_core::config::Edge;
+use windows::Win32::UI::WindowsAndMessaging::{IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE};
 
 #[test]
 fn resize_anchors_the_bar_edge_and_clamps_the_opposite_corner() {
@@ -7,13 +8,18 @@ fn resize_anchors_the_bar_edge_and_clamps_the_opposite_corner() {
     let drag = Drag::begin(r, Edge::Top, (746., 530.), (800., 600.)).unwrap();
     assert_eq!(drag.size((980., 800.)), (800., 600.));
     assert_eq!(drag.size((700., 460.)), (554., 430.));
+    assert_eq!(drag.reach(), RectF { x: -17., y: -10., w: 880., h: 680. });
+    assert!(drag.cursor() == IDC_SIZENWSE);
+    assert!(Drag::begin(r, Edge::Top, (101., 300.), (800., 600.)).unwrap().cursor() == IDC_SIZEWE);
+    assert!(Drag::begin(r, Edge::Bottom, (420., 31.), (800., 600.)).unwrap().cursor() == IDC_SIZENS);
     assert!(Drag::begin(r, Edge::Top, (420., 31.), (800., 600.)).is_none());
 }
 
 pub(super) struct Config<A> {
     pub edge: Edge,
     pub limit: (f32, f32),
-    pub finish: fn(u16, u16) -> A,
+    /// Told the size on every move, then once more with `true` when the edge is let go. No size: put it back.
+    pub sized: fn(u16, u16, bool) -> A,
 }
 
 #[derive(Clone, Copy)]
@@ -37,29 +43,43 @@ impl Drag {
         Some(Self { rect: r, origin: at, direction: (dx, dy), limit, edge })
     }
 
+    pub fn moved(self, at: (f32, f32)) -> bool {
+        let ((w, h), r) = (self.size(at), self.rect);
+        (w - r.w).abs() >= 1. || (h - r.h).abs() >= 1.
+    }
+
     pub fn size(self, at: (f32, f32)) -> (f32, f32) {
         let span = |n: f32, d: f32, centered, min: f32, max: f32| (n + d * if centered { 2. } else { 1. }).max(min).min(max);
         (span(self.rect.w, self.direction.0 * (at.0 - self.origin.0), !self.edge.vertical(), 520., self.limit.0),
          span(self.rect.h, self.direction.1 * (at.1 - self.origin.1), self.edge.vertical(), 300., self.limit.1))
     }
 
-    pub fn preview<A>(self, f: &FrameVisual<A>, scale: f32, at: (f32, f32)) {
-        let r = self.rect;
-        let (w, h) = self.size(at);
-        let (x, y) = match self.edge {
-            Edge::Top => (0.5, 0.), Edge::Bottom => (0.5, 1.),
-            Edge::Left => (0., 0.5), Edge::Right => (1., 0.5),
+    /// The largest area this drag may reach, with room for the shadow.
+    pub fn reach(self) -> RectF {
+        let (r, (w, h)) = (self.rect, self.limit);
+        let along = |at: f32, n: f32, max: f32, start: bool, end: bool| {
+            if start { at } else if end { at + n - max } else { at + (n - max) / 2. }
         };
-        let _ = f.root.SetCenterPoint(Vector3 { x: (r.x + r.w * x) * scale, y: (r.y + r.h * y) * scale, z: 0. });
-        let _ = f.root.SetScale(Vector3 { x: w / r.w, y: h / r.h, z: 1. });
+        let x = along(r.x, r.w, w, self.edge == Edge::Left, self.edge == Edge::Right);
+        let y = along(r.y, r.h, h, self.edge == Edge::Top, self.edge == Edge::Bottom);
+        RectF { x: x - 40., y: y - 40., w: w + 80., h: h + 80. }
+    }
+
+    pub fn cursor(self) -> PCWSTR {
+        match self.direction {
+            (_, 0.) => IDC_SIZEWE,
+            (0., _) => IDC_SIZENS,
+            (x, y) if x == y => IDC_SIZENWSE,
+            _ => IDC_SIZENESW,
+        }
     }
 }
 
 impl<A: Clone + PartialEq + 'static> Win<A> {
-    pub fn resize_edges(&self, edge: Option<Edge>, limit: (f32, f32), finish: fn(u16, u16) -> A) {
+    pub fn resize_edges(&self, edge: Option<Edge>, limit: (f32, f32), sized: fn(u16, u16, bool) -> A) {
         let mut st = self.inner.state.borrow_mut();
         if edge.is_none() { st.end_resize(); }
-        st.resize = edge.map(|edge| Config { edge, limit, finish });
+        st.resize = edge.map(|edge| Config { edge, limit, sized });
     }
 }
 
@@ -70,11 +90,6 @@ impl<A> WinState<A> {
     }
 
     pub(super) fn end_resize(&mut self) -> Option<Drag> {
-        let drag = self.resizing.take()?;
-        if let Some(f) = self.frames.first() {
-            let _ = f.root.SetScale(Vector3 { x: 1., y: 1., z: 1. });
-            let _ = f.root.SetCenterPoint(Vector3::zero());
-        }
-        Some(drag)
+        self.resizing.take()
     }
 }

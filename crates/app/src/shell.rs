@@ -2450,7 +2450,7 @@ impl Shell {
             let s = &mut self.app.start;
             s.display.clone_from(&screen.key);
             s.bounds = bounds;
-            s.custom = self.app.saved.start_sizes.get(&screen.key).map(|&share| view::start::restored_size(share, bounds));
+            s.custom = s.sizing.or_else(|| self.app.saved.start_sizes.get(&screen.key).map(|&share| view::start::restored_size(share, bounds)));
             s.room = s.custom.map_or(screen.info.rect.h as f32 / screen.info.scale, |(_, h)| h + 24.);
         }
         let art_surf = self.art_surface_for(i);
@@ -2464,6 +2464,9 @@ impl Shell {
             let tucked = self.app.pill_tucked(i);
             if std::mem::replace(&mut m.pill_tucked, tucked) != tucked && !self.app.apart_on(i) {
                 m.pill.set_slide(pill, self.app.config.bar.slide);
+            } else if resizing && self.app.start.sizing.is_some() {
+                // The page follows the pointer, without springs trailing behind it.
+                m.pill.set_slide(pill, 0);
             } else {
                 m.pill.set(pill);
             }

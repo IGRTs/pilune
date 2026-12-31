@@ -598,6 +598,41 @@ fn a_resized_start_fills_its_width_and_keeps_the_footer_clear() {
 }
 
 #[test]
+fn dragging_an_edge_reflows_start_and_saves_only_when_let_go() {
+    use pilune_core::msg::Place;
+    let ink = Ink::new().unwrap();
+    let mut a = app(&ink);
+    act(&mut a, Action::Open(Place::Start));
+    (a.start.display, a.start.bounds) = ("test".into(), (1900., 1000.));
+    act(&mut a, Action::StartSize(900, 600, false));
+    assert_eq!(a.start.sizing, Some((900., 600.)));
+    assert!(a.saved.start_sizes.is_empty());
+    act(&mut a, Action::StartSize(0, 0, false));
+    assert_eq!(a.start.sizing, None);
+    act(&mut a, Action::StartSize(900, 600, false));
+    act(&mut a, Action::StartSize(900, 600, true));
+    assert_eq!(a.start.sizing, None);
+    assert_eq!(view::start::restored_size(a.saved.start_sizes["test"], a.start.bounds), (900., 600.));
+    act(&mut a, Action::StartSize(700, 500, false));
+    act(&mut a, Action::Dismiss);
+    assert_eq!(a.start.sizing, None, "closing Start forgets an unfinished drag");
+}
+
+#[test]
+fn scrolling_down_a_short_home_page_leads_to_all_apps() {
+    let ink = Ink::new().unwrap();
+    let mut a = app(&ink);
+    let wheel = |a: &App| {
+        let (node, laid) = view(&ink, a);
+        all(&node, &laid).iter().find_map(|(n, _)| match n.wheel { Some(pilune_ui::node::Wheel::Plain(f)) => Some(f), _ => None })
+    };
+    a.start.room = 2000.;
+    assert_eq!(wheel(&a).expect("a page that fits")(-1), Action::StartGo(View::All));
+    a.start.room = 300.;
+    assert!(wheel(&a).is_none(), "a long page scrolls by itself");
+}
+
+#[test]
 fn saved_start_fits_after_a_display_change() {
     use pilune_core::{app::Open, config::Edge, msg::Place};
     let ink = Ink::new().unwrap();
@@ -607,7 +642,7 @@ fn saved_start_fits_after_a_display_change() {
         a.open = Some(Open { monitor: 0, place: Place::Start, held: true });
         a.start.display = "test".into();
         a.start.bounds = (1900., 1000.);
-        act(&mut a, Action::StartSize(1870, 995));
+        act(&mut a, Action::StartSize(1870, 995, true));
         let share = a.saved.start_sizes["test"];
         a.config.bar.position = edge;
         a.monitors[0] = MonitorInfo { rect: Rect { x: 0, y: 0, w, h }, scale, hz: 60 };

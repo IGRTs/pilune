@@ -622,7 +622,8 @@ pub enum Action {
     StartNav(Nav),
     StartGo(start::View),
     StartGrid(bool),
-    StartSize(u16, u16),
+    /// `false` while the edge is still held. No size: back to the default, or to the saved one while held.
+    StartSize(u16, u16, bool),
     StartLetter(char),
     /// Rê chuột vào một dòng kết quả hoặc một ô, `None` là rời đi.
     StartPick(Option<usize>),

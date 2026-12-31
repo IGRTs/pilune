@@ -4655,6 +4655,8 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
 
     fn sync_hwnd_bounds(&self, st: &mut WinState<A>, allow_shrink: bool) {
         if st.pages.as_ref().is_some_and(paging::Pages::busy) { return; }
+        // Keep the room taken when the drag began: moving the window on every step would flicker.
+        let allow_shrink = allow_shrink && st.resizing.is_none();
         if self.resizable && st.visible {
             // Its size is the user's or the window manager's. Putting it back would fight them on every redraw.
             return self.sync_region(st);
@@ -5382,8 +5384,9 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
 
         let (lx, ly) = self.client_to_logical(&st, cx, cy);
         st.pointer = (lx, ly);
-        if let Some(drag) = st.resizing && let Some(f) = st.frames.first() {
-            drag.preview(f, st.scale, st.pointer);
+        if let Some(drag) = st.resizing {
+            let (w, h) = drag.size(st.pointer);
+            out.extend(st.resize.as_ref().map(|c| Input::Do((c.sized)(w.round() as u16, h.round() as u16, false))));
             return out;
         }
         let scale = st.scale;
@@ -5689,9 +5692,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
             st.pointer = (lx, ly);
             if let Some(drag) = st.resize_at(st.pointer) {
                 st.resizing = Some(drag);
-                let area = RectF { x: 0., y: 0., w: (st.area.right - st.area.left) as f32 / st.scale,
-                    h: (st.area.bottom - st.area.top) as f32 / st.scale };
-                self.expand_hwnd_to_include(&mut st, area);
+                self.expand_hwnd_to_include(&mut st, drag.reach());
                 self.sync_region(&mut st);
                 drop(st);
                 // SAFETY: Capture only the edge drag initiated on this window.
@@ -6095,8 +6096,9 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
 
             if let Some(drag) = st.end_resize() {
                 let (w, h) = drag.size((lx, ly));
-                if !escape_down() && let Some(cfg) = &st.resize {
-                    out.push(Input::Do((cfg.finish)(w.round() as u16, h.round() as u16)));
+                if let Some(cfg) = &st.resize {
+                    let keep = !escape_down() && drag.moved((lx, ly));
+                    out.push(Input::Do(if keep { (cfg.sized)(w.round() as u16, h.round() as u16, true) } else { (cfg.sized)(0, 0, false) }));
                 }
                 self.sync_hwnd_bounds(&mut st, true);
                 self.sync_region(&mut st);
@@ -6864,11 +6866,12 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                     .try_borrow()
                     .map(|s| s.cursor)
                     .unwrap_or(CursorKind::Arrow);
-                let id = match kind {
+                let edge = self.state.try_borrow().ok().and_then(|s| s.resize_at(s.pointer));
+                let id = edge.map_or(match kind {
                     CursorKind::Arrow => IDC_ARROW,
                     CursorKind::Hand => IDC_HAND,
                     CursorKind::IBeam => IDC_IBEAM,
-                };
+                }, resize::Drag::cursor);
                 // SAFETY: Đặt con trỏ chuột hệ thống chuẩn tương ứng với vùng đang rê.
                 unsafe {
                     if let Ok(c) = LoadCursorW(None, id) {
@@ -6908,7 +6911,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                 let y = ((lparam.0 >> 16) & 0xffff) as i16 as i32;
                 let reset = {
                     let st = self.state.borrow();
-                    st.resize_at(self.client_to_logical(&st, x, y)).and_then(|_| st.resize.as_ref()).map(|c| (c.finish)(0, 0))
+                    st.resize_at(self.client_to_logical(&st, x, y)).and_then(|_| st.resize.as_ref()).map(|c| (c.sized)(0, 0, true))
                 };
                 let inputs = reset.map_or_else(|| self.handle_button_action(x, y, Gesture::Double), |a| vec![Input::Do(a)]);
                 if inputs.is_empty() {
@@ -6974,14 +6977,16 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                     st.pan = None;
                     self.page_release(&mut st, true);
                     st.grip_drag = None;
-                    if st.end_resize().is_some() {
+                    let resized = st.end_resize().is_some();
+                    if resized {
                         self.sync_hwnd_bounds(&mut st, true);
                         self.sync_region(&mut st);
                     }
                     Self::light_grip(&mut st, None);
                     let cancelled = self.sort_end(&mut st, Sorted::Cancel);
                     self.release_active_press(&mut st);
-                    cancelled
+                    let back = st.resize.as_ref().filter(|_| resized).map(|c| Input::Do((c.sized)(0, 0, false)));
+                    cancelled.or(back)
                 });
                 self.emit(cancelled.into_iter().collect());
                 Some(LRESULT(0))

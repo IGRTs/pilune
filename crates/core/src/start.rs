@@ -55,6 +55,8 @@ pub struct Start {
     pub display: String,
     pub bounds: (f32, f32),
     pub custom: Option<(f32, f32)>,
+    /// Size under the pointer while an edge is being dragged, before it is saved.
+    pub sizing: Option<(f32, f32)>,
     pub grid: bool,
     pub decimal_point: bool,
     pub windows_build: Option<u32>,
@@ -276,7 +278,11 @@ impl App {
             }
             Action::StartType(text) => self.start_type(text, fx),
             Action::StartNav(nav) => self.start_nav(mon, nav, fx),
-            Action::StartSize(w, h) => {
+            Action::StartSize(w, h, false) => {
+                self.start.sizing = (w > 0 && h > 0).then_some((f32::from(w), f32::from(h)));
+            }
+            Action::StartSize(w, h, true) => {
+                self.start.sizing = None;
                 let s = &self.start;
                 if w == 0 || h == 0 {
                     self.saved.start_sizes.remove(&s.display);

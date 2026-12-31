@@ -246,7 +246,8 @@ fn home(cx: &Cx) -> Node<Action> {
     // Ghim rất nhiều app thì cuộn được, hàng dưới luôn thấy.
     // The search box takes 54; without a chosen size, 10 more keep the page off the screen edge.
     let room = page_h(cx).unwrap_or(s.room - 24. - 10.) - 54. - 72.;
-    if (s.room > 0.0 || s.custom.is_some()) && layout(cx.ink, &body, page_w(cx), f32::INFINITY).rect.h > room {
+    let fits = (s.room <= 0.0 && s.custom.is_none()) || layout(cx.ink, &body, page_w(cx), f32::INFINITY).rect.h <= room;
+    if !fits {
         if s.folder.is_none() && s.moving.is_none() {
             let title = t!("Tất cả ứng dụng", "All apps");
             let end = row([text(title, 13., 600), icon("f-chevron-right", 13.)])
@@ -264,7 +265,12 @@ fn home(cx: &Cx) -> Node<Action> {
         }
         if overhang > 0. { body = below(-overhang, body); }
     }
-    if s.custom.is_some() { body.h(Len::Px(room.max(1.))) } else { body }
+    if s.custom.is_some() { body = body.h(Len::Px(room.max(1.))); }
+    // With nothing to scroll here, scrolling down still leads to all apps.
+    if fits && s.folder.is_none() && s.moving.is_none() {
+        body = body.wheel(|steps| if steps < 0 { Action::StartGo(View::All) } else { Action::StartPick(None) });
+    }
+    body
 }
 
 fn below(top: f32, n: Node<Action>) -> Node<Action> {
