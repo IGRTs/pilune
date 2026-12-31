@@ -12,7 +12,7 @@ use crate::t;
 const MARGIN: f32 = 10.0;
 
 fn center(at: [i32; 2], size: [i32; 2]) -> (i32, i32) {
-    (at[0] + size[0] / 2, at[1] + size[1] / 2)
+    (at[0].saturating_add(size[0] / 2), at[1].saturating_add(size[1] / 2))
 }
 
 fn into(v: i32, from: i32, len: i32) -> i32 {
@@ -31,14 +31,18 @@ impl App {
         if !self.voice_floating() || self.voice_people().is_empty() {
             return None;
         }
-        self.voice_at.map(|at| self.voice_clamp(at)).or_else(|| self.config.discord.floating.map(|at| self.voice_rest(at)))
+        self.voice_at.map(|at| self.voice_clamp(at)).or_else(|| self.config.discord.floating.map(|at| self.voice_rest(at, self.nearest_screen(at[0], at[1]))))
     }
 
     /// The monitor the item is on, or the nearest one.
     pub fn voice_monitor_at(&self, at: [i32; 2]) -> MonitorId {
         let (x, y) = center(at, self.voice_size);
+        self.nearest_screen(x, y)
+    }
+
+    fn nearest_screen(&self, x: i32, y: i32) -> MonitorId {
         let away = |r: Rect| {
-            let (dx, dy) = (i64::from(x - into(x, r.x, r.w)), i64::from(y - into(y, r.y, r.h)));
+            let (dx, dy) = (i128::from(x) - i128::from(into(x, r.x, r.w)), i128::from(y) - i128::from(into(y, r.y, r.h)));
             dx * dx + dy * dy
         };
         (0..self.monitors.len()).min_by_key(|&i| away(self.monitors[i].rect)).unwrap_or(0)
@@ -70,11 +74,10 @@ impl App {
     }
 
     /// The place beside the nearer of the two side edges, at the same height.
-    fn voice_rest(&self, at: [i32; 2]) -> [i32; 2] {
+    fn voice_rest(&self, at: [i32; 2], i: MonitorId) -> [i32; 2] {
         if self.monitors.is_empty() {
             return at;
         }
-        let i = self.voice_monitor_at(at);
         let (_, r) = self.voice_split(i);
         let gap = (MARGIN * self.monitors[i].scale).round() as i32;
         let [w, h] = self.voice_size;
@@ -116,7 +119,7 @@ impl App {
         }
         self.voice_at = None;
         self.state.pill.clear_said();
-        let at = self.voice_rest(at);
+        let at = self.voice_rest(at, self.voice_monitor_at(at));
         if self.config.discord.floating != Some(at) {
             self.config.discord.floating = Some(at);
             fx.push(Effect::EditConfig(Edit::DiscordPlace(Some(at))));
@@ -319,6 +322,17 @@ mod tests {
         // Beside a side bar, not under it.
         app.config.bar.position = Edge::Left;
         assert_eq!(app.voice_shown_at().unwrap()[0], app.voice_split(0).0.w + 10);
+    }
+
+    #[test]
+    fn growth_keeps_the_saved_monitor_across_a_vertical_dpi_boundary() {
+        let mut app = app();
+        app.monitors = vec![mon(-1920, -1080, 1920, 1080, 2.), mon(-1920, 0, 1920, 1080, 1.)];
+        app.config.discord.floating = Some([-1900, -90]);
+        app.voice_size = [100, 500];
+        assert_eq!(app.voice_shown_at(), Some([-1900, -520]));
+        app.config.discord.floating = Some([i32::MAX, i32::MIN]);
+        assert!(app.voice_shown_at().is_some());
     }
 
     #[test]
