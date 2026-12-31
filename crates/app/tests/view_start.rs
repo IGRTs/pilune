@@ -48,6 +48,21 @@ fn words(n: &Node<Action>, l: &Laid) -> String {
 }
 
 #[test]
+fn start_text_buttons_leave_room_for_hover() {
+    let ink = Ink::new().unwrap();
+    for (w, h) in [(520., 450.), (900., 700.)] {
+        let mut app = app(&ink);
+        app.start.custom = Some((w, h));
+        let (node, laid) = view(&ink, &app);
+        let nodes = all(&node, &laid);
+        let (all_apps, _) = nodes.iter().find(|(n, _)| n.key == Some(Key::of("start-all"))).unwrap();
+        let (account, _) = nodes.iter().find(|(n, _)| n.on.iter().any(|(_, a)|
+            matches!(a, Action::Settings(pilune_core::settings::Do::Open(_))))).unwrap();
+        assert!(all_apps.pad[0] >= 6. && account.pad[2] >= 6.);
+    }
+}
+
+#[test]
 fn footer_tooltips_keep_system_actions() {
     let ink = Ink::new().unwrap();
     let mut app = app(&ink);

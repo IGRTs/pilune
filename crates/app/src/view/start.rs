@@ -202,6 +202,7 @@ fn home(cx: &Cx) -> Node<Action> {
     let all = row([text(t!("Tất cả ứng dụng", "All apps"), 13.0, 600), icon("f-chevron-right", 13.0).color(MUTED)])
         .h(Len::Px(32.0))
         .gap(3.0)
+        .pad(10., 0., 0., 0.)
         .key(Key::of("start-all"), Motion::Slide)
         .button(t!("Tất cả ứng dụng", "All apps"), Action::StartGo(View::All));
     let head = row([heading(t!("Đã ghim", "Pinned")), space(), all]).h(Len::Px(16.25)).pad(0.0, 0.0, 2.0, 0.0);
@@ -965,6 +966,7 @@ fn footer(cx: &Cx) -> Node<Action> {
         row([row([face]).pad(2.0, 0.0, 7.0, 0.0), ellipsis(name, 14.0, 600).max_w(220.0)])
             .h(Len::Px(36.0))
             .gap(4.0)
+            .pad(0., 0., 10., 0.)
             .radius(11.0)
             .button(t!("Cài đặt Pilune", "Pilune settings"), Action::Settings(settings::Do::Open(settings::Tab::Hello))),
         row([text(question, 14.0, 600).color(WARN)]).grow().justify(Align::End),
