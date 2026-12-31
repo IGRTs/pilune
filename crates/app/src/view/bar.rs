@@ -1153,11 +1153,7 @@ fn shaded_icon(b: &Bitmap, pad: usize) -> Pic {
     for (i, p) in b.px.as_chunks::<4>().0.iter().enumerate() {
         let at = ((i / w + pad) * side + i % w + pad) * 4;
         let dst = &mut px[at..at + 4];
-        // Increase chroma by 15% in premultiplied BGRA, preserving neutral tones.
-        let gray = 0.0722 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.2126 * f32::from(p[2]);
-        for c in 0..3 {
-            dst[c] = (gray + (f32::from(p[c]) - gray) * 1.15).round().clamp(0., f32::from(p[3])) as u8;
-        }
+        dst[..3].copy_from_slice(&p[..3]);
         dst[3] = p[3] + ((u16::from(dst[3]) * u16::from(255 - p[3]) + 127) / 255) as u8;
     }
     Pic(Arc::new(Bitmap { w: side as u32, h: side as u32, px }))
