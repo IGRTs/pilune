@@ -2,6 +2,7 @@
 
 ## 0.1.9
 
+- Explain the agy CLI requirement for Antigravity desktop in the empty Quota card (#43).
 - Choose a local per-user Pilune setup folder and reuse the registered location for updates (#98).
 - Resize Start away from the bar, remember its work-area share per display, or double-click an edge to reset (#89).
 - Open All apps at the end of a scrolling Start page and remember list or grid view (#95).

@@ -175,7 +175,7 @@ fn quota_017_empty_card_names_the_cli_and_opens_ai_settings() {
     app.quotas.clear();
     let card = view::card(&Cx::new(&app, 0, &ink), &Card::Quota);
     let message = all(&card);
-    assert!(message.contains("Claude") && message.contains("agy"), "{message}");
+    assert!(message.contains("Claude") && message.contains("agy") && message.contains("desktop"), "{message}");
     assert!(has_action(&card, &|a| matches!(a, Action::Settings(Do::Open(Tab::Ai)))));
     if let Some(dir) = std::env::var_os("QUOTA_IMAGES") {
         save_png(&draw(&ink, &card).1, &std::path::Path::new(&dir).join("quota-empty.png")).unwrap();

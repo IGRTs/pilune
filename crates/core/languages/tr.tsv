@@ -3619,3 +3619,4 @@ Choose where to install Pilune	Pilune kurulum konumunu seçin
 Pilune runs at sign-in. Continue only if other users cannot change files in this folder.	Pilune oturum açıldığında çalışır. Yalnızca diğer kullanıcılar bu klasördeki dosyaları değiştiremiyorsa devam edin.
 Choose folder	Klasör seç
 Change…	Değiştir…
+Install Claude Code or Codex and sign in. For Antigravity desktop, install the agy CLI and sign in to see usage.	Claude Code veya Codex kurup oturum açın. Antigravity desktop kullanımını görmek için agy CLI kurup oturum açın.
