@@ -367,22 +367,24 @@ fn folder_icon_groups_while_tile_edge_reorders() {
     app.config.start.pinned = Some(app.start.pinned.clone());
     let (node, laid) = view(&ink, &app);
     let tree = hit::build(&node, &laid, (0., 0.), &Default::default());
-    let tile = tree.targets.iter().find(|t| t.carry == Some(1)).unwrap();
-    let drop_at = |x| {
-        let spec = hit::at_accept(&tree, tile.rect.x + x, tile.rect.y + 28.).unwrap().accept.as_ref().unwrap();
-        (spec.make)(0, spec.slot)
-    };
-    assert_eq!(drop_at(3.), Action::StartMove(0, 1));
-    let join = drop_at(tile.rect.w / 2.);
-    assert_eq!(join, Action::StartFolder(Folder::Join(0, 1)));
-    act(&mut app, join);
+    use pilune_core::msg::Sorted;
+    let source = tree.targets.iter().filter_map(|t| t.sort.as_ref()).find(|s| s.id == 0).unwrap();
+    assert!(source.nest);
+    let event = |step| Msg::Do(0, source.make.unwrap()(source.id, step));
+    app.on(1, event(Sorted::Start));
+    app.on(2, event(Sorted::Near(1, true)));
+    assert_eq!(app.start.pin_target(300), Some((0, 1, false)));
+    app.on(301, event(Sorted::Over(1)));
+    assert_eq!(app.start.pin_target(302), Some((0, 1, false)));
+    assert_eq!(app.start.pin_target(521), Some((0, 1, true)));
+    app.on(522, event(Sorted::Drop));
     let (n, l) = view(&ink, &app);
     assert!(all(&n, &l).iter().any(|(n, _)| n.label.as_ref().is_some_and(|v| v.contains('2'))
         && n.on.contains(&(Gesture::Click, Action::StartFolder(Folder::Open(0))))));
     act(&mut app, Action::StartFolder(Folder::Open(0)));
     let (n, l) = view(&ink, &app);
     assert!(n.on.contains(&(Gesture::Click, Action::Back)));
-    assert_eq!(all(&n, &l).iter().filter(|(n, _)| n.carry.is_some()).count(), 2);
+    assert_eq!(all(&n, &l).iter().filter(|(n, _)| n.sort.as_ref().is_some_and(|s| !s.nest)).count(), 2);
 }
 
 #[test]
