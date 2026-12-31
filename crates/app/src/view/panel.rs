@@ -23,7 +23,7 @@ pub const PANEL_W: f32 = 438.0;
 const LYRICS_H: f32 = 548.0;
 pub const PANEL_RAD: f32 = 30.0;
 pub(super) const HOME_HEADER_H: f32 = 74.0;
-const SUB_HEADER_H: f32 = 62.0;
+pub(super) const SUB_HEADER_H: f32 = 62.0;
 pub(super) const TILE_H: f32 = 69.0;
 const SCREEN_MARGIN_H: f32 = 56.0;
 

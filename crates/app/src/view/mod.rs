@@ -15,6 +15,7 @@ mod math;
 pub mod panel;
 pub mod picker;
 pub mod pill;
+pub(crate) mod voice;
 mod procs;
 pub mod term;
 pub mod settings;

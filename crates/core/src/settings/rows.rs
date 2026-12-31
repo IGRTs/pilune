@@ -217,6 +217,7 @@ pub static ROWS: &[Row] = &[
     Row { tab: Tab::Calendar, title: || crate::t!("Hệ lịch", "Calendar system"), terms: &["Hệ lịch", "Calendar system", "Gregorian", "Jalali", "Both", "Persian", "Solar Hijri", "Jalali date", "Ba Tư", "Celali", "Şemsi Hicri", "Dương lịch", "Cả hai"], advanced: false }, // 208
     Row { tab: Tab::Capture, title: || crate::t!("Chụp cả cửa sổ Cài đặt Pilune", "Include Pilune settings in screenshots"), terms: &["Chụp cả cửa sổ Cài đặt Pilune", "Include Pilune settings in screenshots"], advanced: false }, // 209
     Row { tab: Tab::Music, title: || crate::t!("Chữ hiển thị lời bài hát", "Lyrics script"), terms: &["Chữ hiển thị lời bài hát", "Lyrics script", "Phiên âm", "Romanized", "Romanization", "Original", "Both"], advanced: false }, // 210
+    Row { tab: Tab::Pill, title: || crate::t!("Người trong phòng thoại Discord", "Discord voice channel"), terms: &["Người trong phòng thoại Discord", "Discord voice channel", "Discord voice", "phong thoai discord"], advanced: false }, // 211
 ];
 pub fn row(id: usize) -> &'static Row { &ROWS[id-1] }
 

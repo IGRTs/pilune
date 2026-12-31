@@ -123,12 +123,12 @@ fn switch(cx: &Cx, name: &str, on: bool, action: Action) -> Node<Action> {
     row([super::cards::switch(cx, name, on)]).center().size(42.0, 28.0).radius(14.0).button(name, action).control(pilune_ui::node::Control::Toggle(on))
 }
 
-struct Slider {
-    name: String,
-    value: u8,
-    w: f32,
-    slot: u64,
-    make: fn(u64, f32) -> Action,
+pub(super) struct Slider {
+    pub name: String,
+    pub value: u8,
+    pub w: f32,
+    pub slot: u64,
+    pub make: fn(u64, f32) -> Action,
 }
 
 fn percent(v: f32) -> u8 {
@@ -164,7 +164,7 @@ impl Slider {
         .tip_name(self.name)
     }
 
-    fn thin(self) -> Node<Action> {
+    pub fn thin(self) -> Node<Action> {
         let at = 10.0 + (self.w - 20.0) * f32::from(self.value.min(100)) / 100.0;
         let part = |name: &str, w: f32, h: f32| {
             let key = Key::at(name, format!("{}/{}", self.name, self.slot));

@@ -19,6 +19,7 @@ use super::{Cluster, Cx, ellipsis, library, small_button, tool_badge};
 
 use pilune_core::{settings::rows::row as spec, t};
 
+mod discord;
 mod mail;
 mod overview;
 use pilune_core::settings::mail::Step as MailStep;
@@ -127,7 +128,7 @@ pub fn settings(cx: &Cx, s: &Settings) -> N {
     let _page = PageWidth::set(win_w - SIDE_W);
     let theme = cx.theme();
     let searching = !s.find.trim().is_empty();
-    let changes = if searching || s.mail.step != MailStep::List || s.catalog_open {
+    let changes = if searching || s.mail.step != MailStep::List || s.discord.open || s.catalog_open {
         Vec::new()
     } else {
         pilune_core::config::page::changed(s.tab, &cx.app.config)
@@ -143,6 +144,7 @@ pub fn settings(cx: &Cx, s: &Settings) -> N {
             None if s.tab == Tab::Widgets && !s.query.trim().is_empty() => "Bar/tìm".into(),
             None if s.tab == Tab::Widgets => format!("Bar/{}", s.group.map_or("", Group::name)),
             None if s.tab == Tab::Mail && s.mail.step != MailStep::List => format!("Clock/{:?}", s.mail.step),
+            None if s.tab == Tab::Pill && s.discord.open => "Pill/discord".into(),
             None if s.tab == Tab::Pill => {
                 if s.arrange {
                     "Pill/tiles".into()
@@ -292,7 +294,11 @@ fn side(s: &Settings, win_h: f32) -> N {
     .grow()
     .key(Key::of("settings-find"), Motion::Slide);
     // Giữ bàn phím ở biểu mẫu thư, tránh gõ mật khẩu vào ô tìm cài đặt.
-    let find_input = if s.mail.step == MailStep::List { find_input } else { find_input.inert() };
+    let find_input = if s.mail.step == MailStep::List && !(s.tab == Tab::Pill && s.discord.open) {
+        find_input
+    } else {
+        find_input.inert()
+    };
     let find_box = row([icon("f-search", 14.0).color(MUTED), find_input])
         .gap(7.0)
         .align(Align::Center)
@@ -549,7 +555,7 @@ fn body(cx: &Cx, s: &Settings) -> Vec<N> {
         Tab::Bar => bar_style(cx, s),
         Tab::Look => look(cx, s),
         Tab::Walls => walls(cx, s),
-        Tab::Pill => pill(cx),
+        Tab::Pill => pill(cx, s),
         Tab::Music => music(cx, s),
         Tab::Alerts => alerts(cx, s),
         Tab::Plugins => match s.plugin.and_then(|id| cx.app.widgets.plugins.iter().find(|p| p.id == id)) {
@@ -3201,7 +3207,10 @@ fn about_tile(cx: &Cx, picked: Option<WidgetId>) -> N {
     base(kids)
 }
 
-fn pill(cx: &Cx) -> Vec<N> {
+fn pill(cx: &Cx, s: &Settings) -> Vec<N> {
+    if s.discord.open {
+        return discord::guide(cx, s);
+    }
     let c = &cx.app.config;
     // Chọn đúng mép của thanh thì để pill đi theo thanh, lần sau dời thanh nó cũng dời theo.
     let stay = |name, v: bool| (name, c.pill.reserve_space == v, put("pill", "reserve_space", Value::Bool(v)));
@@ -3264,6 +3273,7 @@ fn pill(cx: &Cx) -> Vec<N> {
     style.extend(hiding);
     vec![
         group("", style),
+        group("Discord", discord::rows(cx)),
         group(
             t!("Khi dùng", "Use"),
             vec![
@@ -4992,6 +5002,11 @@ fn privacy(cx: &Cx) -> Vec<N> {
             "Claude Code, Codex, Antigravity or T3 Code queries its provider"
         ),
     );
+    add(
+        c.discord.enabled,
+        t!("Phòng thoại Discord", "Discord voice"),
+        t!("discord.com để đăng nhập, cdn.discordapp.com để tải avatar", "discord.com to sign in, cdn.discordapp.com for avatars"),
+    );
     add(c.music.lyrics, t!("Lời bài hát", "Lyrics"), t!("Better Lyrics nhận tên bài, ca sĩ, thời lượng và album. LRCLIB không nhận album.", "Better Lyrics receives title, artist, length and album. LRCLIB receives the first three on fallback."));
     add(
         c.music.motion_cover,
@@ -5031,7 +5046,11 @@ fn privacy(cx: &Cx) -> Vec<N> {
     );
     for id in cx.app.on_bar() {
         if let Some(i) = find(id).filter(|i| !i.net.is_empty()) {
-            let off = i.id == "github" && !c.github.enabled || i.id == "calendar" || i.id == "server" || i.id == "mail";
+            let off = i.id == "github" && !c.github.enabled
+                || i.id == "calendar"
+                || i.id == "server"
+                || i.id == "mail"
+                || i.id == "discord" && !c.discord.enabled;
             add(!off, i.name, i.net);
         }
         if let Some(p) = cx.app.widgets.plugins.iter().find(|p| p.id == id) {
@@ -5694,9 +5713,10 @@ fn navigation_and_search_targets_exist() {
     let ink = pilune_ui::Ink::new().unwrap();
     let app = pilune_core::sample::app(&|s| pilune_ui::sample_pic(&ink, s));
     let cx = Cx::new(&app, 0, &ink);
-    assert_eq!(ROWS.len(), 210);
+    assert_eq!(ROWS.len(), 211);
     const QUERIES: &[(&str, usize)] = &[
         ("doi ngon ngu", 175),
+        ("phong thoai discord", 211),
         ("tu an thanh", 4),
         ("kinh mo", 58),
         ("trong suot", 3),

@@ -171,6 +171,7 @@ pub enum Event {
     Chat(crate::ask::Update),
     Mcp(u64, crate::settings::McpData),
     Snap(snap::SnapEvent),
+    Discord(crate::discord::Update),
     /// WinEvent MOVESIZESTART: shell should start move sampling (~30 ms).
     DrawerMoveBegin { window: crate::data::WindowId },
     /// WinEvent MOVESIZEEND (drop, resize, or unknown window): shell stops sampling.
@@ -515,7 +516,14 @@ pub enum Action {
     HidePill,
     PillEnter,
     PillLeave,
+    VoiceEnter,
+    VoiceLeave,
+    /// Dragging the floating Discord item: `done` is false while moving, true on release.
+    VoiceMoved { at: [i32; 2], done: bool },
+    /// Put the floating Discord item back on the bar.
+    VoiceDock,
     PillClick,
+    Voice(crate::discord::Ask),
     /// Chuột vào hoặc rời mép màn hình có thanh tự ẩn, hay chính thanh đó.
     BarNear(bool),
     /// Bấm vào mép màn hình: thanh hiện ngay, khỏi chờ.
@@ -856,6 +864,9 @@ pub enum Effect {
     Sort(crate::sort::Ask),
     Widget(widget::Ask),
     Settings(settings::Ask),
+    Discord(crate::discord::Ask),
+    /// Discord left the bar: shell should read the pointer and answer with [`Action::VoiceMoved`].
+    VoiceFloat,
     ShelfAdd(Vec<String>),
     ShelfRemove(String),
     ShelfClear,

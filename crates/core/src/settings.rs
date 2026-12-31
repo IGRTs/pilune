@@ -147,6 +147,7 @@ pub struct Settings {
     pub text: String,
     pub turn: u32,
     pub mail: mail::Wizard,
+    pub discord: discord::Wizard,
     /// Thời điểm viên thuốc xem thử chuyển động co lại về cỡ nghỉ.
     pub motion_pulse_until: Option<Ms>,
     pub wheel_preview: Option<u8>,
@@ -323,6 +324,7 @@ pub fn key_matches(hint: &str, text: &str) -> bool {
 }
 
 pub mod mail;
+pub mod discord;
 
 /// Một ô gõ được.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -429,6 +431,7 @@ pub enum Do {
     RemoveSite(String),
     RemoveCalendar(String),
     Mail(mail::Do),
+    Discord(discord::Do),
     /// Đặt lên thanh, hoặc bỏ xuống khi `None`.
     Place(WidgetId, Option<Side>),
     /// Hiện hoặc ẩn một phần của cụm trên thanh. Phần cuối cùng còn lại thì không ẩn được.
@@ -590,6 +593,9 @@ pub enum Ask {
     Reset(bool),
     Mail(u64, mail::Job),
     CancelMail(u64),
+    DiscordSignIn(u64, String),
+    CancelDiscordSignIn(u64),
+    DiscordForget(String),
     /// Cất vào Credential Manager. Trống là xoá.
     Secret(String, String, String),
     CheckPlugin(Box<PluginCheck>),
@@ -831,6 +837,7 @@ pub fn code(id: &str) -> u64 {
 pub const CALENDARS: &str = "calendar";
 /// Tên chủ trong Credential Manager cho mật khẩu ứng dụng của các hòm thư.
 pub const MAIL: &str = "mail";
+pub const DISCORD: &str = "discord";
 
 impl App {
     /// Cụm này đang nằm bên nào của pill.
@@ -914,6 +921,8 @@ impl App {
             s.reset=None;
             s.cancel_mail(fx);
             s.mail = mail::Wizard::default();
+            s.cancel_discord(fx);
+            s.discord = discord::Wizard::default();
         }
         match what {
             Do::Open(tab) => {
@@ -1110,6 +1119,11 @@ impl App {
                     s.mail_do(&self.config.mail, action, fx);
                 }
             }
+            Do::Discord(action) => {
+                if let Some(s) = &mut self.settings {
+                    s.discord_do(&self.config.discord, &mut self.config.bar, action, fx);
+                }
+            }
             Do::Place(id, side) => {
                 if matches!(self.open, Some(Open { place: Place::Menu(Menu::Cluster(_)), .. })) {
                     self.set_open(None, fx);
@@ -1294,6 +1308,7 @@ impl App {
                 }
                 match &mut self.settings {
                     Some(s) if s.mail.step != mail::Step::List => s.mail_back(&self.config.mail, fx),
+                    Some(s) if s.discord.open => s.discord_back(fx),
                     Some(s) if s.delete_page => s.delete_page = false,
                     Some(s) if s.editing.is_some() => {
                         s.text.clear();
@@ -2279,7 +2294,11 @@ impl App {
                 sorting.away = true;
                 c.left.retain(|x| x != id);
                 c.right.retain(|x| x != id);
-                let hint = crate::tf!("Thả tay để bỏ {}", "Release to remove {}", name(self));
+                let hint = if id == DISCORD {
+                    crate::t!("Thả tay để cho nổi", "Release to let it float").into()
+                } else {
+                    crate::tf!("Thả tay để bỏ {}", "Release to remove {}", name(self))
+                };
                 self.state.pill.show_said(self.now, hint, 10 * FEEDBACK_MS);
             }
             Sorted::Cancel => {
@@ -2288,8 +2307,15 @@ impl App {
                 self.state.pill.clear_said();
             }
             Sorted::Drop => {
-                let moved = sorting.before != (c.left.clone(), c.right.clone());
                 let away = sorting.away;
+                if id == DISCORD && away {
+                    (c.left, c.right) = sorting.before.clone();
+                    self.sorting = None;
+                    self.state.pill.clear_said();
+                    fx.push(Effect::VoiceFloat);
+                    return;
+                }
+                let moved = sorting.before != (c.left.clone(), c.right.clone());
                 self.sorting = None;
                 if moved {
                     self.put_bar(fx);

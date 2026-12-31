@@ -994,11 +994,11 @@ mod tests {
         let turn = app.start.turn;
         // Câu trả lời của từ khoá cũ bị bỏ.
         app.on(200, Msg::Event(Event::Files(old, vec![file("old.txt")])));
-        assert_eq!(app.start.found.len(), 2);
-        // Đang chọn dòng tìm trên web, file chen vào phía trên thì vẫn chọn dòng đó.
-        nav(&mut app, &[Nav::Down]);
-        app.on(210, Msg::Event(Event::Files(turn, vec![file("disco.mp3")])));
         assert_eq!(app.start.found.len(), 3);
+        // Đang chọn dòng tìm trên web, file chen vào phía trên thì vẫn chọn dòng đó.
+        nav(&mut app, &[Nav::Down, Nav::Down]);
+        app.on(210, Msg::Event(Event::Files(turn, vec![file("disco.mp3")])));
+        assert_eq!(app.start.found.len(), 4);
         assert!(matches!(app.start.found[app.start.picked.unwrap()], Found::Web(_)));
         // Gõ tiếp mà file cũ còn khớp thì nó ở lại, không chớp.
         act(&mut app, 220, Action::StartType("disco.".into()));

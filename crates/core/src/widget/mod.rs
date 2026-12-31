@@ -431,6 +431,8 @@ pub static ALL: crate::lang::Table<Info> = crate::lang::table!(label, [
     info("mail", label("Thư", "Mail"), Group::Online, "k-mail", label("Số thư chưa đọc và thư mới nhất", "Unread count and latest mail"))
         .net(label("dịch vụ thư đã thêm", "Mail services for your accounts")),
     info("messages", label("Tin nhắn", "Messages"), Group::Online, "f-chat", label("Tin mới từ Zalo, Messenger, WhatsApp, Telegram và các app chat", "New messages from Zalo, Messenger, WhatsApp, Telegram and more")),
+    info("discord", label("Discord", "Discord"), Group::Online, "m-sub-discord", label("Avatar mọi người trong phòng thoại", "Avatars of people in the voice channel"))
+        .net(label("discord.com và cdn.discordapp.com", "discord.com and cdn.discordapp.com")),
 ]);
 
 pub fn find(id: &str) -> Option<&'static Info> {
@@ -607,6 +609,12 @@ impl App {
             return Some(p.face.clone());
         }
         find(id)?;
+        if id == "discord" {
+            // The bar and the card draw the avatars themselves; a pill tile shows the channel.
+            let room = self.discord.room.as_ref().filter(|_| !self.voice_people().is_empty());
+            let chip = room.map_or(vec![], |r| vec![Bit::Text(r.channel.clone(), Tone::Plain), Bit::Number(r.people.len().to_string())]);
+            return Some(Face { chip, card: vec![] });
+        }
         if id == "screenshot" {
             return Some(crate::snap::face(self));
         }

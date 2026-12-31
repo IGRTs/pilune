@@ -23,6 +23,7 @@ use pilune_platform::catalog::{self, Catalog};
 use pilune_platform::clips::Clips;
 use pilune_platform::control::{self, ControlCenter};
 use pilune_platform::dev::Dev;
+use pilune_platform::discord::{self, Discord, SignIn};
 use pilune_platform::downloads::Downloads;
 use pilune_platform::files::Files;
 use pilune_platform::find::Finder;
@@ -105,6 +106,7 @@ const TIMER_SWITCH: usize = 11;
 const TIMER_DISPLAY: usize = 12;
 const TIMER_BAR_NEAR: usize = 13;
 const TIMER_TASKBAR: usize = 14;
+const TIMER_VOICE_FLY: usize = 18;
 const TIMER_DRAWER_MOVE: usize = 15;
 const TIMER_DRAWER_HOVER: usize = 16;
 const TIMER_DRAWER_BODY: usize = 17;
@@ -141,6 +143,7 @@ enum Role {
     Bar(MonitorId),
     Pill(MonitorId),
     Pop(MonitorId),
+    VoiceFloat,
     /// Cửa sổ Cài đặt: tự nhận phím như mọi cửa sổ thường, nên không nằm trong phần giành và trả quyền gõ.
     Settings,
     /// Cửa sổ Trình quản lý tác vụ: cửa sổ độc lập, tự nhận phím và tự quản lý vòng đời.
@@ -163,6 +166,7 @@ struct TaskMgrUi {
 #[path = "term.rs"]
 mod term;
 mod diagnostics;
+mod float;
 
 fn admin_update() -> &'static str {
     pilune_core::t!("Trợ thủ quyền quản trị cần cập nhật", "The administrator helper needs an update")
@@ -300,6 +304,8 @@ struct Sources {
     artwork: ArtworkSource,
     /// `None` khi người dùng tắt báo tải file trên pill.
     downloads: Option<Downloads>,
+    discord: Option<Discord>,
+    discord_sign_in: Option<SignIn>,
     _idle: PollHandle,
     quiet: Option<QuietWindows>,
     hidden: Option<Hidden>,
@@ -403,6 +409,9 @@ struct Shell {
     hops: Vec<Hop>,
     opt: Options,
     check: Option<Check>,
+    voice_float: Option<float::VoiceFloat>,
+    /// Where the item was let go when it was pulled off the bar.
+    voice_from: Option<[i32; 2]>,
     drawer: pilune_platform::drawer::Drawer,
     drawer_move: Option<pilune_platform::drawer_move::DrawerMove>,
     window_apps: Arc<Mutex<HashMap<WindowId, String>>>,
@@ -483,6 +492,11 @@ pub fn run(opt: Options) -> ExitCode {
         println!("LỖI: {f}");
     }
     if result.is_ok() && failed.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+fn discord_source(config: &Config, emit: &Emit) -> Option<Discord> {
+    let d = &config.discord;
+    d.enabled.then(|| Discord::start(discord::Env::real(), d.client_id.clone(), pilune_ui::load_cover, emit.clone()))?
 }
 
 fn start(opt: Options) -> windows::core::Result<()> {
@@ -609,6 +623,8 @@ fn start(opt: Options) -> windows::core::Result<()> {
         lyrics: LyricsSource::start(emit.clone()),
         artwork: ArtworkSource::start(files.local().join("motion-cover"), emit.clone()),
         downloads: config.pill.download_notices.then(|| Downloads::start(emit.clone())),
+        discord: discord_source(&config, &emit),
+        discord_sign_in: None,
         _idle: idle::watch(&worker, emit.clone()),
         quiet: (!opt.check && config.ram.quiet_windows && hidden.is_some())
             .then(|| QuietWindows::start(platform_procs::quiet_state_path(files.local()))),
@@ -756,6 +772,8 @@ fn start(opt: Options) -> windows::core::Result<()> {
         hops: Vec::new(),
         opt,
         check: opt.check.then(Check::new),
+        voice_float: None,
+        voice_from: None,
         drawer,
         drawer_move: None,
         window_apps,
@@ -1123,6 +1141,7 @@ impl Shell {
             let raw = self.src.clips.as_ref().map(Clips::image_bytes);
             let layers = self.monitors.iter().flat_map(|m| [&m.bar, &m.pill])
                 .chain([&self.pop, &self.switch]).chain(&self.settings).chain(&self.taskmgr)
+                .chain(self.voice_float.as_ref().map(|v| &v.win))
                 .map(Win::layer_bytes).sum();
             let text = pilune_ui::text::cache_bytes();
             let log = self.files.logger();
@@ -1816,6 +1835,12 @@ impl Shell {
         }
         let quiet_changed = c.ram.quiet_windows != old.ram.quiet_windows;
         let t3 = c.t3code.enabled;
+        let discord_on = c.discord.enabled;
+        if discord_on != old.discord.enabled
+            || (discord_on && c.discord.client_id != old.discord.client_id)
+        {
+            self.src.discord = discord_source(c, &self.emit);
+        }
         if t3 != old.t3code.enabled {
             self.src.t3 = t3.then(|| T3::start(&self.worker, self.emit.clone())).flatten();
             if !t3 {
@@ -1922,6 +1947,7 @@ impl Shell {
         self.src.walls.screens(&screens);
         let mut own: Vec<isize> = [self.pop.hwnd(), self.switch.hwnd(), self.host].map(|h| h.0 as isize).into();
         own.extend(self.monitors.iter().flat_map(|m| [m.bar.hwnd().0 as isize, m.pill.hwnd().0 as isize]));
+        own.extend(self.voice_float.as_ref().map(|v| v.win.hwnd().0 as isize));
         self.src.apps.own(&own);
         self.src.wallpaper.screens(&screens);
         self.term_config_changed();
@@ -2238,6 +2264,7 @@ impl Shell {
             }
         }
         if !to_pop { self.render_pop(); }
+        self.render_voice_float();
         self.render_switch();
         self.render_settings();
         self.render_taskmgr();
@@ -2444,6 +2471,13 @@ impl Shell {
                     .or_else(|| self.app.group_of(id).and_then(|idx| key(Key::at("group", idx))))
                     .or_else(|| cluster(Cluster::Apps))
             }
+            Place::Card(Card::Widget("discord")) if self.app.voice_floating() => {
+                self.app.voice_shown_at().map(|at| {
+                    let (info, [w, h]) = (&m.screen.info, self.app.voice_size);
+                    let px = |v: i32| v as f32 / info.scale;
+                    RectF { x: px(at[0] - info.rect.x), y: px(at[1] - info.rect.y), w: px(w), h: px(h) }
+                })
+            }
             Place::Card(card) => cluster(frames::home(&self.app, card)),
             Place::Menu(Menu::StartApp(id)) => m.pill.rect_of(Key::at("start-app", id)),
             // Opened from an empty part of the bar, the menu comes out where the pointer is.
@@ -2459,6 +2493,33 @@ impl Shell {
             Place::Menu(Menu::Pill) | Place::Panel(_) | Place::Chat | Place::Start => None,
         };
         found.unwrap_or(m.pill_rect)
+    }
+
+    fn render_voice_float(&mut self) {
+        let Some(at) = self.app.voice_shown_at().filter(|_| !self.monitors.is_empty()) else {
+            self.voice_float = None;
+            return;
+        };
+        let i = self.app.voice_monitor_at(at).min(self.monitors.len() - 1);
+        let frame = frames::voice_float(&self.cx(i));
+        let scale = self.monitors[i].screen.info.scale;
+        self.app.voice_size = [frame.rect.w, frame.rect.h].map(|v| (v * scale).ceil() as i32);
+        // Someone joined at the edge of the screen: the new size may need another place.
+        let at = self.app.voice_shown_at().unwrap_or(at);
+        if self.voice_float.is_none() {
+            let from = self.voice_from.take().filter(|_| !self.app.reduced_motion).unwrap_or(at);
+            match float::VoiceFloat::open(&self.ui, &self.queue, from) {
+                Ok(v) => self.voice_float = Some(v),
+                Err(e) => return self.files.log("discord", &e.to_string()),
+            }
+            self.src.apps.own(&self.own_hwnds());
+        }
+        if let Some(v) = &mut self.voice_float {
+            let glide = self.app.voice_at.is_none() && !self.app.reduced_motion;
+            if v.show(i, at, scale, frame, glide) {
+                self.timer(TIMER_VOICE_FLY, Some(8));
+            }
+        }
     }
 
     fn render_pop(&mut self) {
@@ -2822,6 +2883,9 @@ impl Shell {
             out.push(m.bar.hwnd().0 as isize);
             out.push(m.pill.hwnd().0 as isize);
         }
+        if let Some(v) = &self.voice_float {
+            out.push(v.win.hwnd().0 as isize);
+        }
         if !self.app.config.screenshot.include_settings && let Some(s) = &self.settings {
             out.push(s.hwnd().0 as isize);
         }
@@ -3001,14 +3065,7 @@ impl Shell {
         if let Some(i) = self.app.bar_focus {
             return Some(Role::Bar(i));
         }
-        let open = self.app.open.as_ref()?;
-        match open.place {
-            Place::Panel(_) => open.held.then_some(Role::Pill(open.monitor)),
-            Place::Start | Place::Chat => Some(Role::Pill(open.monitor)),
-            // Hình xem trước hoặc hàng nhóm hiện ra lúc rê chuột thì không được cướp chỗ đang gõ của app khác.
-            Place::Card(Card::Windows(_) | Card::Group(_)) if !open.held => None,
-            _ => Some(Role::Pop(open.monitor)),
-        }
+        typing_role(self.app.open.as_ref()?)
     }
 
     /// Ô mật khẩu hoặc ô đổi tên nhóm vừa hiện trong thẻ đang mở thì gõ được ngay, khỏi bấm thêm lần nữa.
@@ -3090,7 +3147,7 @@ impl Shell {
                         self.monitors[i].pill.focus();
                         self.claim(self.monitors[i].pill.hwnd());
                     }
-                    Role::Settings | Role::TaskMgr => {}
+                    Role::Settings | Role::TaskMgr | Role::VoiceFloat => {}
                 }
             }
             // Đang ở app khác rồi thì không giành lại.
@@ -3106,7 +3163,10 @@ impl Shell {
     }
 
     fn owns(&self, hwnd: HWND) -> bool {
-        hwnd == self.pop.hwnd() || hwnd == self.switch.hwnd() || self.monitors.iter().any(|m| hwnd == m.pill.hwnd() || hwnd == m.bar.hwnd())
+        hwnd == self.pop.hwnd()
+            || hwnd == self.switch.hwnd()
+            || self.voice_float.as_ref().is_some_and(|v| hwnd == v.win.hwnd())
+            || self.monitors.iter().any(|m| hwnd == m.pill.hwnd() || hwnd == m.bar.hwnd())
     }
 
     // ---- Khay ----
@@ -3691,6 +3751,32 @@ impl Shell {
                 self.aside("secrets", move || secrets::set(&owner, &entry, &password));
             }
             Effect::Settings(settings::Ask::CancelMail(id)) => self.src.widgets.cancel_mail(id),
+            Effect::Settings(settings::Ask::CancelDiscordSignIn(id)) => {
+                self.src.discord_sign_in.take_if(|s| s.attempt == id);
+            }
+            Effect::Settings(settings::Ask::DiscordSignIn(id, client_id)) => {
+                self.src.discord_sign_in = SignIn::start(discord::Env::real(), id, client_id, self.emit.clone());
+            }
+            Effect::Settings(settings::Ask::DiscordForget(client_id)) => {
+                let env = discord::Env::real();
+                self.aside("discord-forget", move || {
+                    discord::forget(&env, &client_id);
+                    Ok::<(), String>(())
+                });
+            }
+            Effect::Discord(ask) => {
+                if let Some(d) = &self.src.discord {
+                    d.ask(ask);
+                }
+            }
+            Effect::VoiceFloat => {
+                if let Some([x, y]) = float::pointer() {
+                    let [w, h] = self.app.voice_size;
+                    let at = [x - w / 2, y - h / 2];
+                    self.voice_from = Some(at);
+                    self.queue.push(Item::Msg(Msg::Do(0, Action::VoiceMoved { at, done: true })));
+                }
+            }
             Effect::Settings(settings::Ask::Mail(id, job)) => {
                 let queue = self.queue.clone();
                 self.src.widgets.save_mail(&self.files, id, job, move |result| {
@@ -4215,6 +4301,9 @@ impl Shell {
                 self.timer(TIMER_DISPLAY, None);
                 self.queue.push(Item::DisplaySettled);
             }
+            TIMER_VOICE_FLY if !self.voice_float.as_mut().is_some_and(float::VoiceFloat::step) => {
+                self.timer(TIMER_VOICE_FLY, None);
+            }
             TIMER_DRAWER_MOVE => {
                 pilune_platform::drawer_move::poll_active_move();
                 if self.drawer_move.as_ref().is_some_and(|m| m.active()) {
@@ -4271,6 +4360,28 @@ fn switch_falls_back_to_game_when_target_refuses_focus() {
     assert_eq!(switch_settled(false, false, ms(16)), Some(false), "đích đã lên trước");
     assert_eq!(switch_settled(false, true, ms(800)), Some(true), "đích không nhận, trả về game");
     assert_eq!(switch_settled(true, true, ms(16)), Some(true), "bảng mở lại vẫn giữ đường về");
+}
+
+/// The window that takes the keyboard for `open`.
+fn typing_role(open: &Open) -> Option<Role> {
+    match open.place {
+        Place::Panel(_) => open.held.then_some(Role::Pill(open.monitor)),
+        Place::Start | Place::Chat => Some(Role::Pill(open.monitor)),
+        // Hình xem trước, hàng nhóm hoặc thẻ Discord hiện ra lúc rê chuột thì không được cướp chỗ đang gõ của app khác.
+        Place::Card(Card::Windows(_) | Card::Group(_) | Card::Widget("discord")) if !open.held => None,
+        _ => Some(Role::Pop(open.monitor)),
+    }
+}
+
+#[test]
+fn a_card_opened_by_pointing_leaves_the_keyboard_alone() {
+    let role = |card, held| typing_role(&Open { monitor: 1, place: Place::Card(card), held });
+    for held in [false, true] {
+        let pop = Some(Role::Pop(1));
+        assert_eq!(role(Card::Widget("discord"), held), pop.filter(|_| held));
+        assert_eq!(role(Card::Windows("a".into()), held), pop.filter(|_| held));
+        assert_eq!(role(Card::Tray, held), pop);
+    }
 }
 
 fn raise_pill(i: MonitorId, want: Option<Role>, had: Option<Role>) -> bool {

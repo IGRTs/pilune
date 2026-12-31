@@ -16,7 +16,7 @@
 
 </div>
 
-<a href="docs/media/pilune.mp4"><img src="docs/media/pilune.avif" width="100%" alt="A two-minute film of everything Pilune does: the pill, lyrics, replies, Start, Alt+Tab, Control Center, clipboard, screenshots, files, focus, task manager, cleanup, coding tools, 48 widgets, 29 plugins, themes and settings"></a>
+<a href="docs/media/pilune.mp4"><img src="docs/media/pilune.avif" width="100%" alt="A two-minute film of everything Pilune does: the pill, lyrics, replies, Start, Alt+Tab, Control Center, clipboard, screenshots, files, focus, task manager, cleanup, coding tools, 49 widgets, 29 plugins, themes and settings"></a>
 
 <div align="center"><a href="docs/media/pilune.mp4">Watch the film with sound</a> (2:12)</div>
 
@@ -40,7 +40,7 @@ Every animation below is Pilune drawing its own interface. Almost everything can
 | **Looking after the PC** | [Task manager](#task-manager) · [Clean up](#clean-up) |
 | **Make it yours** | [Themes and wallpaper](#themes-and-wallpaper) · [Settings](#settings) |
 | **Extra tools if you code** | [Coding](#coding) · [Terminal](#terminal) · [Ask AI](#ask-ai) |
-| **Widgets and plugins** | [All 48 widgets](#all-48-widgets) · [All 29 plugins](#all-29-plugins) |
+| **Widgets and plugins** | [All 49 widgets](#all-49-widgets) · [All 29 plugins](#all-29-plugins) |
 | **Shortcuts, privacy and recovery** | [Shortcuts](#shortcuts) · [Privacy and recovery](#privacy-and-recovery) |
 
 ### Every day
@@ -75,6 +75,7 @@ Every animation below is Pilune drawing its own interface. Almost everything can
 - Hover or click to open the panel. Scroll, drag, use the arrow keys or the dots to change pages.
 - Build your own pages: add, rename and delete pages, drag tiles between them, choose from every widget and plugin.
 - Drop a file on the pill to keep it on the shelf.
+- See who is in your Discord voice channel and who is talking. A **Discord** item on the bar shows their avatars; point at it to mute, change volumes or leave. Drag it off the bar and it becomes a bubble at the left or right edge of the screen, one avatar per person, with a green ring around whoever is talking. Drag it back or use **Put on the bar** in the controls; exclusive fullscreen games still cover the floater. You need a free [Discord app of your own](docs/discord-voice.md).
 - Add an open app in Settings > Pill > Arrange tiles > + App. Pick a window on its page or drag it onto the open panel. Choose Return to desktop to undo.
 - Type “dentist at 15:00” to add an event, or anything else to add a task.
 
@@ -275,7 +276,7 @@ Launch Pilune again to open Settings or return to the page you were using.
 
 ### Widgets and plugins
 
-#### All 48 widgets
+#### All 49 widgets
 
 <img src="docs/media/widgets-time.webp" width="100%" alt="Time and weather widgets">
 
@@ -294,7 +295,7 @@ Widgets go on the bar, in the pill, or both. The four marked * live only in the 
 | Time | Subscriptions, Calendar, World clock, Timer, Focus timer, Stopwatch, Countdown, Eye breaks, Time progress |
 | Weather | Weather, Air quality, Sun, Moon |
 | Work | Wallpaper, Apps, To-do, Teleprompter, Notes, Clipboard, File shelf, Sort files, Screenshots, Downloads, Unit converter, Daily quote, Now playing*, Notifications*, Layouts* |
-| Online | Exchange rates, News, Mail, Messages |
+| Online | Exchange rates, News, Mail, Messages, Discord |
 
 #### All 29 plugins
 
