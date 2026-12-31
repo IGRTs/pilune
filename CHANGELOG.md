@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.2.0 (2027-01-01)
+
+- Stage, experimental and off by default: apps you are not using wait as live cards at the side of the screen, and a click brings one to the middle. Turning it off, or Show all hidden windows, brings every window back (#105).
+- Touchpad gestures, off by default: choose what three and four fingers do, with live app switching and volume. Windows' own gestures for the same fingers have to be set to Nothing first.
+- Mica, dark Mica and Acrylic, drawn by Windows, as background materials (#110).
+- Alt+Tab works again in games that run as administrator. Pilune asks once to update its administrator helper: each key was sent many times, which stopped the helper.
+- Right-clicking a taskbar icon shows the tasks of apps that do not register an ID with Windows, such as CCleaner (#27).
+- Messages you have already seen in an app no longer come back as a number on its icon. Thanks to tbsagdic for the WhatsApp part (#103).
+- The volume indicator shows over fullscreen video (#102).
+- App icons stay in the middle of the screen when the widgets beside them have different widths. Thanks to tbsagdic (#104).
+- Start and app icons are easier to see on a fully transparent bar. Thanks to tbsagdic (#115, #116).
+- Start resizes live while you drag an edge (#89) and shows your Windows account picture or one you choose (#108).
+- Start offers Hibernate when Windows has it turned on. Thanks to Ryan-PG (#114).
+- Menus animate the first time they open (#107), and Start buttons have even room around their text when hovered (#109).
+- Apps that change their file name with every version, and Chrome web apps, stay with their pinned icon (#106).
+- Hijri dates, and separate highlights for the clock and each status icon, which open their own panel (#111, #112).
+- Menus of tray apps no longer close as soon as they open (#63).
+- AI usage can read Antigravity from its running desktop app, without the agy command-line tool, if you allow it (#43).
+- The direction of new tiles has its own button beside the workspaces, and pill pages stay above other windows (#118).
+- The What's new pill has even margins. Thanks to nauqpm (#113, #117).
+- Chinese and Korean lyrics without a romanization get one on your PC (#70).
+- Mice, headsets and gamepads that stop answering can no longer hold up Pilune.
+
 ## 0.1.10 (2026-12-31)
 
 - Workspaces, tiling and their shortcuts, all experimental and off by default. GlazeWM settings can be previewed. Show all hidden windows, in Settings and Win+X, turns workspaces off and brings every window back. Thanks to hairbui76 (#73).
