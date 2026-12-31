@@ -33,7 +33,11 @@ impl Icu {
                 let id: Vec<u16> = "Han-Latin; Hangul-Latin".encode_utf16().collect();
                 let mut status = UErrorCode(0);
                 let handle = open(id.as_ptr(), id.len() as i32, UTRANS_FORWARD.0, std::ptr::null(), 0, std::ptr::null_mut(), &mut status);
-                (status.0 <= 0 && !handle.is_null()).then_some(Self { dll, handle, convert, close })
+                if status.0 <= 0 && !handle.is_null() {
+                    Some(Self { dll, handle, convert, close })
+                } else {
+                    None
+                }
             };
             let icu = handle();
             if icu.is_none() {
