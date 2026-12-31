@@ -2789,7 +2789,10 @@ mod tests {
         let mut config = Config::default();
         config.bar.left = ["wallpaper", "project", "machine", "quota"].map(String::from).into();
         config.bar.right = ["apps", "github"].map(String::from).into();
-        App::new(config, Saved::default())
+        let mut app = App::new(config, Saved::default());
+        // Start the bar sources before collecting effects from settings actions.
+        app.on(0, Msg::Event(crate::msg::Event::Wake));
+        app
     }
 
     #[test]

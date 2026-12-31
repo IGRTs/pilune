@@ -254,8 +254,9 @@ impl App {
             Look::default()
         } else {
             let ports = self.side_of("dev_ports").is_some() || self.tile_visible("dev_ports");
+            let project = self.side_of("project").is_some() || self.tile_visible("project");
             let walls = self.settings.as_ref().filter(|s| s.tab == crate::settings::Tab::Walls && s.find.trim().is_empty());
-            look(self.open.as_ref(), ports, self.tile_visible("project"), walls.map(|s| s.wall_ask()))
+            look(self.open.as_ref(), ports, project, walls.map(|s| s.wall_ask()))
         };
         if look != self.coding.private.look {
             if look.walls != self.coding.private.look.walls {
@@ -772,6 +773,19 @@ mod tests {
         let before = app.saved.code.clone();
         app.on(640_000, Msg::Event(Event::Wake));
         assert_eq!(app.saved.code, before);
+    }
+
+    #[test]
+    fn bar_project_keeps_the_dirty_count_current_without_opening_the_pill() {
+        let mut app = app();
+        app.config.pill.tiles.clear();
+        app.config.bar.left_edge.push("project".into());
+        let look = Effect::Look(Look { project: true, ..Look::default() });
+        assert!(app.on(10, Msg::Event(Event::Wake)).contains(&look));
+        assert!(app.on(20, Msg::Event(Event::Away(true))).contains(&Effect::Look(Look::default())));
+        assert!(app.on(30, Msg::Event(Event::Away(false))).contains(&look));
+        app.config.bar.left_edge.clear();
+        assert!(app.on(40, Msg::Event(Event::Wake)).contains(&Effect::Look(Look::default())));
     }
 
     #[test]
