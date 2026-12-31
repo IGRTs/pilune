@@ -2,6 +2,7 @@
 
 ## 0.1.9
 
+- Review free and used space, eligible large files, temp folders and Recycle Bin totals by fixed drive (#91).
 - Review and rearrange tray icons from Status icons, including saved entries for stopped apps (#97).
 - Keep historical tray records out of the panel until an app confirms its icon, and respect later hidden-state changes (#96).
 - Show the insertion edge or folder target while rearranging Start pins, with a short hold to group (#90).

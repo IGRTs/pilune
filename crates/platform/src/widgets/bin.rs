@@ -101,7 +101,7 @@ pub(super) fn empty(expected: Arc<Vec<Vec<u8>>>, worker: &Worker, emit: Emit) {
 
 /// Liệt kê toàn bộ mục hiện có trong Thùng rác kèm PIDL thô làm danh tính từng mục.
 /// Yêu cầu luồng gọi đã khởi tạo COM STA.
-fn enumerate_bin_items() -> Option<Vec<(Vec<u8>, IShellItem)>> {
+fn enumerate_bin_items(drive: Option<&str>) -> Option<Vec<(Vec<u8>, IShellItem)>> {
     // SAFETY: COM STA đã khởi tạo trên luồng hiện tại; mở FOLDERID_RecycleBinFolder chỉ đọc.
     let enumerator: IEnumShellItems = unsafe {
         let folder: IShellItem =
@@ -137,6 +137,17 @@ fn enumerate_bin_items() -> Option<Vec<(Vec<u8>, IShellItem)>> {
                 ILFree(Some(pidl));
                 out?
             };
+            if let Some(letter) = drive {
+                // SAFETY: The item owns its PIDL. Free the copied Shell display name on all paths.
+                let path = unsafe {
+                    let raw = item.GetDisplayName(windows::Win32::UI::Shell::SIGDN_FILESYSPATH).ok()?;
+                    let path = raw.to_string().ok();
+                    windows::Win32::System::Com::CoTaskMemFree(Some(raw.0.cast()));
+                    path?
+                };
+                if !path.get(..2).is_some_and(|s| s.eq_ignore_ascii_case(letter))
+                    || !path.get(2..).is_some_and(|s| s.starts_with('\\')) { continue; }
+            }
             entries.push((bytes, item));
         }
     }
@@ -144,9 +155,11 @@ fn enumerate_bin_items() -> Option<Vec<(Vec<u8>, IShellItem)>> {
     Some(entries)
 }
 
-pub(crate) fn snapshot_bin() -> Option<Vec<Vec<u8>>> {
+pub(crate) fn snapshot_bin() -> Option<Vec<Vec<u8>>> { drive_snapshot(None) }
+
+pub(crate) fn drive_snapshot(drive: Option<&str>) -> Option<Vec<Vec<u8>>> {
     let _com = crate::icons::ComGuard::init();
-    Some(enumerate_bin_items()?.into_iter().map(|(k, _)| k).collect())
+    Some(enumerate_bin_items(drive)?.into_iter().map(|(k, _)| k).collect())
 }
 
 pub(crate) fn same_bin<'a>(before: &[Vec<u8>], now: impl Iterator<Item = &'a Vec<u8>>) -> bool {
@@ -155,11 +168,15 @@ pub(crate) fn same_bin<'a>(before: &[Vec<u8>], now: impl Iterator<Item = &'a Vec
 
 /// So sánh danh sách mục trong Thùng rác với bản chụp lúc quét; chỉ xoá đúng các mục đã khớp.
 pub(crate) fn clean_bin_matching(expected: &[Vec<u8>]) -> BinCleanOutcome {
+    clean_drive(expected, None)
+}
+
+pub(crate) fn clean_drive(expected: &[Vec<u8>], drive: Option<&str>) -> BinCleanOutcome {
     if expected.is_empty() {
         return BinCleanOutcome::Cleaned;
     }
     let _com = crate::icons::ComGuard::init();
-    let Some(entries) = enumerate_bin_items() else {
+    let Some(entries) = enumerate_bin_items(drive) else {
         return BinCleanOutcome::Failed;
     };
     if !same_bin(expected, entries.iter().map(|(key, _)| key)) {
@@ -193,10 +210,14 @@ pub(crate) fn clean_bin_matching(expected: &[Vec<u8>]) -> BinCleanOutcome {
     }
 }
 
-pub(crate) fn read_bin() -> Option<BinInfo> {
+pub(crate) fn read_bin() -> Option<BinInfo> { drive_bin(None) }
+
+pub(crate) fn drive_bin(drive: Option<&str>) -> Option<BinInfo> {
+    let root = drive.map(|d| windows::core::HSTRING::from(format!("{d}\\")));
+    let path = root.as_ref().map_or(PCWSTR::null(), |p| PCWSTR(p.as_ptr()));
     let mut info = SHQUERYRBINFO { cbSize: size_of::<SHQUERYRBINFO>() as u32, ..Default::default() };
     // SAFETY: `cbSize` khớp cấu trúc `SHQUERYRBINFO`; `PCWSTR::null()` hỏi tổng mọi ổ.
-    unsafe { SHQueryRecycleBinW(PCWSTR::null(), &mut info) }.ok()?;
+    unsafe { SHQueryRecycleBinW(path, &mut info) }.ok()?;
     Some(BinInfo { snapshot: Default::default(), items: info.i64NumItems.max(0) as u64, bytes: info.i64Size.max(0) as u64 })
 }
 

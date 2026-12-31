@@ -8,7 +8,7 @@ use std::{
     time::SystemTime,
 };
 fn env_dir(k: &str) -> Option<PathBuf> {
-    env::var_os(k).map(PathBuf::from)
+    env::var_os(k).map(PathBuf::from).filter(|p| fixed_path(p))
 }
 fn children(p: &Path) -> impl Iterator<Item = PathBuf> {
     fs::read_dir(p)
@@ -200,7 +200,7 @@ pub(super) fn tool_dirs(name: &str, real: &Path) -> Vec<PathBuf> {
     out.sort();
     out
 }
-pub fn list(cfg: &Config, repos: Vec<String>, current: Option<&str>, c: &Cancel) -> Vec<Job> {
+pub fn list(cfg: &Config, repos: Vec<String>, current: Option<&str>, c: &Cancel, drives: &[pilune_core::widget::machine::Drive]) -> Vec<Job> {
     let (Some(l), Some(a), Some(h)) = (
         env_dir("LOCALAPPDATA"),
         env_dir("APPDATA"),
@@ -251,6 +251,7 @@ pub fn list(cfg: &Config, repos: Vec<String>, current: Option<&str>, c: &Cancel)
                 return;
             }
             let id = match &kind {
+                Kind::Bin(letter, _) => format!("bin:{letter}"),
                 Kind::Project(p, _) => format!("repo:{}", p.display()),
                 _ => name.into(),
             };
@@ -327,15 +328,9 @@ pub fn list(cfg: &Config, repos: Vec<String>, current: Option<&str>, c: &Cancel)
         Kind::Handler("Windows Error Reporting Files"),
         "",
     );
-    add(
-        "Thùng rác",
-        0,
-        false,
-        t!("Mất hẳn · Tất cả ổ đĩa", "Permanent · All drives"),
-        vec![],
-        Kind::Bin(None),
-        "",
-    );
+    for drive in drives {
+        add("Thùng rác", 0, false, &drive.letter, vec![], Kind::Bin(drive.letter.clone(), None), "");
+    }
     let npm = env_dir("npm_config_cache")
         .or_else(|| setting(&h.join(".npmrc"), "cache"))
         .unwrap_or(l.join("npm-cache"));
@@ -639,6 +634,7 @@ pub fn list(cfg: &Config, repos: Vec<String>, current: Option<&str>, c: &Cancel)
             break;
         }
         let p = PathBuf::from(repo);
+        if !fixed_path(&p) { continue; }
         let paths = [
             "target",
             "node_modules",
@@ -697,5 +693,25 @@ pub fn list(cfg: &Config, repos: Vec<String>, current: Option<&str>, c: &Cancel)
             });
         }
     }
-    jobs
+    // Only partition approved roots. Never manufacture a cache path on another volume.
+    let mut scoped = Vec::new();
+    for mut job in jobs {
+        if job.roots.is_empty() { scoped.push(job); continue; }
+        let mut groups = std::collections::BTreeMap::<String, Vec<Root>>::new();
+        for root in job.roots.drain(..) {
+            let letter = fold(&root.path).to_string_lossy().chars().next().unwrap_or_default().to_ascii_uppercase();
+            groups.entry(format!("{letter}:")).or_default().push(root);
+        }
+        for (drive, roots) in groups {
+            let mut part = job.clone();
+            part.roots = roots;
+            part.row.name.push_str(&format!(" · {drive}"));
+            if drive != crate::widgets::disks::system_drive() {
+                part.row.id.push_str(&format!(":{drive}"));
+                part.row.default = false;
+            }
+            scoped.push(part);
+        }
+    }
+    scoped
 }
