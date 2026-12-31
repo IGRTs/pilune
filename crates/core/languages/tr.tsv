@@ -3608,3 +3608,6 @@ Workspaces	Çalışma alanları
 Read-only list from GlazeWM on this PC	Bu bilgisayardaki GlazeWM'den salt okunur liste
 Reads from GlazeWM on this PC. The list is hidden while disconnected.	Bu bilgisayardaki GlazeWM'den okur. Bağlantı kesildiğinde liste gizlenir.
 Workspace {}	Çalışma alanı {}
+In the panel	Panelde
+Hidden	Gizli
+Tray icons	Tepsi simgeleri

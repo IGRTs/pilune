@@ -2580,15 +2580,22 @@ fn status(cx: &Cx, _s: &Settings) -> Vec<N> {
         settings::STATUS_ICONS.into_iter().map(|(id, name)| setting(name, "", onoff(cx, name, c.bar.shows(id), act(Do::StatusIcon(id))))).collect();
     let mut out = vec![group(t!("Biểu tượng trạng thái", "Status icons"), status_icons)];
 
-    if !c.tray.hidden.is_empty() {
-        let rows = c
-            .tray
-            .hidden
-            .iter()
-            .map(|key| setting(cx.app.tray_name(key), "", button(t!("Hiện lại", "Restore"), Action::TrayHide(key.clone(), false))))
-            .collect();
-        out.push(group(t!("Biểu tượng đã ẩn khỏi khay", "Hidden tray icons"), rows));
+    let mut rows = Vec::new();
+    for (place, list) in [Some(true), Some(false), None].into_iter().zip(cx.app.tray_lists()) {
+        for (i, key) in list.iter().enumerate() {
+            let pick = |target, by| Action::TrayPlace(key.clone(), target, by);
+            let options = segments(cx, key, &[
+                (t!("Trên thanh", "On the bar"), place == Some(true), pick(Some(true), 0)),
+                (t!("Trong bảng", "In the panel"), place == Some(false), pick(Some(false), 0)),
+                (t!("Ẩn", "Hidden"), place.is_none(), pick(None, 0)),
+            ]);
+            let mut tools = vec![options];
+            if i > 0 { tools.push(button("↑", pick(place, -1))); }
+            if i + 1 < list.len() { tools.push(button("↓", pick(place, 1))); }
+            rows.push(setting(cx.app.tray_name(key), "", row(tools).gap(4.).align(Align::Center)));
+        }
     }
+    if !rows.is_empty() { out.push(group(t!("Biểu tượng khay", "Tray icons"), rows)); }
     out
 }
 fn apps(cx: &Cx, s: &Settings) -> Vec<N> {

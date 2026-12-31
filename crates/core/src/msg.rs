@@ -696,6 +696,7 @@ pub enum Action {
     TrayNav(TrayNav),
     /// Tắt hẳn ứng dụng sở hữu biểu tượng khay. Phải nhận hai lần trong 3 giây.
     TrayHide(String, bool),
+    TrayPlace(String, Option<bool>, i8),
     TrayKill(TrayId),
     /// Thả icon: `pinned` là thả lên thanh, `before` là icon đứng ngay sau chỗ thả.
     TrayDrop { id: TrayId, pinned: bool, before: Option<TrayId> },

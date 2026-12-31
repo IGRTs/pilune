@@ -3343,6 +3343,27 @@ impl App {
             }
             Action::TrayNav(nav) => self.on_tray_nav(nav, fx),
             Action::TrayKill(id) => self.on_tray_kill(now, id, fx),
+            Action::TrayPlace(key, place, delta) => {
+                let [mut pins, mut order, mut hidden] = self.tray_lists();
+                let lists = [&mut pins, &mut order, &mut hidden];
+                let target = match place { Some(true) => 0, Some(false) => 1, None => 2 };
+                for (i, list) in lists.into_iter().enumerate() {
+                    if i != target {
+                        list.retain(|k| k != &key);
+                    } else if let Some(at) = list.iter().position(|k| k == &key) {
+                        let next = at.saturating_add_signed(delta.into()).min(list.len() - 1);
+                        list.swap(at, next);
+                    } else {
+                        list.push(key.clone());
+                    }
+                }
+                self.config.tray.pinned = Some(pins.clone());
+                self.config.tray.order = order.clone();
+                self.config.tray.hidden.clone_from(&hidden);
+                fx.push(Effect::EditConfig(Edit::Tray { pinned: pins, order }));
+                fx.push(Effect::EditConfig(Edit::Put("tray".into(), "hidden".into(), crate::config::Value::List(hidden))));
+                self.rebuild_tray();
+            }
             Action::TrayHide(key, hide) => {
                 let hidden = &mut self.config.tray.hidden;
                 hidden.retain(|v| v != &key);
@@ -4726,6 +4747,20 @@ impl App {
 
     pub fn tray_name<'a>(&'a self, key: &'a str) -> &'a str {
         self.state.raw_tray.iter().find(|t| t.key == key && !t.app.is_empty()).map_or(key, |t| &t.app)
+    }
+
+    pub fn tray_lists(&self) -> [Vec<String>; 3] {
+        let cfg = &self.config.tray;
+        let mut pins = cfg.pinned.clone().unwrap_or_default();
+        let mut order = cfg.order.clone();
+        pins.retain(|k| !cfg.hidden.contains(k));
+        order.retain(|k| !pins.contains(k) && !cfg.hidden.contains(k));
+        for (list, live) in [(&mut pins, &self.tray_pinned), (&mut order, &self.tray_hidden)] {
+            for icon in live {
+                if !icon.key.is_empty() && !list.contains(&icon.key) { list.push(icon.key.clone()); }
+            }
+        }
+        [pins, order, cfg.hidden.clone()]
     }
 
     fn update_tray(&mut self, list: Vec<TrayIcon>) {
@@ -7805,6 +7840,20 @@ mod tests {
         app.on(5, Msg::Event(Event::Tray(vec![])));
         assert!(app.tray_hidden.is_empty());
         assert_eq!(app.tray_picked, None);
+    }
+
+    #[test]
+    fn tray_settings_keep_stopped_icons_and_reorder_them() {
+        let mut a = mk_app();
+        a.config.tray.order = vec!["offline".into(), "other".into()];
+        a.on(0, Msg::Do(0, Action::TrayPlace("other".into(), Some(false), -1)));
+        assert_eq!(a.config.tray.order, ["other", "offline"]);
+        a.on(1, Msg::Do(0, Action::TrayPlace("other".into(), None, 0)));
+        assert_eq!(a.config.tray.hidden, ["other"]);
+        a.on(2, Msg::Do(0, Action::TrayPlace("other".into(), Some(true), 0)));
+        assert!(a.config.tray.hidden.is_empty());
+        assert_eq!(a.config.tray.order, ["offline"]);
+        assert_eq!(a.config.tray.pinned.unwrap(), ["other"]);
     }
 
     #[test]
