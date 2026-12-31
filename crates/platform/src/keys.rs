@@ -923,7 +923,15 @@ fn handle(k: &KBDLLHOOKSTRUCT, down: bool) -> bool {
             mods,
             crate::apps::foreground_is_fullscreen,
             // Trợ thủ quyền quản trị không theo dõi loa, Pilune đã xét trước khi gửi cấu hình sang.
-            || health.is_some_and(|h| h.foreground.is_some()) || crate::status::has_audio_output(),
+            || {
+                let helper = health.is_some_and(|h| h.foreground.is_some());
+                if helper {
+                    // The elevated helper has no monitor cache.
+                    !crate::apps::foreground_is_fullscreen()
+                } else {
+                    crate::status::has_audio_output() && !crate::apps::known_exclusive()
+                }
+            },
             || health.is_some_and(|h| h.alive_at(at)),
             || if health.is_some_and(|h| h.foreground.is_some()) { None } else { letter(k) },
         );

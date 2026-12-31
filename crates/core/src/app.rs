@@ -2359,7 +2359,7 @@ impl App {
                 self.state.bar_pending = list;
                 self.state.bar_settle = Some(now.saturating_add(BAR_SETTLE_MS));
             }
-            Event::WheelResult(Ok(label)) => self.state.pill.show_said(now, label, 1500),
+            Event::WheelResult(Ok(label)) => self.state.pill.show_wheel(now, label),
             Event::WheelResult(Err(delta)) => self.scroll_volume(now, delta, fx),
             Event::Volume(vol) => {
                 let vol = self.told_volume(vol);
@@ -3263,7 +3263,7 @@ impl App {
                 if unmute {
                     fx.push(Effect::Set(Set::Mute(false)));
                 }
-                if !self.panel_open() && !self.pill_hidden() {
+                if !self.panel_open() {
                     self.state.pill.show_volume(now, self.volume);
                 }
             }
@@ -3272,7 +3272,7 @@ impl App {
                 self.volume.level = next;
                 self.state.has_volume = true;
                 fx.push(Effect::SetVolume(next));
-                if !self.panel_open() && !self.pill_hidden() {
+                if !self.panel_open() {
                     self.state.pill.show_volume(now, self.volume);
                 }
             }
@@ -3281,7 +3281,7 @@ impl App {
                 self.volume.muted = muted;
                 self.state.has_volume = true;
                 fx.push(Effect::Set(Set::Mute(muted)));
-                if !self.panel_open() && !self.pill_hidden() {
+                if !self.panel_open() {
                     self.state.pill.show_volume(now, self.volume);
                 }
             }
@@ -4140,6 +4140,10 @@ impl App {
 
     pub fn has_bar(&self, i: usize) -> bool {
         self.bar_enabled(i) || (i == 0 && self.first_bar() == 0)
+    }
+
+    pub fn fullscreen_feedback(&self) -> bool {
+        !self.away && self.state.pill.feedback() && matches!(self.pill, Pill::Volume(_) | Pill::Said(_))
     }
 
     pub fn pill_visible_on(&self, monitor: MonitorId) -> bool {
@@ -8536,7 +8540,7 @@ mod tests {
     }
 
     #[test]
-    fn volume_hotkeys_step_by_2_unmute_on_up_and_stay_quiet_in_fullscreen() {
+    fn volume_hotkeys_step_by_2_unmute_on_up_and_expire_in_fullscreen() {
         let mut app = mk_app();
         app.on(0, Msg::Event(Event::Volume(Volume { level: 50, muted: true })));
 
@@ -8560,13 +8564,19 @@ mod tests {
         assert!(fx.contains(&Effect::Set(Set::Mute(true))));
         assert_eq!(app.pill, Pill::Volume(Volume { level: 50, muted: true }));
 
-        // Toàn màn hình ở mọi màn hình: vẫn đổi âm lượng nhưng không hiện pill.
+        // Feedback expires even when every bar is hidden.
         app.on(2_000, Msg::Event(Event::Wake));
         app.on(2_010, Msg::Event(Event::Fullscreen(0, true)));
         app.on(2_010, Msg::Event(Event::Fullscreen(1, true)));
         let fx = app.on(2_020, Msg::Do(0, Action::Hot(Hot::VolumeUp)));
         assert_eq!(app.volume, Volume { level: 52, muted: false });
         assert!(fx.contains(&Effect::SetVolume(52)));
+        assert_eq!(app.pill, Pill::Volume(app.volume));
+        app.on(4_000, Msg::Event(Event::Wake));
+        assert_eq!(app.pill, Pill::Date);
+        app.on(4_010, Msg::Event(Event::WheelResult(Ok("Brightness 35%".into()))));
+        assert!(app.fullscreen_feedback());
+        app.on(6_000, Msg::Event(Event::Wake));
         assert_eq!(app.pill, Pill::Date);
     }
 

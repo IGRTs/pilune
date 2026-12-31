@@ -2782,6 +2782,12 @@ fn visible_bounds(hwnd: HWND) -> Option<Rect> {
 // Không gọi Shell trên luồng hook. Chỉ dùng kết quả D3D của chính HWND đang ở trước.
 static EXCLUSIVE: AtomicIsize = AtomicIsize::new(0);
 
+pub fn known_exclusive() -> bool {
+    let cached = EXCLUSIVE.load(MemoryOrder::Relaxed);
+    // SAFETY: Read only. Never query the display driver from the keyboard hook.
+    cached != 0 && unsafe { GetForegroundWindow() }.0 as isize == cached
+}
+
 /// Hỏi đúng đầu ra của cửa sổ trước khi hiện bảng. Không gọi từ hook bàn phím.
 pub fn exclusive_foreground() -> Option<HWND> {
     use windows::Wdk::Graphics::Direct3D::*;
@@ -2929,6 +2935,9 @@ fn detect_monitors_fullscreen(monitors: &[Rect], own: &[WindowId], skip: &HashSe
             && SHQueryUserNotificationState().is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN)
         { h } else { HWND::default() }
     };
+    let exclusive = if exclusive.is_invalid() {
+        exclusive_foreground().unwrap_or_default()
+    } else { exclusive };
     EXCLUSIVE.store(exclusive.0 as isize, MemoryOrder::Relaxed);
     let mut search = MultiFsSearch {
         exclusive,

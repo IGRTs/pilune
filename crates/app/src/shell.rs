@@ -256,6 +256,7 @@ struct Monitor {
     last_pill_page: usize,
     bar_tucked: bool,
     pill_tucked: bool,
+    passive: bool,
     bar_frames: Vec<Frame<Action>>,
     pill_frames: Vec<Frame<Action>>,
     lyric_room: f32,
@@ -1991,6 +1992,7 @@ impl Shell {
                     last_pill_page: 0,
                     bar_tucked: false,
                     pill_tucked: false,
+                    passive: false,
                     bar_frames: Vec::new(),
                     pill_frames: Vec::new(),
                     lyric_room: LYRIC_W,
@@ -2254,6 +2256,17 @@ impl Shell {
             Some(Role::Pill(i)) if self.app.fullscreen.get(i) == Some(&true) && self.typing != typing => Some(i),
             _ => None,
         });
+        let feedback = self.app.fullscreen_feedback() && self.app.fullscreen.contains(&true)
+            && !apps::known_exclusive() && apps::exclusive_foreground().is_none();
+        for i in 0..self.monitors.len() {
+            let passive = feedback && self.app.fullscreen.get(i) == Some(&true)
+                && self.app.has_bar(i) && !self.monitors[i].wait_for_display
+                && !self.bar_visible(i) && typing != Some(Role::Pill(i));
+            let m = &mut self.monitors[i];
+            if std::mem::replace(&mut m.passive, passive) != passive {
+                passive_pill(&m.pill, passive);
+            }
+        }
         let mut waiting_pill = None;
         if let Some(i) = first.filter(|&i| i < self.monitors.len()) {
             self.render_pill(i);
@@ -2322,7 +2335,8 @@ impl Shell {
                 }
             }
             // Start, Chat và các trang mở bằng phím dùng cửa sổ pill, kể cả khi thanh bị ẩn.
-            let pill_on = on || typing == Some(Role::Pill(i));
+            let pill_on = on || typing == Some(Role::Pill(i))
+                || self.monitors[i].passive;
             if pill_on && first != Some(i) {
                 self.render_pill(i);
             } else if !pill_on {
@@ -4834,6 +4848,18 @@ fn show(win: &Win<Action>, on: bool) -> bool {
         raise(win);
     }
     shown
+}
+
+fn passive_pill(win: &Win<Action>, passive: bool) {
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowLongW, SetWindowLongW, GWL_EXSTYLE, WS_EX_TRANSPARENT};
+    // SAFETY: Only change hit testing on our own non-activating overlay.
+    unsafe {
+        let flags = GetWindowLongW(win.hwnd(), GWL_EXSTYLE);
+        let mask = WS_EX_TRANSPARENT.0 as i32;
+        if (flags & mask != 0) != passive {
+            SetWindowLongW(win.hwnd(), GWL_EXSTYLE, flags ^ mask);
+        }
+    }
 }
 
 fn raise(win: &Win<Action>) {

@@ -112,6 +112,7 @@ struct Queued {
 enum OverlayKind {
     Volume(Volume),
     Said(String),
+    Wheel(String),
 }
 
 struct Overlay {
@@ -258,6 +259,14 @@ impl PillBox {
         }
     }
 
+    pub(crate) fn feedback(&self) -> bool {
+        matches!(self.overlay, Some(Overlay { kind: OverlayKind::Volume(_) | OverlayKind::Wheel(_), .. }))
+    }
+
+    pub(crate) fn show_wheel(&mut self, now: Ms, text: String) {
+        self.overlay = Some(Overlay { kind: OverlayKind::Wheel(text), ends: now.saturating_add(1500) });
+    }
+
     pub(crate) fn show_volume(&mut self, now: Ms, vol: Volume) {
         self.overlay = Some(Overlay { kind: OverlayKind::Volume(vol), ends: now.saturating_add(FEEDBACK_MS) });
     }
@@ -267,7 +276,7 @@ impl PillBox {
     }
 
     pub(crate) fn clear_said(&mut self) {
-        if matches!(self.overlay, Some(Overlay { kind: OverlayKind::Said(_), .. })) {
+        if matches!(self.overlay, Some(Overlay { kind: OverlayKind::Said(_) | OverlayKind::Wheel(_), .. })) {
             self.overlay = None;
         }
     }
@@ -297,7 +306,7 @@ impl PillBox {
         if let Some(ov) = &self.overlay {
             return match &ov.kind {
                 OverlayKind::Volume(v) => Pill::Volume(*v),
-                OverlayKind::Said(s) => Pill::Said(s.clone()),
+                OverlayKind::Said(s) | OverlayKind::Wheel(s) => Pill::Said(s.clone()),
             };
         }
         if let Some(a) = &self.active {
