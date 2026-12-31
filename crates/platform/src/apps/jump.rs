@@ -4,7 +4,9 @@ use std::io::Read;
 use std::os::windows::process::CommandExt;
 use windows::Win32::Storage::EnhancedStorage::PKEY_Title;
 use windows::Win32::System::Com::IPersistStream;
-use windows::Win32::UI::Shell::SHCreateMemStream;
+use windows::Win32::Foundation::ERROR_ELEVATION_REQUIRED;
+use windows::Win32::UI::Shell::{SEE_MASK_NOASYNC, SHCreateMemStream};
+use windows::core::HSTRING;
 
 const END: &[u8] = &[0xab, 0xfb, 0xbf, 0xba];
 const LINK: &[u8] = &[
@@ -22,6 +24,23 @@ fn key(id: &str) -> u64 {
         }
     }
     crc
+}
+
+// Explorer names the list of an app without an AppUserModelID after its path, with these folders as GUIDs.
+fn implicit_id(exe: &str) -> String {
+    for (var, guid) in [
+        ("ProgramW6432", "{6D809377-6AF0-444B-8957-A3773F02200E}"),
+        ("ProgramFiles(x86)", "{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}"),
+    ] {
+        if let Ok(dir) = std::env::var(var)
+            && let Some((head, rest)) = exe.split_at_checked(dir.len())
+            && head.eq_ignore_ascii_case(&dir)
+            && rest.starts_with('\\')
+        {
+            return format!("{guid}{rest}");
+        }
+    }
+    exe.to_owned()
 }
 
 fn category(data: &[u8]) -> Option<&[u8]> {
@@ -42,8 +61,15 @@ fn category(data: &[u8]) -> Option<&[u8]> {
 }
 
 struct Task {
+    exe: String,
     title: String,
     args: String,
+}
+
+fn is_exe(path: &str) -> bool {
+    path.as_bytes().get(1..3) == Some(b":\\")
+        && path.to_ascii_lowercase().ends_with(".exe")
+        && Path::new(path).is_file()
 }
 
 fn decode(bytes: &[u8], exe: &str) -> Option<Task> {
@@ -61,7 +87,10 @@ fn decode(bytes: &[u8], exe: &str) -> Option<Task> {
         )
         .ok()?;
         let path = expand_env_vars(&utf16_nul_to_string(&buf));
-        if path.to_lowercase() != exe.to_lowercase() {
+        // An app may ship a second executable for its tasks, but only beside the first.
+        let same = path.to_lowercase() == exe.to_lowercase();
+        let folder = |p: &str| p.rsplit_once('\\').map(|(dir, _)| dir.to_lowercase());
+        if !same && (!is_exe(&path) || folder(&path) != folder(exe)) {
             return None;
         }
         let store = link.cast::<IPropertyStore>().ok()?;
@@ -80,6 +109,7 @@ fn decode(bytes: &[u8], exe: &str) -> Option<Task> {
             return None;
         }
         Some(Task {
+            exe: path,
             title,
             args: utf16_nul_to_string(&buf),
         })
@@ -114,7 +144,7 @@ fn parse(data: &[u8], exe: &str) -> Vec<Task> {
     tasks
 }
 
-fn load(id: &str, wins: &[WindowId]) -> Option<(String, Vec<Task>)> {
+fn load(id: &str, wins: &[WindowId]) -> Option<Vec<Task>> {
     if crate::clips::is_self_elevated() {
         return None;
     }
@@ -125,8 +155,12 @@ fn load(id: &str, wins: &[WindowId]) -> Option<(String, Vec<Task>)> {
     let appid = link.as_ref().and_then(|l| l.aumid.as_deref()).unwrap_or(id);
     let dir = PathBuf::from(std::env::var_os("APPDATA")?)
         .join(r"Microsoft\Windows\Recent\CustomDestinations");
-    let file =
-        std::fs::File::open(dir.join(format!("{:x}.customDestinations-ms", key(appid)))).ok()?;
+    let open = |id: &str| std::fs::File::open(dir.join(format!("{:x}.customDestinations-ms", key(id)))).ok();
+    let path = link.as_ref().and_then(|l| l.target.as_deref()).unwrap_or(appid);
+    let file = open(appid).or_else(|| {
+        let unnamed = link.as_ref().is_none_or(|l| l.aumid.is_none()) && looks_like_path(path);
+        unnamed.then(|| open(&implicit_id(path)))?
+    })?;
     let mut data = Vec::new();
     file.take(1_048_577).read_to_end(&mut data).ok()?;
     if data.len() > 1_048_576 || category(&data).is_none() {
@@ -147,32 +181,52 @@ fn load(id: &str, wins: &[WindowId]) -> Option<(String, Vec<Task>)> {
             .or_else(|| link_target(id))
             .or_else(|| shortcut_for(&shortcuts(), id)?.target.clone())?
     };
-    if exe.as_bytes().get(1..3) != Some(b":\\")
-        || !exe.to_ascii_lowercase().ends_with(".exe")
-        || !Path::new(&exe).is_file()
-    {
-        return None;
-    }
-    let tasks = parse(&data, &exe);
-    Some((exe, tasks))
+    is_exe(&exe).then(|| parse(&data, &exe))
 }
 
 pub fn titles(id: &str, wins: &[WindowId]) -> Vec<String> {
     load(id, wins)
-        .map(|(_, tasks)| tasks.into_iter().map(|t| t.title).collect())
+        .map(|tasks| tasks.into_iter().map(|t| t.title).collect())
         .unwrap_or_default()
 }
 
 pub fn run(id: &str, wins: &[WindowId], title: &str) -> io::Result<()> {
-    let (exe, tasks) = load(id, wins).ok_or(io::ErrorKind::NotFound)?;
-    let task = tasks
+    let task = load(id, wins)
+        .ok_or(io::ErrorKind::NotFound)?
         .into_iter()
         .find(|t| t.title == title)
         .ok_or(io::ErrorKind::NotFound)?;
-    std::process::Command::new(exe)
-        .raw_arg(task.args)
-        .spawn()
-        .map(|_| ())
+    match std::process::Command::new(&task.exe).raw_arg(&task.args).spawn() {
+        // Cleaners and similar tools ask for administrator rights; only the shell can show that prompt.
+        Err(e) if e.raw_os_error() == Some(ERROR_ELEVATION_REQUIRED.0 as i32) => {
+            let (file, args) = (HSTRING::from(&task.exe), HSTRING::from(&task.args));
+            let mut info = SHELLEXECUTEINFOW {
+                cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+                fMask: SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC,
+                lpVerb: w!("open"),
+                lpFile: PCWSTR(file.as_ptr()),
+                lpParameters: PCWSTR(args.as_ptr()),
+                nShow: SW_SHOWNORMAL.0,
+                ..Default::default()
+            };
+            // SAFETY: Both strings outlive the synchronous call.
+            unsafe { ShellExecuteExW(&mut info) }.map_err(|e| io::Error::from_raw_os_error(e.code().0))
+        }
+        started => started.map(|_| ()),
+    }
+}
+
+#[test]
+fn apps_without_an_id_use_the_folder_guid_form() {
+    let dir = std::env::var("ProgramW6432").unwrap();
+    assert_eq!(
+        implicit_id(&format!(r"{}\tool\tool.exe", dir.to_lowercase())),
+        r"{6D809377-6AF0-444B-8957-A3773F02200E}\tool\tool.exe"
+    );
+    let x86 = std::env::var("ProgramFiles(x86)").unwrap();
+    assert!(implicit_id(&format!(r"{x86}\tool.exe")).starts_with("{7C5A40EF"));
+    assert_eq!(implicit_id(r"D:\tool\tool.exe"), r"D:\tool\tool.exe");
+    assert_eq!(implicit_id("é"), "é");
 }
 
 #[test]
