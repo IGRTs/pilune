@@ -8,6 +8,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::Duration;
 
+use crate::worker::Worker;
 use pilune_core::data::{WindowId, Workspace};
 use pilune_core::msg::{Emit, Event};
 use serde_json::Value;
@@ -55,19 +56,19 @@ impl Shared {
     }
 }
 
-pub struct Glaze(Arc<Shared>);
+pub struct Glaze(Arc<Shared>, Worker);
 
 impl Glaze {
-    pub fn start(emit: Emit) -> Self {
-        Self::on_port(PORT, emit)
+    pub fn start(worker: &Worker, emit: Emit) -> Self {
+        Self::on_port(worker, PORT, emit)
     }
 
-    fn on_port(port: u16, emit: Emit) -> Self {
+    fn on_port(worker: &Worker, port: u16, emit: Emit) -> Self {
         let shared = Arc::new(Shared::default());
         let s = shared.clone();
         let spawned = thread::Builder::new().name("glazewm".into()).spawn(move || run(&s, port, &emit));
         drop(spawned);
-        Self(shared)
+        Self(shared, worker.clone())
     }
 }
 
@@ -75,9 +76,9 @@ impl Drop for Glaze {
     fn drop(&mut self) {
         let mut st = self.0.state.lock().unwrap();
         st.stopped = true;
-        if let Some(w) = &st.cancel {
-            // GlazeWM then closes its side, which ends the read and the thread.
-            let _ = w.shutdown(Shutdown::Both);
+        if let Some(socket) = st.cancel.take() {
+            // Even cancellation runs off the UI thread. No wait for the peer or connection worker.
+            self.1.run(move || { let _ = socket.shutdown(Shutdown::Both); });
         }
         self.0.wake.notify_all();
     }
@@ -87,10 +88,10 @@ fn run(s: &Shared, port: u16, emit: &Emit) {
     loop {
         if let Ok(reader) = connect(s, port) {
             let _ = listen(s, reader, emit);
-            s.state.lock().unwrap().cancel = None;
             s.emit(emit, None);
         }
-        let st = s.state.lock().unwrap();
+        let mut st = s.state.lock().unwrap();
+        st.cancel = None;
         let (st, _) = s.wake.wait_timeout_while(st, RETRY, |st| !st.stopped).unwrap();
         if st.stopped {
             return;
@@ -117,6 +118,13 @@ fn accept_key(key: &str) -> io::Result<String> {
 
 fn connect(s: &Shared, port: u16) -> io::Result<BufReader<TcpStream>> {
     let mut stream = TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), CONNECT)?;
+    {
+        let mut st = s.state.lock().unwrap();
+        if st.stopped {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        st.cancel = Some(stream.try_clone()?);
+    }
     stream.set_nodelay(true)?;
     stream.set_read_timeout(Some(HANDSHAKE))?;
     stream.set_write_timeout(Some(HANDSHAKE))?;
@@ -127,7 +135,7 @@ fn connect(s: &Shared, port: u16) -> io::Result<BufReader<TcpStream>> {
         "GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
          Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
     )?;
-    let mut reader = BufReader::new(stream.try_clone()?);
+    let mut reader = BufReader::new(stream);
     let mut head = (&mut reader).take(16 * 1024);
     let mut line = String::new();
     head.read_line(&mut line)?;
@@ -156,11 +164,6 @@ fn connect(s: &Shared, port: u16) -> io::Result<BufReader<TcpStream>> {
     }
     // Windows keeps the timeout per handle, so it has to be cleared on the one that reads.
     reader.get_ref().set_read_timeout(None)?;
-    let mut st = s.state.lock().unwrap();
-    if st.stopped {
-        return Err(io::ErrorKind::Interrupted.into());
-    }
-    st.cancel = Some(stream);
     Ok(reader)
 }
 
@@ -364,6 +367,7 @@ mod tests {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let (tx, rx) = mpsc::channel();
         let _glaze = Glaze::on_port(
+            &Worker::start(),
             listener.local_addr().unwrap().port(),
             Arc::new(move |e| {
                 if let Event::Workspaces(list) = e {
@@ -405,10 +409,27 @@ mod tests {
     }
 
     #[test]
+    fn disabling_while_the_peer_stalls_during_upgrade_ends_the_worker() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let (tx, rx) = mpsc::channel();
+        let glaze = Glaze::on_port(&Worker::start(), listener.local_addr().unwrap().port(), Arc::new(move |_| tx.send(()).unwrap()));
+        let (stream, _) = listener.accept().unwrap();
+        stream.set_read_timeout(Some(WAIT)).unwrap();
+        let mut r = BufReader::new(stream);
+        let mut line = String::new();
+        while line != "\r\n" {
+            line.clear();
+            assert_ne!(r.read_line(&mut line).unwrap(), 0);
+        }
+        drop(glaze);
+        assert_eq!(rx.recv_timeout(WAIT), Err(mpsc::RecvTimeoutError::Disconnected));
+    }
+
+    #[test]
     fn dropping_it_ends_the_connection_and_says_nothing_more() {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let (tx, rx) = mpsc::channel();
-        let glaze = Glaze::on_port(listener.local_addr().unwrap().port(), Arc::new(move |_| tx.send(()).unwrap()));
+        let glaze = Glaze::on_port(&Worker::start(), listener.local_addr().unwrap().port(), Arc::new(move |_| tx.send(()).unwrap()));
         let mut server = accept(&listener);
         read_client(&mut server);
         read_client(&mut server);

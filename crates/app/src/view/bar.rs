@@ -944,7 +944,7 @@ fn workspace_chip(cx: &Cx, w: &Workspace, icons: usize) -> Node<Action> {
         WHITE.alpha(0.08)
     };
     let names: Vec<&str> = apps.iter().map(|a| a.name.as_str()).collect();
-    let title = tf!("Workspace {}", "Workspace {}", &w.label);
+    let title = tf!("Không gian làm việc {}", "Workspace {}", &w.label);
     let tip = if names.is_empty() { title } else { format!("{title}: {}", names.join(", ")) };
     let chip = if cx.edge.vertical() {
         col(kids).gap(4.0).align(Align::Center).w(Len::Px(cx.thickness() - 2.0 * CHIP_INSET)).pad(2.0, 5.0, 2.0, 5.0)

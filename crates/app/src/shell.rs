@@ -555,7 +555,7 @@ fn start(opt: Options) -> windows::core::Result<()> {
     let t3 = config.t3code.enabled.then(|| T3::start(&worker, emit.clone())).flatten();
     let (cached, name) = ready.recv().unwrap_or_else(|_| (Catalog::cached(files.local()), desktop::display_name()));
     let src = Sources {
-        glaze: config.bar.has("workspaces").then(|| Glaze::start(emit.clone())),
+        glaze: config.bar.has("workspaces").then(|| Glaze::start(&worker, emit.clone())),
         admin: (opt.take_over && !opt.check && config.permissions.admin)
             .then(|| admin_keys(&queue, &config, hidden.is_some(), &ui_health))
             .flatten(),
@@ -1765,7 +1765,7 @@ impl Shell {
         self.src.apps.watch_bounds(c.bar.auto_hide.smart());
         self.src.apps.configure(c);
         if c.bar.has("workspaces") != self.src.glaze.is_some() {
-            self.src.glaze = c.bar.has("workspaces").then(|| Glaze::start(self.emit.clone()));
+            self.src.glaze = c.bar.has("workspaces").then(|| Glaze::start(&self.worker, self.emit.clone()));
             self.app.workspaces = None;
         }
         if c.apps.icons != old.apps.icons {
