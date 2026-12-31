@@ -60,6 +60,11 @@ fn pictures() {
     };
     let ink = Ink::new().unwrap();
     let mut app = sample::app(&|name| sample_pic(&ink, name));
+    app.config.bar.left_edge = vec!["machine".into()];
+    app.config.bar.left = vec!["apps".into()];
+    app.config.bar.right = vec!["quota".into()];
+    app.config.bar.right_edge = vec!["github".into()];
+    app.config.pill.notice_icon = true;
     use pilune_core::look::{
         Brightness::{Dark, Light},
         Material::{LiquidGlass, Solid},
@@ -73,6 +78,7 @@ fn pictures() {
         app.on(0, Msg::Do(0, Action::Settings(Do::SetMaterial(mat))));
         let (size, _) = view::settings::fit_window(px, 1.25);
         for (tab, arrange) in [
+            (Tab::Alerts, false),
             (Tab::Tiles, true),
             (Tab::Widgets, true),
             (Tab::Bar, true),
@@ -85,6 +91,9 @@ fn pictures() {
         ] {
             app.on(1, Msg::Do(0, Action::Settings(Do::Open(tab))));
             app.on(2, Msg::Do(0, Action::Settings(Do::Arrange(arrange))));
+            if tab == Tab::Widgets {
+                app.on(3, Msg::Do(0, Action::Settings(Do::Pick(Some("apps")))));
+            }
             app.settings.as_mut().unwrap().window = Some(size);
             let f = frames::settings(&Cx::new(&app, 0, &ink), app.settings.as_ref().unwrap());
             let n = f.content.clone().fill(f.fill.clone());

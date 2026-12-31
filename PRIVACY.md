@@ -1,5 +1,7 @@
 # Privacy
 
+The optional Workspaces widget subscribes to GlazeWM events and queries workspace names and window handles through a local WebSocket at `127.0.0.1:6123`. Pilune uses the results in memory for the bar. Removing the widget stops the connection. No window titles or workspace names are sent to a remote service.
+
 Focus keeps the block list and up to 90 days of start times, elapsed seconds and optional task names in local state.json. Clear it in Settings → Apps. During a session with site rules, a local helper checks the foreground browser address bar on activation or title changes. It skips unreadable addresses. No addresses or window titles are logged or sent over the network.
 
 Pilune has no telemetry and no account of its own. Settings stay in `%APPDATA%\Pilune`, logs and caches in `%LOCALAPPDATA%\Pilune`, and passwords and API keys in Windows Credential Manager.

@@ -34,8 +34,8 @@ use pilune_core::msg::Action;
 use pilune_ui::Ink;
 use pilune_ui::node::{Align, Key, Kind, Len, Motion, Node, icon, pic, row, stack, text};
 
-pub(crate) use bar::{bar_wheel, dock_height};
-pub use bar::{ARROW, Cluster, DOCK_H, apps_limit, bar, cluster, dock_pointer, lyric_room, movable, notch_bar, tray_key};
+pub(crate) use bar::{bar_wheel, dock_height, free_sides};
+pub use bar::{ARROW, BELL, Cluster, DOCK_H, apps_limit, bar, cluster, dock_pointer, lyric_room, movable, notch_bar, tray_key};
 pub use cards::{card, menu, quotas};
 pub use control::control;
 pub use drawer::{BODY_KEY, panel_width};
@@ -61,6 +61,9 @@ pub struct Cx<'a> {
     /// Số ô app tối đa trên thanh cho bề rộng hiện tại; `None` thì tự tính từ bề rộng màn hình.
     pub apps_cap: Option<usize>,
     pub preview_width: Option<f32>,
+    /// Too little room for every cluster: the corner shows only the time.
+    /// See [`bar::make_room`].
+    pub tight: bool,
     /// Phần đang vẽ nằm ở mép dưới màn hình. Mặc định là mép của thanh, xem [`Cx::for_pill`].
     pub edge: Edge,
     /// Mặt vẽ bìa album động đang sẵn sàng cho bảng chính (`None` trên pill thu gọn và pill giả lập).
@@ -81,7 +84,7 @@ static FALLBACK_THEME: Theme = Theme {
 
 impl<'a> Cx<'a> {
     pub fn new(app: &'a App, monitor: MonitorId, ink: &'a Ink) -> Self {
-        Self { app, monitor, ink, wave: [1.0; 4], pointer: None, zoom: f32::INFINITY, lyric_room: LYRIC_W, apps_cap: None, preview_width: None, edge: app.bar_edge(monitor), video: None, art: None }
+        Self { app, monitor, ink, wave: [1.0; 4], pointer: None, zoom: f32::INFINITY, lyric_room: LYRIC_W, apps_cap: None, preview_width: None, tight: false, edge: app.bar_edge(monitor), video: None, art: None }
     }
 
     pub fn thickness(&self) -> f32 {
@@ -90,6 +93,11 @@ impl<'a> Cx<'a> {
 
     pub fn bar_gap(&self) -> f32 {
         if self.notch() { 0. } else { f32::from(self.app.bar_style(true)) }
+    }
+
+    /// From the outer clusters to the left and right screen edges.
+    pub fn side_gap(&self) -> f32 {
+        if self.notch() { 8.0 } else { self.app.bar_side_gap() }
     }
 
     /// Dáng Notch: thanh dính liền mép màn hình, ở dưới thì là hình lật lại của ở trên.

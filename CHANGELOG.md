@@ -7,6 +7,8 @@
 - Messages and app icons show unread counts. Mark all as read manually and retain up to 200 individual read marks.
 - Codex can search the web on request and show links to returned sources.
 - Ask AI supports Cursor and Command Code with per-tool models and sign-in. Command Code installation requires confirmation.
+- Add an optional read-only GlazeWM workspace list to the bar (#73).
+- Place widgets in four areas, edit their settings, adjust bar spacing and corners, keep the date visible and optionally collect notifications or show panel menu buttons. Thanks to hairbui76 (#73).
 
 ## 0.1.8 (2026-12-31)
 

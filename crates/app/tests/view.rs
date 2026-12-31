@@ -241,12 +241,43 @@ fn smart_bar_settings() {
         let pos_bar = txt.find("Khi có ứng dụng toàn màn hình").expect("phải có nhóm Tự ẩn");
         let pos_size = txt.find("Vị trí và kích cỡ").expect("phải có nhóm Vị trí và kích cỡ");
         let pos_mouse = txt.find("Chuột trên thanh").expect("phải có nhóm Chuột trên thanh");
-        let pos_motion = txt.find("Khoảng cách và tốc độ").expect("phải có nhóm Khoảng cách và tốc độ");
+        let pos_motion = txt.find("Bóng và tốc độ").expect("phải có nhóm Bóng và tốc độ");
         assert!(pos_size < pos_bar && pos_bar < pos_mouse && pos_mouse < pos_motion, "sai thứ tự nhóm trên trang Thanh");
         assert!(txt.contains("Tự ẩn thanh") && txt.contains("Bấm đôi vào chỗ trống") && txt.contains("Lăn chuột chỉnh âm lượng"));
         if let Some(dir) = std::env::var_os("PILUNE_BAR_IMAGES") {
             let f = pilune::frames::settings(&Cx::new(&app, 0, &ink), &s);
             save_png(&paint_settings_from(&ink, f, "Vị trí và kích cỡ"), &std::path::PathBuf::from(dir).join(format!("02-{name}.png"))).unwrap();
+        }
+    }
+}
+
+#[test]
+fn four_places_keep_their_order_on_each_edge() {
+    use pilune_core::data::{MonitorInfo, Rect};
+    let ink = Ink::new().unwrap();
+    let mut app = sample_app(&ink);
+    app.config.bar.left_edge = vec!["machine".into()];
+    app.config.bar.left = vec!["apps".into()];
+    app.config.bar.right = vec!["quota".into()];
+    app.config.bar.right_edge = vec!["status".into()];
+    app.config.pill.notice_icon = true;
+    for edge in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right] {
+        app.config.bar.position = edge;
+        for scale in [1., 1.25, 1.5, 2.] {
+            app.monitors = vec![MonitorInfo {
+                rect: Rect { x: 0, y: 0, w: (1920. * scale) as i32, h: (1440. * scale) as i32 }, scale, hz: 60,
+            }];
+            let cx = Cx::new(&app, 0, &ink);
+            let (_, places) = pilune::frames::bar(&cx, 1920.);
+            let at = |id| {
+                let r = places.iter().find(|p| p.0 == id).unwrap_or_else(|| panic!("{edge:?} {places:?}")).1;
+                if edge.vertical() { (r.y, r.y + r.h) } else { (r.x, r.x + r.w) }
+            };
+            let spans = [Cluster::Machine, Cluster::Apps, Cluster::Quota, Cluster::Status].map(at);
+            assert!(spans.windows(2).all(|w| w[0].1 <= w[1].0 + 0.01), "{edge:?} {spans:?}");
+            if edge == Edge::Top && scale == 1.0 && let Some(dir) = std::env::var_os("PILUNE_OUT") {
+                save_png(&render_bar(&ink, &app, 1920.), &std::path::Path::new(&dir).join("four-places.png")).unwrap();
+            }
         }
     }
 }
@@ -334,6 +365,23 @@ fn bar_clock_samples() {
             save_png(&paint(&ink, &node, &laid, 1.), &dir.join(format!("04-{name}-page.png"))).unwrap();
         }
     }
+}
+
+#[test]
+fn the_date_stays_beside_the_time_whatever_the_pill_shows() {
+    let ink = Ink::new().unwrap();
+    let mut app = sample_app(&ink);
+    let look = |app: &App| {
+        let node = view::cluster(&Cx::new(app, 0, &ink), Cluster::Status);
+        assert!(collect_text(&node).contains(&app.bar_date()));
+        layout(&ink, &node, 800., 60.).rect.w
+    };
+    app.pill = Pill::Said("ok".into());
+    let busy = look(&app);
+    app.pill = Pill::Date;
+    assert_eq!(look(&app), busy);
+    app.open = Some(Open { monitor: 0, place: Place::Panel(Page::Home), held: true });
+    assert_eq!(look(&app), busy);
 }
 
 #[test]
@@ -748,6 +796,8 @@ fn mockup_bars_match() {
 
     let mut app_clock = sample_app(&ink);
     app_clock.pill = Pill::Date;
+    // The mockup has the date only on the pill.
+    app_clock.config.bar.hidden_status = vec!["date".into()];
     let d1 = check_bar(&ink, &app_clock, "bar-clock");
 
     let mut app_music = sample_app(&ink);
@@ -759,6 +809,8 @@ fn mockup_bars_match() {
     // Ảnh mẫu vẽ trên một hình nền khác, nên so với dải tối dùng khi chưa có hình nền.
     app_clock_notch.themes[0].strip = None;
     app_clock_notch.pill = Pill::Date;
+    // The mockup has the date only on the pill.
+    app_clock_notch.config.bar.hidden_status = vec!["date".into()];
     let d3 = check_bar(&ink, &app_clock_notch, "bar-clock-notch");
 
     let mut app_music_notch = sample_app(&ink);
@@ -1182,18 +1234,16 @@ fn status_reflects_battery_net_mute_and_date() {
     let st = view::cluster(&cx, Cluster::Status);
     assert!(has_icon(&st, "f-speaker-mute"), "tắt tiếng phải dùng icon f-speaker-mute");
 
-    // Pill hiện ngày -> cụm trạng thái bỏ phần ngày.
+    // The date stays in the corner whatever the pill shows.
     let mut app = sample_app(&ink);
     app.pill = Pill::Date;
     let cx = Cx::new(&app, 0, &ink);
     let st_idle = view::cluster(&cx, Cluster::Status);
-    assert!(!collect_text(&st_idle).contains("T5 24/12"), "pill hiện ngày thì cụm trạng thái bỏ ngày");
-
-    // Pill hiện nhạc -> cụm trạng thái có ngày.
+    assert!(collect_text(&st_idle).contains("T5 24/12"));
     let app_music = sample_app(&ink);
     let cx_m = Cx::new(&app_music, 0, &ink);
     let st_music = view::cluster(&cx_m, Cluster::Status);
-    assert!(collect_text(&st_music).contains("T5 24/12"), "pill hiện nhạc thì cụm trạng thái có ngày");
+    assert!(collect_text(&st_music).contains("T5 24/12"));
 }
 
 #[test]
@@ -1513,6 +1563,7 @@ fn app_slots_adapt_to_bar_width_across_1366_1920_2560_and_5_15_40_apps() {
         let mut app = make_app(count, with_github);
         if clock_pill {
             app.pill = Pill::Date;
+            app.config.bar.hidden_status = vec!["date".into()];
         }
         app.monitors[0].rect.w = screen_w as i32;
         let cx = Cx::new(&app, 0, &ink);
@@ -1563,6 +1614,7 @@ fn app_slots_adapt_to_bar_width_across_1366_1920_2560_and_5_15_40_apps() {
     );
     let mut app_narrow_gh = make_app(40, true);
     app_narrow_gh.pill = Pill::Date;
+    app_narrow_gh.config.bar.hidden_status = vec!["date".into()];
     let hub = app_narrow_gh.coding.github.as_mut().unwrap();
     (hub.state, hub.days) = (pilune_core::data::GitHubState::LoggedOut, vec![]);
     app_narrow_gh.monitors[0].rect.w = 1920;
@@ -2113,4 +2165,38 @@ fn today_week_strip_shows_both_dates_and_keeps_civil_day_actions() {
             }
         }
     }
+}
+
+#[test]
+fn glaze_list_is_optional_and_disappears_when_disconnected() {
+    use pilune_core::data::Workspace;
+    let ink = Ink::new().unwrap();
+    let mut app = sample_app(&ink);
+    let list = vec![
+        Workspace { name: "1".into(), label: "Code".into(), focused: true, shown: true, windows: vec![11] },
+        Workspace { name: "2".into(), label: "Mail".into(), focused: false, shown: false, windows: vec![21] },
+        Workspace { name: "3".into(), label: "Empty".into(), focused: false, shown: false, windows: vec![] },
+    ];
+    let present = |a: &App| {
+        let cx = Cx::new(a, 0, &ink);
+        pilune::frames::bar(&cx, 1920.).1.iter().any(|p| p.0.id() == "workspaces")
+    };
+    assert!(!app.config.bar.has("workspaces"));
+    app.config.bar.left_edge = vec!["workspaces".into()];
+    app.config.bar.left = vec!["apps".into()];
+    app.config.bar.right.clear();
+    assert!(!present(&app));
+    app.on(1, Msg::Event(Event::Workspaces(Some(list))));
+    for edge in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right] {
+        app.config.bar.position = edge;
+        assert!(present(&app), "{edge:?}");
+        let n = view::cluster(&Cx::new(&app, 0, &ink), Cluster::of("workspaces"));
+        let text = collect_text(&n);
+        assert!(text.contains("Code") && text.contains("Mail") && !text.contains("Empty"));
+        if edge == Edge::Top && let Some(dir) = std::env::var_os("PILUNE_OUT") {
+            save_png(&render_bar(&ink, &app, 1920.), &std::path::Path::new(&dir).join("glaze.png")).unwrap();
+        }
+    }
+    app.on(2, Msg::Event(Event::Workspaces(None)));
+    assert!(!present(&app));
 }

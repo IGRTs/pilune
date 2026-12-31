@@ -45,7 +45,7 @@ impl Settings {
     }
 
     pub(crate) fn put_discord_on_bar(bar: &mut BarConfig, fx: &mut Vec<Effect>) {
-        if bar.left.iter().chain(&bar.right).any(|id| id == "discord") {
+        if bar.has("discord") {
             return;
         }
         bar.left.push("discord".into());

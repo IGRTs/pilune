@@ -19,7 +19,7 @@ fn warning(msg: &str) -> N {
 
 pub(super) fn rows(cx: &Cx) -> Vec<N> {
     let on = cx.app.config.discord.enabled;
-    let title = (spec(211).title)();
+    let title = (spec(214).title)();
     let about = t!(
         "Hiện avatar trên thanh, rê vào để chỉnh mic và âm lượng",
         "Avatars on the bar. Point at them for voice controls"

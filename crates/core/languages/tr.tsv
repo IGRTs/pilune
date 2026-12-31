@@ -233,7 +233,6 @@ Automatic updates on	Otomatik güncellemeler açık
 Available	Kullanılabilir
 Avg. latency	Ort. gecikme
 Back	Geri
-Back to right corner	Sağ köşeye dön
 Back to work	İşe dön
 Background	Arka plan
 Background app memory	Arka plan uygulama belleği
@@ -871,7 +870,6 @@ Downloads on pill	Pill'de indirmeler
 Draft question	Taslak soru
 Drag icons here to hide	Gizlemek için simgeleri buraya sürükle
 Drag to a page number to move a tile, or outside to remove it.	Taşımak için bir sayfa numarasına, kaldırmak için dışarı sürükle.
-Drag to move, drag out to remove.	Taşımak için sürükle, kaldırmak için dışarı sürükle.
 Drag to select	Seçmek için sürükle
 Drag to the bar to keep visible	Görünür tutmak için çubuğa sürükle
 Dragon Boat Festival	Ejderha Teknesi Festivali
@@ -882,7 +880,6 @@ Drop a file to see which app holds it	Hangi uygulamanın tuttuğunu görmek içi
 Drop an item here	Buraya bir öğe bırak
 Drop files on the pill for later	Sonrası için dosyaları Pill'e bırak
 Drop files on the pill to keep them here	Burada tutmak için dosyaları Pill'e bırak
-Drop here	Buraya bırak
 Drop on shelf	Rafa bırak
 Duplicate	Yinele
 Dynamic Lighting	Dinamik Aydınlatma
@@ -1183,7 +1180,6 @@ Hide only when music stops	Yalnızca müzik durduğunda gizle
 Hide password	Parolayı gizle
 Hide pill temporarily	Pill'i geçici olarak gizle
 Hide projects and recent files on Start home	Başlat ana sayfasında proje ve son dosyaları gizle
-Hide {name} on bar	{name}: çubukta gizle
 Hides the Windows corner banner and keeps the sound	Windows köşe bildirimini gizler, sesi korur
 High	Yüksek
 High / low	Yüksek / düşük
@@ -1586,8 +1582,6 @@ Mount Starr King, Yosemite	Starr King Dağı, Yosemite
 Mountain stream	Dağ deresi
 Mouse	Fare
 Move files into folders by rule	Dosyaları kurala göre klasörlere taşı
-Move left	Sola taşı
-Move right	Sağa taşı
 Move to Recycle Bin cancelled	Geri Dönüşüm Kutusu'na taşıma iptal edildi
 Move {checked} files	{checked} dosyayı taşı
 Moved {count} files	{count} dosya taşındı
@@ -2394,7 +2388,6 @@ Show on other displays	Diğer ekranlarda göster
 Show password	Parolayı göster
 Show pill	Pill'i göster
 Show synced lyrics on the pill using Better Lyrics and LRCLIB.	Better Lyrics ve LRCLIB ile eşzamanlı şarkı sözlerini Pill'de göster.
-Show {name} on bar	{name}: çubukta göster
 Showers	Sağanak
 Showing current time. Enter Unix time or a date and time.	Şu anki saat gösteriliyor. Unix zamanı veya tarih-saat gir.
 Showing the first 200 KB. Too long to transform.	İlk 200 KB gösteriliyor. Dönüştürmek için çok uzun.
@@ -2476,7 +2469,6 @@ Source	Kaynak
 Source code	Kaynak kodu
 South Africa	Güney Afrika
 South Korea	Güney Kore
-Spacing and speed	Aralık ve hız
 Spain	İspanya
 Speed	Hız
 Speed {}	Hız {}
@@ -3025,7 +3017,6 @@ could not send mail command	posta komutu gönderilemedi
 custom app icons ([apps.icons])	özel uygulama simgeleri ([apps.icons])
 d	gün
 days	gün
-default right corner	varsayılan sağ köşe
 deg	derece
 download URLs	indirme URL'leri
 downloads	indirilenler
@@ -3088,7 +3079,6 @@ larger than	daha büyük
 larger than {}	{} boyutundan büyük
 leap month {m}	artık {m}. ay
 left	kaldı
-left of pill	Pill'in solu
 limit reached, resets in {reset}	limite ulaşıldı, {reset} sonra sıfırlanır
 line {line}: {}	satır {line}: {}
 linked calendars ([calendar].sources)	bağlı takvimler ([calendar].sources)
@@ -3163,7 +3153,6 @@ resets at {}	{} saatinde sıfırlanır
 resets in {reset}	{reset} sonra sıfırlanır
 resets {}	sıfırlanır: {}
 resolved URL does not match domain	çözümlenen URL alan adıyla eşleşmiyor
-right of pill	Pill'in sağı
 running	çalışıyor
 runs out in {}	{} içinde tükenir
 runs out in {} at this rate	bu hızla {} içinde tükenir
@@ -3407,11 +3396,6 @@ Center	Orta
 App alignment	Uygulama hizalaması
 Bar width	Çubuk genişliği
 Bottom corner	Alt köşe
-upper part	üst bölüm
-lower part	alt bölüm
-Move down	Aşağı taşı
-Move up	Yukarı taşı
-Back to bottom corner	Alt köşeye dön
 Bottom corner shows desktop	Alt köşe masaüstünü gösterir
 App names are only shown on horizontal bars.	Uygulama adları yalnızca yatay çubuklarda gösterilir.
 Brightness	Parlaklık
@@ -3595,3 +3579,32 @@ Waiting for Discord	Discord bekleniyor
 You are not in a voice channel	Bir ses kanalında değilsiniz
 You did not approve in the Discord window.	Discord penceresinde onay vermediniz.
 discord.com to sign in, cdn.discordapp.com for avatars	Oturum açmak için discord.com, avatarlar için cdn.discordapp.com
+Back to the icon after a few seconds, never over fullscreen apps	Birkaç saniye sonra simgeye döner, tam ekran uygulamaların üzerinde gösterilmez
+Click the icon for the list. Calls always show	Liste için simgeye tıklayın. Aramalar her zaman gösterilir
+Collect behind a bar icon	Çubuktaki bir simgede topla
+Corner radius	Köşe yarıçapı
+Drag to an edge, the pill or the status icons. Drag out to remove. Works on the bar too.	Kenara, kapsüle veya durum simgelerine sürükleyin. Kaldırmak için dışarı sürükleyin. Çubukta da çalışır.
+Far left	En sol
+Far right	En sağ
+Installed plugins	Yüklü eklentiler
+Left and right	Sol ve sağ
+Left of pill	Kapsülün solu
+Lower part	Alt bölüm
+Move to	Taşı
+On the bar	Çubukta
+Open plugin settings	Eklenti ayarlarını aç
+Place on the bar	Çubuktaki konum
+Right of pill	Kapsülün sağı
+Shadow and speed	Gölge ve hız
+Show new ones briefly	Yenileri kısa süre göster
+Spacing	Aralık
+Starts with Windows, click to turn off	Windows ile başlar, kapatmak için tıklayın
+This widget has no options of its own.	Bu bileşenin kendine ait bir seçeneği yok.
+Upper part	Üst bölüm
+{unread} new notifications	{unread} yeni bildirim
+{} settings	{} ayarları
+Menu buttons on the hover panel	Üzerine gelince açılan panelde menü düğmeleri
+Workspaces	Çalışma alanları
+Read-only list from GlazeWM on this PC	Bu bilgisayardaki GlazeWM'den salt okunur liste
+Reads from GlazeWM on this PC. The list is hidden while disconnected.	Bu bilgisayardaki GlazeWM'den okur. Bağlantı kesildiğinde liste gizlenir.
+Workspace {}	Çalışma alanı {}

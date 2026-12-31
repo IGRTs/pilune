@@ -137,7 +137,7 @@ impl Tab {
             about: || crate::t!("Chọn cạnh màn hình, chỉnh cỡ, tự ẩn và thao tác chuột", "Choose a screen edge, size, auto-hide and mouse actions"),
             parent: None, related: &[181, 177, 58],
             @fields
-            bar { app_alignment, auto_hide, background_opacity, round_window_corners, desktop_corner, double_click, fullscreen, gap, height, locked, middle_click, position, reveal_delay, shadow, slide, wheel, width }
+            bar { app_alignment, auto_hide, background_opacity, desktop_corner, double_click, fullscreen, gap, height, locked, middle_click, position, radius, reveal_delay, round_window_corners, shadow, side_gap, slide, wheel, width }
         },
         Apps {
             category: Category::Bar, area: Area::Bar, icon: "k-apps-list",
@@ -155,7 +155,7 @@ impl Tab {
             about: || crate::t!("Thêm, bỏ và sắp xếp các cụm tiện ích hai bên thanh", "Add, remove and arrange widget clusters on the bar"),
             parent: None, related: &[44, 172, 183],
             @fields
-            bar { left, right }
+            bar { left, left_edge, right, right_edge }
             machine { show }
             quota { show }
         },
@@ -174,7 +174,7 @@ impl Tab {
             about: || crate::t!("Chọn dáng Pill nổi hoặc Notch, vị trí, cách mở bảng và lịch sử chép", "Choose floating Pill or Notch, position, how the panel opens and clipboard"),
             parent: None, related: &[1, 73, 99],
             @fields
-            pill { edge, hide_after, open_by, reserve_space, shape, stay_for_music }
+            pill { edge, hide_after, open_by, panel_menu, reserve_space, shape, stay_for_music }
             clipboard { enabled }
         },
         Tiles {
@@ -232,7 +232,7 @@ impl Tab {
             about: || crate::t!("Chỉnh cách hiện tin báo trên Pill, thời gian hiện và chặn ứng dụng làm phiền", "Control how alerts appear on the Pill, duration and muted apps"),
             parent: None, related: &[185, 159, 100],
             @fields
-            pill { download_notices, hide_banners, ignored_apps, notice_seconds }
+            pill { download_notices, hide_banners, ignored_apps, notice_icon, notice_pop, notice_seconds }
         },
         Focus {
             category: Category::Notifications, area: Area::Windows, icon: "f-alert",

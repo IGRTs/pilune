@@ -121,6 +121,15 @@ pub struct AppEntry {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct Workspace {
+    pub name: String,
+    pub label: String,
+    pub focused: bool,
+    pub shown: bool,
+    pub windows: Vec<WindowId>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct AppWindow {
     pub id: WindowId,
     pub title: String,
@@ -470,6 +479,10 @@ pub struct Toast {
 }
 
 impl Toast {
+    pub fn call(&self) -> bool {
+        self.scenario == "incomingCall"
+    }
+
     pub fn persistent(&self) -> bool {
         matches!(self.scenario.as_str(), "incomingCall" | "reminder" | "alarm")
     }

@@ -42,6 +42,7 @@ pub enum Event {
     Fullscreen(MonitorId, bool),
     /// Danh sách đầy đủ, theo thứ tự mở. Đã gộp cửa sổ theo app.
     Apps(Vec<AppEntry>),
+    Workspaces(Option<Vec<crate::data::Workspace>>),
     /// An app showed its own notification window. Carries the app id.
     AppPopup(String),
     FrontIcons(Vec<Option<Pic>>),
@@ -237,6 +238,8 @@ pub enum Card {
     Machine(Tab),
     Quota,
     Tray,
+    /// The notifications behind the icon on the bar.
+    Notices,
     /// Danh sách cửa sổ của một app, theo `AppEntry::id`.
     Windows(String),
     /// Hàng app của một nhóm trên thanh, theo chỉ mục trong `config.ung_dung.groups`.
@@ -757,6 +760,8 @@ pub enum Action {
     Autostart(bool),
     CheckUpdate,
     InstallUpdate,
+    /// Ask before [`Action::Quit`] in the panel, or take the question back.
+    QuitAsk(bool),
     Quit,
     DrawerBody(crate::data::MonitorId, crate::data::Rect),
     DrawerAppHover(bool),

@@ -430,6 +430,7 @@ pub(crate) fn bar_pill_width(cx: &Cx, screen_w: f32) -> f32 {
 pub fn bar(cx: &Cx, screen_w: f32) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>) {
     // Pill bung ra tới đâu thì các cụm hai bên dạt ra tới đó.
     let pill_w = bar_pill_width(cx, screen_w);
+    let cx = &view::bar::make_room(cx, screen_w, pill_w);
     if cx.edge.vertical() { return side_bar(cx); }
     let cap = view::apps_limit(cx, screen_w, pill_w);
     let sized = Cx { apps_cap: Some(cap), ..*cx };
@@ -441,34 +442,11 @@ pub fn bar(cx: &Cx, screen_w: f32) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>
     if let Some(s) = carried {
         let (y, h) = places.last().map_or((0.0, 0.0), |p| (p.1.y, p.1.h));
         let c = Cluster::of(s.id);
-        // Bên trái không còn cụm nào thì vẫn có chỗ để thả về.
-        let left = (screen_w - pill_w) * 0.5;
-        if !cx.apart() && !places.iter().any(|p| p.0 != Cluster::Walls && p.1.x < left) {
-            let zone = at_edge(cx, RectF { x: left - 60.0, y, w: 46.0, h });
-            zones.push(frame(Key::of("left-end"), zone, row([]).size(zone.w, h).sort(settings::LEFT_END, None)));
-        }
-        // Status goes back to its corner. Other clusters land next to the pill, as on the left side.
-        // Status resting in the corner does not make the right side taken.
-        let right_edge = (screen_w + pill_w) * 0.5;
-        let status = s.id == settings::STATUS_ID;
-        let in_corner = cx.app.side_of(settings::STATUS_ID).is_none();
-        let need_right_zone = (status && !in_corner)
-            || (!cx.apart() && !places.iter().any(|p| p.1.x >= right_edge && !(in_corner && p.0 == Cluster::Status)));
-        if need_right_zone {
-            let near = right_edge + 14.0;
-            let (x, w) = if status {
-                let x = (screen_w - EDGE - 72.0).max(near);
-                (x, (screen_w - EDGE - x).max(46.0))
-            } else {
-                (near, 46.0)
-            };
-            let zone = at_edge(cx, RectF { x, y, w, h });
-            zones.push(frame(Key::of("right-end"), zone, row([]).size(zone.w, h).sort(settings::RIGHT_END, None)));
-        }
+        zones = drop_zones(cx, &places, s.id, screen_w, pill_w, (y, h));
         if !places.iter().any(|p| p.0 == c) {
             // Đã ra khỏi hàng, hoặc nơi định thả không đủ chỗ: cụm vẫn nằm dưới chuột.
             let w = layout(cx.ink, &view::cluster(cx, c), screen_w, h).rect.w;
-            places.push((c, RectF { x: EDGE, y, w, h }));
+            places.push((c, RectF { x: cx.side_gap(), y, w, h }));
         }
     }
     let mut frames = Vec::with_capacity(places.len() + 2);
@@ -494,8 +472,8 @@ pub fn bar(cx: &Cx, screen_w: f32) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>
     let places: Vec<_> = places.into_iter().map(|(c, r)| (c, at_edge(cx, r))).collect();
     // Thanh đang ẩn vẫn cho biết chỗ của từng cụm, để thẻ mở bằng phím biết chảy ra từ đâu.
     let spread = cx.pointer.and_then(|_| {
-        let apps = places.iter().find(|p| p.0 == Cluster::Apps)?.1;
-        Some(((cx.app.dock?.x?, cx.app.dock_progress().to_bits()), view::bar::beside_apps(cx, screen_w, apps)))
+        places.iter().find(|p| p.0 == Cluster::Apps)?;
+        Some(((cx.app.dock?.x?, cx.app.dock_progress().to_bits()), view::bar::beside_apps(cx)))
     });
     for &(c, rect) in places.iter().filter(|_| !tucked) {
         let pointer_x = spread.as_ref().filter(|(_, moves)| moves(&(c, rect))).map(|(x, _)| *x);
@@ -510,7 +488,8 @@ pub fn bar(cx: &Cx, screen_w: f32) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>
             let y = if cx.below() { rect.y + rect.h - h } else { rect.y };
             let rect = RectF { y, h, ..rect };
             let follow = |x: Option<f32>| Action::Dock(x.map(|x| x as i32));
-            let mut icons = icons.h(Len::Px(rect.h)).follow(follow);
+            let icons = icons.h(Len::Px(rect.h));
+            let mut icons = icons.follow(follow);
             icons.pointer_x = pointer_x;
             frame(Key::of("dock"), rect, icons)
         });
@@ -522,7 +501,8 @@ pub fn bar(cx: &Cx, screen_w: f32) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>
         frames.extend(dock.map(|d| Frame { opacity: if away { 0.5 } else { 1.0 }, from: off_edge(cx, d.rect), into: off_edge(cx, d.rect), ..d }));
     }
     if bar.desktop_corner && !tucked {
-        let w = if cx.notch() { 8.0 } else { 14.0 };
+        // Never over the last cluster, and always wide enough to hit by pushing the pointer into the corner.
+        let w = cx.side_gap().clamp(2.0, 14.0);
         let h = cx.app.bar_height() + cx.bar_gap();
         let rect = at_edge(cx, RectF { x: screen_w - w, y: 0.0, w, h });
         let slide = off_edge(cx, rect);
@@ -539,6 +519,44 @@ pub fn bar(cx: &Cx, screen_w: f32) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>
         }
     }
     (frames, places)
+}
+
+/// A visible slot in each of the four places that has nothing in it, while a cluster is being dragged.
+fn drop_zones(cx: &Cx, places: &[(Cluster, RectF)], carried: pilune_core::widget::WidgetId, screen_w: f32, pill_w: f32, (y, h): (f32, f32)) -> Vec<Frame<Action>> {
+    use pilune_core::settings::{STATUS_ID, Zone, zone_mark, zone_name};
+    const W: f32 = 46.0;
+    let bar = &cx.app.config.bar;
+    let (edge, half) = (cx.side_gap(), pill_w * 0.5 + 14.0);
+    let filled = |zone| places.iter().any(|p| p.0 != Cluster::Walls && bar.zone_of(p.0.id()) == Some(zone));
+    let walls = places.iter().find(|p| p.0 == Cluster::Walls).map_or(edge, |p| p.1.x + p.1.w + 6.0);
+    // The status cluster stands in the corner when no list has it.
+    let corner = places.iter().find(|p| p.0 == Cluster::Status && !bar.has(STATUS_ID)).map(|p| p.1.x);
+    let mut out: Vec<Frame<Action>> = vec![];
+    for zone in Zone::ALL {
+        let x = match zone {
+            Zone::LeftEdge => walls,
+            // Without the pill in the middle there is one row there, so one slot is enough.
+            Zone::Left if cx.apart() => (screen_w - W) * 0.5,
+            Zone::Right if cx.apart() => continue,
+            Zone::Left => screen_w * 0.5 - half - W,
+            Zone::Right => screen_w * 0.5 + half,
+            Zone::RightEdge => corner.map_or(screen_w - edge, |x| x - 6.0) - W,
+        };
+        let taken = filled(zone) || cx.apart() && zone == Zone::Left && filled(Zone::Right);
+        // Dropped on the corner, the status cluster goes back to its default place even when others stand there.
+        let home = zone == Zone::RightEdge && carried == STATUS_ID && bar.has(STATUS_ID);
+        let r = RectF { x, y, w: W, h };
+        let covered = places.iter().any(|p| p.1.x < r.x + r.w && r.x < p.1.x + p.1.w);
+        if (taken && !home) || (covered && !home) {
+            continue;
+        }
+        let ring = shape(UiShape::Edge { width: 1.5, value: 1.0, color: cx.theme().accent.alpha(0.8) }, Len::Fill(1.0), Len::Fill(1.0))
+            .radius(cx.app.bar_radius());
+        let slot = stack([ring]).size(W, h).radius(cx.app.bar_radius()).bg(BLACK.alpha(0.35))
+            .sort(zone_mark(zone), None).tip(zone_name(zone));
+        out.push(frame(Key::at("drop-zone", zone_mark(zone)), at_edge(cx, r), slot));
+    }
+    out
 }
 
 fn beside(cx: &Cx, r: RectF, center: f32) -> RectF {
@@ -609,7 +627,7 @@ fn side_bar(cx: &Cx) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>) {
         let mut taken = [false; 2];
         for &(c, r) in &places {
             if s.away && c.id() == s.id { continue; }
-            let upper = bar.left.iter().any(|id| id == c.id());
+            let upper = matches!(bar.zone_of(c.id()), Some(settings::Zone::LeftEdge | settings::Zone::Left));
             if upper { top = top.max(r.y + r.h); } else { bottom = bottom.min(r.y); }
             if c != Cluster::Walls && (c != Cluster::Status || cx.app.side_of(c.id()).is_some()) {
                 taken[usize::from(!upper)] = true;
@@ -627,7 +645,7 @@ fn side_bar(cx: &Cx) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>) {
             zone(settings::LEFT_END, "left-end", mid - h, h);
         }
         if s.id == settings::STATUS_ID && cx.app.side_of(s.id).is_some() {
-            zone(settings::RIGHT_END, "right-end", band.h - 60., 46.);
+            zone(settings::RIGHT_EDGE, "right-end", band.h - 60., 46.);
         } else if !taken[1] {
             zone(settings::RIGHT_END, "right-end", mid, (bottom - mid).min(46.));
         }
@@ -800,7 +818,11 @@ pub fn pill(cx: &Cx, screen_w: f32) -> Vec<Frame<Action>> {
     let notch = cx.notch();
     let y = cx.bar_gap();
     let mut out = match open_place(cx) {
-        Some(Place::Panel(page)) => vec![grown(cx, view::panel(cx, *page), screen_w, y)],
+        Some(Place::Panel(page)) => {
+            // Opened by hovering, the panel covers the pill, so it takes the pill's right-click too.
+            let panel = view::panel(cx, *page).on(Gesture::Right, Action::Open(Place::Menu(Menu::Pill)));
+            vec![grown(cx, panel, screen_w, y)]
+        }
         Some(Place::Chat) => vec![grown(cx, view::ask::panel(cx), screen_w, y)],
         Some(Place::Start) => vec![grown(cx, view::start(cx), screen_w, y)],
         _ => {
@@ -869,7 +891,7 @@ pub fn home(app: &pilune_core::app::App, c: &Card) -> Cluster {
     match c {
         Card::Machine(_) => Cluster::Machine,
         Card::Quota => Cluster::Quota,
-        Card::Tray | Card::Control(_) => Cluster::Status,
+        Card::Tray | Card::Notices | Card::Control(_) => Cluster::Status,
         Card::Windows(_) | Card::Group(_) => Cluster::Apps,
         Card::Project => Cluster::Project,
         Card::GitHub => Cluster::GitHub,
@@ -917,6 +939,7 @@ pub fn pop(cx: &Cx, place: &Place, screen_w: f32, anchor: RectF) -> Option<Frame
                 Card::Machine(_) => Key::at("card", "machine"),
                 Card::Quota => Key::at("card", "quota"),
                 Card::Tray => Key::at("card", "tray"),
+                Card::Notices => Key::at("card", "notices"),
                 Card::Windows(_) => Key::at("card", "windows"),
                 Card::Control(_) => Key::at("card", "control"),
                 Card::Project => Key::at("card", "project"),
