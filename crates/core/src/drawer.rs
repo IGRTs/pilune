@@ -103,6 +103,7 @@ impl State {
         self.pending_new_pages.remove(&window);
         self.by_window.remove(&window);
         self.last.remove(&window);
+        self.fullscreen.remove(&window);
     }
 
     fn reset_focus_flags(&mut self) {
@@ -236,6 +237,7 @@ impl App {
         self.drawer.by_window.clear();
         self.drawer.pending_new_pages.clear();
         self.drawer.last.clear();
+        self.drawer.fullscreen.clear();
         self.drawer.dock_drag = None;
         fx.push(Effect::DrawerReleaseAll);
         self.rebuild_apps();
@@ -1237,6 +1239,20 @@ mod tests {
         app.on(12, Msg::Event(Event::DrawerDockedFullscreen { window: WIN, on: false }));
         let fx2 = app.on(13, Msg::Do(0, Action::DrawerRestack));
         assert!(fx2.iter().any(|e| matches!(e, Effect::DrawerPlace { .. })));
+    }
+
+    #[test]
+    fn a_window_released_while_fullscreen_is_placed_when_docked_again() {
+        let mut app = app();
+        open_home(&mut app);
+        body(&mut app);
+        drop_on_pill(&mut app);
+        app.on(11, Msg::Event(Event::DrawerDockedFullscreen { window: WIN, on: true }));
+        app.drawer_release_page(APP, &mut vec![]);
+        drop_on_pill(&mut app);
+        body(&mut app);
+        let fx = app.on(13, Msg::Do(0, Action::DrawerRestack));
+        assert!(fx.iter().any(|e| matches!(e, Effect::DrawerPlace { .. })));
     }
 
     #[test]
