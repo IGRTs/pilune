@@ -1123,7 +1123,11 @@ fn cluster_status(cx: &Cx) -> Node<Action> {
             node
         };
         let mut node = node.on(Gesture::Right, Action::Open(Place::Menu(Menu::StatusIcon(id))));
-        node.radius = if id == "battery" { 9. } else { 11. };
+        node.radius = match id {
+            "tray" => 8.,
+            "battery" => 9.,
+            _ => 11.,
+        };
         if !cx.edge.vertical() && matches!(id, "time" | "date") {
             let gap = if compact { 8. } else { 4. };
             row([node]).pad(gap, 0., 0., 0.)
@@ -1279,11 +1283,15 @@ fn cluster_status(cx: &Cx) -> Node<Action> {
 
 /// Chỉ về phía bảng khay sẽ mở ra: thanh ở dưới thì bảng nằm phía trên.
 fn tray_arrow(cx: &Cx, h: f32) -> Node<Action> {
-    row([icon(match cx.edge { Edge::Left => "f-chevron-right", Edge::Right => "f-chevron-left", Edge::Bottom => "f-chevron-up", Edge::Top => "f-chevron-down" }, 14.0).color(MUTED)])
+    let mut arrow = row([icon(match cx.edge { Edge::Left => "f-chevron-right", Edge::Right => "f-chevron-left", Edge::Bottom => "f-chevron-up", Edge::Top => "f-chevron-down" }, 14.0).color(MUTED)])
         .size(28.0, h)
         .center()
         .key(ARROW, Motion::Slide)
-        .button(t!("Biểu tượng ẩn", "Hidden icons"), Action::Toggle(Place::Card(Card::Tray)))
+        .hover(WHITE.alpha(0.14))
+        .button(t!("Biểu tượng ẩn", "Hidden icons"), Action::Toggle(Place::Card(Card::Tray)));
+    // Match pinned tray buttons while keeping the full-height arrow hit area.
+    arrow.feedback_inset = [(h - 28.).max(0.) * 0.5; 2];
+    arrow
 }
 
 /// Ngôn ngữ đang gõ, như ô bộ gõ trên thanh menu của macOS. Nền trắng là đang gõ tiếng Việt.

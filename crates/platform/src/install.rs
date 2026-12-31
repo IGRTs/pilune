@@ -10,7 +10,7 @@ use std::io::{self, Write};
 use std::os::windows::ffi::OsStringExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{Child, Command, ExitCode, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -379,7 +379,7 @@ fn remove_installed_files(target: &Target) -> io::Result<()> {
     let exe = target.exe_path();
     let running = std::env::current_exe().is_ok_and(|p| p == exe);
     let private = if regular(&exe)? {
-        Some(if running { schedule_self_delete(&exe, true)? } else { move_aside(&exe)? })
+        Some(if running { schedule_self_delete(&exe, true)?.0 } else { move_aside(&exe)? })
     } else {
         None
     };
@@ -662,16 +662,18 @@ fn move_aside(path: &Path) -> io::Result<PathBuf> {
     }
 }
 
-fn schedule_self_delete(path: &Path, running: bool) -> io::Result<PathBuf> {
+fn schedule_self_delete(path: &Path, running: bool) -> io::Result<(PathBuf, Child)> {
     let private = move_aside(path)?;
-    if let Err(e) = delete_later(&private, running) {
-        move_new(&private, path)?;
-        return Err(e);
+    match delete_later(&private, running) {
+        Ok(child) => Ok((private, child)),
+        Err(e) => {
+            move_new(&private, path)?;
+            Err(e)
+        }
     }
-    Ok(private)
 }
 
-fn delete_later(private: &Path, running: bool) -> io::Result<()> {
+fn delete_later(private: &Path, running: bool) -> io::Result<Child> {
     let mut buf = [0u16; 260];
     // SAFETY: Bộ đệm UTF-16 ghi được, API nhận đúng chiều dài.
     let len = unsafe { GetSystemDirectoryW(Some(&mut buf)) } as usize;
@@ -682,9 +684,14 @@ fn delete_later(private: &Path, running: bool) -> io::Result<()> {
     // File.Delete từ chối thư mục kể cả khi đường dẫn bị thay sau lúc lên lịch.
     let script = concat!(
         "if ($env:PILUNE_WAIT) { Wait-Process -Id $env:PILUNE_WAIT -ErrorAction SilentlyContinue }; ",
+        "$deleteError = $null; ",
         "foreach ($delay in 1,2) { Start-Sleep -Seconds $delay; ",
-        "try { [IO.File]::Delete($env:PILUNE_DEL_EXE); break } catch {} }; ",
-        "try { [IO.Directory]::Delete($env:PILUNE_DEL_DIR) } catch {}"
+        "try { [IO.File]::Delete($env:PILUNE_DEL_EXE); $deleteError = $null; break } ",
+        "catch { $deleteError = $_ } }; ",
+        "if ($deleteError) { [Console]::Error.WriteLine($deleteError.ToString()) }; ",
+        "try { [IO.Directory]::Delete($env:PILUNE_DEL_DIR) } ",
+        "catch { [Console]::Error.WriteLine($_.ToString()) }; ",
+        "if ($deleteError) { exit 1 }; exit 0"
     );
     Command::new(shell)
         .args(["-NoProfile", "-NonInteractive", "-Command", script])
@@ -695,9 +702,8 @@ fn delete_later(private: &Path, running: bool) -> io::Result<()> {
         .creation_flags(CREATE_NO_WINDOW.0)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()?;
-    Ok(())
+        .stderr(if cfg!(test) { Stdio::piped() } else { Stdio::null() })
+        .spawn()
 }
 
 fn known_folder(id: &GUID) -> Result<PathBuf, String> {
@@ -1452,6 +1458,24 @@ mod tests {
 
     #[test]
     fn self_delete_helper_removes_only_pilune_files_and_keeps_foreign_files() {
+        fn diagnostics(dir: &Path, helpers: [(PathBuf, Child); 2]) -> String {
+            let remaining = fs::read_dir(dir)
+                .and_then(|entries| entries.map(|entry| entry.map(|e| e.file_name())).collect::<io::Result<Vec<_>>>());
+            let mut report = format!("remaining files: {remaining:?}");
+            for (path, mut child) in helpers {
+                let state = match child.try_wait() {
+                    Ok(Some(_)) => match child.wait_with_output() {
+                        Ok(output) => format!("status: {}, stderr: {}", output.status, String::from_utf8_lossy(&output.stderr)),
+                        Err(err) => format!("could not read helper output: {err}"),
+                    },
+                    Ok(None) => format!("still running (PID {})", child.id()),
+                    Err(err) => format!("could not query helper status: {err}"),
+                };
+                report.push_str(&format!("\n{:?}: {state}", path.file_name()));
+            }
+            report
+        }
+
         let sb = Sandbox::new("selfdel");
         // Đường dẫn có dấu cách, tiếng Việt có dấu và ký tự đặc biệt của cmd.
         let special = sb.root.join("Thư mục & thử (1)").join("Pilune");
@@ -1461,15 +1485,17 @@ mod tests {
         let keep = special.join("keep.txt");
         fs::write(&keep, b"ok").unwrap();
 
-        schedule_self_delete(&special.join(PILUNE_EXE_NAME), false).unwrap();
-        schedule_self_delete(&special.join(CLEAN_EXE_NAME), false).unwrap();
+        let helpers = [
+            schedule_self_delete(&special.join(PILUNE_EXE_NAME), false).unwrap(),
+            schedule_self_delete(&special.join(CLEAN_EXE_NAME), false).unwrap(),
+        ];
         let deadline = Instant::now() + Duration::from_secs(6);
         while Instant::now() < deadline
             && fs::read_dir(&special).unwrap().count() > 1
         {
             thread::sleep(Duration::from_millis(100));
         }
-        assert_eq!(fs::read_dir(&special).unwrap().count(), 1);
+        assert_eq!(fs::read_dir(&special).unwrap().count(), 1, "{}", diagnostics(&special, helpers));
         assert!(!special.join("pilune-clean.exe").exists());
         assert_eq!(fs::read(&keep).unwrap(), b"ok", "file lạ phải còn nguyên");
 
@@ -1478,13 +1504,15 @@ mod tests {
         fs::create_dir_all(&empty_case).unwrap();
         fs::write(empty_case.join("pilune.exe"), b"p").unwrap();
         fs::write(empty_case.join("pilune-clean.exe"), b"c").unwrap();
-        schedule_self_delete(&empty_case.join(PILUNE_EXE_NAME), false).unwrap();
-        schedule_self_delete(&empty_case.join(CLEAN_EXE_NAME), false).unwrap();
+        let helpers = [
+            schedule_self_delete(&empty_case.join(PILUNE_EXE_NAME), false).unwrap(),
+            schedule_self_delete(&empty_case.join(CLEAN_EXE_NAME), false).unwrap(),
+        ];
         let deadline = Instant::now() + Duration::from_secs(6);
         while Instant::now() < deadline && empty_case.exists() {
             thread::sleep(Duration::from_millis(100));
         }
-        assert!(!empty_case.exists(), "thư mục rỗng phải được xoá");
+        assert!(!empty_case.exists(), "thư mục rỗng phải được xoá\n{}", diagnostics(&empty_case, helpers));
     }
 
     #[test]
@@ -1509,7 +1537,7 @@ mod tests {
         let t = &sb.target;
         fs::create_dir_all(&t.install_dir).unwrap();
         fs::write(t.exe_path(), b"old").unwrap();
-        let private = schedule_self_delete(&t.exe_path(), false).unwrap();
+        let (private, _) = schedule_self_delete(&t.exe_path(), false).unwrap();
         assert_ne!(private, t.exe_path());
         fs::write(t.exe_path(), b"new").unwrap();
         let deadline = Instant::now() + Duration::from_secs(30);
@@ -1543,8 +1571,9 @@ mod tests {
         let path = sb.root.join(".pilune-delete-1-1.exe");
         fs::create_dir(&path).unwrap();
         fs::write(path.join("keep"), b"ok").unwrap();
-        delete_later(&path, false).unwrap();
-        thread::sleep(Duration::from_secs(4));
+        let output = delete_later(&path, false).unwrap().wait_with_output().unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("Delete"));
         assert_eq!(fs::read(path.join("keep")).unwrap(), b"ok");
     }
 
