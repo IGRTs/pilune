@@ -2028,7 +2028,11 @@ pub fn parse(text: &str) -> Result<Config, String> {
         return Err(crate::t!("Kiểm tra vỏ, phím Win, phông, cỡ chữ (8–40), chiều cao (0.15–0.9) và cách mở terminal.", "Check shell, Win key, font, size (8–40), height (0.15–0.9) and terminal command.").into());
     }
     // Ai chưa sửa bộ ô có sẵn của bản cũ thì nhận bộ gọn hiện nay.
-    if cfg.bar.left_edge.is_empty() && cfg.bar.right_edge.is_empty() && cfg.bar.left == OLD_BAR.0 && cfg.bar.right == OLD_BAR.1 {
+    if cfg.bar.left == OLD_BAR.0 && cfg.bar.right == OLD_BAR.1
+        && let Ok(doc) = src.parse::<toml_edit::DocumentMut>()
+        && let Some(bar) = doc.get("bar").and_then(toml_edit::Item::as_table_like)
+        && !bar.contains_key("left_edge") && !bar.contains_key("right_edge")
+    {
         let new = BarConfig::default();
         (cfg.bar.left, cfg.bar.right) = (new.left, new.right);
     }
@@ -2542,6 +2546,14 @@ right_edge = ["status"]
         assert_eq!(cfg.bar.right, OLD_BAR.1);
         assert_eq!(cfg.bar.left_edge, ["weather"]);
         assert_eq!(cfg.bar.right_edge, ["status"]);
+        let empty_edges = parse(r#"[bar]
+left_edge = []
+left = ["wallpaper", "project", "machine", "quota"]
+right = ["apps", "github"]
+right_edge = []
+"#).unwrap();
+        assert_eq!(empty_edges.bar.left, OLD_BAR.0);
+        assert_eq!(empty_edges.bar.right, OLD_BAR.1);
     }
 
     #[test]
