@@ -1590,7 +1590,7 @@ fn scan_ip_adapters() -> (bool, bool) {
         | GAA_FLAG_SKIP_DNS_SERVER;
     let mut size = 16_384u32;
     let mut buf = vec![0u8; size as usize];
-    for _ in 0..3 {
+    for attempt in 0..3 {
         // SAFETY: Truyền vùng đệm đúng kích thước `size` cho GetAdaptersAddresses.
         let rc = unsafe {
             GetAdaptersAddresses(
@@ -1604,7 +1604,7 @@ fn scan_ip_adapters() -> (bool, bool) {
         if rc == ERROR_SUCCESS.0 {
             break;
         }
-        if rc == ERROR_BUFFER_OVERFLOW.0 {
+        if rc == ERROR_BUFFER_OVERFLOW.0 && attempt < 2 {
             buf.resize(size as usize, 0);
             continue;
         }

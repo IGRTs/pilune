@@ -1145,7 +1145,7 @@ fn enumerate_active_nets() -> Vec<NetAdapterStatic> {
     let flags = GAA_FLAG_INCLUDE_GATEWAYS | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST;
     let mut size = 16_384u32;
     let mut buf = vec![0u8; size as usize];
-    for _ in 0..3 {
+    for attempt in 0..3 {
         // SAFETY: Truyền bộ đệm đủ `size` byte cho `GetAdaptersAddresses`.
         let rc = unsafe {
             GetAdaptersAddresses(
@@ -1159,7 +1159,7 @@ fn enumerate_active_nets() -> Vec<NetAdapterStatic> {
         if rc == ERROR_SUCCESS.0 {
             break;
         }
-        if rc == ERROR_BUFFER_OVERFLOW.0 {
+        if rc == ERROR_BUFFER_OVERFLOW.0 && attempt < 2 {
             buf.resize(size as usize, 0);
             continue;
         }
