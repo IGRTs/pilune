@@ -55,10 +55,20 @@ fn start_text_buttons_leave_room_for_hover() {
         app.start.custom = Some((w, h));
         let (node, laid) = view(&ink, &app);
         let nodes = all(&node, &laid);
-        let (all_apps, _) = nodes.iter().find(|(n, _)| n.key == Some(Key::of("start-all"))).unwrap();
+        let (all_apps, plate) = nodes.iter().find(|(n, _)| n.key == Some(Key::of("start-all"))).unwrap();
         let (account, _) = nodes.iter().find(|(n, _)| n.on.iter().any(|(_, a)|
             matches!(a, Action::Settings(pilune_core::settings::Do::Open(_))))).unwrap();
         assert!(all_apps.pad[0] >= 6. && account.pad[2] >= 6.);
+        assert_eq!(all_apps.pad[0], all_apps.pad[2]);
+        assert!(all_apps.radius >= 7.);
+        if let Some((_, clip)) = nodes.iter().find(|(n, _)| n.key == Some(Key::of("start-home-scroll"))) {
+            assert!(plate.y >= clip.y, "the scroll viewport clips the top corners");
+        }
+        app.start.view = View::All;
+        let (node, laid) = view(&ink, &app);
+        let nodes = all(&node, &laid);
+        let (back, rect) = nodes.iter().find(|(n, _)| n.on.contains(&(Gesture::Click, Action::Back))).unwrap();
+        assert!(back.radius > 0. && rect.w == rect.h && rect.w >= 22.);
     }
 }
 
@@ -98,6 +108,10 @@ fn render_start_portraits() {
                 assert_eq!(all(&n, &l).iter().filter(|(n, _)| n.on.iter().any(|(_, a)|
                     matches!(a, Action::StartPicture(_)))).count(), 3);
                 save_png(&paint(&ink, &n, &l, 1.), &dir.join(format!("settings-{lang}.png"))).unwrap();
+                a.start.view = View::All;
+                let (mut node, laid) = view(&ink, &a);
+                node.fill = Some(frames::pill(&Cx::new(&a, 0, &ink), 1920.)[0].fill.clone());
+                save_png(&paint(&ink, &node, &laid, 1.), &dir.join(format!("all-{lang}.png"))).unwrap();
             }
         }
     }

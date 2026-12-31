@@ -202,10 +202,11 @@ fn home(cx: &Cx) -> Node<Action> {
     let all = row([text(t!("Tất cả ứng dụng", "All apps"), 13.0, 600), icon("f-chevron-right", 13.0).color(MUTED)])
         .h(Len::Px(32.0))
         .gap(3.0)
-        .pad(10., 0., 0., 0.)
+        .pad(10., 0., 10., 0.)
+        .radius(10.)
         .key(Key::of("start-all"), Motion::Slide)
         .button(t!("Tất cả ứng dụng", "All apps"), Action::StartGo(View::All));
-    let head = row([heading(t!("Đã ghim", "Pinned")), space(), all]).h(Len::Px(16.25)).pad(0.0, 0.0, 2.0, 0.0);
+    let head = row([heading(t!("Đã ghim", "Pinned")), space(), all]).h(Len::Px(16.25));
 
     let head = if s.folder.is_some() || s.moving.is_some() {
         let back = row([icon("f-chevron-left", 16.)]).size(32., 32.).center().radius(10.).hover(CHIP)
@@ -222,12 +223,15 @@ fn home(cx: &Cx) -> Node<Action> {
             kids.push(row([text(label, 13., 600)]).h(Len::Px(32.)).pad(12., 0., 12., 0.)
                 .radius(10.).bg(CHIP).hover(HOT).button(label, Action::StartFolder(op)));
         }
-        row(kids).h(Len::Px(36.)).gap(10.)
-    } else { head };
+        inset(0., row(kids).h(Len::Px(36.)).gap(10.))
+    } else {
+        // Extend the hover plate into the margin, keeping the chevron in place.
+        col([head]).pad(PAD, 0., PAD - 8., 0.)
+    };
 
     let pins = s.tiles().into_iter().enumerate().map(|(i, id)| pinned(cx, i, id, hot(Some(i)))).collect::<Vec<_>>();
     let pins = pins.chunks(s.columns()).map(|line| row(line.to_vec()).align(Align::Start)).collect::<Vec<_>>();
-    let mut kids = vec![inset(0.0, head), col(pins).pad((START_W - GRID) / 2.0, 8.0, 0.0, 0.0)];
+    let mut kids = vec![head, col(pins).pad((START_W - GRID) / 2.0, 8.0, 0.0, 0.0)];
     if repos > 0 {
         let tiles = (0..repos).map(|i| repo(cx, &s.repos[i], at(&Cell::Repo(i)), hot(at(&Cell::Repo(i)))));
         kids.push(inset(14.0, heading(t!("Dự án", "Projects"))));
@@ -250,10 +254,15 @@ fn home(cx: &Cx) -> Node<Action> {
                 .button(title, Action::StartGo(View::All));
             body = col([body, inset(8., end)]);
         }
-        body = body.max_h(room).key(Key::of("start-home-scroll"), Motion::Slide).scroll();
+        // The 32 px All apps button extends 8 px above its heading. Include that
+        // overhang in the scroll clip without shifting the text or the grid.
+        let overhang = if s.folder.is_none() && s.moving.is_none() { 8. } else { 0. };
+        body = body.pad(0., overhang, 0., 0.).max_h(room + overhang)
+            .key(Key::of("start-home-scroll"), Motion::Slide).scroll();
         if let Some((_, _, Cell::App(id))) = s.picked.and_then(|i| cells.get(i)) {
             body = body.reveal(Key::at("start-app", id), s.reveal, false);
         }
+        if overhang > 0. { body = below(-overhang, body); }
     }
     if s.custom.is_some() { body.h(Len::Px(room.max(1.))) } else { body }
 }
