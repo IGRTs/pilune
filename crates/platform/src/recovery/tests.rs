@@ -348,3 +348,39 @@ fn handoff_keeps_unverified_pilune_hides_recoverable() {
     scan(&mut window).unwrap();
     assert!(window.hidden);
 }
+
+#[test]
+fn stage_columns_survive_controller_guard_and_shell_loss() {
+    use pilune_core::desks::{Desks, Seen};
+    let mut desks = Desks::default();
+    desks.displays(0, &["main".into()]);
+    let seen: Vec<_> = (1..=9).map(|id| Seen { id, pid: 7, ..Default::default() }).collect();
+    let apps = seen.iter().map(|s| ((s.id, s.pid), s.id.to_string())).collect();
+    desks.sync_stage(0, &seen, |_, _| false, &apps);
+    desks.desktop(0);
+    assert_eq!(desks.hidden().len(), 9);
+    for (controller, guard, explorer) in [(false, true, true), (true, false, true), (true, true, false),
+        (false, false, true), (false, true, false), (true, false, false), (false, false, false)] {
+        let mut windows: Vec<_> = desks.hidden().iter().map(|_| {
+            let mut w = Fake::default();
+            hide(&mut w, &mut Journal::default(), 4, true).unwrap();
+            assert!(w.marked && w.hidden);
+            w
+        }).collect();
+        for w in &mut windows {
+            w.unavailable = !explorer;
+            if controller {
+                // The live engine still owns its column until a switch or Show All.
+                restore_checked(w, true, false).unwrap();
+                assert!(w.hidden);
+            } else if guard {
+                assert_eq!(scan(w).is_ok(), explorer);
+            }
+            if w.hidden { assert!(w.marked); }
+            // Show All, guard retry or next startup needs only the surviving HWND property.
+            w.unavailable = false;
+            scan(w).unwrap();
+            assert!(!w.hidden && w.released && w.shows == 1);
+        }
+    }
+}

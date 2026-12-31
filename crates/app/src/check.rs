@@ -127,7 +127,7 @@ fn in_front() -> bool {
 }
 
 /// RAM riêng và bộ nhớ cam kết, tính bằng MB.
-fn memory() -> (f64, f64) {
+pub(crate) fn memory() -> (f64, f64) {
     let mut m = PROCESS_MEMORY_COUNTERS_EX2::default();
     // SAFETY: Bộ đệm đúng kiểu và đúng kích thước đã báo.
     unsafe {
@@ -141,7 +141,7 @@ fn memory() -> (f64, f64) {
 }
 
 /// Thời gian CPU của tiến trình, mili giây.
-fn cpu_ms() -> u64 {
+pub(crate) fn cpu_ms() -> u64 {
     let (mut a, mut b, mut kernel, mut user) = Default::default();
     // SAFETY: Bốn FILETIME độc lập còn sống tới hết lời gọi.
     unsafe {

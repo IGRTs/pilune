@@ -79,6 +79,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::w;
 
+mod stage;
 use crate::check::Check;
 use crate::frames;
 use crate::snap::{PinEvent, PinnedSnap, SnapOut, SnapOverlay};
@@ -180,6 +181,8 @@ fn admin_hint() -> &'static str {
 }
 
 enum Item {
+    Stage(pilune_platform::desks::stage::Update),
+    StageClick(usize, stage::Click),
     PreparePage(MonitorId, usize),
     AdminSetup(bool, bool),
     AdminStatus(bool),
@@ -355,6 +358,7 @@ struct Shell {
     /// Danh sách màn hình gốc theo DPI của Windows, trước khi nhân hệ số `[appearance] size`.
     raw_screens: Vec<Screen>,
     monitors: Vec<Monitor>,
+    stage: Option<Box<stage::Strip>>,
     pop: Win<Action>,
     pop_on: Option<MonitorId>,
     /// Chỗ thẻ đang mở chảy ra, chốt từ lúc mở.
@@ -578,7 +582,7 @@ fn start(opt: Options) -> windows::core::Result<()> {
     let t3 = config.t3code.enabled.then(|| T3::start(&worker, emit.clone())).flatten();
     let (cached, name) = ready.recv().unwrap_or_else(|_| (Catalog::cached(files.local()), desktop::display_name()));
     let src = Sources {
-        spaces: spaces(&config, &files, hidden.is_some() && !opt.check, &emit),
+        spaces: spaces(&config, &files, hidden.is_some() && !opt.check, &emit, &queue),
         glaze: external(&config, None).then(|| Glaze::start(&worker, emit.clone())),
         admin: (opt.take_over && !opt.check && config.permissions.admin)
             .then(|| admin_keys(&queue, &config, hidden.is_some(), &ui_health))
@@ -755,6 +759,7 @@ fn start(opt: Options) -> windows::core::Result<()> {
         ui,
         raw_screens,
         monitors: Vec::new(),
+        stage: None,
         pop,
         pop_on: None,
         pop_anchor: None,
@@ -1020,13 +1025,17 @@ fn external(c: &Config, rest: Option<pilune_core::data::WorkspaceRest>) -> bool 
         || c.dock.workspace_source == WorkspaceSource::Auto && rest == Some(pilune_core::data::WorkspaceRest::Glazewm))
 }
 
-fn spaces(c: &Config, files: &Files, owner: bool, emit: &Emit) -> Option<Spaces> {
+fn spaces(c: &Config, files: &Files, owner: bool, emit: &Emit, queue: &Arc<Queue>) -> Option<Spaces> {
     if !owner || !c.dock.workspaces || c.dock.workspace_source == WorkspaceSource::Glazewm
         || !pilune_platform::taskbar::has_guard() { return None; }
     let log = files.logger();
     let send = emit.clone();
+    let stage = c.dock.stage.then(|| {
+        let queue = queue.clone();
+        Box::new(move |update| queue.push(Item::Stage(update))) as pilune_platform::desks::stage::Output
+    });
     Spaces::start(pilune_platform::desks::journal_path(files.local()), space_options(c),
-        move |e| log("workspaces", e), move |result| {
+        move |e| log("workspaces", e), stage, move |result| {
             send(Event::WorkspaceRest(result.as_ref().err().copied()));
             send(Event::Workspaces(result.ok()));
         }).inspect_err(|_| emit(Event::WorkspaceRest(Some(pilune_core::data::WorkspaceRest::Broken)))).ok()
@@ -1431,6 +1440,8 @@ impl Shell {
                             }
                         }
                     }
+                    Item::Stage(update) => self.update_stage(update),
+                    Item::StageClick(i, click) => self.click_stage(i, click),
                     Item::OverlayReady | Item::ArtReady => {}
                     Item::VideoSource(id, source) => {
                         let queue = self.queue.clone();
@@ -1531,6 +1542,10 @@ impl Shell {
     }
 
     fn feed(&mut self, msg: Msg, effects: &mut Vec<Effect>) {
+        if let Some(stage) = &mut self.stage && matches!(&msg, Msg::Event(Event::Apps(_) | Event::Config(_) |
+            Event::Fullscreen(..) | Event::CustomIcons(_) | Event::LargeIcons(_) | Event::ReducedMotion(_))) {
+            stage.dirty = true;
+        }
         if let Msg::Event(Event::WorkspaceRest(rest)) = &msg {
             let subscribe = external(&self.app.config, *rest);
             if subscribe != self.src.glaze.is_some() {
@@ -1819,6 +1834,7 @@ impl Shell {
     }
 
     fn clear_frames(&mut self) {
+        if let Some(stage) = &mut self.stage { stage.dirty = true; }
         for m in &mut self.monitors {
             m.bar_frames.clear();
             m.pill_frames.clear();
@@ -1839,6 +1855,7 @@ impl Shell {
     }
 
     fn config_changed(&mut self, old: &Config, effects: &mut Vec<Effect>) {
+        if let Some(stage) = &mut self.stage { stage.dirty = true; }
         if old.terminal != self.app.config.terminal || old.bar.position != self.app.config.bar.position || old.bar.screen_edges != self.app.config.bar.screen_edges { self.term_config_changed(); }
         let hidden = self.src.hidden.is_some();
         if self.app.config.appearance != old.appearance || self.app.config.color != old.color {
@@ -1885,12 +1902,12 @@ impl Shell {
             self.src.glaze = external(c, self.app.workspace_rest).then(|| Glaze::start(&self.worker, self.emit.clone()));
             self.app.workspaces = None;
         }
-        if (c.dock.workspaces, c.dock.workspace_source) != (old.dock.workspaces, old.dock.workspace_source) {
+        if (c.dock.workspaces, c.dock.workspace_source, c.dock.stage) != (old.dock.workspaces, old.dock.workspace_source, old.dock.stage) {
             // The old one first shows every window it hid.
             self.src.spaces = None;
             (self.emit)(Event::Workspaces(None));
             (self.emit)(Event::WorkspaceRest(None));
-            self.src.spaces = spaces(c, &self.files, hidden && !self.opt.check, &self.emit);
+            self.src.spaces = spaces(c, &self.files, hidden && !self.opt.check, &self.emit, &self.queue);
         } else if let Some(s) = self.src.spaces.as_ref().filter(|_| space_options(c) != space_options(old)) {
             s.options(space_options(c));
         }
@@ -1989,6 +2006,7 @@ impl Shell {
             passive_pill(&m.pill, &mut m.interactive_style, false);
         }
         self.feedback_probe = None;
+        if let Some(stage) = &mut self.stage { stage.dirty = true; }
         self.monitors.truncate(screens.len());
         for (i, screen) in screens.iter().enumerate() {
             if i == self.monitors.len() {
@@ -2265,6 +2283,7 @@ impl Shell {
     fn render_once(&mut self) {
         self.set_fs_edge();
         self.watch_bar_edge();
+        if self.stage.is_some() { self.render_stage(); }
         // Trả tiêu điểm trước khi ẩn cửa sổ, lúc Windows vẫn biết bảng nào đang ở trước.
         if self.app.bar_focus.is_some_and(|i| i >= self.monitors.len() || !self.app.has_bar(i)) {
             self.app.bar_focus = None;
@@ -4417,7 +4436,7 @@ impl Shell {
         if self.app.taskbar_shown {
             self.app.workspaces = None;
         } else {
-            self.src.spaces = spaces(&self.app.config, &self.files, !self.opt.check, &self.emit);
+            self.src.spaces = spaces(&self.app.config, &self.files, !self.opt.check, &self.emit, &self.queue);
         }
         self.sync_quiet_windows();
         if self.opt.take_over {

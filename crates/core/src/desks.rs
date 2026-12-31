@@ -7,7 +7,7 @@
 //! With tiling on, each workspace also shares its screen between its windows, see [`crate::tiling`]. When a window tiles,
 //! floats or fills the screen follows GlazeWM.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -313,6 +313,8 @@ struct Display {
     /// Stays the same when displays are unplugged and plugged in again.
     key: String,
     shown: usize,
+    #[serde(skip)]
+    desktop: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -404,7 +406,7 @@ impl Desks {
             }
         }
         // More displays than workspaces: Pilune leaves the rest alone.
-        self.displays = keys.iter().zip(shown).map_while(|(key, n)| Some(Display { key: key.clone(), shown: n? })).collect();
+        self.displays = keys.iter().zip(shown).map_while(|(key, n)| Some(Display { key: key.clone(), shown: n?, desktop: false })).collect();
         self.gone.retain(|g| !keys.contains(&g.key) && self.homes.contains(&Some(g.key.clone())));
         for display in 0..self.displays.len() {
             self.settle(self.displays[display].shown, display);
@@ -447,7 +449,7 @@ impl Desks {
     }
 
     fn shown_on(&self, desk: usize) -> Option<usize> {
-        self.displays.iter().position(|d| d.shown == desk)
+        self.displays.iter().position(|d| !d.desktop && d.shown == desk)
     }
 
     fn home(&self, desk: usize) -> usize {
@@ -463,6 +465,68 @@ impl Desks {
     /// Take in the windows on the desktop. `alive` tells whether a window missing from the list can come back to its place,
     /// for example from another virtual desktop. One that was closed or went to the tray cannot.
     pub fn sync(&mut self, now: Ms, seen: &[Seen], alive: impl Fn(WindowId, u32) -> bool) {
+        self.sync_inner(now, seen, alive, None);
+    }
+
+    /// Only the first observation assigns a group. Later syncs respect manual moves.
+    pub fn sync_stage(&mut self, now: Ms, seen: &[Seen], alive: impl Fn(WindowId, u32) -> bool,
+                      apps: &HashMap<(WindowId, u32), String>) {
+        let first = self.outside.is_none();
+        self.sync_inner(now, seen, alive, Some(apps));
+        if first {
+            // Choosing the front group on secondary screens must not move the keyboard there.
+            let (front, recent) = (self.front, self.recent);
+            for display in 0..self.displays.len() {
+                if let Some(desk) = self.windows.iter().filter(|w| !w.away && !w.minimized && self.home(w.desk) == display)
+                    .max_by_key(|w| w.used).map(|w| w.desk)
+                {
+                    self.focus(now, desk);
+                }
+            }
+            (self.front, self.recent) = (front, recent);
+        }
+    }
+
+    fn stage_desk(&self, s: &Seen, apps: &HashMap<(WindowId, u32), String>) -> Option<usize> {
+        let app = apps.get(&(s.id, s.pid))?;
+        let local = |n| self.home(n) == s.display;
+        let same = self.windows.iter().filter(|w| !w.away && local(w.desk) && apps.get(&(w.id, w.pid)) == Some(app));
+        if let Some(w) = same.max_by_key(|w| (self.shown_on(w.desk).is_some(), w.used)) {
+            return Some(w.desk);
+        }
+        let used = |n| self.windows.iter().filter(|w| w.desk == n).map(|w| w.used).max();
+        (0..COUNT).filter(|&n| {
+            if used(n).is_some() { local(n) }
+            else { self.shown_on(n).map_or_else(|| self.opens_on(n, s.display) == s.display, |d| d == s.display) }
+        }).min_by_key(|&n| (used(n), self.displays[s.display].shown != n))
+    }
+
+    /// The desktop needs no spare number, even with all nine workspaces in use.
+    pub fn desktop(&mut self, display: usize) -> Then {
+        let Some(d) = self.displays.get_mut(display) else { return Then::default() };
+        self.front = display;
+        self.recent = Some(d.shown);
+        d.desktop = true;
+        Then { front: None, desktop: true }
+    }
+
+    /// One confirmed hidden representative per group, most recent first.
+    pub fn cards(&self, eligible: impl Fn(WindowId) -> bool) -> Vec<(usize, WindowId, bool)> {
+        let mut cards = Vec::new();
+        for desk in 0..COUNT {
+            if self.shown_on(desk).is_some() { continue; }
+            if let Some(w) = self.windows.iter().filter(|w| w.desk == desk && !w.away && eligible(w.id))
+                .max_by_key(|w| (!w.minimized, w.used))
+            {
+                cards.push((w.used, self.home(desk), w.id, w.minimized));
+            }
+        }
+        cards.sort_unstable_by_key(|c| std::cmp::Reverse(c.0));
+        cards.into_iter().map(|(_, d, id, small)| (d, id, small)).collect()
+    }
+
+    fn sync_inner(&mut self, now: Ms, seen: &[Seen], alive: impl Fn(WindowId, u32) -> bool,
+                  stage: Option<&HashMap<(WindowId, u32), String>>) {
         let seen: Vec<Seen> = seen.iter().filter_map(|&s| self.seen_in_hand(s)).collect();
         self.windows.retain(|w| seen.iter().any(|s| (s.id, s.pid) == (w.id, w.pid)) || alive(w.id, w.pid));
         for w in &mut self.windows {
@@ -491,7 +555,8 @@ impl Desks {
             let Some(i) = self.windows.iter().position(|w| w.id == s.id) else {
                 self.clock += 1;
                 let (used, minimized, display) = (self.clock, s.minimized, s.display);
-                let desk = s.desk.filter(|&n| n < COUNT).unwrap_or(shown);
+                let desk = s.desk.filter(|&n| n < COUNT)
+                    .or_else(|| stage.and_then(|apps| self.stage_desk(s, apps))).unwrap_or(shown);
                 // An empty workspace opens on its display, or on the one the window came up on.
                 if self.shown_on(desk).is_none() && !self.windows.iter().any(|w| w.desk == desk) {
                     self.homes[desk] = Some(self.displays[self.opens_on(desk, s.display)].key.clone());
@@ -522,6 +587,8 @@ impl Desks {
         self.outside = Some(outside);
         self.retile();
     }
+
+    pub fn clear_opened(&mut self) { self.opened = None; }
 
     /// The window that opened last since the last call, to go to. As in GlazeWM it gets the keyboard, because Windows leaves it
     /// behind the others when the app that opened it was not in use. Not while another one covers the display.
@@ -1022,6 +1089,7 @@ impl Desks {
             // An empty workspace opens on its display, or where the user is.
             let empty = !self.windows.iter().any(|w| w.desk == desk);
             let on = if empty { self.opens_on(desk, self.front) } else { self.home(desk) };
+            self.displays[on].desktop = false;
             self.displays[on].shown = desk;
             self.settle(desk, on);
         }
@@ -1048,7 +1116,7 @@ impl Desks {
 
     /// The window that should have the keyboard in the workspace being worked on.
     pub fn front(&self) -> Option<WindowId> {
-        self.top(self.current())
+        self.displays.get(self.front).filter(|d| !d.desktop).and_then(|d| self.top(d.shown))
     }
 
     /// Move a window to a workspace and go there with it.
@@ -1089,7 +1157,7 @@ impl Desks {
 
     /// Go to a workspace. With `toggle`, picking the one in use goes back to the one before.
     pub fn pick(&mut self, now: Ms, desk: usize, toggle: bool) -> Then {
-        if toggle && desk == self.current() { self.back(now) } else { self.focus(now, desk) }
+        if toggle && desk == self.current() && self.shown_on(desk).is_some() { self.back(now) } else { self.focus(now, desk) }
     }
 
     pub fn back(&mut self, now: Ms) -> Then {
@@ -1154,7 +1222,7 @@ impl Desks {
             .map(|n| Workspace {
                 name: (n + 1).to_string(),
                 label: (n + 1).to_string(),
-                focused: !self.displays.is_empty() && self.current() == n,
+                focused: self.displays.get(self.front).is_some_and(|d| !d.desktop && d.shown == n),
                 shown: self.shown_on(n).is_some(),
                 monitor: Some(self.home(n)),
                 axis: self.rules.map(|_| self.axis(n)),
@@ -1267,6 +1335,51 @@ mod tests {
 
     fn hidden(d: &Desks) -> Vec<WindowId> {
         d.hidden().into_iter().map(|w| w.0).collect()
+    }
+
+    #[test]
+    fn stage_groups_apps_and_respects_manual_moves_and_rules() {
+        let mut d = Desks::default();
+        d.displays(0, &keys(&["left", "right"]));
+        let mut seen = vec![at(1, 0), at(2, 0), at(3, 0), at(4, 1)];
+        let apps = [(1, "a"), (2, "b"), (3, "a"), (4, "a"), (5, "c"), (6, "a")]
+            .map(|(id, app)| ((id, 100), app.to_owned())).into_iter().collect();
+        d.sync_stage(0, &seen, |_, _| false, &apps);
+        assert_eq!(hidden(&d), [2]);
+        assert_eq!(d.display(), 0);
+        assert_eq!(windows(&d, 1), [1, 3]);
+        d.send(1, 3, 4);
+        seen.push(Seen { desk: Some(6), float: true, ..at(5, 0) });
+        seen.push(at(6, 0));
+        d.sync_stage(2, &seen, |_, _| false, &apps);
+        assert_eq!(windows(&d, 5), [3, 6]);
+        assert_eq!(windows(&d, 7), [5]);
+        assert!(d.desktop(0).desktop);
+        assert_eq!(shown(&d), ["2"]);
+        assert_eq!(d.cards(|id| id != 5).len(), 3);
+        assert_eq!(d.reveal(3, 2).unwrap().front, Some(2));
+        assert_eq!(d.cards(|_| true)[0].1, 6);
+        assert!(!d.is_elsewhere(4));
+    }
+
+    #[test]
+    fn stage_full_capacity_desktop_mru_minimized_and_away() {
+        let mut d = Desks::default();
+        d.displays(0, &keys(&["main"]));
+        let mut seen: Vec<_> = (1..=10).map(|id| at(id, 0)).collect();
+        seen[1].minimized = true;
+        let apps = seen.iter().map(|s| ((s.id, s.pid), s.id.to_string())).collect();
+        d.sync_stage(0, &seen, |_, _| false, &apps);
+        assert_eq!(windows(&d, 1), [1, 10]);
+        assert_eq!(d.cards(|_| true).last(), Some(&(0, 2, true)));
+        d.desktop(0);
+        assert_eq!(d.front(), None);
+        assert_eq!(d.cards(|_| true).len(), COUNT);
+        assert!(d.list().iter().all(|w| !w.shown && !w.focused));
+        d.sync_stage(1, &seen[2..], |_, _| true, &apps);
+        assert_eq!(d.cards(|_| true).len(), COUNT - 1);
+        assert_eq!(d.pick(2, 0, true).front, Some(10));
+        assert_eq!(d.cards(|_| true)[0].1, 9);
     }
 
     #[test]

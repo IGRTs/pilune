@@ -65,6 +65,7 @@ Mọi đoạn động dưới đây là giao diện do chính Pilune vẽ ra. G�
 - Đồng hồ 12 hoặc 24 giờ, có giây, thứ, âm lịch, nhiều kiểu ngày, một hoặc hai dòng.
 - Nút lệnh của riêng bạn, dùng được đường dẫn dự án đang mở.
 - Không gian làm việc thử nghiệm, có thể tự xếp cửa sổ và đặt phím tắt riêng. Mặc định tắt.
+- Stage (thử nghiệm) nhóm ứng dụng theo không gian làm việc và hiện cửa sổ đang chờ dưới dạng thẻ xem trước trực tiếp ở mép trái hoặc phải màn hình.
 
 #### Pill
 

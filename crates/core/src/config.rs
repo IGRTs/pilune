@@ -522,6 +522,9 @@ pub struct DockConfig {
     pub workspace_other_screens: bool,
     /// Picking the workspace in use goes back to the one before.
     pub workspace_toggle: bool,
+    pub stage: bool,
+    pub stage_right: bool,
+    pub stage_desktop: bool,
     /// Lines like `1: Web`.
     pub workspace_names: Vec<String>,
     /// The numbers of workspaces that stay on the bar when they are empty.
@@ -674,7 +677,7 @@ pub enum WorkspaceKeys {
 
 impl Default for DockConfig {
     fn default() -> Self {
-        Self { magnify: Magnify::Large, previews: true, middle_click_closes: false, labels: false, split_windows: false, workspaces: false, workspace_source: WorkspaceSource::Auto, workspace_keys: WorkspaceKeys::Off, workspace_primary_only: false, workspace_other_screens: true, workspace_toggle: false, workspace_names: vec![], workspace_keep: vec![], workspace_displays: vec![], browser_profiles: true }
+        Self { magnify: Magnify::Large, previews: true, middle_click_closes: false, labels: false, split_windows: false, workspaces: false, workspace_source: WorkspaceSource::Auto, workspace_keys: WorkspaceKeys::Off, workspace_primary_only: false, workspace_other_screens: true, workspace_toggle: false, stage: false, stage_right: false, stage_desktop: true, workspace_names: vec![], workspace_keep: vec![], workspace_displays: vec![], browser_profiles: true }
     }
 }
 
@@ -1957,6 +1960,9 @@ workspace_primary_only = false
 workspace_other_screens = true
 # Picking the workspace in use goes back to the one before.
 workspace_toggle = false
+stage = false
+stage_right = false
+stage_desktop = true
 # Names on the bar, like \"1: Web\", and workspaces that stay on the bar when they are empty, like \"1\".
 workspace_names = []
 workspace_keep = []

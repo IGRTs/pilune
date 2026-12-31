@@ -3,6 +3,8 @@
 //! One thread does it all: it hears about windows from Windows, takes commands and shows everything again when it ends.
 //! It rests while GlazeWM runs, so the two never hide the same window.
 
+pub mod stage;
+
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
@@ -99,6 +101,7 @@ pub struct Options {
 }
 
 enum Cmd {
+    Watch(Vec<(usize, Rect, bool)>, bool),
     Tile(Tile),
     Options(Box<Options>),
     Focus(usize),
@@ -270,6 +273,7 @@ impl Engine {
         journal: PathBuf,
         options: Options,
         log: impl Fn(&str) + Send + 'static,
+        stage: Option<stage::Output>,
         emit: impl Fn(Now) + Send + 'static,
     ) -> std::io::Result<Self> {
         let mut owner = LIVE.lock().unwrap_or_else(|e| e.into_inner());
@@ -292,7 +296,12 @@ impl Engine {
                 let _ = ready.send(GetCurrentThreadId());
             }
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                State::new(journal, options, Box::new(log), Box::new(emit)).run(&rx, &asked);
+                let mut state = State::new(journal, options, Box::new(log), Box::new(emit));
+                if let Some(send) = stage {
+                    state.stage = Some(Box::new(stage::Stage::new(send)));
+                    state.places.get_or_insert_with(Hooks::places);
+                }
+                state.run(&rx, &asked);
             }));
             if result.is_err() {
                 crate::recovery::release();
@@ -309,6 +318,10 @@ impl Engine {
         if self.tx.as_ref().is_some_and(|tx| tx.send(cmd).is_ok()) {
             wake(self.thread_id);
         }
+    }
+
+    pub fn watch_stage(&self, edges: Vec<(usize, Rect, bool)>, desktop: bool) {
+        self.tell(Cmd::Watch(edges, desktop));
     }
 
     pub fn focus(&self, desk: usize) {
@@ -506,6 +519,7 @@ struct State {
     path: PathBuf,
     log: Box<dyn Fn(&str)>,
     emit: Emit,
+    stage: Option<Box<stage::Stage>>,
     desks: Desks,
     options: Options,
     screens: Vec<Screen>,
@@ -576,6 +590,7 @@ impl State {
             path,
             log,
             emit,
+            stage: None,
             desks,
             screens: vec![],
             faces: HashMap::new(),
@@ -659,7 +674,20 @@ impl State {
     }
 
     fn message(&mut self, msg: &MSG) {
-        if msg.message == WM_TIMER && msg.wParam.0 == self.settle {
+        if msg.hwnd.is_invalid() && msg.message == stage::PEEK {
+            if let Some(stage) = &self.stage {
+                (stage.emit)(stage::Update::Peek((msg.wParam.0 != usize::MAX).then_some(msg.wParam.0)));
+            }
+        } else if msg.hwnd.is_invalid() && msg.message == stage::CLICK && self.stage.is_some() && self.active.is_some() {
+            let at = POINT { x: msg.wParam.0 as i32, y: msg.lParam.0 as i32 };
+            if let Some(i) = self.used_screens().iter().position(|s| {
+                let r = s.info.rect;
+                (r.x..r.x + r.w).contains(&at.x) && (r.y..r.y + r.h).contains(&at.y)
+            }) && stage::blank(at) {
+                let then = self.desks.desktop(i);
+                self.switch(then);
+            }
+        } else if msg.message == WM_TIMER && msg.wParam.0 == self.settle {
             self.stop_settling();
             self.sync();
         } else if msg.message == WM_TIMER && self.hover != 0 && msg.wParam.0 == self.hover {
@@ -829,6 +857,10 @@ impl State {
             // A display without workspaces has no number the desks know.
             let display = if display < self.used_screens().len() { display } else { usize::MAX };
             let face = face(id, h);
+            if let Some(stage) = &mut self.stage && display != usize::MAX {
+                if crate::recovery::wanted(face.0 as WindowId) && !apps::current_desktop(face) { continue; }
+                stage.apps.entry((id, pid)).or_insert_with(|| stage::identity(face, pid));
+            }
             if face != hwnd(id) {
                 self.faces.insert(id, face);
             }
@@ -850,7 +882,15 @@ impl State {
         let (fates, in_pill) = (&self.fates, &self.in_pill);
         let front = root(foreground());
         let known = self.desks.holds(front);
-        self.desks.sync(now, &seen, |id, pid| alive(id, pid) && visible(id) && !in_pill.contains(&id) && fates.get(&(id, pid)).is_none_or(|f| !f.ignored));
+        let starting = self.stage.is_some() && self.last.is_none();
+        let keep = |id, pid| alive(id, pid) && visible(id) && !in_pill.contains(&id) && fates.get(&(id, pid)).is_none_or(|f| !f.ignored);
+        if let Some(stage) = &mut self.stage {
+            stage.apps.retain(|key, _| fates.contains_key(key));
+            self.desks.sync_stage(now, &seen, keep, &stage.apps);
+            if starting { self.desks.used(front); }
+        } else {
+            self.desks.sync(now, &seen, keep);
+        }
         self.fill.extend(self.desks.arrived());
         if let Some((id, at, zoomed)) = self.landing.take()
             && self.desks.lift(id)
@@ -865,6 +905,10 @@ impl State {
         // A rule opened it in another workspace. The user just opened it, so go there.
         // A known one may only still have the keyboard from the workspace just left.
         let elsewhere = if known && !called { None } else { self.desks.reveal(now, front) };
+        if self.stage.is_some() && elsewhere.is_some() {
+            // This activation already handled the new window. Do not replay it on the next sync.
+            self.desks.clear_opened();
+        }
         match elsewhere.or_else(|| self.desks.opened(now, front)) {
             Some(then) => self.switch(then),
             None => self.apply(Then::default()),
@@ -878,10 +922,17 @@ impl State {
             }
             return;
         }
-        // A window opened a moment ago has to be known before the switch.
-        self.sync();
+        // An edge subscription does not need a fresh enumeration.
+        if !matches!(cmd, Cmd::Watch(..)) {
+            // A window opened a moment ago has to be known before the switch.
+            self.sync();
+        }
         let now = self.now();
         let then = match cmd {
+            Cmd::Watch(edges, desktop) => {
+                if let Some(stage) = &mut self.stage { stage.watch(edges, desktop); }
+                return;
+            }
             Cmd::Tile(what) => return self.tile(what),
             Cmd::Options(options) => return self.set_options(*options),
             Cmd::Focus(n) => self.desks.pick(now, n, self.options.toggle),
@@ -896,7 +947,7 @@ impl State {
     }
 
     fn set_options(&mut self, options: Options) {
-        self.places = options.rules.map(|_| self.places.take().unwrap_or_else(Hooks::places));
+        self.places = (options.rules.is_some() || self.stage.is_some()).then(|| self.places.take().unwrap_or_else(Hooks::places));
         if self.options.apps != options.apps {
             self.fates.clear();
         }
@@ -1331,6 +1382,14 @@ impl State {
             }
         }
         if let Some(e) = failed {
+            // A refused dialog must not leave its owner hidden without a reachable card.
+            if self.stage.is_some() {
+                for id in crate::recovery::ours() {
+                    if self.strikes.get(&root(id)).is_some_and(|&n| n >= STRIKES) {
+                        let _ = crate::recovery::set(id, false);
+                    }
+                }
+            }
             (self.log)(&format!("hide: {e}"));
             if crate::recovery::ours().is_empty() && hide.len() > 1 {
                 return self.give_up("Windows no longer hides windows for Pilune");
@@ -1383,6 +1442,10 @@ impl State {
 
     fn show_all(&mut self) {
         self.outline.hide();
+        if let Some(stage) = &mut self.stage {
+            stage.watch(vec![], false);
+            stage.publish(vec![]);
+        }
         for id in crate::recovery::ours() {
             if owner(id).is_none() {
                 crate::recovery::forget(id);
@@ -1394,7 +1457,35 @@ impl State {
         crate::recovery::scan();
     }
 
+    fn stage_columns(&self) -> Vec<stage::Column> {
+        let mut columns = vec![stage::Column::default(); self.used_screens().len()];
+        let cards = self.desks.cards(|id| {
+            let face = self.face(id).0 as WindowId;
+            self.strikes.get(&id).is_none_or(|&n| n < STRIKES)
+                && crate::recovery::wanted(face) && cloak::hidden(face) == Some(true)
+        });
+        for (display, id, small) in cards {
+            if let Some(column) = columns.get_mut(display) {
+                column.cards.push((self.face(id).0 as WindowId, small));
+            }
+        }
+        for id in self.desks.windows().filter(|&id| !self.desks.is_elsewhere(id)) {
+            let Some(i) = self.desks.display_of(id).filter(|&i| i < columns.len()) else { continue };
+            let face = self.face(id);
+            // SAFETY: Only inspect an enumerated window.
+            if columns[i].covered || unsafe { IsIconic(face) }.as_bool() || cloak::is_hidden(face.0 as WindowId) { continue; }
+            let full = self.screens[i].info.rect;
+            columns[i].covered |= arrange::zoomed(face) || arrange::visible(face).is_some_and(|r|
+                r.x <= full.x && r.y <= full.y && r.x + r.w >= full.x + full.w && r.y + r.h >= full.y + full.h);
+        }
+        columns
+    }
+
     fn tell(&mut self, now: Now) {
+        if self.stage.is_some() {
+            let columns = if now.is_ok() { self.stage_columns() } else { Vec::new() };
+            if let Some(stage) = &mut self.stage { stage.publish(columns); }
+        }
         if self.last.as_ref() != Some(&now) {
             self.last = Some(now.clone());
             (self.emit)(now);

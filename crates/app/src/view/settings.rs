@@ -2629,6 +2629,39 @@ fn status(cx: &Cx, _s: &Settings) -> Vec<N> {
     if !rows.is_empty() { out.push(group(t!("Biểu tượng khay", "Tray icons"), rows)); }
     out
 }
+pub(crate) fn workspace_group(cx: &Cx) -> N {
+    let c = &cx.app.config;
+    let mut rows = vec![
+        toggle(cx, t!("Workspace của Pilune (thử nghiệm)", "Pilune workspaces (experimental)"),
+            t!("Pilune ẩn cửa sổ ở không gian khác. Dùng nút bên dưới để hiện lại tất cả.", "Pilune hides windows on other workspaces. Use the button below to show them all."),
+            c.dock.workspaces, "dock", "workspaces"),
+        setting("Pilune", match cx.app.workspace_rest {
+            Some(pilune_core::data::WorkspaceRest::Glazewm) => t!("Đang tạm dừng vì GlazeWM đang chạy.", "Paused while GlazeWM is running."),
+            Some(pilune_core::data::WorkspaceRest::Broken) => t!("Không thể quản lý cửa sổ an toàn.", "Window management is unavailable."),
+            None => t!("Nhấp để chuyển, nhấp phải để gửi cửa sổ.", "Click to switch, right-click to send a window."),
+        }, button(t!("Hiện tất cả cửa sổ đã ẩn", "Show all hidden windows"), Action::ShowAllWindows)),
+    ];
+    if c.dock.workspaces {
+        let layout = t!("Bố cục không gian làm việc", "Layout of workspaces");
+        let choice = |label, key, value, selected| (label, selected == value, put("dock", key, Value::Bool(value)));
+        rows.push(setting(layout, t!("Mỗi ứng dụng chờ ở mép màn hình.", "Waiting apps appear at the screen edge."), segments(cx, layout, &[
+            choice(t!("Tắt", "Off"), "stage", false, c.dock.stage),
+            choice(t!("Stage (thử nghiệm)", "Stage (experimental)"), "stage", true, c.dock.stage),
+        ])));
+        if c.dock.stage {
+            let side = t!("Vị trí thẻ", "Card position");
+            rows.push(setting(side, t!("Thẻ tránh mép có thanh.", "Cards move to avoid the bar."), segments(cx, side, &[
+                choice(t!("Trái", "Left"), "stage_right", false, c.dock.stage_right),
+                choice(t!("Phải", "Right"), "stage_right", true, c.dock.stage_right),
+            ])));
+            rows.push(toggle(cx, t!("Nhấp vào vùng trống trên màn hình nền", "Click empty desktop"),
+                t!("Đưa mọi ứng dụng trên màn hình này vào cột thẻ.", "Send all apps on this display to the column."),
+                c.dock.stage_desktop, "dock", "stage_desktop"));
+        }
+    }
+    group(t!("Không gian làm việc", "Workspaces"), rows)
+}
+
 fn apps(cx: &Cx, s: &Settings) -> Vec<N> {
     let c = &cx.app.config;
     let zoom = |name, v: Magnify, key| (name, c.dock.magnify == v, choose("dock", "magnify", key));
@@ -2640,16 +2673,7 @@ fn apps(cx: &Cx, s: &Settings) -> Vec<N> {
         line(vec![img, words(&cx.app.app_display_name(id), ""), button(action_label, action)]).h(Len::Px(46.0))
     };
     let mut out = vec![group("", vec![size_slider(cx, BarSize::Icon), spacing_slider(cx)])];
-    out.push(group(t!("Không gian làm việc", "Workspaces"), vec![
-        toggle(cx, t!("Workspace của Pilune (thử nghiệm)", "Pilune workspaces (experimental)"),
-            t!("Pilune ẩn cửa sổ ở không gian khác. Dùng nút bên dưới để hiện lại tất cả.", "Pilune hides windows on other workspaces. Use the button below to show them all."),
-            c.dock.workspaces, "dock", "workspaces"),
-        setting("Pilune", match cx.app.workspace_rest {
-            Some(pilune_core::data::WorkspaceRest::Glazewm) => t!("Đang tạm dừng vì GlazeWM đang chạy.", "Paused while GlazeWM is running."),
-            Some(pilune_core::data::WorkspaceRest::Broken) => t!("Không thể quản lý cửa sổ an toàn.", "Window management is unavailable."),
-            None => t!("Nhấp để chuyển, nhấp phải để gửi cửa sổ.", "Click to switch, right-click to send a window."),
-        }, button(t!("Hiện tất cả cửa sổ đã ẩn", "Show all hidden windows"), Action::ShowAllWindows)),
-    ]));
+    out.push(workspace_group(cx));
     let mut import = vec![setting("GlazeWM",
         t!("Chỉ đọc cấu hình khi xem trước. Bỏ qua lệnh shell.", "Reads settings on preview only. Shell commands are skipped."),
         button(t!("Xem trước", "Preview"), act(Do::PreviewGlaze)))];

@@ -1099,9 +1099,9 @@ unsafe extern "system" fn record_key(code: i32, w: WPARAM, l: LPARAM) -> LRESULT
     unsafe { CallNextHookEx(None, code, w, l) }
 }
 
-struct Hook(HHOOK);
+pub(crate) struct Hook(HHOOK);
 impl Hook {
-    fn install(
+    pub(crate) fn install(
         kind: WINDOWS_HOOK_ID,
         callback: unsafe extern "system" fn(i32, WPARAM, LPARAM) -> LRESULT,
     ) -> io::Result<Self> {

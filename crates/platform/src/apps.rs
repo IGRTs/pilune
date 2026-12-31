@@ -2463,7 +2463,7 @@ fn suspended_store_frame_needs_a_live_app_on_this_desktop() {
     }
 }
 
-fn current_desktop(h: HWND) -> bool {
+pub(crate) fn current_desktop(h: HWND) -> bool {
     // SAFETY: COM đã khởi tạo trên luồng gọi, chỉ giữ giao diện trong lần hỏi này.
     unsafe {
         let manager: windows::core::Result<IVirtualDesktopManager> =

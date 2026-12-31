@@ -65,6 +65,7 @@ Every animation below is Pilune drawing its own interface. Almost everything can
 - Clock with 12 or 24 hours, seconds, weekday, lunar date, several date formats, on one line or two.
 - Your own command buttons, with the open project folder as a variable.
 - Experimental workspaces with optional tiling and your own shortcuts. Off by default.
+- Experimental Stage groups apps into workspaces and shows waiting windows as live cards on either screen edge.
 
 #### Pill
 
