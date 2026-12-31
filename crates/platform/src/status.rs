@@ -84,6 +84,7 @@ use windows::Win32::System::RemoteDesktop::{
 use windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
 use windows::Win32::System::SystemServices::{
     GUID_ACDC_POWER_SOURCE, GUID_BATTERY_PERCENTAGE_REMAINING, GUID_CONSOLE_DISPLAY_STATE,
+    GUID_VIDEO_CURRENT_MONITOR_BRIGHTNESS,
 };
 use windows::Win32::System::Threading::{
     CreateEventW, GetCurrentThreadId, INFINITE, OpenProcess, PROCESS_NAME_WIN32,
@@ -646,6 +647,13 @@ unsafe extern "system" fn host_wnd_proc(
             match code {
                 PBT_APMRESUMEAUTOMATIC | PBT_APMRESUMESUSPEND => {
                     for slot in slots {
+                        let reset = {
+                            let mut st = slot.borrow_mut();
+                            std::mem::take(&mut st.brightness_seen).then(|| st.emit.clone())
+                        };
+                        if let Some(emit) = reset {
+                            emit(Event::Brightness(None));
+                        }
                         let (clock_ev, bat_ev) = {
                             let mut st = slot.borrow_mut();
                             (st.on_clock_forced(), has_battery().then(|| st.poll_battery()).flatten())
@@ -693,6 +701,17 @@ unsafe extern "system" fn host_wnd_proc(
                             if let Some((emit, bat)) = ev {
                                 emit(Event::Battery(bat));
                             }
+                        }
+                    } else if guid == GUID_VIDEO_CURRENT_MONITOR_BRIGHTNESS
+                        && let Some(level @ 0..=100) = display_val
+                    {
+                        for slot in slots {
+                            let emit = {
+                                let mut st = slot.borrow_mut();
+                                st.brightness_seen = true;
+                                st.emit.clone()
+                            };
+                            emit(Event::Brightness(Some(level as u8)));
                         }
                     } else if guid == GUID_CONSOLE_DISPLAY_STATE
                         && let Some(state) = display_val
@@ -819,6 +838,7 @@ struct StatusUi {
     session_locked: bool,
     display_off: bool,
     last_away: Option<bool>,
+    brightness_seen: bool,
     last_reduced: Option<bool>,
     last_keyboard: Option<Option<String>>,
     audio: Option<AudioBinding>,
@@ -2985,6 +3005,7 @@ impl Status {
 
             let mut power_handles = Vec::with_capacity(3);
             register_power(h, GUID_CONSOLE_DISPLAY_STATE, &mut power_handles);
+            register_power(h, GUID_VIDEO_CURRENT_MONITOR_BRIGHTNESS, &mut power_handles);
             let mut battery_handles = Vec::new();
             if has_battery() {
                 register_battery(h, &mut battery_handles);
@@ -3015,6 +3036,7 @@ impl Status {
                 session_locked: false,
                 display_off: false,
                 last_away: Some(false),
+                brightness_seen: false,
                 last_reduced: Some(reduced),
                 last_keyboard: Some(keyboard.clone()),
                 audio,

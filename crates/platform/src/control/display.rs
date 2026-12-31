@@ -1,6 +1,5 @@
 //! Độ sáng, tần số quét, cách ghép màn hình và nền tối.
 
-use pilune_core::tf;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -253,6 +252,7 @@ fn refresh(worker: &Worker, shared: &Arc<Shared>, action: Option<(Set, Option<Sc
             list: screens.iter().enumerate().map(|(id, sc)| panel(id, sc)).collect(),
             layout: layout(&all_paths, topo),
             laptop: all_paths.iter().any(embedded),
+            internal: internal.iter().position(|&v| v),
             dark: dark(),
         };
         let (ev, read_lights) = {
@@ -378,7 +378,7 @@ impl Shared {
                 write.and_then(|v| (self.driver)(&screen, internal, Some(v), &mut max))
             };
             if delta != 0 && let Some(v) = result {
-                (self.emit)(Event::WheelResult(Ok(tf!("Độ sáng {v}%", "Brightness {v}%"))));
+                (self.emit)(Event::BrightnessWheel(v));
             }
 
             let ev = {
@@ -910,6 +910,7 @@ mod tests {
                 .collect(),
             layout: (count > 1).then_some(Layout::Extend),
             laptop: internals.iter().any(|b| *b),
+            internal: internals.iter().position(|&v| v),
             dark,
         });
         s.last = s.take_event();
@@ -964,7 +965,7 @@ mod tests {
             Arc::new(move |ev| { let _ = tx.send(ev); }), driver, TIMING);
         display.shared.state.lock().unwrap().slots[0].internal = Some(true);
         display.wheel(0, 2);
-        assert!(matches!(rx.recv_timeout(Duration::from_secs(3)), Ok(Event::WheelResult(Ok(s))) if s == "Độ sáng 51%"));
+        assert!(matches!(rx.recv_timeout(Duration::from_secs(3)), Ok(Event::BrightnessWheel(51))));
     }
 
     #[test]
@@ -1280,6 +1281,7 @@ mod tests {
                 list: vec![Panel { monitor: 0, w: 1920, h: 1080, hz: 144, rates: vec![60, 144], brightness: None }],
                 layout: None,
                 laptop: false,
+                internal: None,
                 dark: true,
             });
             s.take_event()

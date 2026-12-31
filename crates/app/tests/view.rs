@@ -957,6 +957,21 @@ fn music_tint_follows_cover_and_resets_for_other_content() {
 }
 
 #[test]
+fn brightness_feedback_uses_volume_geometry() {
+    let ink = Ink::new().unwrap();
+    let mut app = sample_app(&ink);
+    app.pill = Pill::Volume(Volume { level: 64, muted: false });
+    let (_, volume) = render_pill(&ink, &app);
+    app.pill = Pill::Brightness(64);
+    let (_, light) = render_pill(&ink, &app);
+    assert_eq!((light.w, light.h), (volume.w, volume.h));
+    assert!(light.px != volume.px);
+    if let Some(dir) = std::env::var_os("PILUNE_BAR_IMAGES") {
+        save_png(&light, &std::path::PathBuf::from(dir).join("brightness.png")).unwrap();
+    }
+}
+
+#[test]
 fn mockup_pills_match() {
     let ink = Ink::new().unwrap();
     let base = sample_app(&ink);

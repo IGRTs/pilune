@@ -441,6 +441,7 @@ pub fn control(pic: &dyn Fn(&str) -> Pic, page: ControlPage) -> App {
             list: vec![display(0, 180, &[60, 120, 180], 72), display(1, 60, &[60], 48)],
             layout: Some(Layout::Extend),
             laptop: true,
+            internal: Some(0),
             dark: true,
         }),
         power: Power {

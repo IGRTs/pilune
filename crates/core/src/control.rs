@@ -367,6 +367,18 @@ impl App {
         }
     }
 
+    /// Update only the built-in panel. A held slider owns its feedback until Windows settles.
+    pub(crate) fn told_brightness(&mut self, level: u8) -> bool {
+        let Some(displays) = &mut self.control.displays else { return true };
+        let Some(id) = displays.internal else { return true };
+        let slider = Slider::Brightness(id);
+        let held = &mut self.control.private.held;
+        if let Some(d) = displays.list.iter_mut().find(|d| d.monitor == id) {
+            d.brightness = d.brightness.map(|v| Self::settle(held, slider, level, Some(v)));
+        }
+        !held.iter().any(|h| h.what == slider)
+    }
+
     /// Âm lượng chung do `status` báo. Trả số nên hiện.
     pub(crate) fn told_volume(&mut self, told: Volume) -> Volume {
         let shown = self.volume.level;
@@ -686,6 +698,50 @@ mod tests {
         let fx = app.on(1_600, Msg::Event(Event::Wake));
         assert_eq!(sent(&fx), [50]);
         assert!(sent(&app.on(1_800, Msg::Event(Event::Wake))).is_empty());
+    }
+
+    #[test]
+    fn brightness_feedback_tracks_only_the_panel_and_expires_in_fullscreen() {
+        use crate::app::Pill;
+        let mut a = app();
+        a.open = None;
+        let level = |v| Msg::Event(Event::Brightness(Some(v)));
+        a.on(1, level(40));
+        a.on(2, level(40));
+        a.on(3, level(41));
+        assert_eq!(brightness(&a), 41);
+        assert_eq!(a.control.displays.as_ref().unwrap().list[1].brightness, Some(48));
+        assert!(!a.fullscreen_feedback());
+        a.on(4, Msg::Event(Event::Fullscreen(0, true)));
+        a.on(5, level(50));
+        assert_eq!(a.pill, Pill::Brightness(50));
+        assert!(a.fullscreen_feedback());
+        a.on(1_000, level(50));
+        a.on(1_305, Msg::Event(Event::Wake));
+        assert!(!a.fullscreen_feedback());
+        a.on(1_400, Msg::Event(Event::BrightnessWheel(51)));
+        assert_eq!(a.pill, Pill::Brightness(51));
+        a.on(1_401, Msg::Event(Event::Away(true)));
+        a.on(1_402, level(60));
+        a.on(1_403, Msg::Event(Event::Away(false)));
+        a.on(1_404, level(70));
+        assert!(!a.fullscreen_feedback());
+        a.on(1_405, Msg::Event(Event::Brightness(None)));
+        a.on(1_406, level(80));
+        assert!(!a.fullscreen_feedback());
+    }
+
+    #[test]
+    fn brightness_feedback_ignores_control_center_echoes() {
+        let mut a = app();
+        a.on(1, Msg::Event(Event::Brightness(Some(72))));
+        set(&mut a, 100, Set::Brightness(0, 30));
+        a.open = None;
+        a.on(150, Msg::Event(Event::Brightness(Some(32))));
+        assert_eq!(brightness(&a), 30);
+        assert!(!a.fullscreen_feedback());
+        a.on(1_200, Msg::Event(Event::Wake));
+        assert_eq!(brightness(&a), 32);
     }
 
     #[test]

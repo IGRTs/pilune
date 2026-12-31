@@ -61,6 +61,9 @@ pub enum Event {
     StartPicture(start::Picture, Option<Pic>),
     Net(Net),
     Volume(Volume),
+    /// Built-in panel percentage. A resume invalidates the previous reading.
+    Brightness(Option<u8>),
+    BrightnessWheel(u8),
     WheelResult(Result<String, i32>),
     ChargeTime(u64, Option<u32>),
     BarWindows(Vec<(MonitorId, bool, Rect)>),

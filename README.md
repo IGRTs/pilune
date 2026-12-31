@@ -73,7 +73,7 @@ Every animation below is Pilune drawing its own interface. Almost everything can
 
 <img src="docs/media/pages.webp" width="100%" alt="Opening the timer, file shelf, layouts, to-do and coding time from the panel">
 
-- The center of the bar. It shows the clock, music, timers, downloads, agents waiting for you, volume changes and new notifications.
+- The center of the bar. It shows the clock, music, timers, downloads, agents waiting for you, changes in volume or brightness, and new notifications.
 - Right-click the pill to hide it temporarily. Move to the screen edge to bring it back.
 - Hover or click to open the panel. Scroll, drag, use the arrow keys or the dots to change pages.
 - Build your own pages: add, rename and delete pages, drag tiles between them, choose from every widget and plugin.

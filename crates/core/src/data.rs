@@ -790,6 +790,7 @@ pub struct Displays {
     pub layout: Option<Layout>,
     /// Máy có màn hình liền, nên có lựa chọn [`Layout::Internal`].
     pub laptop: bool,
+    pub internal: Option<MonitorId>,
     /// Nền tối cho ứng dụng.
     pub dark: bool,
 }

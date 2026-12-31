@@ -7,7 +7,7 @@ use pilune_core::app::{CalendarPill, Pill};
 use pilune_core::color::{BAD, BLACK, Color, INFO, MUTED, OK, WARN, WHITE};
 use pilune_core::data::{
     ActiveDownload, Agent, AgentState, Bitmap, Ci, DeviceKind, DownloadDone, Headset, Media,
-    Notice, Pic, Pull, Site, Timer, TimerKind, Volume,
+    Notice, Pic, Pull, Site, Timer, TimerKind,
 };
 use pilune_core::fmt;
 use pilune_core::msg::{Action, Menu, Page, Place};
@@ -143,7 +143,11 @@ fn pill_content(cx: &Cx) -> Node<Action> {
         Pill::AgentWaiting(agent) => ("waiting", pill_agent_waiting(cx, agent, h), None, None),
         Pill::AgentDone(agent) => ("done", pill_agent_done(agent, h), None, None),
         Pill::TimeUp(kind) => ("time-up", pill_time_up(cx, *kind, h), None, None),
-        Pill::Volume(vol) => ("volume", pill_volume(*vol, h, show_wait), Some(226.0), None),
+        Pill::Volume(vol) => {
+            let level = if vol.muted { 0 } else { vol.level };
+            ("volume", pill_meter(speaker_icon(*vol), level, h, show_wait), Some(226.0), None)
+        }
+        Pill::Brightness(level) => ("brightness", pill_meter("f-weather-sunny", *level, h, show_wait), Some(226.0), None),
         Pill::Said(msg)
             if cx
                 .app
@@ -398,8 +402,8 @@ fn pill_time_up(cx: &Cx, kind: TimerKind, h: f32) -> Node<Action> {
     .gap(9.0)
 }
 
-fn pill_volume(vol: Volume, h: f32, show_wait: bool) -> Node<Action> {
-    let level = if vol.muted { 0 } else { vol.level.min(100) };
+fn pill_meter(glyph: &'static str, level: u8, h: f32, show_wait: bool) -> Node<Action> {
+    let level = level.min(100);
     let bar = shape(
         Shape::Bar {
             value: f32::from(level) / 100.0,
@@ -416,7 +420,7 @@ fn pill_volume(vol: Volume, h: f32, show_wait: bool) -> Node<Action> {
         .color(WHITE);
     // Borrow six pixels from the gap so the track stays the same length at 99 and 100.
     let meter = row([bar, num]).gap(3.0).grow();
-    row([icon(speaker_icon(vol), 16.0).color(WHITE), meter])
+    row([icon(glyph, 16.0).color(WHITE), meter])
         .size(226.0, h)
         .pad(14.0, 0.0, if show_wait { 18.0 } else { 14.0 }, 0.0)
         .gap(9.0)

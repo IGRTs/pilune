@@ -111,6 +111,7 @@ struct Queued {
 
 enum OverlayKind {
     Volume(Volume),
+    Brightness(u8),
     Said(String),
     Wheel(String),
 }
@@ -260,7 +261,7 @@ impl PillBox {
     }
 
     pub(crate) fn feedback(&self) -> bool {
-        matches!(self.overlay, Some(Overlay { kind: OverlayKind::Volume(_) | OverlayKind::Wheel(_), .. }))
+        matches!(self.overlay, Some(Overlay { kind: OverlayKind::Volume(_) | OverlayKind::Brightness(_) | OverlayKind::Wheel(_), .. }))
     }
 
     pub(crate) fn show_wheel(&mut self, now: Ms, text: String) {
@@ -268,7 +269,21 @@ impl PillBox {
     }
 
     pub(crate) fn show_volume(&mut self, now: Ms, vol: Volume) {
-        self.overlay = Some(Overlay { kind: OverlayKind::Volume(vol), ends: now.saturating_add(FEEDBACK_MS) });
+        self.show_meter(now, OverlayKind::Volume(vol));
+    }
+
+    pub(crate) fn show_brightness(&mut self, now: Ms, level: u8) {
+        self.show_meter(now, OverlayKind::Brightness(level));
+    }
+
+    fn show_meter(&mut self, now: Ms, kind: OverlayKind) {
+        self.overlay = Some(Overlay { kind, ends: now.saturating_add(FEEDBACK_MS) });
+    }
+
+    pub(crate) fn clear_brightness(&mut self) {
+        if matches!(self.overlay, Some(Overlay { kind: OverlayKind::Brightness(_), .. })) {
+            self.overlay = None;
+        }
     }
 
     pub(crate) fn show_said(&mut self, now: Ms, text: String, dur: Ms) {
@@ -281,8 +296,8 @@ impl PillBox {
         }
     }
 
-    pub(crate) fn clear_volume(&mut self) {
-        if matches!(self.overlay, Some(Overlay { kind: OverlayKind::Volume(_), .. })) {
+    pub(crate) fn clear_meter(&mut self) {
+        if matches!(self.overlay, Some(Overlay { kind: OverlayKind::Volume(_) | OverlayKind::Brightness(_), .. })) {
             self.overlay = None;
         }
     }
@@ -306,6 +321,7 @@ impl PillBox {
         if let Some(ov) = &self.overlay {
             return match &ov.kind {
                 OverlayKind::Volume(v) => Pill::Volume(*v),
+                OverlayKind::Brightness(v) => Pill::Brightness(*v),
                 OverlayKind::Said(s) | OverlayKind::Wheel(s) => Pill::Said(s.clone()),
             };
         }

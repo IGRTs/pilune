@@ -70,6 +70,7 @@ pub enum Pill {
     Site(Site),
     /// Phản hồi ngắn 1,3 giây, đè lên mọi thứ khác.
     Volume(Volume),
+    Brightness(u8),
     Said(String),
     /// 6. Hẹn giờ hoặc phiên tập trung đang chạy.
     Timer(Timer),
@@ -466,6 +467,7 @@ pub(crate) struct State {
     has_clock: bool,
     timer_restored: bool,
     has_volume: bool,
+    panel_level: Option<u8>,
     pub(crate) pill_hovered: Option<MonitorId>,
     hover_open: Option<(MonitorId, Ms)>,
     /// The pointer is on the voice avatars, so hovering opens their page.
@@ -657,6 +659,7 @@ impl App {
                 has_clock: false,
                 timer_restored,
                 has_volume: false,
+                panel_level: None,
                 pill_hovered: None,
                 hover_open: None,
                 hover_voice: false,
@@ -735,6 +738,7 @@ impl App {
             }
             Msg::Event(Event::Away(true)) => {
                 self.away = true;
+                self.state.pill.clear_brightness();
                 self.clear_hidden_hover(|_| true);
                 self.dock_away();
                 self.switch = None;
@@ -750,6 +754,7 @@ impl App {
             Msg::Event(Event::Away(false)) => {
                 // Xử lý mọi mốc quá hạn lúc còn vắng mặt trước, tránh hỏi hạn mức hay kêu chuông bù.
                 self.advance_timers(now, &mut fx);
+                if self.away { self.state.panel_level = None; }
                 self.away = false;
                 self.focus_front(&mut fx);
                 self.watch_detail(&mut fx);
@@ -923,7 +928,7 @@ impl App {
     fn sync_pill(&mut self, now: Ms) {
         self.state.pill.tick(now, self.is_focus());
         if self.panel_open() {
-            self.state.pill.clear_volume();
+            self.state.pill.clear_meter();
         }
         let active_dl = if self.config.pill.download_notices {
             self.all_active_downloads()
@@ -1080,7 +1085,7 @@ impl App {
             return;
         }
         let wait = Ms::from(pill.hide_after.clamp(2, 60)) * 1_000;
-        let used = matches!(self.pill, Pill::Volume(_) | Pill::Said(_) | Pill::DropFile)
+        let used = matches!(self.pill, Pill::Volume(_) | Pill::Brightness(_) | Pill::Said(_) | Pill::DropFile)
             || self.pill.is_news()
             || self.state.pill_hovered.is_some()
             || matches!(
@@ -2383,6 +2388,22 @@ impl App {
             }
             Event::WheelResult(Ok(label)) => self.state.pill.show_wheel(now, label),
             Event::WheelResult(Err(delta)) => self.scroll_volume(now, delta, fx),
+            Event::Brightness(None) => {
+                self.state.panel_level = None;
+                self.state.pill.clear_brightness();
+            }
+            Event::Brightness(Some(level)) => {
+                // Windows also reports small adaptive changes. Track them without interrupting the pill.
+                let changed = self.state.panel_level.replace(level).is_some_and(|old| old.abs_diff(level) >= 2);
+                if self.told_brightness(level) && changed && !self.away && !self.panel_open() {
+                    self.state.pill.show_brightness(now, level);
+                }
+            }
+            Event::BrightnessWheel(level) => {
+                if !self.away && !self.panel_open() {
+                    self.state.pill.show_brightness(now, level);
+                }
+            }
             Event::Volume(vol) => {
                 let vol = self.told_volume(vol);
                 let changed = self.state.has_volume && self.volume != vol;
@@ -3934,7 +3955,7 @@ impl App {
         }
 
         if matches!(next, Some(Open { place: Place::Panel(_), .. })) {
-            self.state.pill.clear_volume();
+            self.state.pill.clear_meter();
         }
 
         let was_shelf = matches!(self.open, Some(Open { place: Place::Panel(Page::Shelf), .. }));
@@ -4194,7 +4215,7 @@ impl App {
     }
 
     pub fn fullscreen_feedback(&self) -> bool {
-        !self.away && self.state.pill.feedback() && matches!(self.pill, Pill::Volume(_) | Pill::Said(_))
+        !self.away && self.state.pill.feedback() && matches!(self.pill, Pill::Volume(_) | Pill::Brightness(_) | Pill::Said(_))
     }
 
     pub fn pill_visible_on(&self, monitor: MonitorId) -> bool {
@@ -8709,7 +8730,7 @@ mod tests {
         assert_eq!(app.pill, Pill::Volume(app.volume));
         app.on(4_000, Msg::Event(Event::Wake));
         assert_eq!(app.pill, Pill::Date);
-        app.on(4_010, Msg::Event(Event::WheelResult(Ok("Brightness 35%".into()))));
+        app.on(4_010, Msg::Event(Event::BrightnessWheel(35)));
         assert!(app.fullscreen_feedback());
         app.on(6_000, Msg::Event(Event::Wake));
         assert_eq!(app.pill, Pill::Date);
