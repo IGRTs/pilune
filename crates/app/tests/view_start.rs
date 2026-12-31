@@ -137,7 +137,17 @@ fn start_picture_menu_offers_all_sources_and_keeps_the_page_open() {
     }
     let photo = sample_pic(&ink, "cover");
     app.on(0, Msg::Event(Event::StartPicture(Picture::Custom, Some(photo.clone()))));
-    assert_eq!(app.start.picture, Some(photo));
+    assert_eq!(app.start.picture.as_ref(), Some(&photo));
+    let settings = pilune_core::settings::Settings { tab: pilune_core::settings::Tab::Start, ..Default::default() };
+    let frame = frames::settings(&Cx::new(&app, 0, &ink), &settings);
+    let n = frame.content;
+    let l = layout(&ink, &n, view::settings::SIZE.0, view::settings::SIZE.1);
+    let nodes = all(&n, &l);
+    let (face, rect) = nodes.iter().find(|(n, _)| matches!(&n.kind, Kind::Pic(p) if p == &photo)).unwrap();
+    assert_eq!(rect.w, rect.h);
+    assert_eq!(face.radius, rect.w / 2.);
+    assert!(nodes.iter().filter(|(n, _)| n.on.iter().any(|(_, a)| matches!(a, Action::StartPicture(_))))
+        .all(|(_, button)| button.x > rect.x + rect.w));
     app.on(0, Msg::Event(Event::StartPicture(Picture::Initials, None)));
     assert!(app.start.picture.is_none());
 }

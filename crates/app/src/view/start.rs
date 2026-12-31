@@ -956,17 +956,22 @@ pub(super) fn picture_options(cx: &Cx) -> [(&'static str, bool, Action); 3] {
     ].map(|(label, source)| (label, cx.app.start.picture_source == source, Action::StartPicture(source)))
 }
 
-fn footer(cx: &Cx) -> Node<Action> {
-    use pilune_core::start::ACCOUNT_MENU;
+pub(super) fn account_face(cx: &Cx) -> Node<Action> {
     let accent = cx.theme().accent;
     let name = &cx.app.name;
-    let face = if let Some(photo) = &cx.app.start.picture {
+    if let Some(photo) = &cx.app.start.picture {
         pic(photo, 30., 30.).radius(15.)
     } else {
         let initial: String = name.trim().chars().next().into_iter().flat_map(char::to_uppercase).collect();
         let face = if initial.is_empty() { icon("f-person", 16.0) } else { text(initial, 14.0, 700) };
         row([face.color(BLACK)]).size(30.0, 30.0).center().bg(accent).radius(15.0)
-    };
+    }
+}
+
+fn footer(cx: &Cx) -> Node<Action> {
+    use pilune_core::start::ACCOUNT_MENU;
+    let name = &cx.app.name;
+    let face = account_face(cx);
     let pending = cx.app.start.confirm;
     let question = match pending {
         Some(Sys::Restart) => t!("Khởi động lại?", "Restart?"),
