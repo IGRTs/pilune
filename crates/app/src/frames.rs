@@ -1008,7 +1008,7 @@ pub fn pop(cx: &Cx, place: &Place, screen_w: f32, anchor: RectF) -> Option<Frame
             fill: glass_fill(cx, fill),
             radius: [radius; 4],
             shadow: Shadow::Large,
-            from: grows.then_some(anchor),
+            from: (grows || !cx.app.reduced_motion).then_some(anchor),
             into: grows.then_some(anchor),
             ..frame(Key::of(id), if side { beside(cx, rect, anchor.y + anchor.h * 0.5) } else if in_start { rect } else { at_edge(cx, rect) }, content)
         },

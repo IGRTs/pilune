@@ -219,6 +219,24 @@ fn shut_down_asks_first() {
 }
 
 #[test]
+fn first_context_menu_opens_from_its_anchor() {
+    use pilune_core::msg::Place;
+    let ink = Ink::new().unwrap();
+    let mut app = app(&ink);
+    let anchor = RectF { x: 425., y: 36., w: 36., h: 36. };
+    let id = app.start.pinned[0].clone();
+    for reduced in [false, true] {
+        app.reduced_motion = reduced;
+        let cx = Cx::new(&app, 0, &ink);
+        for menu in [Menu::StartApp(id.clone()), Menu::App(id.clone()), Menu::Tray(4), Menu::Pill] {
+            let frame = frames::pop(&cx, &Place::Menu(menu), 1280., anchor).unwrap();
+            assert_eq!(frame.from, (!reduced).then_some(anchor));
+            assert_eq!(frame.into, None);
+        }
+    }
+}
+
+#[test]
 fn both_menus_have_named_items_that_fit() {
     let ink = Ink::new().unwrap();
     let app = app(&ink);
