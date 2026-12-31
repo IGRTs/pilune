@@ -731,6 +731,8 @@ impl App {
             }
             Msg::Event(Event::Away(true)) => {
                 self.away = true;
+                self.clear_hidden_hover(|_| true);
+                self.dock_away();
                 self.switch = None;
                 self.control.hide_hotspot_key();
                 self.control.sharing.name = None;
@@ -5991,6 +5993,21 @@ mod tests {
     }
 
     // ---- Rê chuột ----
+
+    #[test]
+    fn going_away_forgets_pointer_targets_before_their_deadlines() {
+        let mut app = mk_app();
+        app.on(0, Msg::Event(Event::Apps(vec![mk_entry("editor", vec![mk_win(11, false)])])));
+        app.on(1, Msg::Do(0, Action::PillEnter));
+        app.on(100, Msg::Event(Event::Away(true)));
+        app.on(400, Msg::Event(Event::Away(false)));
+        assert!(app.open.is_none());
+
+        app.on(500, Msg::Do(0, Action::DragWindow(11)));
+        app.on(600, Msg::Event(Event::Away(true)));
+        let fx = app.on(1200, Msg::Event(Event::Away(false)));
+        assert!(!fx.contains(&Effect::Activate(11)));
+    }
 
     #[test]
     fn hidden_pill_releases_paused_news_and_cancels_hover() {

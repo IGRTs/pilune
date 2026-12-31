@@ -202,6 +202,16 @@ impl App {
         }
     }
 
+    pub(crate) fn dock_away(&mut self) {
+        // A drag or hover cannot survive a lock. Keep pending close deadlines.
+        self.dock = None;
+        let timers = &mut self.state.dock;
+        timers.open = None;
+        timers.group_preview_open = None;
+        timers.on_icon = false;
+        timers.on_card = false;
+    }
+
     pub(crate) fn dock_tick(&mut self, now: Ms, fx: &mut Vec<Effect>) {
         if let Some((monitor, target, _)) = self.state.dock.open.take_if(|(.., at)| now >= *at) {
             // Thẻ mở ra là vì chuột đang ở trên icon. Thẻ cũ có thể đã đóng mà không kịp báo chuột rời nó.
