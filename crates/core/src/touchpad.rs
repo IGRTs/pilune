@@ -39,10 +39,14 @@ pub struct Recognizer {
 }
 
 impl Recognizer {
+    pub fn idle(&self) -> bool {
+        self.fingers == 0 && !self.blocked
+    }
+
     // The caller filters out palms and contacts with tip switch off.
     pub fn frame(&mut self, time: u16, contacts: &[Contact], mut emit: impl FnMut(Gesture)) {
         let n = contacts.len();
-        if n < 3 && self.fingers == 0 && !self.blocked {
+        if n < 3 && self.idle() {
             return;
         }
         if self.blocked {

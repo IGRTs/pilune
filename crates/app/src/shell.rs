@@ -1693,6 +1693,7 @@ impl Shell {
                 }
             }
             Msg::Event(Event::Away(on)) => {
+                if *on { self.cancel_pad(effects); }
                 self.worker.pause(*on);
                 self.src.apps.pause_locations(*on);
             }
@@ -1925,7 +1926,11 @@ impl Shell {
             _ => None,
         };
         if let Some(action) = action {
+            let switching = matches!(action, Action::Hot(Hot::Switch { .. }));
             self.feed(Msg::Do(self.cursor_monitor(), action), effects);
+            if switching && let Some(s) = &mut self.app.switch {
+                s.show_at = self.app.now;
+            }
         }
     }
 

@@ -100,10 +100,13 @@ impl Frame {
             self.remaining = count;
             self.used = 0;
         }
-        if self.remaining < 3 && self.used == 0 && count != 0 {
+        if count < 3
+            && self.remaining < 3
+            && self.used == 0
+            && self.recognizer.idle()
+            && (count > 0 || self.remaining == 0)
+        {
             self.remaining = 0;
-            // Keep a nonzero count until all fingers are up.
-            self.recognizer.frame(time, &self.points[..count], emit);
             return;
         }
         let take = self.remaining.min(slots);
@@ -215,6 +218,10 @@ impl Device {
         let Some(count) = value(report, PAGE, None, 0x54) else {
             return;
         };
+        // A zero count can be a continuation of a larger hybrid frame.
+        if count < 3 && self.frame.remaining == 0 && self.frame.recognizer.idle() {
+            return;
+        }
         let Some(time) = value(report, PAGE, None, 0x56) else {
             return;
         };
@@ -469,6 +476,42 @@ mod tests {
                 after.1 - before.1
             );
         }
+    }
+
+    #[test]
+    fn synthetic_lift_and_rearm() {
+        let mut f = Frame::default();
+        let mut events = vec![];
+        for (time, count, tips) in [
+            (0, 3, 3),
+            (400, 3, 3),
+            (480, 2, 1),
+            (560, 1, 0),
+            (640, 3, 3),
+            (1040, 3, 3),
+        ] {
+            f.packet(
+                time,
+                count,
+                4,
+                |i| {
+                    (i < tips).then_some(Contact {
+                        id: i as _,
+                        ..Default::default()
+                    })
+                },
+                &mut |e| events.push(e),
+            );
+        }
+        assert_eq!(
+            events,
+            [
+                Gesture::Start(3),
+                Gesture::Tap,
+                Gesture::End,
+                Gesture::Start(3)
+            ]
+        );
     }
 
     #[test]
