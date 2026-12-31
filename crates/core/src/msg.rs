@@ -511,6 +511,7 @@ pub enum BarTarget {
 /// Việc người dùng làm trên giao diện. Màn hình nằm trong [`Msg::Do`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
+    QuickKey(u8),
     NameShot(String),
     UndoShot,
     Image(snap::Source),

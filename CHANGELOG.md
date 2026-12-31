@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.10
+
+- Remove leftover program backups after successful installations and updates.
+- Use letter shortcuts in Win+X and press U for the power choices (#100).
+
 ## 0.1.9 (2026-12-31)
 
 - Start can be resized by dragging the edges away from the bar. It remembers its size per display; double-click an edge to reset it (#89).

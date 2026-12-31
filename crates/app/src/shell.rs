@@ -1612,7 +1612,12 @@ impl Shell {
         let drawer_hover_start =
             crate::drawer_shell::hover_timer_on(&msg, drawer_active);
         let drawer_hover_stop = crate::drawer_shell::hover_timer_off(&msg);
+        let power_keys = self.app.control.power_keys;
         effects.extend(self.app.on(now(), msg));
+        if power_keys != self.app.control.power_keys {
+            // The old keyboard index may point to a power command in the new menu.
+            self.pop.focus_buttons(None, false);
+        }
         let was_enabled = self.drawer_move.is_some();
         self.sync_drawer_enabled();
         if self.drawer_move.is_some() && (apps_changed || !was_enabled) {
@@ -2559,6 +2564,9 @@ impl Shell {
     }
 
     fn render_pop(&mut self) {
+        let quick = self.app.config.keys.win_x
+            && matches!(self.app.open, Some(Open { place: Place::Menu(Menu::Windows), held: true, .. }));
+        self.pop.access_keys(quick.then_some(Action::QuickKey));
         self.pop.unlink_sort();
         let open = self.app.open.clone().and_then(|mut o| {
             match (&o.place, &self.app.start.menu) {

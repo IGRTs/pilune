@@ -13,6 +13,15 @@ const MIN_CONFIRM_MS: Ms = 400;
 /// Đổi tần số quét mà không bấm "Giữ" trong khoảng này thì trả lại như cũ, giống Cài đặt của Windows.
 const RATE_MS: Ms = 15_000;
 
+pub const TOOL_KEYS: &[(u8, Sys)] = &[
+    (b'I', Sys::Terminal), (b'A', Sys::TerminalAdmin), (b'E', Sys::Explorer),
+    (b'T', Sys::TaskManager), (b'K', Sys::Disks), (b'M', Sys::Devices),
+];
+pub const POWER_KEYS: &[(u8, Sys)] = &[
+    (b'U', Sys::ShutDown), (b'R', Sys::Restart), (b'S', Sys::Sleep),
+    (b'H', Sys::Hibernate), (b'I', Sys::SignOut),
+];
+
 /// Giữ máy thức.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Awake {
@@ -75,6 +84,7 @@ pub struct Control {
     pub awake: Awake,
     /// Tắt máy hoặc khởi động lại đã bấm một lần, chờ bấm lần hai.
     pub confirm: Option<Sys>,
+    pub power_keys: bool,
     /// Mỗi màn hình tối đa một mục.
     pub rate_checks: Vec<RateCheck>,
     pub(crate) private: Private,
@@ -244,6 +254,31 @@ impl App {
     }
 
     /// Đăng xuất, khởi động lại và tắt máy phải bấm hai lần trong 3 giây.
+    pub(crate) fn quick_key(&mut self, key: u8, fx: &mut Vec<Effect>) {
+        let Some(Open { monitor, place: Place::Menu(Menu::Windows), held: true }) = self.open else { return };
+        if !self.config.keys.win_x { return; }
+        if self.control.power_keys {
+            if key == 8 {
+                self.control.power_keys = false;
+                self.drop_confirm();
+            } else if let Some(&(_, what)) = POWER_KEYS.iter().find(|&&(k, _)| k == key)
+                && (what != Sys::Hibernate || self.can_hibernate)
+            {
+                // A complete two-key sequence is itself confirmation. Pointer actions still use system().
+                self.drop_confirm();
+                self.set_open(None, fx);
+                fx.push(Effect::Sys(what));
+            }
+        } else if key == b'U' {
+            self.drop_confirm();
+            self.control.power_keys = true;
+        } else if key == b'N' {
+            self.settings_do(monitor, crate::settings::Do::Open(crate::settings::Tab::Hello), fx);
+        } else if let Some(&(_, what)) = TOOL_KEYS.iter().find(|&&(k, _)| k == key) {
+            self.system(monitor, what, fx);
+        }
+    }
+
     fn system(&mut self, mon: MonitorId, what: Sys, fx: &mut Vec<Effect>) {
         if what.closes_apps() {
             let in_start = matches!(self.open, Some(Open { place: Place::Start, .. }));
@@ -411,6 +446,7 @@ impl App {
         let now = page(self.open.as_ref());
         // A question asked in the quick menu ends with it.
         let quick = |o: Option<&Open>| matches!(o, Some(Open { place: Place::Menu(Menu::Windows), .. }));
+        if !quick(self.open.as_ref()) || !self.config.keys.win_x { self.control.power_keys = false; }
         if quick(before) && !quick(self.open.as_ref()) && self.control.confirm.is_some() {
             self.drop_confirm();
         }
@@ -715,6 +751,65 @@ mod tests {
         app.on(7_200, Msg::Do(0, Action::StartButton));
         app.on(7_300, Msg::Do(0, Action::StartButton));
         assert!(!sys(&mut app, 7_400, Sys::Restart));
+    }
+
+    #[test]
+    fn quick_access_sequences_are_scoped_and_power_requires_a_prefix() {
+        let open = Action::Hot(crate::msg::Hot::Quick);
+        for &(key, what) in POWER_KEYS {
+            let mut a = app();
+            let press = |a: &mut App, key| act(a, 50, Action::QuickKey(key));
+            assert!(!press(&mut a, b'U').contains(&Effect::Sys(what)));
+            act(&mut a, 10, open.clone());
+            assert!(!press(&mut a, b'U').contains(&Effect::Sys(what)));
+            assert!(a.control.power_keys);
+            assert!(!press(&mut a, b'Z').contains(&Effect::Sys(what)));
+            assert!(a.control.power_keys);
+            if what == Sys::Hibernate {
+                a.can_hibernate = false;
+                assert!(!press(&mut a, key).contains(&Effect::Sys(what)));
+                a.can_hibernate = true;
+            }
+            assert!(press(&mut a, key).contains(&Effect::Sys(what)));
+            assert!(!a.control.power_keys && a.open.is_none());
+            assert!(!press(&mut a, key).contains(&Effect::Sys(what)));
+        }
+        for cancel in [Action::Back, Action::QuickKey(8)] {
+            let mut a = app();
+            act(&mut a, 1, open.clone());
+            act(&mut a, 2, Action::QuickKey(b'U'));
+            act(&mut a, 3, cancel);
+            assert!(a.open.is_some() && !a.control.power_keys);
+            act(&mut a, 4, Action::Back);
+            assert!(a.open.is_none());
+        }
+        let mut a = app();
+        act(&mut a, 1, open);
+        a.config.keys.win_x = false;
+        act(&mut a, 2, Action::QuickKey(b'U'));
+        assert!(!a.control.power_keys);
+        a.config.keys.win_x = true;
+        act(&mut a, 3, Action::QuickKey(b'U'));
+        assert!(!act(&mut a, 4, Action::Sys(Sys::Restart)).contains(&Effect::Sys(Sys::Restart)));
+        assert_eq!(a.control.confirm, Some(Sys::Restart));
+    }
+
+    #[test]
+    fn quick_access_tools_match_clicks() {
+        for &(key, what) in TOOL_KEYS {
+            let run = |action| {
+                let mut a = app();
+                act(&mut a, 1, Action::Hot(crate::msg::Hot::Quick));
+                let effects = act(&mut a, 2, action);
+                assert!(a.open.is_none());
+                effects
+            };
+            assert_eq!(run(Action::QuickKey(key)), run(Action::Sys(what)));
+        }
+        let mut a = app();
+        act(&mut a, 1, Action::Hot(crate::msg::Hot::Quick));
+        act(&mut a, 2, Action::QuickKey(b'N'));
+        assert!(a.settings.is_some());
     }
 
     #[test]

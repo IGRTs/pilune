@@ -1791,6 +1791,7 @@ impl App {
     }
 
     fn on_config(&mut self, now: Ms, cfg: Config, fx: &mut Vec<Effect>) {
+        if !cfg.keys.win_x { self.control.power_keys = false; }
         let old_pages = self.config.pill.pages.clone();
         let motion_changed = cfg.appearance.motion != self.config.appearance.motion
             || cfg.appearance.motion_speed != self.config.appearance.motion_speed;
@@ -2821,7 +2822,13 @@ impl App {
                 self.shelf_ui.selected.clear();
                 self.shelf_ui.anchor = None;
             }
+            Action::QuickKey(key) => self.quick_key(key, fx),
             Action::Back => {
+                if self.control.power_keys {
+                    self.control.power_keys = false;
+                    self.drop_confirm();
+                    return;
+                }
                 self.state.hover_open = None;
                 self.state.hover_close = None;
                 if self.notices_picked.is_some() && Self::notice_pick_ui(&self.open) {
