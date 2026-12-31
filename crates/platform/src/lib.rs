@@ -14,6 +14,8 @@ pub mod clips;
 pub mod control;
 pub mod desktop;
 pub mod discord;
+pub mod drawer;
+pub mod drawer_move;
 pub mod dev;
 pub mod dl;
 pub mod downloads;

@@ -399,6 +399,7 @@ impl Plugins {
             Ask::Mcp(..) | Ask::Mail(..) | Ask::CancelMail(_)
             | Ask::DiscordSignIn(..) | Ask::CancelDiscordSignIn(_) | Ask::DiscordForget(_)
             | Ask::Minimize
+            | Ask::Maximize
             | Ask::KeyPage
             | Ask::UseKey
             | Ask::ExportConfig

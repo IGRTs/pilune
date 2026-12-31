@@ -76,6 +76,7 @@ Mọi đoạn động dưới đây là giao diện do chính Pilune vẽ ra. G�
 - Tự sắp trang: thêm, đổi tên, xoá trang, kéo ô giữa các trang, chọn trong mọi tiện ích và plugin.
 - Thả file vào pill để cất lên kệ.
 - Xem ai đang ở phòng thoại Discord cùng bạn và ai đang nói. Tiện ích **Discord** trên thanh hiện avatar; rê vào để tắt mic, chỉnh âm lượng hoặc rời phòng. Kéo ra khỏi thanh thì thành bong bóng bám cạnh trái hoặc phải màn hình, mỗi người một avatar, ai đang nói có viền xanh; kéo về thanh hoặc bấm **Đưa về thanh** trong bảng điều khiển; game exclusive fullscreen vẫn che được cửa sổ nổi. Cần một [app Discord của riêng bạn](docs/discord-voice.md), tạo miễn phí.
+- Thêm ứng dụng đang mở trong Cài đặt > Pill > Sắp xếp ô > + Ứng dụng. Chọn cửa sổ trên trang đó hoặc kéo vào bảng đang mở. Bấm Trả về desktop để hoàn tác.
 - Gõ “khám răng 15:00” để thêm sự kiện, gõ câu khác để thêm việc cần làm.
 
 #### Nhạc và lời bài hát
@@ -321,7 +322,7 @@ Dịch vụ nào hỗ trợ thì có đăng nhập qua trình duyệt, hoặc d�
 | Win+V | Kho tạm |
 | Win+B | Khay hệ thống |
 | Win+T | Chọn biểu tượng ứng dụng. Dùng phím mũi tên để di chuyển, Enter để mở, Shift+F10 để xem menu và Esc để thoát |
-| Win+X | Menu nhanh |
+| Win+X | Menu nhanh, có ngủ, ngủ đông, đăng xuất, khởi động lại và tắt máy |
 | Win+1…9 | Mở hoặc chuyển tới app. Thêm Shift để mở cửa sổ mới |
 | Win+Ctrl+1…9 | Chuyển tới cửa sổ vừa dùng của ứng dụng hoặc nhóm |
 | Win+Alt+1…9 | Mở menu ứng dụng hoặc nhóm |

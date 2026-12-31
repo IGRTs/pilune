@@ -5,6 +5,27 @@
 - A Discord item on the bar shows who is in your voice channel and who is talking. Point at it to mute, change volumes or leave. Turning Discord on in Settings adds the item once; you can move or hide it like any other widget. The setup guide is under Settings → Pill and panel → Discord.
 - Drag the Discord item off the bar to make it a bubble: it goes to the nearer side edge of the screen, shows everyone in the channel and marks who is talking in green. Drag it onto the bar or choose **Put on the bar** to dock it again. Exclusive fullscreen games can still cover the floater.
 
+## 0.1.8 (2026-12-31)
+
+- App icons are no longer cut in half after moving the bar from the top or bottom to a side.
+- Pill pages slide over one background without a dark seam between pages.
+- Lyrics hold their place when the player keeps reporting a stalled position during buffering.
+- Hover highlights follow the rounded ends of the tray and other button groups.
+- Alt+Tab glides between windows and keeps up with rapid key presses.
+- The volume indicator shows all three digits at 100%.
+- A transparent bar keeps one text color on wallpapers of medium brightness instead of mixing black and white.
+- Changing the interface size or display scale no longer leaves buttons out of place and unclickable.
+- Pinned apps in Start can be grouped into folders: drop one icon on another, or use the right-click menu or Ctrl+P.
+- Keep an app window in a page of the pill: add an app page in Settings > Pill > Arrange tiles.
+- The Settings window can be resized and maximized, and remembers its size and place.
+- The Win+X menu has Sleep, Hibernate, Sign out, Restart and Shut down. The last three ask first.
+- Control Center has a mobile hotspot tile with the network name and password, and a mobile data tile on PCs with a 4G or 5G modem.
+- Copying the same image, files or text again moves the existing clipboard item to the top, even when apps store it differently.
+- Tracks longer than an hour no longer show a false LRCLIB connection error, and their lyrics can still be found.
+- Lyrics load on metered connections such as a phone hotspot, and are searched again when the internet comes back.
+- Pilune wakes up far less often while the app in front plays a video or animates.
+- Battery percentage follows every change Windows reports instead of lagging behind.
+
 ## 0.1.7 (2026-12-30)
 
 - AI usage finds newly installed command-line tools and skips desktop app shortcuts.
