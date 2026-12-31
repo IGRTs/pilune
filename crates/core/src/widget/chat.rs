@@ -180,7 +180,12 @@ fn dock_identity(name: &str, id: &str) -> Option<ChatApp> {
         || name.eq_ignore_ascii_case("LINE Desktop")).then_some(chat)
 }
 
-pub(crate) const WHATSAPP_DESKTOP: &str = "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App";
+/// Whether this app itself showed the message. A browser in front says nothing about the chat page.
+pub(crate) fn shown_by(entry: &AppEntry, n: &Notice) -> bool {
+    source(n).is_some_and(|(chat, web)| {
+        !web && ((!n.app_id.is_empty() && n.app_id.eq_ignore_ascii_case(&entry.id)) || dock_identity(&entry.name, &entry.id) == Some(chat))
+    })
+}
 
 /// Classify unread notices once for the entire dock, including groups and overflow.
 #[derive(Default)]
@@ -201,7 +206,7 @@ impl<'a> Marks<'a> {
         let mut marks = Self::default();
         for n in app.notices.iter().filter(|n| app.is_unread(n)) {
             let Some((chat, web)) = source(n) else { continue };
-            if n.app_id.eq_ignore_ascii_case(WHATSAPP_DESKTOP) && app.state.whatsapp_dock_seen.contains(&(n.id, n.at)) {
+            if !web && app.saved.dock_seen.contains(&(n.id, n.at)) {
                 continue;
             }
             let (id, browser) = (n.app_id.as_str(), web.then_some(n.app.as_str()));
@@ -531,6 +536,40 @@ mod tests {
         assert_eq!(Marks::new(&app).count([&chrome]), 1);
         app.on(5, Msg::Event(Event::Notice(notice(1, "WhatsApp", id, "A", "new", 53, None))));
         assert_eq!(count(&app), 1);
+    }
+
+    #[test]
+    fn visiting_a_chat_app_clears_its_icon_also_after_a_restart() {
+        use crate::msg::{Effect, Event};
+
+        let id = "com.discord.app";
+        let mut app = App::new(Config::default(), Saved::default());
+        let windows = |discord, editor| Msg::Event(Event::Apps([(id, "Discord", discord), ("Editor", "Editor", editor)]
+            .into_iter().zip(1..).map(|((id, name, active), w)| AppEntry {
+                id: id.into(), name: name.into(), icon: None,
+                windows: vec![crate::data::AppWindow {
+                    id: w, title: String::new(), monitor: 0, minimized: false, active, attention: false, used: 0,
+                }],
+            }).collect()));
+        let count = |app: &App| Marks::new(app).count(&app.apps);
+        let mut list: Vec<_> = (1..=18).map(|i| notice(i, "Discord", id, "A", "b", 50 + i64::from(i), None)).collect();
+        list.push(notice(30, "Zalo", "VNG.Zalo", "A", "b", 90, None));
+        app.on(0, windows(false, true));
+        app.on(1, Msg::Event(Event::Notices(list.clone())));
+        assert_eq!(count(&app), 18);
+        let fx = app.on(2, windows(true, false));
+        assert!(fx.iter().any(|e| matches!(e, Effect::Save(s) if s.dock_seen.len() == 18)), "only its own messages");
+        list.push(notice(40, "Discord", id, "A", "while it is in front", 95, None));
+        app.on(3, Msg::Event(Event::Notices(list.clone())));
+        app.on(4, windows(false, true));
+        assert_eq!(count(&app), 0);
+        assert_eq!(chat_unread_count(&app), 20, "the history stays");
+
+        let mut again = App::new(Config::default(), app.saved.clone());
+        again.on(0, windows(false, true));
+        list.push(notice(41, "Discord", id, "A", "new", 99, None));
+        again.on(1, Msg::Event(Event::Notices(list)));
+        assert_eq!(count(&again), 1);
     }
 
     #[test]

@@ -509,7 +509,6 @@ pub(crate) struct State {
     app_menu_poll: Option<Ms>,
     recent_notices: Vec<RecentNotice>,
     pill_unseen: Vec<(u32, Unix)>,
-    pub(crate) whatsapp_dock_seen: Vec<(u32, Unix)>,
     download_since: Option<Ms>,
 }
 
@@ -691,7 +690,6 @@ impl App {
                 app_menu_poll: None,
                 recent_notices: Vec::new(),
                 pill_unseen: Vec::new(),
-                whatsapp_dock_seen: Vec::new(),
                 download_since: None,
             },
         };
@@ -4023,16 +4021,21 @@ impl App {
     }
 
     fn on_apps(&mut self, list: Vec<AppEntry>, fx: &mut Vec<Effect>) {
-        // WhatsApp Desktop can leave old toasts in Windows after the user visits the app.
-        // Acknowledge only the existing dock marks, never the notification history.
-        if let Some((app, _)) = front(&list)
-            && app.id.eq_ignore_ascii_case(chat::WHATSAPP_DESKTOP)
-            && front(&self.state.raw_apps).is_none_or(|(old, _)| !old.id.eq_ignore_ascii_case(&app.id))
-        {
-            self.state.whatsapp_dock_seen = self.notices.iter()
-                .filter(|n| n.app_id.eq_ignore_ascii_case(&app.id))
+        // Chat apps leave old toasts in Windows after the user has read the messages in the app.
+        // Going there or leaving takes them off its icon, but never out of the notification history.
+        let (left, now) = (front(&self.state.raw_apps).map(|f| f.0), front(&list).map(|f| f.0));
+        if left.map(|a| &a.id) != now.map(|a| &a.id) {
+            let seen: Vec<_> = self.notices.iter()
+                .filter(|n| !self.saved.dock_seen.contains(&(n.id, n.at)))
+                .filter(|n| [left, now].into_iter().flatten().any(|a| chat::shown_by(a, n)))
                 .map(|n| (n.id, n.at))
                 .collect();
+            if !seen.is_empty() {
+                self.saved.dock_seen.extend(seen);
+                let old = self.saved.dock_seen.len().saturating_sub(READ_IDS);
+                self.saved.dock_seen.drain(..old);
+                fx.push(Effect::Save(Box::new(self.saved.clone())));
+            }
         }
 
         // App đã đóng chỉ còn cần tên và ảnh ở hàng ghim, nhóm hoặc Cài đặt.
@@ -5329,7 +5332,7 @@ impl App {
         // Windows may reuse an ID for a new notification.
         self.saved.notices_read_ids.retain(|id| *id != notice.id);
         self.state.pill_unseen.retain(|&(id, _)| id != notice.id);
-        self.state.whatsapp_dock_seen.retain(|&(id, _)| id != notice.id);
+        self.saved.dock_seen.retain(|&(id, _)| id != notice.id);
         let pl = notice.is_phone_link();
         let norm_title = normalize_notice_text(&notice.title);
         let norm_body = normalize_notice_text(&notice.body);

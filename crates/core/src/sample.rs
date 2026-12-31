@@ -122,6 +122,7 @@ pub fn app(pic: &dyn Fn(&str) -> Pic) -> App {
             widgets: Default::default(),
             notices_read: 0,
             notices_read_ids: vec![],
+            dock_seen: vec![],
             taskmgr_pos: None,
             settings_rect: None,
         },

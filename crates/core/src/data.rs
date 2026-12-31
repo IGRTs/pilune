@@ -1155,6 +1155,9 @@ pub struct Saved {
     /// Các tin vẫn mới hơn `notices_read` nhưng người dùng đã đánh dấu đọc riêng.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notices_read_ids: Vec<u32>,
+    /// Messages that were there when the user visited their app. Its icon no longer counts them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dock_seen: Vec<(u32, Unix)>,
     /// Vị trí lần mở gần nhất của cửa sổ Trình quản lý tác vụ (pixel màn hình).
     pub taskmgr_pos: Option<(i32, i32)>,
     /// Last normal Settings rectangle in physical screen pixels.
