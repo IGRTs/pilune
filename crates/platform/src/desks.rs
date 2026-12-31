@@ -292,6 +292,7 @@ impl Engine {
         if owner.is_some() {
             return Err(std::io::ErrorKind::AlreadyExists.into());
         }
+        crate::taskbar::begin_workspaces()?;
         let (tx, rx) = mpsc::channel();
         let (ready, id) = mpsc::channel();
         let quit = Arc::new(AtomicBool::new(false));
@@ -313,6 +314,7 @@ impl Engine {
                 crate::recovery::release();
             }
             cloak::disconnect();
+            crate::taskbar::end_workspaces();
         })?;
         let thread_id = id.recv().map_err(|_| std::io::ErrorKind::BrokenPipe)?;
         *owner = Some(Live { thread_id, quit, done });
@@ -357,15 +359,20 @@ impl Engine {
 }
 
 impl Drop for Engine {
-    /// Waits until every window is back on screen.
     fn drop(&mut self) {
         self.tx = None;
-        wake(self.thread_id);
-        if let Some(t) = self.thread.take() {
-            let _ = t.join();
+        let mut live = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(engine) = live.as_ref().filter(|e| e.thread_id == self.thread_id) {
+            engine.quit.store(true, Ordering::Release);
+            wake(self.thread_id);
+            if matches!(engine.done.recv_timeout(Duration::from_millis(250)), Err(mpsc::RecvTimeoutError::Timeout)) {
+                // Keep ownership reserved until restart. Never join an unresponsive COM caller on the UI thread.
+                crate::recovery::emergency();
+                return;
+            }
+            live.take();
+            if let Some(t) = self.thread.take() { let _ = t.join(); }
         }
-        // Only now: a process that ends while this waits has to wait too.
-        LIVE.lock().unwrap_or_else(|e| e.into_inner()).take_if(|live| live.thread_id == self.thread_id);
     }
 }
 
@@ -723,6 +730,7 @@ impl State {
     }
 
     fn check_glaze(&mut self) {
+        if !self.broken && crate::taskbar::show_requested() { return self.give_up("show all requested"); }
         if self.broken {
             return;
         }

@@ -67,7 +67,7 @@ impl Shell {
         unsafe {
             views.view_for_hwnd(id, &raw mut view).ok()?;
             let view = view.ok_or_else(windows::core::Error::empty)?;
-            if !crate::recovery::marked(id) { return Err(windows::core::Error::empty()); }
+            if (on && crate::recovery::stopping()) || !crate::recovery::marked(id) { return Err(windows::core::Error::empty()); }
             view.set_cloak(1, if on { 2 } else { 0 }).ok()
         }
     }

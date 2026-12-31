@@ -85,8 +85,12 @@ impl Shell for Window {
 }
 
 static WANTED: Mutex<Vec<WindowId>> = Mutex::new(Vec::new());
+pub(crate) fn stopping() -> bool {
+    STOP.load(Ordering::Acquire) || crate::taskbar::show_requested()
+}
+
 pub(crate) fn wanted(id: WindowId) -> bool {
-    WANTED.lock().unwrap().contains(&id) && marked(id)
+    !stopping() && WANTED.lock().unwrap().contains(&id) && marked(id)
 }
 
 /// Only the workspace engine may call this, after persisting its intent.
@@ -109,14 +113,14 @@ pub(crate) fn set(id: WindowId, on: bool) -> Result<(), &'static str> {
 
 pub(crate) fn hide(id: WindowId) -> bool {
     let _lock = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    if STOP.load(Ordering::Acquire) || BLOCKED.load(Ordering::Acquire) {
+    if stopping() || BLOCKED.load(Ordering::Acquire) {
         return false;
     }
     let mut w = Window(id);
     if prepare(&mut w).is_err() {
         return false;
     }
-    if STOP.load(Ordering::Acquire) {
+    if stopping() {
         return false;
     }
     WATCH.store(true, Ordering::Release);
@@ -155,7 +159,12 @@ fn windows() -> Result<Vec<WindowId>, ()> {
 }
 
 pub fn scan() -> bool {
+    if stopping() { return scan_windows(); }
     let _lock = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    scan_windows()
+}
+
+fn scan_windows() -> bool {
     let _com = crate::icons::ComGuard::init();
     let ok = windows().is_ok_and(|ids| {
         WATCH.store(!ids.is_empty(), Ordering::Release);
@@ -190,24 +199,43 @@ pub(crate) fn release() {
     scan();
 }
 
+pub(crate) fn emergency() {
+    STOP.store(true, Ordering::Release);
+    let _ = std::thread::Builder::new().name("workspace-rescue".into()).spawn(scan_windows);
+}
+
 pub(crate) fn shutdown() {
     // Even an unresponsive COM call must not keep the orphaned taskbar worker alive.
     STOP.store(true, Ordering::Release);
     let (tx, rx) = std::sync::mpsc::channel();
     let _ = std::thread::Builder::new().name("workspace-restore".into()).spawn(move || {
-        release();
+        scan_windows();
         let _ = tx.send(());
     });
     let _ = rx.recv_timeout(std::time::Duration::from_millis(1200));
 }
 
-pub fn recover_after_exit() -> bool {
-    let ok = scan();
-    if WATCH.load(Ordering::Acquire) || !ok {
+fn bounded(timeout: std::time::Duration, job: impl FnOnce() -> bool + Send + 'static) -> Option<bool> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new().name("workspace-scan".into()).spawn(move || {
+        let _ = tx.send(job());
+    }).ok()?;
+    rx.recv_timeout(timeout).ok()
+}
+
+/// Guard and standalone commands have no live controller in this process. A wedged
+/// Explorer proxy must not prevent a fresh apartment from trying the replacement.
+pub(crate) fn guard_scan() -> Option<bool> {
+    bounded(std::time::Duration::from_secs(2), scan_windows)
+}
+
+pub(crate) fn recover_after_exit() -> bool {
+    let first = guard_scan();
+    if first == Some(true) && !watching() { return true; }
+    if first.is_some() {
         std::thread::sleep(std::time::Duration::from_secs(2));
-        return scan();
     }
-    ok
+    guard_scan() == Some(true)
 }
 
 #[cfg(test)]

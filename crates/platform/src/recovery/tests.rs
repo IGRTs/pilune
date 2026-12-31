@@ -279,3 +279,29 @@ fn visible_foreign_and_wanted_windows_are_untouched() {
     assert_eq!(s.shows, 1);
     assert!(s.marked);
 }
+
+#[test]
+fn a_new_shell_can_retry_even_after_both_guard_scans_fail() {
+    let mut window = Fake { hidden: true, marked: true, unavailable: true, ..Default::default() };
+    for _ in 0..2 {
+        assert_eq!(scan(&mut window), Err(()));
+        assert!(window.marked && window.hidden);
+    }
+    window.unavailable = false;
+    window.other = true;
+    scan(&mut window).unwrap();
+    assert_eq!(window.shows, 0);
+    window.other = false;
+    scan(&mut window).unwrap();
+    assert_eq!(window.shows, 1);
+    assert!(!window.hidden && window.marked);
+}
+
+#[test]
+fn independent_retry_does_not_wait_on_the_first_shell() {
+    use std::time::Duration;
+    let (tx, rx) = std::sync::mpsc::channel();
+    assert_eq!(bounded(Duration::from_millis(20), move || rx.recv().is_ok()), None);
+    assert_eq!(bounded(Duration::from_secs(2), || true), Some(true));
+    let _ = tx.send(());
+}

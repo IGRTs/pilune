@@ -390,6 +390,26 @@ impl SyncEvent {
     }
 }
 
+const SHOW_WORKSPACES: PCWSTR = w!("Local\Pilune.Workspaces.ShowAll");
+static SHOW: std::sync::Mutex<Option<SyncEvent>> = std::sync::Mutex::new(None);
+
+pub(crate) fn begin_workspaces() -> std::io::Result<()> {
+    let signal = SyncEvent::new(true, SHOW_WORKSPACES).map_err(std::io::Error::other)?;
+    *SHOW.lock().unwrap() = Some(signal);
+    Ok(())
+}
+
+pub(crate) fn end_workspaces() {
+    SHOW.lock().unwrap().take();
+}
+
+pub(crate) fn show_requested() -> bool {
+    SHOW.lock().unwrap().as_ref().is_some_and(|signal| {
+        // SAFETY: The mutex keeps the event alive during the nonblocking query.
+        unsafe { WaitForSingleObject(signal.0.raw(), 0) == WAIT_OBJECT_0 }
+    })
+}
+
 struct MutexGuard(OwnedHandle);
 
 impl Drop for MutexGuard {
@@ -2152,7 +2172,7 @@ fn guard_inner(bar_args: &[&str]) -> Result<u8, String> {
     let path = state_path()?;
     // Never race an outgoing worker. A failed recovery leaves the file for the child's retry.
     if let Some(_worker) = acquire_mutex(WORKER_NAME, 3000)? {
-        crate::recovery::scan();
+        let _ = crate::recovery::guard_scan();
         let _ = restore_with_stats(&path, false);
     }
 
@@ -2189,19 +2209,17 @@ fn guard_inner(bar_args: &[&str]) -> Result<u8, String> {
             (w, s)
         };
         let status = child.wait().map_err(|e| format!("wait: {e}"))?;
-        if let Some(_owner) = acquire_mutex(WORKER_NAME, 3000)? {
-            crate::recovery::recover_after_exit();
-        }
+        let recovered = acquire_mutex(WORKER_NAME, 3000)?.is_some_and(|_owner| crate::recovery::recover_after_exit());
         crate::drawer::restore_drawer_windows();
         if wait == WAIT_FAILED {
             let _ = restore_with_stats(&path, false);
             return Err(t!("WaitForMultipleObjects thất bại", "WaitForMultipleObjects failed").into());
         }
 
-        let restored = restore_with_stats(&path, false);
+        let restored = restore_with_stats(&path, false).and_then(|()| recovery_result(recovered));
         if stopped {
-            restored?;
             crate::banners::restore();
+            restored?;
             return Ok(0);
         }
         match status.code().unwrap_or(-1) {
@@ -2246,13 +2264,26 @@ fn restore_inner() -> Result<(), String> {
     let Some(_worker_lock) = acquire_mutex(WORKER_NAME, 4000)? else {
         return Err("worker".into());
     };
-    crate::recovery::recover_after_exit();
+    let recovered = crate::recovery::recover_after_exit();
     drop(_worker_lock);
-    restore_with_stats(&state_path()?, true)
+    restore_with_stats(&state_path()?, true)?;
+    recovery_result(recovered)
 }
 
 /// Luôn trả lại taskbar, trạng thái tự ẩn và vùng làm việc từ file đã lưu.
+fn recovery_result(recovered: bool) -> Result<(), String> {
+    recovered.then_some(()).ok_or_else(|| "workspace recovery pending".into())
+}
+
 pub fn show_hidden_windows() -> ExitCode {
+    // Signal the live controller first. It checks this event even before the final COM call.
+    // The caller has its own COM apartment and never waits for the controller lock.
+    // SAFETY: Open only our session event, closing the handle on return.
+    if let Ok(handle) = unsafe { OpenEventW(EVENT_MODIFY_STATE, false, SHOW_WORKSPACES) } {
+        let signal = SyncEvent(OwnedHandle(handle));
+        signal.signal();
+        return if crate::recovery::recover_after_exit() { ExitCode::SUCCESS } else { ExitCode::FAILURE };
+    }
     match acquire_mutex(WORKER_NAME, 0) {
         Ok(Some(_owner)) if crate::recovery::recover_after_exit() => ExitCode::SUCCESS,
         _ => ExitCode::FAILURE,
