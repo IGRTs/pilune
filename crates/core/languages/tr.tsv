@@ -3526,3 +3526,7 @@ Upper part	Üst bölüm
 {unread} new notifications	{unread} yeni bildirim
 {} settings	{} ayarları
 Menu buttons on the hover panel	Üzerine gelince açılan panelde menü düğmeleri
+Workspaces	Çalışma alanları
+Read-only list from GlazeWM on this PC	Bu bilgisayardaki GlazeWM'den salt okunur liste
+Reads from GlazeWM on this PC. The list is hidden while disconnected.	Bu bilgisayardaki GlazeWM'den okur. Bağlantı kesildiğinde liste gizlenir.
+Workspace {}	Çalışma alanı {}

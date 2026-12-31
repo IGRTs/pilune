@@ -2166,3 +2166,37 @@ fn today_week_strip_shows_both_dates_and_keeps_civil_day_actions() {
         }
     }
 }
+
+#[test]
+fn glaze_list_is_optional_and_disappears_when_disconnected() {
+    use pilune_core::data::Workspace;
+    let ink = Ink::new().unwrap();
+    let mut app = sample_app(&ink);
+    let list = vec![
+        Workspace { name: "1".into(), label: "Code".into(), focused: true, shown: true, windows: vec![11] },
+        Workspace { name: "2".into(), label: "Mail".into(), focused: false, shown: false, windows: vec![21] },
+        Workspace { name: "3".into(), label: "Empty".into(), focused: false, shown: false, windows: vec![] },
+    ];
+    let present = |a: &App| {
+        let cx = Cx::new(a, 0, &ink);
+        pilune::frames::bar(&cx, 1920.).1.iter().any(|p| p.0.id() == "workspaces")
+    };
+    assert!(!app.config.bar.has("workspaces"));
+    app.config.bar.left_edge = vec!["workspaces".into()];
+    app.config.bar.left = vec!["apps".into()];
+    app.config.bar.right.clear();
+    assert!(!present(&app));
+    app.on(1, Msg::Event(Event::Workspaces(Some(list))));
+    for edge in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right] {
+        app.config.bar.position = edge;
+        assert!(present(&app), "{edge:?}");
+        let n = view::cluster(&Cx::new(&app, 0, &ink), Cluster::of("workspaces"));
+        let text = collect_text(&n);
+        assert!(text.contains("Code") && text.contains("Mail") && !text.contains("Empty"));
+        if edge == Edge::Top && let Some(dir) = std::env::var_os("PILUNE_OUT") {
+            save_png(&render_bar(&ink, &app, 1920.), &std::path::Path::new(&dir).join("glaze.png")).unwrap();
+        }
+    }
+    app.on(2, Msg::Event(Event::Workspaces(None)));
+    assert!(!present(&app));
+}

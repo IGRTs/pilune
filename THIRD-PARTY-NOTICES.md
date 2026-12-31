@@ -6,6 +6,10 @@ Everything that ships inside `pilune.exe` and `pilune-clean.exe`. Mockup artwork
 - **Icons of other apps** are not part of the program. Pilune reads them from the apps or from Windows while running.
 - **Fonts and interface icons**: full license texts are at the end of this file.
 
+## Local integrations
+
+- The optional Workspaces widget reads the local WebSocket protocol of [GlazeWM](https://github.com/glzr-io/glazewm). Pilune ships its own client. It does not bundle GlazeWM, its sample configuration or its window rules.
+
 ## Device protocols
 
 - Bluetooth battery reads use the Windows GATT UUID constants for [Bluetooth SIG Battery Service 1.1](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/BAS_v1.1/out/en/index-en.html), section 3.1.

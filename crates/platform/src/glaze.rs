@@ -11,6 +11,10 @@ use std::time::Duration;
 use pilune_core::data::{WindowId, Workspace};
 use pilune_core::msg::{Emit, Event};
 use serde_json::Value;
+use base64::{Engine, engine::general_purpose::STANDARD};
+use windows::Win32::Security::Cryptography::{
+    BCRYPT_SHA1_ALG_HANDLE, BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom, BCryptHash,
+};
 
 const PORT: u16 = 6123;
 const CONNECT: Duration = Duration::from_millis(500);
@@ -65,7 +69,6 @@ impl Glaze {
         drop(spawned);
         Self(shared)
     }
-
 }
 
 impl Drop for Glaze {
@@ -95,16 +98,34 @@ fn run(s: &Shared, port: u16, emit: &Emit) {
     }
 }
 
+fn random<const N: usize>() -> io::Result<[u8; N]> {
+    let mut bytes = [0; N];
+    // SAFETY: The system generator writes only to this local buffer.
+    unsafe { BCryptGenRandom(None, &mut bytes, BCRYPT_USE_SYSTEM_PREFERRED_RNG) }
+        .ok().map_err(io::Error::other)?;
+    Ok(bytes)
+}
+
+fn accept_key(key: &str) -> io::Result<String> {
+    let input = format!("{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
+    let mut digest = [0; 20];
+    // SAFETY: Both slices live through the call. RFC 6455 specifies SHA-1 for the upgrade response.
+    unsafe { BCryptHash(BCRYPT_SHA1_ALG_HANDLE, None, input.as_bytes(), &mut digest) }
+        .ok().map_err(io::Error::other)?;
+    Ok(STANDARD.encode(digest))
+}
+
 fn connect(s: &Shared, port: u16) -> io::Result<BufReader<TcpStream>> {
     let mut stream = TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), CONNECT)?;
     stream.set_nodelay(true)?;
     stream.set_read_timeout(Some(HANDSHAKE))?;
     stream.set_write_timeout(Some(HANDSHAKE))?;
-    // The key only has to be 16 bytes in Base64. It guards against caching proxies, and there are none on loopback.
+    let key = STANDARD.encode(random::<16>()?);
+    let expected = accept_key(&key)?;
     write!(
         stream,
         "GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
-         Sec-WebSocket-Key: cGlsdW5lLWdsYXpld20hIQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+         Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
     )?;
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut head = (&mut reader).take(16 * 1024);
@@ -113,11 +134,25 @@ fn connect(s: &Shared, port: u16) -> io::Result<BufReader<TcpStream>> {
     if line.split(' ').nth(1) != Some("101") {
         return Err(io::ErrorKind::InvalidData.into());
     }
+    let (mut upgrade, mut connection, mut accepted) = (false, false, false);
     while line != "\r\n" {
         line.clear();
         if head.read_line(&mut line)? == 0 {
             return Err(io::ErrorKind::UnexpectedEof.into());
         }
+        if let Some((name, value)) = line.split_once(':') {
+            let value = value.trim();
+            if name.eq_ignore_ascii_case("Upgrade") {
+                upgrade = value.eq_ignore_ascii_case("websocket");
+            } else if name.eq_ignore_ascii_case("Connection") {
+                connection = value.split(',').any(|v| v.trim().eq_ignore_ascii_case("upgrade"));
+            } else if name.eq_ignore_ascii_case("Sec-WebSocket-Accept") {
+                accepted = value == expected;
+            }
+        }
+    }
+    if !(upgrade && connection && accepted) {
+        return Err(io::ErrorKind::InvalidData.into());
     }
     // Windows keeps the timeout per handle, so it has to be cleared on the one that reads.
     reader.get_ref().set_read_timeout(None)?;
@@ -131,7 +166,7 @@ fn connect(s: &Shared, port: u16) -> io::Result<BufReader<TcpStream>> {
 
 fn listen(s: &Shared, mut reader: BufReader<TcpStream>, emit: &Emit) -> io::Result<()> {
     let mut writer = reader.get_ref().try_clone()?;
-    let mut send = |opcode, payload: &[u8]| writer.write_all(&frame(opcode, payload));
+    let mut send = |opcode, payload: &[u8]| writer.write_all(&frame(opcode, payload)?);
     send(TEXT, SUBSCRIBE.as_bytes())?;
     send(TEXT, QUERY.as_bytes())?;
     // A burst of events needs one more read, not one each.
@@ -190,9 +225,8 @@ fn collect(node: &Value, out: &mut Vec<WindowId>) {
     }
 }
 
-fn frame(opcode: u8, payload: &[u8]) -> Vec<u8> {
-    // Clients must mask. Any mask will do on loopback.
-    const MASK: [u8; 4] = [0x5a, 0x3c, 0x96, 0xe1];
+fn frame(opcode: u8, payload: &[u8]) -> io::Result<Vec<u8>> {
+    let mask = random::<4>()?;
     let mut out = vec![0x80 | opcode];
     match payload.len() {
         n @ 0..=125 => out.push(0x80 | n as u8),
@@ -205,9 +239,9 @@ fn frame(opcode: u8, payload: &[u8]) -> Vec<u8> {
             out.extend((n as u64).to_be_bytes());
         }
     }
-    out.extend(MASK);
-    out.extend(payload.iter().zip(MASK.iter().cycle()).map(|(b, m)| b ^ m));
-    out
+    out.extend(mask);
+    out.extend(payload.iter().zip(mask.iter().cycle()).map(|(b, m)| b ^ m));
+    Ok(out)
 }
 
 /// The next whole text message. Answers pings on the way.
@@ -293,11 +327,15 @@ mod tests {
         stream.set_read_timeout(Some(WAIT)).unwrap();
         let mut r = BufReader::new(stream);
         let mut line = String::new();
+        let mut key = None;
         while line != "\r\n" {
             line.clear();
-            r.read_line(&mut line).unwrap();
+            assert_ne!(r.read_line(&mut line).unwrap(), 0);
+            if let Some(value) = line.strip_prefix("Sec-WebSocket-Key: ") {
+                key = Some(accept_key(value.trim()).unwrap());
+            }
         }
-        r.get_mut().write_all(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n").unwrap();
+        write!(r.get_mut(), "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n", key.unwrap()).unwrap();
         r
     }
 
@@ -379,6 +417,26 @@ mod tests {
         drop(server);
         // The sender lives in the thread, so this ends only when the thread does.
         assert_eq!(rx.recv_timeout(WAIT), Err(mpsc::RecvTimeoutError::Disconnected));
+    }
+
+    #[test]
+    fn a_bare_switching_protocols_reply_is_not_a_websocket() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            s.write_all(b"HTTP/1.1 101 Switching Protocols\r\n\r\n").unwrap();
+            let mut data = [0; 1024];
+            s.set_read_timeout(Some(WAIT)).unwrap();
+            let _ = s.read(&mut data);
+        });
+        assert!(connect(&Shared::default(), port).is_err());
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn masks_change_for_each_frame() {
+        assert_ne!(frame(TEXT, b"query").unwrap(), frame(TEXT, b"query").unwrap());
     }
 
     #[test]

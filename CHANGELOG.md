@@ -2,6 +2,7 @@
 
 ## 0.1.9
 
+- Add an optional read-only GlazeWM workspace list to the bar (#73).
 - Place widgets in four areas, edit their settings, adjust bar spacing and corners, keep the date visible and optionally collect notifications or show panel menu buttons. Thanks to hairbui76 (#73).
 
 ## 0.1.8 (2026-12-31)
