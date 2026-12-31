@@ -581,6 +581,8 @@ impl Desks {
             // Dragged to another display. A hidden or minimized window cannot be dragged.
             if home.is_some_and(|h| h != s.display) && !s.minimized && w.moving.is_none() && !w.lifted && now >= self.settled {
                 (w.desk, w.slot) = (shown, None);
+                // The window goes on a cleared display, so its workspace shows again. Otherwise the window would be hidden.
+                self.displays[s.display].desktop = false;
             }
             self.look(now, i, s);
         }
@@ -1036,7 +1038,9 @@ impl Desks {
         }
         let inside = |a: &Area| (a.full.x..a.full.x + a.full.w).contains(&x) && (a.full.y..a.full.y + a.full.h).contains(&y);
         let display = self.areas.iter().position(inside).filter(|&d| d < self.displays.len()).unwrap_or(self.home(self.windows[i].desk));
-        let Some(desk) = self.displays.get(display).map(|d| d.shown) else { return self.retile() };
+        let Some(d) = self.displays.get_mut(display) else { return self.retile() };
+        d.desktop = false;
+        let desk = d.shown;
         let w = &mut self.windows[i];
         (w.desk, w.slot) = (desk, None);
         w.moving = (w.display != display).then_some(now + MOVING);
@@ -1360,6 +1364,24 @@ mod tests {
         assert_eq!(d.reveal(3, 2).unwrap().front, Some(2));
         assert_eq!(d.cards(|_| true)[0].1, 6);
         assert!(!d.is_elsewhere(4));
+    }
+
+    #[test]
+    fn a_window_moved_to_a_cleared_display_stays_on_screen() {
+        let mut d = desks(&["a", "b"], &[at(1, 0), at(2, 1)]);
+        d.desktop(1);
+        assert_eq!(hidden(&d), [2]);
+        d.sync(5_000, &[at(1, 1), at(2, 1)], |_, _| false);
+        assert!(hidden(&d).is_empty());
+        assert_eq!(windows(&d, 2), [1, 2]);
+
+        // The same for a tile dropped there.
+        let mut d = tiles(&["a", "b"], Rules::default());
+        see(&mut d, 0, &[win(1), win(2)]);
+        d.desktop(1);
+        d.lift(1);
+        d.drop_at(1, 1, (1500, 400), false);
+        assert_eq!((windows(&d, 2), hidden(&d)), (vec![1], vec![]));
     }
 
     #[test]
