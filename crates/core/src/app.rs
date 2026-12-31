@@ -1644,7 +1644,8 @@ impl App {
                 |s| s.at.saturating_add(u64::from(t.total) * 1000),
             );
             let countdown_visible = !self.away
-                && (matches!(self.pill, Pill::Timer(_))
+                && ((matches!(self.pill, Pill::Timer(_))
+                    && (0..self.monitors.len().max(1)).any(|i| self.has_bar(i) && !self.pill_tucked(i)))
                     || matches!(
                         self.open,
                         Some(Open { place: Place::Panel(Page::Timer | Page::Focus), .. })
@@ -7135,6 +7136,22 @@ mod tests {
     }
 
     // ---- Hẹn giờ ----
+
+    #[test]
+    fn tucked_timer_sleeps_until_expiry_and_resumes_on_hover() {
+        use crate::config::{Edge, PillEdge};
+        let mut app = mk_app();
+        app.config.bar.position = Edge::Bottom;
+        app.config.pill.edge = PillEdge::Top;
+        app.config.pill.open_by = crate::config::OpenBy::Click;
+        app.on(0, Msg::Do(0, Action::StartTimer(TimerKind::Timer, 1)));
+        app.on(5_000, Msg::Event(Event::Wake));
+        assert!(app.pill_tucked(0) && app.pill_tucked(1));
+        assert_eq!(app.next_wake(5_000), Some(60_000));
+        app.on(6_100, Msg::Do(1, Action::PillEnter));
+        assert_eq!(app.next_wake(6_100), Some(7_000));
+        assert!(app.on(60_000, Msg::Event(Event::Wake)).contains(&Effect::Chime));
+    }
 
     #[test]
     fn timer_start_saves_wakes_per_second_only_when_visible_and_chimes_once() {
