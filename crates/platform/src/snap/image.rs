@@ -18,13 +18,17 @@ fn dimensions(w: u32, h: u32, limit: u32) -> Option<(u32, u32)> {
     let width = w.min(limit);
     Some((width, ((h * width + w / 2) / w).max(1)))
 }
-fn convert(bytes: &[u8], preset: Preset) -> Result<(Vec<u8>, bool)> {
+pub(crate) fn decoder(bytes: &[u8]) -> Result<BitmapDecoder> {
     let stream = InMemoryRandomAccessStream::new()?;
     let writer = DataWriter::new()?;
     writer.WriteBytes(bytes)?;
     stream.WriteAsync(&writer.DetachBuffer()?)?.join()?;
     stream.Seek(0)?;
-    let decoder = BitmapDecoder::CreateAsync(&stream)?.join()?;
+    BitmapDecoder::CreateAsync(&stream)?.join()
+}
+
+fn convert(bytes: &[u8], preset: Preset) -> Result<(Vec<u8>, bool)> {
+    let decoder = decoder(bytes)?;
     let w = decoder.OrientedPixelWidth()?;
     let h = decoder.OrientedPixelHeight()?;
     let jpeg = match preset {
@@ -169,7 +173,9 @@ mod tests {
         let png = super::super::encode_png(&pilune_core::data::Bitmap {
             w: 120,
             h: 60,
-            px: vec![255; 120 * 60 * 4],
+            px: (0..120 * 60).flat_map(|i| if i % 120 < 60 {
+                [0, 0, 255, 255]
+            } else { [255, 0, 0, 255] }).collect(),
         })
         .unwrap();
         let (mut jpg, _) = convert(&png, Preset::Jpeg).unwrap();
@@ -179,6 +185,10 @@ mod tests {
             0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0,
         ];
         jpg.splice(2..2, marker);
+        // The left red half must become the top half of the cropped portrait.
+        let portrait = crate::start_picture::decode(&jpg).unwrap();
+        assert_eq!((portrait.0.w, portrait.0.h), (60, 60));
+        assert!(portrait.0.px[2] > 240 && portrait.0.px[59 * 60 * 4] > 240);
         let (rotated, _) = convert(&jpg, Preset::Png).unwrap();
         let image = super::super::decode_png(&rotated).unwrap();
         assert_eq!((image.w, image.h), (60, 120));

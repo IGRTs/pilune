@@ -6,7 +6,7 @@ use crate::{files, icons, worker::{self, Worker}};
 
 const CACHE: &str = "start-picture";
 const SIDE: u32 = 96;
-const LIMIT: u64 = 12 * 1024 * 1024;
+const LIMIT: u64 = 25 * 1024 * 1024;
 
 fn read(path: &Path, limit: u64) -> Option<Vec<u8>> {
     let file = File::open(path).ok()?;
@@ -17,8 +17,44 @@ fn read(path: &Path, limit: u64) -> Option<Vec<u8>> {
     (bytes.len() as u64 <= limit).then_some(bytes)
 }
 
+fn dimensions(w: u32, h: u32) -> Option<(u32, u32, u32)> {
+    if w == 0 || h == 0 || w.max(h) > 16_384 || u64::from(w) * u64::from(h) > 100_000_000 {
+        return None;
+    }
+    let short = w.min(h);
+    let side = short.min(SIDE);
+    Some((w * side / short, h * side / short, side))
+}
+
+pub(crate) fn decode(bytes: &[u8]) -> Option<Pic> {
+    use windows::Graphics::Imaging::*;
+    let _com = icons::ComGuard::init();
+    let decoder = crate::snap::image::decoder(bytes).ok()?;
+    if decoder.FrameCount().ok()? != 1 { return None; }
+    let (w, h, side) = dimensions(decoder.PixelWidth().ok()?, decoder.PixelHeight().ok()?)?;
+    let transform = BitmapTransform::new().ok()?;
+    transform.SetScaledWidth(w).ok()?;
+    transform.SetScaledHeight(h).ok()?;
+    transform.SetInterpolationMode(BitmapInterpolationMode::Fant).ok()?;
+    // WIC applies bounds after scaling and EXIF orientation. Only request the
+    // central square, never a full-resolution BGRA buffer for the original.
+    let swapped = decoder.OrientedPixelWidth().ok()? != decoder.PixelWidth().ok()?;
+    let (width, height) = if swapped { (h, w) } else { (w, h) };
+    transform.SetBounds(BitmapBounds {
+        X: (width - side) / 2, Y: (height - side) / 2, Width: side, Height: side,
+    }).ok()?;
+    let px = decoder.GetPixelDataTransformedAsync(
+        BitmapPixelFormat::Bgra8, BitmapAlphaMode::Premultiplied, &transform,
+        ExifOrientationMode::RespectExifOrientation, ColorManagementMode::ColorManageToSRgb,
+    ).ok()?.join().ok()?.DetachPixelData().ok()?;
+    if px.len() != (side * side * 4) as usize || !px.as_chunks::<4>().0.iter().any(|p| p[3] != 0) {
+        return None;
+    }
+    Some(Pic(std::sync::Arc::new(pilune_core::data::Bitmap { w: side, h: side, px: px.to_vec() })))
+}
+
 fn portrait(path: &Path) -> Option<Pic> {
-    icons::decode_frame(&read(path, LIMIT)?, SIDE, true)
+    decode(&read(path, LIMIT)?)
 }
 
 fn account() -> Option<Pic> {
@@ -44,7 +80,7 @@ fn account() -> Option<Pic> {
 pub fn load(local: &Path) -> Event {
     if let Some(bytes) = read(&local.join(CACHE), 128 * 1024) {
         if bytes == b"initials" { return Event::StartPicture(Picture::Initials, None); }
-        if bytes != b"windows" && let Some(photo) = icons::decode_frame(&bytes, SIDE, true) {
+        if bytes != b"windows" && let Some(photo) = icons::decode_wic_bytes(&bytes, SIDE) {
             return Event::StartPicture(Picture::Custom, Some(photo));
         }
     }
@@ -99,8 +135,13 @@ fn start_picture_is_bounded_and_does_not_need_the_original() {
     fs::write(&file, b"broken").unwrap();
     assert!(save(&dir, Picture::Custom, Some(&file)).is_err());
     assert!(matches!(load(&dir), Event::StartPicture(Picture::Custom, Some(_))));
-    fs::write(&file, picture(4097, 1)).unwrap();
-    assert!(portrait(&file).is_none());
+    fs::write(&file, picture(9000, 120)).unwrap();
+    let photo = portrait(&file).unwrap();
+    assert_eq!((photo.0.w, photo.0.h), (SIDE, SIDE));
+    assert!(dimensions(9000, 6000).is_some());
+    assert!(dimensions(12000, 10000).is_none());
+    assert!(dimensions(u32::MAX, 1).is_none());
+    assert!(dimensions(0, 20).is_none());
     File::create(&file).unwrap().set_len(LIMIT + 1).unwrap();
     assert!(read(&file, LIMIT).is_none());
     save(&dir, Picture::Initials, None).unwrap();
