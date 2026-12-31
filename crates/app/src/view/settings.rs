@@ -11,7 +11,7 @@ use pilune_core::settings::{self, Do, Settings, Side, Slot, Tab, ThemeColorSlot,
 use pilune_core::tf;
 use pilune_core::update::Update;
 use pilune_core::widget::time::city_now;
-use pilune_core::widget::{ALL, Group, Plugin, PluginState, WidgetId, find, zones};
+use pilune_core::widget::{ALL, Group, Plugin, PluginState, WidgetId, zones};
 use pilune_ui::node::{Align, Fill, Gesture, Key, Kind, Len, Live, Motion, Node, Shape, TextStyle, col, icon, pic, row, shape, space, stack, text};
 
 use super::cards::{blank, switch, title};
@@ -5286,8 +5286,9 @@ fn memory(cx: &Cx, s: &Settings) -> Vec<N> {
 
 // ---- Riêng tư ----
 
-fn privacy(cx: &Cx) -> Vec<N> {
+fn connections(cx: &Cx) -> Vec<(String, String)> {
     let c = &cx.app.config;
+    let placed = |id: &str| cx.app.side_of(id).is_some() || cx.app.tile_page(id).is_some();
     let mut rows: Vec<(String, String)> = vec![];
     let mut add = |on: bool, name: &str, what: &str| {
         if on {
@@ -5336,7 +5337,7 @@ fn privacy(cx: &Cx) -> Vec<N> {
     mail_hosts.sort();
     mail_hosts.dedup();
     add(
-        cx.app.side_of("mail").is_some() && !mail_hosts.is_empty(),
+        placed("mail") && !mail_hosts.is_empty(),
         t!("Thư", "Mail"),
         &tf!("{}, 5 phút một lần", "{} every 5 min", mail_hosts.join(", ")),
     );
@@ -5345,19 +5346,27 @@ fn privacy(cx: &Cx) -> Vec<N> {
         t!("Tự cập nhật", "Automatic updates"),
         t!("github.com, mỗi ngày một lần, không gửi gì về bạn", "github.com once a day, nothing about you is sent"),
     );
-    for id in cx.app.on_bar() {
-        if let Some(i) = find(id).filter(|i| !i.net.is_empty()) {
-            let off = i.id == "github" && !c.github.enabled
-                || i.id == "calendar"
-                || i.id == "server"
-                || i.id == "mail"
-                || i.id == "discord" && !c.discord.enabled;
-            add(!off, i.name, i.net);
-        }
-        if let Some(p) = cx.app.widgets.plugins.iter().find(|p| p.id == id) {
-            add(true, &p.name, &reach(p));
-        }
+    for i in ALL.iter().filter(|i| !i.net.is_empty()) {
+        let on = match i.id {
+            // Listed above.
+            "calendar" | "server" | "mail" | "discord" => false,
+            // Settings opens the gallery without a widget.
+            "wallpaper" => true,
+            "github" => c.github.enabled && placed(i.id),
+            "weather" | "air_quality" | "sun" => placed(i.id) && !c.weather.place.trim().is_empty(),
+            _ => placed(i.id),
+        };
+        add(on, i.name, i.net);
     }
+    for p in cx.app.widgets.plugins.iter().filter(|p| placed(p.id)) {
+        add(true, &p.name, &reach(p));
+    }
+    rows
+}
+
+fn privacy(cx: &Cx) -> Vec<N> {
+    let c = &cx.app.config;
+    let rows = connections(cx);
     vec![
         note(t!(
             "Pilune không có thống kê sử dụng và không gửi gì về cho người làm ra nó. Dưới đây là mọi nơi đang được hỏi, theo đúng những gì bạn đang bật.",
@@ -5613,6 +5622,24 @@ fn diagnostics_button_requests_a_report_only_on_click() {
         save_png(&paint(&ink, &page, &laid, 1.), std::path::Path::new(&path)).unwrap();
     }
     assert!(app.on(2, Msg::Do(0, act(Do::CopyDiagnostics))).iter().any(requested));
+}
+
+#[test]
+fn privacy_lists_the_connections_of_pill_tiles_once() {
+    let ink = pilune_ui::Ink::new().unwrap();
+    let mut app = pilune_core::sample::app(&|name| pilune_ui::sample_pic(&ink, name));
+    app.config.bar.left.clear();
+    app.config.bar.right.clear();
+    app.config.discord.enabled = true;
+    app.config.weather.place = "Paris".into();
+    app.config.pill.tiles = vec!["weather".into(), "news".into(), "discord".into()];
+    let hosts = |app: &pilune_core::app::App| connections(&Cx::new(app, 0, &ink)).into_iter().map(|r| r.1).collect::<Vec<_>>();
+    let on = hosts(&app);
+    assert_eq!(on.iter().filter(|h| h.contains("api.open-meteo.com")).count(), 1);
+    assert_eq!(on.iter().filter(|h| h.contains("cdn.discordapp.com")).count(), 1);
+    assert!(on.iter().any(|h| h.as_str() == pilune_core::widget::find("news").unwrap().net));
+    app.config.pill.tiles.clear();
+    assert!(!hosts(&app).iter().any(|h| h.contains("open-meteo")));
 }
 
 #[test]
