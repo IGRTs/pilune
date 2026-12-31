@@ -2587,7 +2587,6 @@ fn collect_candidate(st: &mut EnumAppsState<'_>, h: HWND) {
     }
 }
 
-#[cfg(test)]
 pub(crate) fn enumerate_app_windows(own: &[WindowId]) -> impl Iterator<Item = HWND> {
     app_window_states(own).into_iter().map(|(h, _)| h)
 }

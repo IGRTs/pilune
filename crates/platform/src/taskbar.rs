@@ -390,7 +390,7 @@ impl SyncEvent {
     }
 }
 
-const SHOW_WORKSPACES: PCWSTR = w!("Local\Pilune.Workspaces.ShowAll");
+const SHOW_WORKSPACES: PCWSTR = w!(r"Local\Pilune.Workspaces.ShowAll");
 static SHOW: std::sync::Mutex<Option<SyncEvent>> = std::sync::Mutex::new(None);
 
 pub(crate) fn begin_workspaces() -> std::io::Result<()> {
