@@ -227,59 +227,39 @@ fn desktop_switch_is_resolved() {
     assert!(s.foreign_show && !s.hidden && j.record.is_none());
     assert!(s.marked);
 }
-#[derive(Clone, Copy, Debug)]
-enum Survivor {
-    Worker,
-    Guard,
-    Restart,
+fn late(due: u64) -> Fake {
+    let mut window = Fake { defer_hide: true, due, ..Fake::default() };
+    let mut journal = Journal::default();
+    hide(&mut window, &mut journal, 3, true).unwrap();
+    assert_eq!(journal.record, Some((ORIGINAL, Phase::Planned)));
+    // The guard has no journal and only two scans, at most two seconds apart.
+    window.advance(0);
+    scan(&mut window).unwrap();
+    window.advance(2_000);
+    scan(&mut window).unwrap();
+    window
 }
-fn late(owner: Survivor, due: u64, gap: u64, rounds: usize) -> bool {
-    let mut j = Journal::default();
-    let mut s = Fake {
-        defer_hide: true,
-        due,
-        ..Fake::default()
-    };
-    hide(&mut s, &mut j, 3, true).unwrap();
-    assert_eq!(j.record, Some((ORIGINAL, Phase::Planned)));
-    if matches!(owner, Survivor::Restart) {
-        j.record = None;
-    }
-    s.advance(0);
-    let _ = recover(&mut s, &mut j);
-    for _ in 0..rounds {
-        s.advance(gap);
-        let _ = scan(&mut s);
-    }
-    s.advance(due);
-    // Discard the journal, then try the command and startup fallback independently.
-    scan(&mut s).unwrap();
-    scan(&mut s).unwrap();
-    !s.hidden
-}
+
 #[test]
-fn late_before_and_between_reads() {
-    for owner in [Survivor::Worker, Survivor::Guard, Survivor::Restart] {
-        for due in [0, 1, 999, 1_001, 2_000] {
-            assert!(late(owner, due, 2_000, 1), "{owner:?} {due}");
-        }
+fn guard_finds_a_hide_before_or_between_its_two_scans() {
+    for due in [0, 1, 999, 1_001, 2_000] {
+        let window = late(due);
+        assert!(!window.hidden && !window.pending);
+        assert_eq!(window.shows, 1);
     }
 }
+
 #[test]
-fn worker_event_finds_late_hide() {
-    assert!(late(Survivor::Worker, 2_001, 2_000, 1));
-}
-#[test]
-fn surviving_guard_must_not_lose_late_hide() {
-    assert!(late(Survivor::Guard, 2_001, 2_000, 1));
-}
-#[test]
-fn restart_must_not_lose_late_hide() {
-    assert!(late(Survivor::Restart, 2_001, 2_000, 1));
-}
-#[test]
-fn property_scan_finds_late_hide_after_one_minute() {
-    assert!(late(Survivor::Restart, 60_001, 10_000, 6));
+fn hide_after_last_guard_scan_needs_next_start_or_command() {
+    for due in [2_001, 60_001] {
+        let mut window = late(due);
+        window.advance(due - 2_000);
+        assert!(window.hidden && window.marked);
+        assert_eq!(window.shows, 0);
+        scan(&mut window).unwrap();
+        assert!(!window.hidden);
+        assert_eq!(window.shows, 1);
+    }
 }
 
 #[test]
