@@ -20,13 +20,10 @@ use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::Storage::FileSystem::{
     FILE_ACTION, FILE_ACTION_ADDED, FILE_ACTION_MODIFIED, FILE_ACTION_REMOVED,
     FILE_ACTION_RENAMED_NEW_NAME, FILE_ACTION_RENAMED_OLD_NAME, FILE_FLAG_BACKUP_SEMANTICS,
-    FILE_FLAG_OVERLAPPED, FILE_LIST_DIRECTORY, FILE_NOTIFY_CHANGE_FILE_NAME,
-    FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SIZE, FILE_READ_ATTRIBUTES,
-    ReadDirectoryChangesW,
+    FILE_FLAG_OVERLAPPED, FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES,
 };
-use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows::Win32::System::Threading::{
-    CreateEventW, INFINITE, ResetEvent, SetEvent, WaitForMultipleObjects,
+    CreateEventW, INFINITE, SetEvent, WaitForMultipleObjects,
 };
 
 use super::exec::{ExecOpts, Trash, execute_plan};
@@ -147,104 +144,18 @@ impl Arrival {
     }
 }
 
-/// Bộ đệm I/O cố định trên heap để địa chỉ `buf` và `overlapped` không bao giờ dịch chuyển khi `ReadDirectoryChangesW` đang chờ.
-struct IoSlot {
-    dir_handle: File,
-    event: OwnedHandle,
-    overlapped: OVERLAPPED,
-    buf: [u32; 4096],
-    pending: bool,
-}
-
-impl IoSlot {
-    fn from_dir(dir_handle: File) -> io::Result<Box<Self>> {
-        let event = create_event()?;
-        let h_event = HANDLE(event.as_raw_handle());
-        Ok(Box::new(Self {
-            dir_handle,
-            event,
-            overlapped: OVERLAPPED { hEvent: h_event, ..Default::default() },
-            buf: [0u32; 4096],
-            pending: false,
-        }))
-    }
-
-    fn open_dir(dir: &Path) -> io::Result<File> {
-        OpenOptions::new()
-            .access_mode(FILE_LIST_DIRECTORY.0)
-            .share_mode(SHARE_ALL)
-            .custom_flags((FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED).0)
-            .open(to_extended(dir))
-    }
-
-    fn arm(&mut self) -> io::Result<()> {
-        if self.pending {
-            return Ok(());
-        }
-        let h_dir = HANDLE(self.dir_handle.as_raw_handle());
-        let h_ev = HANDLE(self.event.as_raw_handle());
-        // SAFETY: `self` nằm cố định trong `Box`; `buf` căn theo DWORD và `overlapped` sống tới khi `cancel()` hoặc `finish()`.
-        unsafe {
-            let _ = ResetEvent(h_ev);
-            self.overlapped = OVERLAPPED { hEvent: h_ev, ..Default::default() };
-            ReadDirectoryChangesW(
-                h_dir,
-                self.buf.as_mut_ptr().cast(),
-                size_of_val(&self.buf) as u32,
-                false,
-                FILE_NOTIFY_CHANGE_FILE_NAME
-                    | FILE_NOTIFY_CHANGE_LAST_WRITE
-                    | FILE_NOTIFY_CHANGE_SIZE,
-                None,
-                Some(&mut self.overlapped),
-                None,
-            )
-            .map_err(io::Error::from)?;
-        }
-        self.pending = true;
-        Ok(())
-    }
-
-    fn take_records(&mut self) -> io::Result<Option<Vec<NotifyRec>>> {
-        if !self.pending {
-            return Ok(None);
-        }
-        self.pending = false;
-        let mut count = 0u32;
-        let h_dir = HANDLE(self.dir_handle.as_raw_handle());
-        // SAFETY: Event I/O vừa báo hiệu xong, đọc số byte hợp lệ đã ghi vào `self.buf`.
-        unsafe { GetOverlappedResult(h_dir, &self.overlapped, &mut count, true) }
-            .map_err(io::Error::from)?;
-        if count == 0 {
-            return Ok(None);
-        }
-        Ok(Some(parse_notify(&self.buf[..(count as usize).div_ceil(4)])))
-    }
-
-    fn cancel(&mut self) {
-        if self.pending {
-            let h_dir = HANDLE(self.dir_handle.as_raw_handle());
-            let mut count = 0u32;
-            // SAFETY: Huỷ I/O đang chờ và đợi hoàn tất trước khi giải phóng `Box<IoSlot>`.
-            unsafe {
-                let _ = CancelIoEx(h_dir, Some(&self.overlapped));
-                let _ = GetOverlappedResult(h_dir, &self.overlapped, &mut count, true);
-            }
-            self.pending = false;
-        }
-    }
-}
-
-impl Drop for IoSlot {
-    fn drop(&mut self) {
-        self.cancel();
-    }
+fn open_dir(dir: &Path) -> io::Result<File> {
+    OpenOptions::new()
+        .access_mode(FILE_LIST_DIRECTORY.0)
+        .share_mode(SHARE_ALL)
+        .custom_flags((FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED).0)
+        .open(to_extended(dir))
 }
 
 struct WatchedFolder {
     folder: Folder,
     real_root: PathBuf,
-    io: Box<IoSlot>,
+    io: crate::changes::Changes,
     /// Tên (chữ thường) các file có sẵn khi bật theo dõi hoặc do người dùng tự đặt lại -> luôn để yên.
     known: HashSet<String>,
     /// Các file Pilune đã từng xếp ra khỏi thư mục này (tên chữ thường -> danh sách FileId và dấu size/mtime).
@@ -685,7 +596,7 @@ impl WatchHandle {
                     continue;
                 }
             };
-            let dir_handle = match IoSlot::open_dir(&real_root) {
+            let dir_handle = match open_dir(&real_root) {
                 Ok(h) => h,
                 Err(e) => {
                     emit(Event::Sort(Batch::WatchNotice {
@@ -716,7 +627,7 @@ impl WatchHandle {
                     if stop_thread_flag.load(Ordering::Acquire) {
                         return;
                     }
-                    let Ok(io) = IoSlot::from_dir(dir_handle) else {
+                    let Ok(io) = crate::changes::Changes::new(dir_handle, 4096) else {
                         continue;
                     };
                     let known = WatchedFolder::snapshot_existing(&real_root);
@@ -766,7 +677,7 @@ fn run_loop(
         // Đặt lại `ReadDirectoryChangesW` cho mọi thư mục chưa có yêu cầu I/O chờ.
         let mut i = 0;
         while i < folders.len() {
-            if let Err(e) = folders[i].io.arm() {
+            if let Err(e) = folders[i].io.arm(false) {
                 (ctx.emit)(Event::Sort(Batch::WatchNotice {
                     folder: folders[i].folder.path.clone(),
                     message: Some(tf!("Mất theo dõi thư mục: {e}", "Watch stopped: {e}")),
@@ -789,7 +700,7 @@ fn run_loop(
         let mut handles = Vec::with_capacity(1 + folders.len());
         handles.push(HANDLE(stop_event.as_raw_handle()));
         for wf in &folders {
-            handles.push(HANDLE(wf.io.event.as_raw_handle()));
+            handles.push(wf.io.event());
         }
 
         let now = Instant::now();
@@ -814,7 +725,7 @@ fn run_loop(
             }
         } else if wait.0 > WAIT_OBJECT_0.0 && (wait.0 - WAIT_OBJECT_0.0) as usize <= folders.len() {
             let idx = (wait.0 - WAIT_OBJECT_0.0) as usize - 1;
-            match folders[idx].io.take_records() {
+            match folders[idx].io.finish().map(|words| (!words.is_empty()).then(|| parse_notify(words))) {
                 Ok(Some(recs)) => folders[idx].apply_records(&recs, &ctx.ignore, now),
                 Ok(None) => folders[idx].on_overflow(&ctx.ignore, now),
                 Err(e) => {
@@ -830,10 +741,5 @@ fn run_loop(
         } else {
             break;
         }
-    }
-
-    // Huỷ sạch toàn bộ I/O đang chờ trước khi thả `folders` và các `Box<IoSlot>`.
-    for wf in &mut folders {
-        wf.io.cancel();
     }
 }

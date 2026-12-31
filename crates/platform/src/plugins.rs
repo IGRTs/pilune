@@ -33,11 +33,8 @@ use windows::Win32::Graphics::Imaging::{
 };
 use windows::Win32::Storage::FileSystem::{
     FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OVERLAPPED, FILE_LIST_DIRECTORY,
-    FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE,
-    FILE_NOTIFY_CHANGE_SIZE, ReadDirectoryChangesW,
 };
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree};
-use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
 use windows::Win32::System::Threading::{
     BELOW_NORMAL_PRIORITY_CLASS, CREATE_NO_WINDOW, CREATE_SUSPENDED, CreateEventW, INFINITE,
@@ -1739,55 +1736,26 @@ fn watch_dir(dir: &Path, stop: &OwnedHandle, shared: &Arc<(Mutex<Shared>, Condva
         .access_mode(FILE_LIST_DIRECTORY.0)
         .custom_flags((FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED).0)
         .open(dir)?;
-    let handle = HANDLE(file.as_raw_handle());
-    let ready = signal()?;
-    let events = [HANDLE(stop.as_raw_handle()), HANDLE(ready.as_raw_handle())];
-    let mut buf = [0u32; 1024];
+    let mut changes = crate::changes::Changes::new(file, 1024)?;
+    let events = [HANDLE(stop.as_raw_handle()), changes.event()];
     let mut timeout = INFINITE;
     loop {
-        let mut op = OVERLAPPED { hEvent: events[1], ..Default::default() };
-        // SAFETY: Bộ đệm căn DWORD và `op` sống tới khi nhận xong kết quả I/O (kể cả lúc huỷ).
-        unsafe {
-            ReadDirectoryChangesW(
-                handle,
-                buf.as_mut_ptr().cast(),
-                size_of_val(&buf) as u32,
-                true,
-                FILE_NOTIFY_CHANGE_FILE_NAME
-                    | FILE_NOTIFY_CHANGE_DIR_NAME
-                    | FILE_NOTIFY_CHANGE_LAST_WRITE
-                    | FILE_NOTIFY_CHANGE_SIZE,
-                None,
-                Some(&mut op),
-                None,
-            )?;
+        changes.arm(true)?;
+        // SAFETY: Both events remain open for the lifetime of the watch.
+        let r = unsafe { WaitForMultipleObjects(&events, false, timeout) };
+        if r == WAIT_OBJECT_0 {
+            return Ok(());
         }
-        let mut count = 0u32;
-        // SAFETY: Các handle còn mở; luôn đợi GetOverlappedResult hoàn tất trước khi dùng lại bộ đệm.
-        let r = unsafe {
-            let r = WaitForMultipleObjects(&events, false, timeout);
-            if r.0 != WAIT_OBJECT_0.0 + 1 {
-                let _ = CancelIoEx(handle, Some(&op));
-            }
-            let done = GetOverlappedResult(handle, &op, &mut count, true);
-            if r == WAIT_OBJECT_0 {
-                return Ok(());
-            }
-            if r != WAIT_TIMEOUT {
-                done?;
-                if r.0 != WAIT_OBJECT_0.0 + 1 {
-                    return Ok(());
-                }
-            }
-            r
-        };
-        if r == WAIT_TIMEOUT && count == 0 {
+        if r == WAIT_TIMEOUT {
             let mut st = shared.0.lock().unwrap();
             st.reload = true;
             shared.1.notify_one();
             timeout = INFINITE;
-        } else {
+        } else if r.0 == WAIT_OBJECT_0.0 + 1 {
+            changes.finish()?;
             timeout = 300;
+        } else {
+            return Err(io::Error::last_os_error());
         }
     }
 }

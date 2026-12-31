@@ -5,6 +5,7 @@ mod art_worker;
 pub mod artwork;
 pub mod ask;
 pub mod apps;
+mod changes;
 mod cloak;
 pub mod desks;
 mod ignore;

@@ -24,7 +24,7 @@ use windows::{
         Storage::FileSystem::*,
         System::{
             Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree},
-            IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED},
+            IO::OVERLAPPED,
             Threading::{CreateEventW, INFINITE, SetEvent, WaitForMultipleObjects},
         },
         UI::Shell::{
@@ -955,59 +955,29 @@ fn watch(
         .access_mode(FILE_LIST_DIRECTORY.0)
         .custom_flags((FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED).0)
         .open(dir)?;
-    let handle = HANDLE(file.as_raw_handle());
-    let ready = signal()?;
-    let events = [HANDLE(stop.as_raw_handle()), HANDLE(ready.as_raw_handle())];
-    let mut buf = [0u32; 1024];
+    let mut changes = crate::changes::Changes::new(file, 1024)?;
+    let events = [HANDLE(stop.as_raw_handle()), changes.event()];
     let mut timeout = INFINITE;
     let mut started = Some(started);
     loop {
-        let mut op = OVERLAPPED {
-            hEvent: events[1],
-            ..Default::default()
-        };
-        // SAFETY: bộ đệm căn theo DWORD và op còn sống tới khi nhận kết quả, kể cả lúc hủy.
-        unsafe {
-            ReadDirectoryChangesW(
-                handle,
-                buf.as_mut_ptr().cast(),
-                size_of_val(&buf) as u32,
-                false,
-                FILE_NOTIFY_CHANGE_FILE_NAME
-                    | FILE_NOTIFY_CHANGE_LAST_WRITE
-                    | FILE_NOTIFY_CHANGE_SIZE,
-                None,
-                Some(&mut op),
-                None,
-            )?;
-        }
+        changes.arm(false)?;
         if let Some(tx) = started.take() {
             let _ = tx.send(());
         }
-        let mut count = 0;
-        // SAFETY: các handle còn mở, luôn chờ I/O hoàn tất trước khi dùng lại bộ đệm.
-        let result = unsafe {
-            let r = WaitForMultipleObjects(&events, false, timeout);
-            if r.0 != WAIT_OBJECT_0.0 + 1 {
-                let _ = CancelIoEx(handle, Some(&op));
-            }
-            let done = GetOverlappedResult(handle, &op, &mut count, true);
-            if r == WAIT_OBJECT_0 {
-                return Ok(());
-            }
-            if r != WAIT_TIMEOUT {
-                done?;
-                if r.0 != WAIT_OBJECT_0.0 + 1 {
-                    return Err(io::Error::other("Không chờ được thay đổi cấu hình"));
-                }
-            }
-            r
-        };
-        if result == WAIT_TIMEOUT && count == 0 {
+        // SAFETY: Both events remain open for the lifetime of the watch.
+        let r = unsafe { WaitForMultipleObjects(&events, false, timeout) };
+        if r == WAIT_OBJECT_0 {
+            return Ok(());
+        }
+        if r == WAIT_TIMEOUT {
             data.reload(true);
             timeout = INFINITE;
-        } else if config_changed(&buf[..(count as usize).div_ceil(4)]) {
-            timeout = 200;
+        } else if r.0 == WAIT_OBJECT_0.0 + 1 {
+            if config_changed(changes.finish()?) {
+                timeout = 200;
+            }
+        } else {
+            return Err(io::Error::other("Không chờ được thay đổi cấu hình"));
         }
     }
 }

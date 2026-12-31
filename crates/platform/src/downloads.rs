@@ -21,13 +21,11 @@ use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::Storage::FileSystem::{
     FILE_ACTION, FILE_ACTION_ADDED, FILE_ACTION_MODIFIED, FILE_ACTION_REMOVED,
     FILE_ACTION_RENAMED_NEW_NAME, FILE_ACTION_RENAMED_OLD_NAME, FILE_FLAG_BACKUP_SEMANTICS,
-    FILE_FLAG_OVERLAPPED, FILE_LIST_DIRECTORY, FILE_NOTIFY_CHANGE_FILE_NAME,
-    FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SIZE, ReadDirectoryChangesW,
+    FILE_FLAG_OVERLAPPED, FILE_LIST_DIRECTORY,
 };
 use windows::Win32::System::Com::CoTaskMemFree;
-use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows::Win32::System::Threading::{
-    CreateEventW, INFINITE, ResetEvent, SetEvent, WaitForMultipleObjects,
+    CreateEventW, INFINITE, SetEvent, WaitForMultipleObjects,
 };
 use windows::Win32::UI::Shell::{FOLDERID_Downloads, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
 
@@ -417,37 +415,14 @@ fn watch(
         .access_mode(FILE_LIST_DIRECTORY.0)
         .custom_flags((FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED).0)
         .open(dir)?;
-    let handle = HANDLE(file.as_raw_handle());
-    let ready = create_event()?;
-    let events = [HANDLE(stop.as_raw_handle()), HANDLE(ready.as_raw_handle())];
-    let mut buf = [0u32; 4096];
-    let mut op = OVERLAPPED { hEvent: events[1], ..Default::default() };
-    let mut pending_io = false;
+    let mut changes = crate::changes::Changes::new(file, 4096)?;
+    let events = [HANDLE(stop.as_raw_handle()), changes.event()];
     let mut started = Some(started);
     let mut tracker = Tracker::new(dir, emit, stall);
     let mut next_tick: Option<Instant> = None;
 
     loop {
-        if !pending_io {
-            // SAFETY: `events[1]` là event hợp lệ còn sống; `buf` căn theo DWORD và `op` sống tới khi I/O hoàn tất.
-            unsafe {
-                let _ = ResetEvent(events[1]);
-                op = OVERLAPPED { hEvent: events[1], ..Default::default() };
-                ReadDirectoryChangesW(
-                    handle,
-                    buf.as_mut_ptr().cast(),
-                    size_of_val(&buf) as u32,
-                    false,
-                    FILE_NOTIFY_CHANGE_FILE_NAME
-                        | FILE_NOTIFY_CHANGE_LAST_WRITE
-                        | FILE_NOTIFY_CHANGE_SIZE,
-                    None,
-                    Some(&mut op),
-                    None,
-                )?;
-            }
-            pending_io = true;
-        }
+        changes.arm(false)?;
         if let Some(tx) = started.take() {
             let _ = tx.send(());
         }
@@ -466,30 +441,17 @@ fn watch(
         // SAFETY: Mọi handle trong `events` còn mở suốt lời gọi `WaitForMultipleObjects`.
         let r = unsafe { WaitForMultipleObjects(&events, false, timeout) };
         if r == WAIT_OBJECT_0 {
-            if pending_io {
-                let mut count = 0;
-                // SAFETY: Huỷ I/O và đợi hoàn tất trước khi giải phóng `buf` và `op` khỏi stack.
-                unsafe {
-                    let _ = CancelIoEx(handle, Some(&op));
-                    let _ = GetOverlappedResult(handle, &op, &mut count, true);
-                }
-            }
             return Ok(());
         } else if r.0 == WAIT_OBJECT_0.0 + 1 {
-            pending_io = false;
-            let mut count = 0;
-            // SAFETY: I/O vừa báo hiệu hoàn tất qua `events[1]`; lấy số byte hợp lệ đã ghi vào `buf`.
-            unsafe {
-                GetOverlappedResult(handle, &op, &mut count, true)?;
-            }
+            let words = changes.finish()?;
             let now = Instant::now();
-            if count == 0 {
+            if words.is_empty() {
                 // Tràn bộ đệm thông báo của Windows: kiểm tra lại các file đang theo dõi.
                 if !tracker.is_idle() {
                     tracker.tick(now);
                 }
             } else {
-                let records = parse_notify_records(&buf[..(count as usize).div_ceil(4)]);
+                let records = parse_notify_records(words);
                 let flushed = tracker.apply_records(&records, now);
                 if tracker.is_idle() {
                     next_tick = None;
@@ -502,14 +464,6 @@ fn watch(
             tracker.tick(now);
             next_tick = (!tracker.is_idle()).then_some(now + tick);
         } else {
-            if pending_io {
-                let mut count = 0;
-                // SAFETY: Huỷ I/O và đợi hoàn tất trước khi thoát lỗi.
-                unsafe {
-                    let _ = CancelIoEx(handle, Some(&op));
-                    let _ = GetOverlappedResult(handle, &op, &mut count, true);
-                }
-            }
             return Err(io::Error::other("Không chờ được thay đổi thư mục Tải về"));
         }
     }
