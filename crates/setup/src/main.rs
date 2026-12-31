@@ -358,5 +358,11 @@ mod tests {
         };
         let frame = view::frame(&model, &logo);
         assert_eq!((frame.rect.w, frame.rect.h), view::SIZE);
+        if let Some(dir) = std::env::var_os("PILUNE_OUT") {
+            let ink = pilune_ui::Ink::new().unwrap();
+            let laid = pilune_ui::layout(&ink, &frame.content, frame.rect.w, frame.rect.h);
+            let bmp = pilune_ui::paint(&ink, &frame.content, &laid, 1.);
+            pilune_ui::save_png(&bmp, &std::path::Path::new(&dir).join("setup.png")).unwrap();
+        }
     }
 }
