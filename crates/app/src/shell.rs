@@ -256,7 +256,7 @@ struct Monitor {
     last_pill_page: usize,
     bar_tucked: bool,
     pill_tucked: bool,
-    passive: bool,
+    interactive_style: Option<i32>,
     bar_frames: Vec<Frame<Action>>,
     pill_frames: Vec<Frame<Action>>,
     lyric_room: f32,
@@ -1966,6 +1966,9 @@ impl Shell {
             }).collect();
             screens_changed(&mut self.app, &new_ids, effects, now());
         }
+        for m in &mut self.monitors {
+            passive_pill(&m.pill, &mut m.interactive_style, false);
+        }
         self.monitors.truncate(screens.len());
         for (i, screen) in screens.iter().enumerate() {
             if i == self.monitors.len() {
@@ -1997,7 +2000,7 @@ impl Shell {
                     last_pill_page: 0,
                     bar_tucked: false,
                     pill_tucked: false,
-                    passive: false,
+                    interactive_style: None,
                     bar_frames: Vec::new(),
                     pill_frames: Vec::new(),
                     lyric_room: LYRIC_W,
@@ -2268,9 +2271,7 @@ impl Shell {
                 && self.app.has_bar(i) && !self.monitors[i].wait_for_display
                 && !self.bar_visible(i) && typing != Some(Role::Pill(i));
             let m = &mut self.monitors[i];
-            if std::mem::replace(&mut m.passive, passive) != passive {
-                passive_pill(&m.pill, passive);
-            }
+            passive_pill(&m.pill, &mut m.interactive_style, passive);
         }
         let mut waiting_pill = None;
         if let Some(i) = first.filter(|&i| i < self.monitors.len()) {
@@ -2341,7 +2342,7 @@ impl Shell {
             }
             // Start, Chat và các trang mở bằng phím dùng cửa sổ pill, kể cả khi thanh bị ẩn.
             let pill_on = on || typing == Some(Role::Pill(i))
-                || self.monitors[i].passive;
+                || self.monitors[i].interactive_style.is_some();
             if pill_on && first != Some(i) {
                 self.render_pill(i);
             } else if !pill_on {
@@ -4859,14 +4860,83 @@ fn show(win: &Win<Action>, on: bool) -> bool {
     shown
 }
 
-fn passive_pill(win: &Win<Action>, passive: bool) {
-    use windows::Win32::UI::WindowsAndMessaging::{GetWindowLongW, SetWindowLongW, GWL_EXSTYLE, WS_EX_TRANSPARENT};
-    // SAFETY: Only change hit testing on our own non-activating overlay.
+#[test]
+fn passive_pill_hits_another_thread_on_a_private_desktop() {
+    use windows::Win32::System::StationsAndDesktops::{CreateDesktopW, SetThreadDesktop};
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    let name = windows::core::HSTRING::from(format!("PilunePassive{}", std::process::id()));
+    let attach = move || {
+        // SAFETY: Both test threads attach to the same private desktop, never the input desktop.
+        unsafe {
+            let desk = CreateDesktopW(&name, None, None, Default::default(), 0x1ff, None).unwrap();
+            SetThreadDesktop(desk).unwrap();
+        }
+    };
+    attach();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (done, wait) = std::sync::mpsc::channel();
+    let lower = std::thread::spawn(move || {
+        attach();
+        // SAFETY: Only create and destroy this thread's own window on the private desktop.
+        unsafe {
+            let hwnd = CreateWindowExW(WS_EX_NOACTIVATE, w!("STATIC"), None, WS_POPUP | WS_VISIBLE,
+                0, 0, 800, 500, None, None, None, None).unwrap();
+            tx.send(hwnd.0 as isize).unwrap();
+            let _ = wait.recv_timeout(Duration::from_secs(15));
+            DestroyWindow(hwnd).unwrap();
+        }
+    });
+    let below = HWND(rx.recv().unwrap() as _);
+    let ui = Ui::new().unwrap();
+    let pill = Win::new(&ui, false, |_| {}).unwrap();
+    pill.compact_overlay(true);
+    let mut app = App::new(Default::default(), Default::default());
+    app.on(1, Msg::Event(Event::Fullscreen(0, true)));
+    app.on(2, Msg::Do(0, Action::Hot(Hot::VolumeUp)));
+    let frames = frames::pill(&Cx::new(&app, 0, ui.ink()), 800.);
+    let r = frames[0].rect;
+    let point = POINT { x: (r.x + r.w * 0.5) as i32, y: (r.y + r.h * 0.5) as i32 };
+    // SAFETY: Only inspect our own windows on the private desktop.
+    let hit = || unsafe { WindowFromPoint(point) };
+    // SAFETY: Read only our own pill's extended style.
+    let style = || unsafe { GetWindowLongW(pill.hwnd(), GWL_EXSTYLE) };
+    assert_eq!(hit(), below);
+    pill.set(frames);
+    show(&pill, true);
+    let original = style();
+    assert_eq!(hit(), pill.hwnd());
+    let mut saved = None;
+    passive_pill(&pill, &mut saved, true);
+    passive_pill(&pill, &mut saved, true);
+    assert_eq!(hit(), below, "passive volume feedback must pass through across threads");
+    passive_pill(&pill, &mut saved, false);
+    assert_eq!(style(), original);
+    assert_eq!(hit(), pill.hwnd());
+    done.send(()).unwrap();
+    lower.join().unwrap();
+}
+
+fn passive_pill(win: &Win<Action>, saved: &mut Option<i32>, passive: bool) {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowLongW, SetWindowLongW, SetLayeredWindowAttributes, GWL_EXSTYLE,
+        LWA_ALPHA, WS_EX_LAYERED, WS_EX_TRANSPARENT,
+    };
+    if passive == saved.is_some() { return; }
+    // SAFETY: This non-activating popup belongs to our UI thread. Layered transparency
+    // passes input to other threads too. Keep Composition visible at full opacity.
     unsafe {
-        let flags = GetWindowLongW(win.hwnd(), GWL_EXSTYLE);
-        let mask = WS_EX_TRANSPARENT.0 as i32;
-        if (flags & mask != 0) != passive {
-            SetWindowLongW(win.hwnd(), GWL_EXSTYLE, flags ^ mask);
+        let hwnd = win.hwnd();
+        if let Some(original) = saved.take() {
+            SetWindowLongW(hwnd, GWL_EXSTYLE, original);
+        } else {
+            let original = GetWindowLongW(hwnd, GWL_EXSTYLE);
+            let mask = (WS_EX_LAYERED | WS_EX_TRANSPARENT).0 as i32;
+            SetWindowLongW(hwnd, GWL_EXSTYLE, original | mask);
+            if SetLayeredWindowAttributes(hwnd, Default::default(), 255, LWA_ALPHA).is_ok() {
+                *saved = Some(original);
+            } else {
+                SetWindowLongW(hwnd, GWL_EXSTYLE, original);
+            }
         }
     }
 }
