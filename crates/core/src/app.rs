@@ -781,10 +781,11 @@ impl App {
                 if self.config.pill.edge != cfg.pill.edge || self.config.bar.position != cfg.bar.position {
                     self.reveal_hidden_pill();
                 }
+                let enabling_icon = !self.config.pill.notice_icon && cfg.pill.notice_icon;
                 self.on_config(now, *cfg, &mut fx);
                 if self.config.pill.notice_icon {
                     self.state.pill_unseen.clear();
-                    if !self.config.pill.notice_pop {
+                    if enabling_icon || !self.config.pill.notice_pop {
                         self.state.pill.retain_notices(|n| n.toast.call());
                     }
                 }
@@ -5663,6 +5664,23 @@ mod tests {
         assert!(!app.on(5, late).iter().any(|e| matches!(e, Effect::FocusMinimize(..))));
         app.on(6, Msg::Do(0, Action::StopTimer));
         assert!(app.focus.is_none());
+    }
+
+    #[test]
+    fn enabling_the_notice_icon_retires_persistent_reminders_but_keeps_calls() {
+        for scenario in ["reminder", "incomingCall"] {
+            let mut app = mk_app();
+            let mut notice = mk_notice(1, "Test", "A", "B");
+            std::sync::Arc::make_mut(&mut notice.toast).scenario = scenario.into();
+            app.on(0, Msg::Event(Event::Notice(notice)));
+            assert!(matches!(app.pill, Pill::Notice(_)));
+            let mut cfg = app.config.clone();
+            (cfg.pill.notice_icon, cfg.pill.notice_pop) = (true, true);
+            app.on(1, Msg::Event(Event::Config(Box::new(cfg))));
+            app.on(100_000, Msg::Event(Event::Wake));
+            assert_eq!(matches!(app.pill, Pill::Notice(_)), scenario == "incomingCall");
+            assert_eq!(app.notices.len(), 1);
+        }
     }
 
     #[test]
