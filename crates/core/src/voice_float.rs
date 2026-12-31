@@ -52,7 +52,7 @@ impl App {
     fn voice_split(&self, i: MonitorId) -> (Rect, Rect) {
         let m = &self.monitors[i];
         let edge = self.bar_edge(i);
-        let px = (self.config.reserved_at(edge) * m.scale).round() as i32;
+        let px = if self.has_bar(i) { (self.config.reserved_at(edge) * m.scale).round() as i32 } else { 0 };
         let (mut bar, mut rest) = (m.rect, m.rect);
         if edge.vertical() { (bar.w, rest.w) = (px, rest.w - px) } else { (bar.h, rest.h) = (px, rest.h - px) }
         match edge {
@@ -96,7 +96,7 @@ impl App {
         let m = self.monitors[i].rect;
         let (x, y) = (into(x, m.x, m.w), into(y, m.y, m.h));
         let (bar, _) = self.voice_split(i);
-        (x, y) == (into(x, bar.x, bar.w), into(y, bar.y, bar.h))
+        bar.w > 0 && bar.h > 0 && (x, y) == (into(x, bar.x, bar.w), into(y, bar.y, bar.h))
     }
 
     pub(crate) fn voice_moved(&mut self, now: u64, at: [i32; 2], done: bool, fx: &mut Vec<Effect>) {
@@ -255,6 +255,16 @@ mod tests {
         assert_eq!(crate::config::parse(&text).unwrap().discord.floating, Some([-5, 7]));
         let text = crate::config::edit(&text, &Edit::DiscordPlace(None)).unwrap();
         assert_eq!(text, "[discord]\nenabled = true\n");
+    }
+
+    #[test]
+    fn dropping_on_a_screen_without_a_bar_keeps_the_item_floating() {
+        let mut app = app();
+        app.config.bar.other_screens = false;
+        app.config.bar.position = Edge::Top;
+        moved(&mut app, [400, 300], true);
+        moved(&mut app, [2000, -20], true);
+        assert_eq!(app.voice_shown_at(), Some([1935, 15]));
     }
 
     #[test]
