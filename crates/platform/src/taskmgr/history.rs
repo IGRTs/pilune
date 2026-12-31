@@ -425,13 +425,19 @@ impl HistoryRecorder {
         }
     }
 
-    pub fn clear(&self) {
+    pub fn clear(&self) -> std::io::Result<()> {
         let mut st = self.inner.lock().unwrap();
+        for path in [tmp_path(&st.path), st.path.clone()] {
+            if let Err(e) = std::fs::remove_file(path)
+                && e.kind() != std::io::ErrorKind::NotFound
+            {
+                return Err(e);
+            }
+        }
         st.store.clear();
         st.loaded = true;
         st.dirty = 0;
-        let _ = std::fs::remove_file(&st.path);
-        let _ = std::fs::remove_file(tmp_path(&st.path));
+        Ok(())
     }
 
     pub fn flush(&self) {
@@ -546,6 +552,24 @@ mod tests {
     }
 
     #[test]
+    fn locked_history_stays_visible_until_clear_succeeds() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let dir = TempDir::new("locked");
+        let path = dir.file();
+        let rec = HistoryRecorder::start(&Worker::start(), path.clone(), false, Arc::new(|_| {}));
+        rec.push_sample_now(fake_sample(now_unix() - 120, 200), None);
+        rec.flush();
+        let lock = std::fs::File::options().read(true).share_mode(1).open(&path).unwrap();
+        assert!(rec.clear().is_err());
+        assert!(!rec.snapshot().is_empty());
+        drop(lock);
+        rec.clear().unwrap();
+        assert!(!path.exists());
+        assert!(rec.snapshot().is_empty());
+    }
+
+    #[test]
     fn batches_every_5_samples_flushes_on_exit_and_recovers_corrupt_file() {
         let dir = TempDir::new("batch");
         let file = dir.file();
@@ -585,7 +609,7 @@ mod tests {
         rec2.push_sample_now(fake_sample(now_unix() - 120, 300), None);
         rec2.on_suspend();
         assert!(load_file(&file).records.iter().any(|r| r.kind == SampleKind::Sleep));
-        rec2.clear();
+        rec2.clear().unwrap();
         assert!(!file.exists());
         assert!(rec2.snapshot().is_empty());
         // Tắt công tắc -> dừng PollHandle hẳn.

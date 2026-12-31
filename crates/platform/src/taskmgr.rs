@@ -1685,11 +1685,12 @@ impl TaskMgr {
         let hist = self.history.clone();
         let emit = self.emit.clone();
         self.worker.run(move || {
-            hist.clear();
-            emit(Event::TaskMgr(Data::History(Box::new(
-                pilune_core::taskmgr::history::HistoryStore::new(),
-            ))));
-            emit(Event::Say(t!("Đã xoá lịch sử tác vụ", "Task history cleared").into()));
+            let message = match hist.clear() {
+                Ok(()) => t!("Đã xoá lịch sử tác vụ", "Task history cleared").into(),
+                Err(e) => pilune_core::tf!("Không xoá được lịch sử tác vụ: {e}", "Could not remove data: {e}"),
+            };
+            emit(Event::TaskMgr(Data::History(Box::new(hist.snapshot()))));
+            emit(Event::Say(message));
         });
     }
 
