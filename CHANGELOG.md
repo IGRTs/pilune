@@ -2,6 +2,7 @@
 
 ## 0.1.9
 
+- Open All apps at the end of a scrolling Start page and remember list or grid view (#95).
 - Read the installed version’s bundled English release notes in About, with a dismissible pill hint on upgrades (#78).
 - Review free and used space, eligible large files, temp folders and Recycle Bin totals by fixed drive (#91).
 - Review and rearrange tray icons from Status icons, including saved entries for stopped apps (#97).

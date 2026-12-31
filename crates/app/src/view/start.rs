@@ -214,6 +214,13 @@ fn home(cx: &Cx) -> Node<Action> {
     // Ghim rất nhiều app thì cuộn được, hàng dưới luôn thấy.
     let room = s.room - 24.0 - 64.0 - 72.0;
     if s.room > 0.0 && layout(cx.ink, &body, START_W, f32::INFINITY).rect.h > room {
+        if s.folder.is_none() && s.moving.is_none() {
+            let title = t!("Tất cả ứng dụng", "All apps");
+            let end = row([text(title, 13., 600), icon("f-chevron-right", 13.)])
+                .center().gap(4.).size(INNER, 36.).radius(10.).hover(HOT)
+                .button(title, Action::StartGo(View::All));
+            body = col([body, inset(8., end)]);
+        }
         body = body.max_h(room).key(Key::of("start-home-scroll"), Motion::Slide).scroll();
         if let Some((_, _, Cell::App(id))) = s.picked.and_then(|i| cells.get(i)) {
             body = body.reveal(Key::at("start-app", id), s.reveal, false);
@@ -395,7 +402,10 @@ fn every_app(cx: &Cx) -> Node<Action> {
         .button(t!("Quay lại", "Back"), Action::Back);
     let visible: Vec<&Installed> = s.visible_apps().collect();
     let count = text(tf!("{} app", "{} apps", visible.len()), 13.0, 500).color(MUTED);
-    let head = row([back, text(t!("Tất cả ứng dụng", "All apps"), 16.0, 600), space(), count]).h(Len::Px(28.0)).gap(10.0);
+    let toggle = if s.grid { t!("Danh sách", "List") } else { t!("Lưới", "Grid") };
+    let choice = row([text(toggle, 13., 600)]).size(96., 28.).center().radius(9.).bg(CHIP).hover(HOT)
+        .button(toggle, Action::StartGrid(!s.grid));
+    let head = row([back, text(t!("Tất cả ứng dụng", "All apps"), 16.0, 600), space(), count, choice]).h(Len::Px(28.0)).gap(10.0);
 
     let mut groups: Vec<(char, Vec<(usize, &Installed)>)> = Vec::new();
     for (i, &app) in visible.iter().enumerate() {
@@ -420,7 +430,7 @@ fn every_app(cx: &Cx) -> Node<Action> {
         let head = row([text(l.to_string(), 13.0, 600).color(MUTED)])
             .h(Len::Px(16.25))
             .pad(8.0, 0.0, 8.0, 0.0);
-        let lines = apps.chunks(2).map(|line| row(line.iter().map(|(i, a)| listed(cx, *i, a)).collect::<Vec<_>>()).gap(10.0));
+        let lines = apps.chunks(if s.grid { 6 } else { 2 }).map(|line| row(line.iter().map(|(i, a)| listed(cx, *i, a)).collect::<Vec<_>>()).gap(10.0));
         let lines = col(lines.collect::<Vec<_>>());
         col([head, below(4.0, lines)])
             .w(Len::Px(LIST_W))
@@ -454,10 +464,13 @@ fn listed(cx: &Cx, i: usize, app: &Installed) -> Node<Action> {
         // Đặt sẵn cỡ để khỏi phải đo chữ của vài trăm app.
         kids.push(name.grow().h(Len::Px(17.5)));
     }
-    let n = row(kids)
-        .size((LIST_W - 10.0) / 2.0, 38.0)
-        .gap(11.0)
-        .pad(9.0, 0.0, 9.0, 0.0)
+    let n = if cx.app.start.grid {
+        let width = (LIST_W - 50.) / 6.;
+        col([app_icon(cx, &app.id, 30.), ellipsis(label, 12., 500).max_w(width - 4.)])
+            .size(width, 74.).gap(6.).center()
+    } else {
+        row(kids).size((LIST_W - 10.0) / 2.0, 38.0).gap(11.0).pad(9.0, 0.0, 9.0, 0.0)
+    }
         .radius(12.0)
         .hover(HOT)
         .button(label, Action::AppOpen(app.id.clone()))

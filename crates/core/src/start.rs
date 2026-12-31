@@ -41,6 +41,7 @@ pub enum Folder {
 /// Trạng thái của Start. Có chữ trong ô tìm thì hiện `found`, không thì hiện `view`.
 #[derive(Clone, Debug, Default)]
 pub struct Start {
+    pub grid: bool,
     pub decimal_point: bool,
     pub windows_build: Option<u32>,
     pub view: View,
@@ -173,7 +174,8 @@ pub fn cells(s: &Start) -> Vec<(u16, u16, Cell)> {
                 at = (at.0 + 1, 0);
             }
             out.push((at.0, at.1, Cell::App(app.id.clone())));
-            at = if at.1 == 0 { (at.0, 1) } else { (at.0 + 1, 0) };
+            let cols = if s.grid { 6 } else { 2 };
+            at = if at.1 + 1 < cols { (at.0, at.1 + 1) } else { (at.0 + 1, 0) };
         }
         return out;
     }
@@ -254,6 +256,12 @@ impl App {
             }
             Action::StartType(text) => self.start_type(text, fx),
             Action::StartNav(nav) => self.start_nav(mon, nav, fx),
+            Action::StartGrid(grid) => {
+                self.start.grid = grid;
+                self.config.start.grid = grid;
+                self.start.reveal = self.start.reveal.wrapping_add(1);
+                fx.push(Effect::EditConfig(Edit::Put("start".into(), "grid".into(), crate::config::Value::Bool(grid))));
+            }
             Action::StartGo(view) => {
                 let s = &mut self.start;
                 s.leave_folder();
@@ -702,6 +710,7 @@ impl App {
 
     fn sync_pins(&mut self) {
         self.start.hidden = self.config.start.hidden.clone();
+        self.start.grid = self.config.start.grid;
         self.start.pinned_only = self.config.start.pinned_only;
         let hidden = &self.start.hidden;
         let known = |id: &String| {
@@ -1291,6 +1300,17 @@ mod tests {
         act(&mut app, 4, Action::StartPin("a1".into(), false));
         assert_eq!(app.start.pinned[0], "a2");
         assert_eq!(app.config.start.pinned.as_ref().unwrap().len(), 8);
+    }
+
+    #[test]
+    fn grid_layout_is_remembered_and_drives_keyboard_cells() {
+        let mut a = app(1080);
+        act(&mut a, 0, Action::StartButton);
+        act(&mut a, 1, Action::StartGo(View::All));
+        let fx = act(&mut a, 2, Action::StartGrid(true));
+        assert!(a.config.start.grid && a.start.grid);
+        assert!(fx.iter().any(|e| matches!(e, Effect::EditConfig(Edit::Put(_, key, _)) if key == "grid")));
+        assert_eq!(cells(&a.start)[2].1, 2);
     }
 
     #[test]

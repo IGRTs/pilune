@@ -605,6 +605,7 @@ pub enum Action {
     StartType(String),
     StartNav(Nav),
     StartGo(start::View),
+    StartGrid(bool),
     StartLetter(char),
     /// Rê chuột vào một dòng kết quả hoặc một ô, `None` là rời đi.
     StartPick(Option<usize>),
