@@ -1,19 +1,5 @@
 //! Solar Hijri dates using the Borkowski break-year algorithm (-61..3177).
 use crate::widget::time::day_number;
-pub const MONTHS: [&str; 12] = [
-    "Farvardin",
-    "Ordibehesht",
-    "Khordad",
-    "Tir",
-    "Mordad",
-    "Shahrivar",
-    "Mehr",
-    "Aban",
-    "Azar",
-    "Dey",
-    "Bahman",
-    "Esfand",
-];
 fn new_year(jy: i32) -> i64 {
     let breaks = [
         -61, 9, 38, 199, 426, 686, 756, 818, 1111, 1181, 1210, 1635, 2060, 2097, 2192, 2262, 2324,
@@ -80,9 +66,21 @@ pub fn from_day(dn: i64) -> Option<(i32, u8, u8)> {
         (y, ((n - 186) / 30 + 7) as u8, ((n - 186) % 30 + 1) as u8)
     })
 }
-pub fn short(dn: i64) -> Option<String> {
-    let (_, m, d) = from_day(dn)?;
-    Some(format!("{} {d:02}", MONTHS[usize::from(m - 1)]))
+pub fn month(m: u8) -> &'static str {
+    match m {
+        1 => crate::t!("Farvardin", "Farvardin"),
+        2 => crate::t!("Ordibehesht", "Ordibehesht"),
+        3 => crate::t!("Khordad", "Khordad"),
+        4 => crate::t!("Tir", "Tir"),
+        5 => crate::t!("Mordad", "Mordad"),
+        6 => crate::t!("Shahrivar", "Shahrivar"),
+        7 => crate::t!("Mehr", "Mehr"),
+        8 => crate::t!("Aban", "Aban"),
+        9 => crate::t!("Azar", "Azar"),
+        10 => crate::t!("Dey", "Dey"),
+        11 => crate::t!("Bahman", "Bahman"),
+        _ => crate::t!("Esfand", "Esfand"),
+    }
 }
 #[cfg(test)]
 mod tests {
@@ -119,50 +117,7 @@ mod tests {
         }
         assert!(from_day(new_year(-61) - 1).is_none());
         assert!(from_day(new_year(3178)).is_none());
-        assert!(short(i64::MAX).is_none());
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Jalali {
-    pub year: i32,
-    pub month: u8,
-    pub day: u8,
-}
-
-impl Jalali {
-    pub fn from_solar(y: i32, m: u8, d: u8) -> Option<Self> {
-        from_day(day_number(y, m, d)).map(|(year, month, day)| Self { year, month, day })
-    }
-
-    pub fn name(self) -> &'static str {
-        match self.month {
-            1 => crate::t!("Farvardin", "Farvardin"),
-            2 => crate::t!("Ordibehesht", "Ordibehesht"),
-            3 => crate::t!("Khordad", "Khordad"),
-            4 => crate::t!("Tir", "Tir"),
-            5 => crate::t!("Mordad", "Mordad"),
-            6 => crate::t!("Shahrivar", "Shahrivar"),
-            7 => crate::t!("Mehr", "Mehr"),
-            8 => crate::t!("Aban", "Aban"),
-            9 => crate::t!("Azar", "Azar"),
-            10 => crate::t!("Dey", "Dey"),
-            11 => crate::t!("Bahman", "Bahman"),
-            12 => crate::t!("Esfand", "Esfand"),
-            _ => unreachable!(),
-        }
-    }
-
-    pub fn label(self) -> String {
-        crate::tf!("{} {} {}", "{} {} {}", self.day, self.name(), self.year)
-    }
-
-    pub fn cell_label(self) -> String {
-        if self.day == 1 {
-            format!("1/{}", self.month)
-        } else {
-            self.day.to_string()
-        }
+        assert!(from_day(i64::MAX).is_none());
     }
 }
 
@@ -185,10 +140,9 @@ mod compatibility_tests {
             (2025, 3, 21, 1404, 1, 1),
             (2026, 3, 21, 1405, 1, 1),
         ] {
-            let date = Jalali::from_solar(y, m, d).unwrap();
-            assert_eq!(date, Jalali { year, month, day });
-            let months = i64::from(date.month - 1);
-            let n = new_year(date.year) + 30 * months + months.min(6) + i64::from(date.day - 1);
+            assert_eq!(from_day(day_number(y, m, d)), Some((year, month, day)));
+            let months = i64::from(month - 1);
+            let n = new_year(year) + 30 * months + months.min(6) + i64::from(day - 1);
             assert_eq!(date_of(n), (y, m, d));
         }
     }

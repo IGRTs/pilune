@@ -116,6 +116,37 @@ fn adjacent_status_indicators_keep_separate_hover_plates_and_actions() {
 }
 
 #[test]
+fn clock_parts_have_their_own_plates_and_status_icons_can_open_their_page() {
+    use pilune_core::msg::{Card, ControlPage};
+    let ink = Ink::new().expect("offscreen WIC painter");
+    for (height, direct) in [(34, false), (42, true)] {
+        let mut app = status_app(Edge::Top, 1.0, 900, "deep-tide");
+        app.config.bar.height = height;
+        app.config.clock.two_lines = false;
+        app.config.bar.direct_status = direct;
+        let frame = status_frame(&app, &ink);
+        let laid = layout(&ink, &frame.content, frame.rect.w, frame.rect.h);
+        let tree = hit::build(&frame.content, &laid, (frame.rect.x, frame.rect.y), &Default::default());
+        let mut right = frame.rect.x;
+        for (id, page) in [
+            ("wifi", Card::Control(ControlPage::Wifi)),
+            ("sound", Card::Control(ControlPage::Sound)),
+            ("battery_percent", Card::Control(ControlPage::Batteries)),
+            ("battery", Card::Control(ControlPage::Batteries)),
+            ("date", Card::Widget("calendar")),
+            ("time", Card::Widget("calendar")),
+        ] {
+            let target = status_part(&tree, id);
+            let plate = target.hover_rect();
+            assert!(target.hover.is_some() && plate.x >= right - 0.1 && contains(frame.rect, plate), "{id}: {plate:?} after {right}");
+            right = plate.x + plate.w;
+            let action = if direct { Action::Toggle(Place::Card(page)) } else { Action::StatusClick };
+            assert_eq!(target.gesture(Gesture::Click), Some(&action), "{id}");
+        }
+    }
+}
+
+#[test]
 fn scrolling_vertical_status_clips_hover_and_routes_the_visible_indicator() {
     let ink = Ink::new().expect("offscreen WIC painter");
     for edge in [Edge::Left, Edge::Right] {

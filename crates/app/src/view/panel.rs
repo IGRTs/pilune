@@ -621,8 +621,8 @@ fn home_today(cx: &Cx) -> Node<Action> {
             let dn = monday_dn + i;
             let (y, m, d) = time::date_of(dn);
             let mode = cx.app.config.calendar.mode;
-            let jalali = pilune_core::jalali::from_day(dn);
-            let display_day = if mode == pilune_core::config::CalendarMode::Jalali { jalali.map_or(d, |j| j.2) } else { d };
+            let other = mode.era().and_then(|e| e.date(dn));
+            let display_day = other.filter(|_| !mode.both()).map_or(d, |t| t.day);
             let is_today = dn == today_dn;
             let is_picked = (y, m, d) == picked;
             let n_dots = events.iter().filter(|e| days::event_on_day(e, dn)).take(3).count();
@@ -656,25 +656,16 @@ fn home_today(cx: &Cx) -> Node<Action> {
                 Node::new(Kind::Space).size(4.0, 5.0)
             };
 
-            let secondary = if mode == pilune_core::config::CalendarMode::Both {
-                jalali.map(|(_, jm, jd)| {
-                    let label = if jd == 1 { format!("{jd}/{jm}") } else { jd.to_string() };
-                    text(label, 10.5, 500)
-                        .color(if is_today || is_picked { cx.theme().accent_light } else { MUTED })
-                        .h(Len::Px(14.0))
-                })
-            } else {
-                None
-            };
+            let secondary = other.filter(|_| mode.both()).map(|t| {
+                text(t.cell_label(), 10.5, 500)
+                    .color(if is_today || is_picked { cx.theme().accent_light } else { MUTED })
+                    .h(Len::Px(14.0))
+            });
             let gregorian_label = t!(format!("{}, {d}/{m}", names[i as usize]), format!("{}, {} {d}", names[i as usize], super::month(m)));
-            let day_label = match (mode, jalali) {
-                (pilune_core::config::CalendarMode::Jalali, Some((jy, jm, jd))) => {
-                    format!("{}, {} {jd:02}, {jy}", names[i as usize], pilune_core::jalali::MONTHS[usize::from(jm - 1)])
-                }
-                (pilune_core::config::CalendarMode::Both, Some((_, jm, jd))) => {
-                    format!("{gregorian_label} / {} {jd:02}", pilune_core::jalali::MONTHS[usize::from(jm - 1)])
-                }
-                _ => gregorian_label,
+            let day_label = match other {
+                Some(t) if mode.both() => format!("{gregorian_label} / {}", t.short()),
+                Some(t) => format!("{}, {}, {}", names[i as usize], t.short(), t.year),
+                None => gregorian_label,
             };
             day_cols.push(
                 col([wd, circle].into_iter().chain(secondary).chain(super::billing::marks(cx, dn, WHITE)).chain([dots]).collect::<Vec<_>>())

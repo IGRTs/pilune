@@ -24,6 +24,8 @@ pub mod billing;
 pub mod services;
 pub mod days;
 pub mod downloads;
+pub mod era;
+pub mod hijri;
 pub mod ics;
 pub mod jalali;
 pub mod lunar;

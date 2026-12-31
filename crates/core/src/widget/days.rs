@@ -1,6 +1,5 @@
 //! Lịch tháng có âm lịch, sự kiện từ các lịch đã nối, và mặt trăng.
 
-use super::jalali::Jalali;
 use super::lunar;
 use super::time::{self, date_of, day_number, weekday_of};
 use super::{Bit, Block, Button, Cell, Day, Do, End, Face, Glyph, Hero, Line, Mark, Month, Tone};
@@ -198,8 +197,10 @@ fn calendar(app: &App) -> Face {
 
     let events = merged_events(app);
     let mode = app.config.calendar.mode;
-    let jalali_today = crate::jalali::from_day(day_number(c.year, c.month, c.day));
-    let is_jalali = mode == crate::config::CalendarMode::Jalali && jalali_today.is_some();
+    let era = mode.era();
+    let today_there = era.and_then(|e| e.civil(c.year, c.month, c.day));
+    // Set when the month itself follows the other calendar.
+    let alone = era.filter(|_| !mode.both()).zip(today_there);
     let show_lunar = app.config.calendar.lunar && mode == crate::config::CalendarMode::Gregorian;
     let today_lunar = lunar::from_solar(c.year, c.month, c.day);
     let chip = if mode != crate::config::CalendarMode::Gregorian {
@@ -223,20 +224,20 @@ fn calendar(app: &App) -> Face {
     let picked = app.widgets.time.cal_picked.unwrap_or((c.year, c.month, c.day));
 
     // Lưới 6 hàng × 7 ngày bắt đầu từ ngày đầu tuần (`[calendar] week_start`).
-    let (jy, jm, _) = jalali_today.unwrap_or((0, 1, 1));
-    let (jy,jm) = app.widgets.time.cal_jalali_view.unwrap_or((jy,jm));
-    let first_dn = if is_jalali { crate::jalali::to_day(jy, jm, 1).unwrap_or_else(|| day_number(view_y, view_m, 1)) } else { day_number(view_y, view_m, 1) };
+    let shown = alone.map(|(e, today)| app.widgets.time.cal_era_view.filter(|v| v.era == e).unwrap_or(today));
+    let first_dn = shown.and_then(|v| v.era.month_start(v.year, v.month)).unwrap_or_else(|| day_number(view_y, view_m, 1));
     let start_dn = first_dn - i64::from(app.config.calendar.week_start.offset(weekday_of(first_dn)));
     let mut days = Vec::with_capacity(42);
     for i in 0..42i64 {
         let dn = start_dn + i;
         let (y, m, d) = date_of(dn);
         let l = lunar::from_solar(y, m, d);
-        let has_event = (!is_jalali && !lunar::holidays(y, m, d, l).is_empty()) || events.iter().any(|e| event_on_day(e, dn));
+        let there = era.and_then(|e| e.date(dn));
+        let has_event = (shown.is_none() && !lunar::holidays(y, m, d, l).is_empty()) || events.iter().any(|e| event_on_day(e, dn));
         days.push(Day {
-            day: if is_jalali { crate::jalali::from_day(dn).map_or(d, |j| j.2) } else { d },
-            sub: if mode == crate::config::CalendarMode::Both { crate::jalali::from_day(dn).map_or_else(String::new, |(year,month,day)| Jalali { year,month,day }.cell_label()) } else if show_lunar { l.cell_label() } else { String::new() },
-            dim: if is_jalali { crate::jalali::from_day(dn).is_none_or(|(a,b,_)| a != jy || b != jm) } else { y != view_y || m != view_m },
+            day: there.filter(|_| shown.is_some()).map_or(d, |t| t.day),
+            sub: if mode.both() { there.map_or_else(String::new, |t| t.cell_label()) } else if show_lunar { l.cell_label() } else { String::new() },
+            dim: shown.map_or(y != view_y || m != view_m, |v| there.is_none_or(|t| (t.year, t.month) != (v.year, v.month))),
             today: (y, m, d) == (c.year, c.month, c.day),
             picked: (y, m, d) == picked,
             dot: has_event,
@@ -245,7 +246,7 @@ fn calendar(app: &App) -> Face {
     }
 
     let month = Month {
-        title: if is_jalali { format!("{} {jy}", crate::jalali::MONTHS[usize::from(jm-1)]) } else { crate::t!(format!("Tháng {view_m}, {view_y}"), format!("{} {view_y}", crate::fmt::month(view_m))) },
+        title: if let Some(v) = shown { format!("{} {}", v.name(), v.year) } else { crate::t!(format!("Tháng {view_m}, {view_y}"), format!("{} {view_y}", crate::fmt::month(view_m))) },
         days,
         back: Action::Widget(Do::Time(time::Do::MonthMove(-1))),
         next: Action::Widget(Do::Time(time::Do::MonthMove(1))),
@@ -268,15 +269,16 @@ fn calendar(app: &App) -> Face {
     } else {
         format!("{}, {pd}/{pm}/{py}", cap_weekday(pw))
     };
-    card.push(Block::Section(if is_jalali { crate::jalali::short(picked_dn).map_or(day_heading.clone(), |date| format!("{}, {date}", cap_weekday(pw))) } else { day_heading }));
-    if mode == crate::config::CalendarMode::Both && let Some(date) = crate::jalali::short(picked_dn) { card.push(Block::Note(date)); }
+    let picked_there = era.and_then(|e| e.date(picked_dn)).map(|date| date.short());
+    card.push(Block::Section(picked_there.as_ref().filter(|_| shown.is_some()).map_or(day_heading, |date| format!("{}, {date}", cap_weekday(pw)))));
+    if mode.both() && let Some(date) = picked_there { card.push(Block::Note(date)); }
 
     let picked_lunar = lunar::from_solar(py, pm, pd);
     if show_lunar {
         card.push(Block::Note(lunar::full_description(py, pm, pd, picked_lunar)));
     }
 
-    let mut lines: Vec<Line> = (if is_jalali { vec![] } else { lunar::holidays(py, pm, pd, picked_lunar) })
+    let mut lines: Vec<Line> = (if shown.is_some() { vec![] } else { lunar::holidays(py, pm, pd, picked_lunar) })
         .into_iter()
         .map(|name| Line::new(name, crate::t!("Ngày lễ", "Holiday")).tone(Tone::Accent))
         .collect();
@@ -839,6 +841,27 @@ mod tests {
         time::act(&mut app, 0, time::Do::PickDay(y,m,d), &mut vec![]);
         assert_eq!(app.widgets.time.cal_picked, Some((y,m,d)));
         assert_eq!(crate::jalali::from_day(day_number(y,m,d)), Some((1406,1,1)));
+    }
+
+    #[test]
+    fn hijri_month_grid_navigation_and_dates_beside_gregorian() {
+        use crate::config::CalendarMode;
+        let mut app = test_app();
+        let month = |app: &App| { let Block::Month(m) = calendar(app).card.remove(0) else { panic!("month missing") }; m };
+        app.config.calendar.mode = CalendarMode::Jalali;
+        time::act(&mut app, 0, time::Do::MonthMove(1), &mut vec![]);
+        app.config.calendar.mode = CalendarMode::Hijri;
+        let m = month(&app);
+        assert_eq!(m.title, "Rajab 1448", "a Jalali month left open is not carried over");
+        assert_eq!(m.days.iter().filter(|d| !d.dim).count(), 30);
+        assert!(m.days.iter().any(|d| d.today && d.day == 16));
+        assert_eq!(app.full_date(), "16 Rajab 1448");
+        time::act(&mut app, 0, time::Do::MonthMove(6), &mut vec![]);
+        assert_eq!(month(&app).title, "Muharram 1449");
+        app.config.calendar.mode = CalendarMode::HijriBoth;
+        let m = month(&app);
+        assert!(m.days.iter().any(|d| d.today && d.day == 25 && d.sub == "16"));
+        assert!(app.bar_date().ends_with(" / Rajab 16"));
     }
 
     #[test]

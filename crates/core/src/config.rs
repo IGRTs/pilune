@@ -87,6 +87,8 @@ pub struct BarConfig {
     pub reveal_delay: u64,
     pub slide: u16,
     pub wheel: bool,
+    /// Wi-Fi, sound, battery and the clock open their own page instead of the control center.
+    pub direct_status: bool,
     pub double_click: BlankAction,
     pub middle_click: BlankAction,
     pub height: u8,
@@ -275,6 +277,7 @@ impl Default for BarConfig {
             reveal_delay: 200,
             slide: 100,
             wheel: true,
+            direct_status: false,
             double_click: BlankAction::None,
             middle_click: BlankAction::None,
             height: 34,
@@ -862,7 +865,7 @@ pub enum DateStyle { #[default] Numeric, Text, Year }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum CalendarMode { #[default] Gregorian, Jalali, Both }
+pub enum CalendarMode { #[default] Gregorian, Jalali, Hijri, /** Gregorian and Jalali. */ Both, HijriBoth }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(from = "CalendarConfigInput")]
@@ -1858,6 +1861,8 @@ reveal_delay = 200
 slide = 100
 # Scroll on the bar for volume, with Ctrl for brightness, with Shift in steps of 1%.
 wheel = true
+# Wi-Fi, sound, battery and the clock open their own page instead of the control center.
+direct_status = false
 # Double-click and middle-click on an empty part of the bar.
 double_click = \"none\"
 middle_click = \"none\"
@@ -2018,7 +2023,7 @@ date = \"numeric\"
 pattern = \"\"
 
 [calendar]
-# \"gregorian\" (default), \"jalali\" or \"both\". Applies to the calendar, tile and date pill.
+# \"gregorian\" (default), \"jalali\" or \"hijri\". With Gregorian dates kept: \"both\" (Jalali) or \"hijri_both\". Applies to the calendar, tile and date pill.
 mode = \"gregorian\"
 # Vietnamese lunar dates in the Gregorian Calendar card.
 lunar = true
@@ -3302,7 +3307,7 @@ client_id = "123456789012345678"
     use super::*;
     #[test] fn default_and_saved_modes() {
         assert_eq!(parse("").unwrap().calendar.mode, CalendarMode::Gregorian);
-        for (name, mode) in [("gregorian", CalendarMode::Gregorian), ("jalali", CalendarMode::Jalali), ("both", CalendarMode::Both)] {
+        for (name, mode) in [("gregorian", CalendarMode::Gregorian), ("jalali", CalendarMode::Jalali), ("both", CalendarMode::Both), ("hijri", CalendarMode::Hijri), ("hijri_both", CalendarMode::HijriBoth)] {
             assert_eq!(parse(&format!("[calendar]\nmode = \"{name}\"\n")).unwrap().calendar.mode, mode);
         }
         assert!(parse("[calendar]\nmode = \"unknown\"").is_err());

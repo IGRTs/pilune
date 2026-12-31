@@ -1484,33 +1484,33 @@ impl App {
         time
     }
 
-    fn jalali_date(&self) -> Option<crate::widget::jalali::Jalali> {
-        let c = self.clock;
-        (self.config.calendar.mode == crate::config::CalendarMode::Jalali && c.year != 0 && c.month != 0 && c.day != 0)
-            .then(|| crate::widget::jalali::Jalali::from_solar(c.year, c.month, c.day)).flatten()
+    /// Today in the calendar shown instead of the Gregorian one, or beside it when `both`.
+    fn era_date(&self, both: bool) -> Option<crate::widget::era::EraDate> {
+        let (c, mode) = (self.clock, self.config.calendar.mode);
+        let era = mode.era().filter(|_| mode.both() == both && c.year != 0 && c.month != 0 && c.day != 0)?;
+        era.civil(c.year, c.month, c.day)
     }
 
     pub fn full_date(&self) -> String {
-        if self.config.calendar.mode == crate::config::CalendarMode::Both { return self.bar_date(); }
-        self.jalali_date().map_or_else(|| crate::fmt::date(&self.clock), |date| date.label())
+        if self.config.calendar.mode.both() { return self.bar_date(); }
+        self.era_date(false).map_or_else(|| crate::fmt::date(&self.clock), |date| date.label())
     }
 
     pub fn compact_date(&self) -> String {
-        let (d, m) = self.jalali_date().map_or((self.clock.day, self.clock.month), |date| (date.day, date.month));
+        let (d, m) = self.era_date(false).map_or((self.clock.day, self.clock.month), |date| (date.day, date.month));
         format!("{d:02}/{m:02}")
     }
 
     pub fn bar_date(&self) -> String {
         use crate::config::DateStyle;
         let c = self.clock;
-        if self.config.calendar.mode == crate::config::CalendarMode::Both && c.year > 0 && c.month > 0 && c.day > 0
-            && let Some(j) = crate::jalali::short(crate::widget::time::day_number(c.year, c.month, c.day)) {
+        if let Some(other) = self.era_date(true) {
             let day = crate::config::WeekStart::Monday.names()[usize::from(c.weekday % 7)];
-            return format!("{day}, {} {} / {j}", crate::fmt::month(c.month), c.day);
+            return format!("{day}, {} {} / {}", crate::fmt::month(c.month), c.day, other.short());
         }
         let mut c = c;
-        let jalali = self.jalali_date();
-        if let Some(date) = jalali {
+        let other = self.era_date(false);
+        if let Some(date) = other {
             (c.year, c.month, c.day) = (date.year, date.month, date.day);
         }
         let cfg = &self.config.clock;
@@ -1522,7 +1522,7 @@ impl App {
         }
         let date = match cfg.date {
             DateStyle::Numeric => crate::tf!("{}/{}", "{1}/{0}", c.day, c.month),
-            DateStyle::Text => match jalali {
+            DateStyle::Text => match other {
                 Some(date) => crate::tf!("{} {}", "{} {}", date.day, date.name()),
                 None => crate::t!(format!("{} thg {}", c.day, c.month), format!("{} {}", crate::fmt::month(c.month), c.day)),
             },

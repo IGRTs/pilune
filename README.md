@@ -60,6 +60,7 @@ Every animation below is Pilune drawing its own interface. Almost everything can
 - Auto-hide never, always, when a window is maximized or when one overlaps the bar. It can stay visible while music plays.
 - In fullscreen apps the bar hides completely, or appears after touching the edge for 0.3 s without taking input from a game.
 - Scroll over a playing app to change its volume, with Ctrl for brightness and Shift for 1 % steps.
+- Wi-Fi, sound, battery and the clock can each open their own page. Turn it on in Settings.
 - Double-click or middle-click empty space to show the desktop, open Task manager, mute, take a screenshot, open Start or hide the bar.
 - Clock with 12 or 24 hours, seconds, weekday, lunar date, several date formats, on one line or two.
 - Your own command buttons, with the open project folder as a variable.
@@ -185,9 +186,9 @@ Every animation below is Pilune drawing its own interface. Almost everything can
 <img src="docs/media/planning.webp" width="100%" alt="Calendar, mail, subscriptions, to-do and notes">
 
 - **Calendar** from Google, Outlook or any ICS link, with optional Vietnamese lunar dates in Gregorian mode. Two reminders and a Join button for online meetings.
-- **Calendar systems:** Settings → Calendar and reminders → Calendar system offers **Gregorian** (default), **Jalali** (Solar Hijri), and **Both**. Jalali uses Solar Hijri dates in the month grid and the **Today** home tile. Both shows Jalali dates beneath Gregorian days in the month grid.
-- **Today week strip:** in Both mode, each of the seven weekday columns shows its Gregorian day in the circle and its Jalali day underneath. For example, December 30, 2026 shows `30` above `9`. The first day of a Jalali month also shows the month number, such as `1/11`. Selecting a day shows the events for that same civil day.
-- **Date pill and bar date:** Both mode displays both dates, for example `Wed, Dec 30 / Dey 09`. Side bars use two compact date lines. The existing **Calendar** widget and **Today** tile use the same calendar setting; show the standalone widget with Settings → Widgets → Calendar → Show on bar. Event timestamps and reminders are unchanged. Existing `jalali = true` settings select Jalali mode when `mode` is absent; an explicit `mode` takes precedence.
+- **Calendar systems:** Settings → Calendar and reminders → Calendar system offers **Gregorian** (default), **Jalali** (Solar Hijri) and **Hijri** (Islamic, Umm al-Qura). The month grid, the **Today** home tile and the dates on the bar follow it. **Keep Gregorian dates** shows both: Gregorian months, with the other date beneath each day.
+- **Today week strip:** with both dates on, each of the seven weekday columns shows its Gregorian day in the circle and the other day underneath. For example, December 30, 2026 shows `30` above `9` in Jalali and `21` in Hijri. The first day of a month there also shows the month number, such as `1/11`. Selecting a day shows the events for that same civil day.
+- **Date pill and bar date:** both dates also appear here, for example `Wed, Dec 30 / Dey 09`. Side bars use two compact date lines. The existing **Calendar** widget and **Today** tile use the same calendar setting; show the standalone widget with Settings → Widgets → Calendar → Show on bar. Event timestamps and reminders are unchanged. Existing `jalali = true` settings select Jalali mode when `mode` is absent; an explicit `mode` takes precedence.
 - **Week starts:** choose **Monday**, **Sunday**, or **Saturday** in Settings → Calendar and reminders → Week starts. The month grid, Today week strip and seven-day charts follow this choice. Monday remains the default.
 - **Mail:** unread count, senders and subjects from several accounts. You can enter the IMAP host, port, security (TLS, STARTTLS or none on a private network) and sign-in name, or use app passwords and automatic discovery (TLS by default). Google and Microsoft browser sign-in needs an [app registration](docs/mail-sign-in.md).
 - **Subscriptions:** renewals and trials with reminders, and totals per month and year for each currency.

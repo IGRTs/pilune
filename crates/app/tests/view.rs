@@ -2056,7 +2056,7 @@ fn date_pill_follows_calendar_mode() {
     app.pill = Pill::Date;
     for shape in [Shape::Floating, Shape::Notch] {
         app.config.pill.shape = shape;
-        for mode in [CalendarMode::Gregorian, CalendarMode::Jalali, CalendarMode::Both] {
+        for mode in [CalendarMode::Gregorian, CalendarMode::Jalali, CalendarMode::Both, CalendarMode::Hijri, CalendarMode::HijriBoth] {
             app.config.calendar.mode = mode;
             let cx = Cx::new(&app, 0, &ink);
             let node = view::pill(&cx);
@@ -2064,7 +2064,8 @@ fn date_pill_follows_calendar_mode() {
             let expected = match mode {
                 CalendarMode::Gregorian => pilune_core::fmt::date(&app.clock),
                 CalendarMode::Jalali => "9 Dey 1405".to_string(),
-                CalendarMode::Both => app.bar_date(),
+                CalendarMode::Hijri => "21 Rajab 1448".to_string(),
+                CalendarMode::Both | CalendarMode::HijriBoth => app.bar_date(),
             };
             assert!(content.contains(&expected), "{shape:?} / {mode:?}: {content:?} does not contain {expected:?}");
             let laid = layout(&ink, &node, 440.0, 100.0);
@@ -2081,7 +2082,7 @@ fn saturday_setting_and_calendar_headers_are_visible() {
     let mut app = sample_app(&ink);
     app.config.calendar.week_start = WeekStart::Saturday;
     let names = WeekStart::Saturday.names();
-    for mode in [CalendarMode::Gregorian, CalendarMode::Jalali, CalendarMode::Both] {
+    for mode in [CalendarMode::Gregorian, CalendarMode::Jalali, CalendarMode::Both, CalendarMode::Hijri, CalendarMode::HijriBoth] {
         app.config.calendar.mode = mode;
         let cx = Cx::new(&app,0,&ink);
         for node in [view::card(&cx, &Card::Widget("calendar")), view::panel(&cx, Page::Home)] {
@@ -2110,13 +2111,14 @@ fn vertical_bar_date_follows_calendar_mode() {
     app.config.bar.right = vec!["date".into()];
     for edge in [Edge::Left, Edge::Right] {
         app.config.bar.position = edge;
-        for mode in [CalendarMode::Gregorian, CalendarMode::Jalali, CalendarMode::Both] {
+        for mode in [CalendarMode::Gregorian, CalendarMode::Jalali, CalendarMode::Both, CalendarMode::Hijri, CalendarMode::HijriBoth] {
             app.config.calendar.mode = mode;
             let cx = Cx::new(&app,0,&ink);
             let node = view::cluster(&cx, Cluster::Status);
             let content = collect_text(&node);
-            assert_eq!(content.contains("30/12"), mode != CalendarMode::Jalali);
-            assert_eq!(content.contains("09/10"), mode != CalendarMode::Gregorian);
+            assert_eq!(content.contains("30/12"), mode == CalendarMode::Gregorian || mode.both());
+            assert_eq!(content.contains("09/10"), matches!(mode, CalendarMode::Jalali | CalendarMode::Both));
+            assert_eq!(content.contains("21/07"), matches!(mode, CalendarMode::Hijri | CalendarMode::HijriBoth));
         }
     }
 }
@@ -2133,7 +2135,7 @@ fn today_week_strip_shows_both_dates_and_keeps_civil_day_actions() {
         app.clock.weekday = time::weekday_of(time::day_number(year, month, day));
         for start in [WeekStart::Monday, WeekStart::Sunday, WeekStart::Saturday] {
             app.config.calendar.week_start = start;
-            for mode in [CalendarMode::Gregorian, CalendarMode::Jalali, CalendarMode::Both] {
+            for mode in [CalendarMode::Gregorian, CalendarMode::Jalali, CalendarMode::Both, CalendarMode::Hijri, CalendarMode::HijriBoth] {
                 app.config.calendar.mode = mode;
                 let cx = Cx::new(&app, 0, &ink);
                 let panel = view::panel(&cx, Page::Home);
@@ -2150,12 +2152,13 @@ fn today_week_strip_shows_both_dates_and_keeps_civil_day_actions() {
                 assert_eq!(cells.len(), 7);
                 for (index, ((y,m,d), texts, label)) in cells.iter().enumerate() {
                     let dn = time::day_number(*y,*m,*d);
-                    let (_,jm,jd) = pilune_core::jalali::from_day(dn).unwrap();
+                    let other = mode.era().and_then(|e| e.date(dn));
                     assert_eq!(texts[0], start.names()[index]);
-                    assert_eq!(texts[1], if mode == CalendarMode::Jalali { jd.to_string() } else { d.to_string() });
-                    assert_eq!(texts.len(), if mode == CalendarMode::Both { 3 } else { 2 });
-                    if mode == CalendarMode::Both {
-                        assert_eq!(texts[2], if jd == 1 { format!("1/{jm}") } else { jd.to_string() });
+                    assert_eq!(texts[1], other.filter(|_| !mode.both()).map_or(*d, |t| t.day).to_string());
+                    assert_eq!(texts.len(), if mode.both() { 3 } else { 2 });
+                    if mode.both() {
+                        let t = other.unwrap();
+                        assert_eq!(texts[2], if t.day == 1 { format!("1/{}", t.month) } else { t.day.to_string() });
                         assert!(label.as_ref().unwrap().contains(" / "));
                     }
                 }

@@ -8,7 +8,7 @@ use pilune_core::app::{BarItem, Pill};
 use pilune_core::color::{BLACK, MUTED, OK, WARN, WHITE};
 use pilune_core::config::{Magnify, group_key};
 use pilune_core::data::{AppEntry, Battery, Bitmap, Pic, Quota, QuotaKind, QuotaState, Rect, TrayClick, TrayIcon, TrayId, Workspace};
-use pilune_core::msg::{Action, Card, Menu, Place, Tab};
+use pilune_core::msg::{Action, Card, ControlPage, Menu, Place, Tab};
 use pilune_core::settings::{self, Part, Zone};
 use pilune_core::widget::{WidgetId, chat, intern};
 use pilune_ui::node::{Align, Fill, Gesture, Key, Kind, Len, Motion, Node, Shape, col, icon, pic, row, shape, stack, text};
@@ -1298,6 +1298,18 @@ fn group_slot(cx: &Cx, index: usize, name: &str, apps: &[&AppEntry], h: f32, siz
         .sort_in(APP_SORT_GROUP, settings::code(&gkey), Some(Action::AppSort))
 }
 
+/// The page a status icon stands for.
+fn status_page(id: &str) -> Action {
+    let card = match id {
+        "wifi" => Card::Control(ControlPage::Wifi),
+        "sound" => Card::Control(ControlPage::Sound),
+        "battery" | "battery_percent" => Card::Control(ControlPage::Batteries),
+        "time" | "date" => Card::Widget("calendar"),
+        _ => return Action::StatusClick,
+    };
+    Action::Toggle(Place::Card(card))
+}
+
 fn cluster_status(cx: &Cx) -> Node<Action> {
     let h = bar_h(cx);
     let notch = cx.notch();
@@ -1306,7 +1318,11 @@ fn cluster_status(cx: &Cx) -> Node<Action> {
     let bar = &cx.app.config.bar;
     let has_arrow = bar.shows("tray") && (has_pins || !cx.app.tray_hidden.is_empty());
     let compact = !cx.edge.vertical() && h < 40.;
+    // Room around the date and the time for their hover plates, taken from the gaps between them.
+    let edge = if compact { 4. } else { 3. };
     let part = |node: Node<Action>, id| {
+        let plate = !cx.edge.vertical() && !cx.app.config.clock.two_lines;
+        let open = if bar.direct_status { status_page(id) } else { Action::StatusClick };
         // A hover plate uses the hit rectangle. Negative margins here make
         // neighboring buttons overlap, even though their icons still fit.
         let node = match id {
@@ -1317,17 +1333,19 @@ fn cluster_status(cx: &Cx) -> Node<Action> {
                 let w = if cx.edge.vertical() { 30. } else if compact { 33. } else { 37. };
                 row([node]).size(w, 28.).center()
             }
-            "time" | "date" if !cx.edge.vertical() && !cx.app.config.clock.two_lines => row([node]).h(Len::Px(28.)).center(),
+            "time" | "date" if plate => row([node]).h(Len::Px(28.)).pad(edge, 0., edge, 0.).center(),
             _ => node,
         };
         let node = if node.on.iter().any(|(g, _)| *g == Gesture::Click) {
             node
         } else {
             let mut node = match id {
-                "wifi" => node.button(t!("Mạng", "Network"), Action::StatusClick),
-                "sound" => node.button(t!("Âm thanh", "Sound"), Action::StatusClick),
-                "battery" => node.button(t!("Pin", "Battery"), Action::StatusClick),
-                _ => node.on(Gesture::Click, Action::StatusClick),
+                "wifi" => node.button(t!("Mạng", "Network"), open),
+                "sound" => node.button(t!("Âm thanh", "Sound"), open),
+                "battery" => node.button(t!("Pin", "Battery"), open),
+                "time" if plate => node.button(t!("Giờ", "Time"), open),
+                "date" if plate => node.button(t!("Ngày", "Date"), open),
+                _ => node.on(Gesture::Click, open),
             };
             node.press = 0.96;
             node
@@ -1338,9 +1356,8 @@ fn cluster_status(cx: &Cx) -> Node<Action> {
             "battery" => 9.,
             _ => 11.,
         };
-        if !cx.edge.vertical() && matches!(id, "time" | "date") {
-            let gap = if compact { 8. } else { 4. };
-            row([node]).pad(gap, 0., 0., 0.)
+        if !plate && !cx.edge.vertical() && matches!(id, "time" | "date") {
+            row([node]).pad(if compact { 8. } else { 4. }, 0., 0., 0.)
         } else {
             node
         }
@@ -1407,7 +1424,7 @@ fn cluster_status(cx: &Cx) -> Node<Action> {
     let needed = cfg.two_lines || !cfg.pattern.is_empty() || !bar.shows("time");
     let show_date = bar.shows("date") && (needed || cx.edge.vertical() || !cx.tight);
     let color = if notch { WHITE.alpha(0.82) } else { MUTED };
-    let date = |size| super::ellipsis(cx.app.bar_date(), size, 500).color(color).max_w(if cx.app.config.calendar.mode == pilune_core::config::CalendarMode::Both { 240. } else { 160. });
+    let date = |size| super::ellipsis(cx.app.bar_date(), size, 500).color(color).max_w(if cx.app.config.calendar.mode.both() { 240. } else { 160. });
     let time = |size| {
         let label = cx.app.bar_time();
         if let Some((value, period)) = label.split_once(' ') {
@@ -1434,12 +1451,12 @@ fn cluster_status(cx: &Cx) -> Node<Action> {
         if bar.shows("date") {
             let c = cx.app.clock;
             let gregorian = format!("{:02}/{:02}", c.day, c.month);
-            let jalali = pilune_core::jalali::from_day(pilune_core::widget::time::day_number(c.year, c.month, c.day))
-                .map(|(_, m, d)| format!("{d:02}/{m:02}"));
-            let labels = match (cx.app.config.calendar.mode, jalali) {
-                (pilune_core::config::CalendarMode::Jalali, Some(j)) => vec![j],
-                (pilune_core::config::CalendarMode::Both, Some(j)) => vec![gregorian, j],
-                _ => vec![gregorian],
+            let mode = cx.app.config.calendar.mode;
+            let other = mode.era().and_then(|e| e.civil(c.year, c.month, c.day)).map(|t| format!("{:02}/{:02}", t.day, t.month));
+            let labels = match other {
+                Some(o) if mode.both() => vec![gregorian, o],
+                Some(o) => vec![o],
+                None => vec![gregorian],
             };
             rows.push(part(col(labels.into_iter().map(|s| text(s, 10., 550).color(color)).collect::<Vec<_>>())
                 .align(Align::Center).tip(cx.app.bar_date()), "date"));
@@ -1456,8 +1473,9 @@ fn cluster_status(cx: &Cx) -> Node<Action> {
     if cfg.two_lines && show_date && bar.shows("time") {
         info_kids.push(col([part(time(12.5), "time"), part(date(11.), "date")]).center());
     } else {
-        if show_date { info_kids.push(part(date(14.5), "date")); }
-        if bar.shows("time") { info_kids.push(part(time(14.5), "time")); }
+        let clock = show_date.then(|| part(date(14.5), "date")).into_iter().chain(bar.shows("time").then(|| part(time(14.5), "time")));
+        let clock = clock.collect::<Vec<_>>();
+        if !clock.is_empty() { info_kids.push(row(clock).pad(if compact { 4. } else { 1. }, 0., 0., 0.)); }
     }
     if info_kids.is_empty() { info_kids.push(row([icon("f-settings", 17.)]).size(28., 28.).center()); }
 
@@ -1467,7 +1485,8 @@ fn cluster_status(cx: &Cx) -> Node<Action> {
         (true, false) => 1.0,
         (false, false) => 0.0,
     };
-    let info_pad_r = if notch { 7.0 } else { 13.0 };
+    let last_plate = !cfg.two_lines && (show_date || bar.shows("time"));
+    let info_pad_r = if notch { 7.0 } else { 13.0 } - if last_plate { edge } else { 0.0 };
     let status_btn = row(info_kids)
         .h(Len::Px(h))
         .radius(h * 0.5)

@@ -2519,6 +2519,14 @@ fn bar_style(cx: &Cx, s: &Settings) -> Vec<N> {
                 "bar",
                 "wheel",
             )];
+            mouse_rows.push(toggle(
+                cx,
+                t!("Bấm icon mở đúng mục", "Icons open their own page"),
+                t!("Wi-Fi, âm thanh, pin và ngày giờ, thay vì mở bảng điều khiển", "Wi-Fi, sound, battery and the clock, instead of the control center"),
+                bar.direct_status,
+                "bar",
+                "direct_status",
+            ));
             push_blank_choice(cx, s, t!("Bấm đôi vào chỗ trống", "Double-click empty space"), false, bar.double_click, &mut mouse_rows);
             push_blank_choice(cx, s, (spec(8).title)(), true, bar.middle_click, &mut mouse_rows);
             mouse_rows.push(toggle(
@@ -4996,6 +5004,7 @@ fn clock(cx: &Cx, s: &Settings) -> Vec<N> {
     out
 }
 fn calendar(cx: &Cx, s: &Settings) -> Vec<N> {
+    use pilune_core::widget::era::Era;
     let c = &cx.app.config;
     let calendars: Vec<_> = c
         .calendar
@@ -5004,11 +5013,12 @@ fn calendar(cx: &Cx, s: &Settings) -> Vec<N> {
         .map(|name| (name.clone(), t!("Địa chỉ đã lưu trong Windows", "URL saved in Windows").to_string(), act(Do::RemoveCalendar(name.clone()))))
         .collect();
     let week_start = |name, v: WeekStart, key| (name, c.calendar.week_start == v, choose("calendar", "week_start", key));
+    let (era, both) = (c.calendar.mode.era(), c.calendar.mode.both());
     let mut rows = vec![
         setting((spec(208).title)(), t!("Áp dụng cho lịch, ô trong bảng và ngày trên pill", "For the calendar, home tile and date pill"), segments(cx, (spec(208).title)(), &[
-            (t!("Dương lịch", "Gregorian"), c.calendar.mode == pilune_core::config::CalendarMode::Gregorian, choose("calendar", "mode", "gregorian")),
-            (t!("Jalali", "Jalali"), c.calendar.mode == pilune_core::config::CalendarMode::Jalali, choose("calendar", "mode", "jalali")),
-            (t!("Cả hai", "Both"), c.calendar.mode == pilune_core::config::CalendarMode::Both, choose("calendar", "mode", "both")),
+            (t!("Dương lịch", "Gregorian"), era.is_none(), choose("calendar", "mode", "gregorian")),
+            (t!("Jalali", "Jalali"), era == Some(Era::Jalali), choose("calendar", "mode", if both { "both" } else { "jalali" })),
+            (t!("Hijri", "Hijri"), era == Some(Era::Hijri), choose("calendar", "mode", if both { "hijri_both" } else { "hijri" })),
         ])),
         toggle(cx, t!("Ngày âm lịch", "Lunar date"), "", c.calendar.lunar, "calendar", "lunar"),
         setting(
@@ -5046,6 +5056,17 @@ fn calendar(cx: &Cx, s: &Settings) -> Vec<N> {
             ),
         ),
     ];
+    if let Some(era) = era {
+        let next = match (era, both) {
+            (Era::Jalali, false) => "both",
+            (Era::Jalali, true) => "jalali",
+            (Era::Hijri, false) => "hijri_both",
+            (Era::Hijri, true) => "hijri",
+        };
+        let name = t!("Kèm dương lịch", "Keep Gregorian dates");
+        rows.insert(1, setting(name, t!("Hai ngày cạnh nhau, tháng theo dương lịch", "Both dates side by side, with Gregorian months"),
+            onoff(cx, name, both, choose("calendar", "mode", next))));
+    }
     rows.extend(list(
         cx,
         s,
