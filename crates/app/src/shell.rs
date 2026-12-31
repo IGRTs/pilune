@@ -2345,10 +2345,7 @@ impl Shell {
             let s = &mut self.app.start;
             s.display.clone_from(&screen.key);
             s.bounds = bounds;
-            s.custom = self.app.saved.start_sizes.get(&screen.key).map(|&(w, h)| {
-                let size = |share, limit: f32, min: f32| (f32::from(share) * limit / 10000.).round().max(min).min(limit);
-                (size(w, bounds.0, 520.), size(h, bounds.1, 300.))
-            });
+            s.custom = self.app.saved.start_sizes.get(&screen.key).map(|&share| view::start::restored_size(share, bounds));
             s.room = s.custom.map_or(screen.info.rect.h as f32 / screen.info.scale, |(_, h)| h + 24.);
         }
         let art_surf = self.art_surface_for(i);

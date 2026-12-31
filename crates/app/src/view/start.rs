@@ -17,6 +17,11 @@ use pilune_ui::node::{
 
 use super::{Cx, ellipsis};
 
+pub fn restored_size((w, h): (u16, u16), bounds: (f32, f32)) -> (f32, f32) {
+    let size = |share, limit: f32, min: f32| (f32::from(share) * limit / 10000.).round().max(min).min(limit);
+    (size(w, bounds.0, 520.), size(h, bounds.1, 300.))
+}
+
 pub const START_W: f32 = 646.0;
 /// Bề rộng khi đang tìm để chia hai cột: danh sách kết quả bên trái và khung chi tiết bên phải.
 pub const START_SEARCH_W: f32 = 760.0;
