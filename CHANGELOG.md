@@ -30,6 +30,9 @@
 - Updates respect a startup entry you turned off in Task Manager, and emptying the Recycle Bin reports when Windows stopped it.
 - The number of changed files beside the project on the bar stays current without opening the panel.
 - The list of active connections in Settings > Privacy includes the ones used by tiles in the pill, such as weather and news.
+- Ask AI draws formulas that contain a right arrow instead of showing their source.
+- Windows notification banners that Pilune could not give back are tried again later, and headlines from feeds you removed no longer appear at startup.
+- Clearing the Task Manager history says so when Windows refuses, instead of only looking cleared.
 
 ## 0.1.10 (2026-12-31)
 
