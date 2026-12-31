@@ -202,7 +202,9 @@ pub(crate) fn clean_drive(expected: &[Vec<u8>], drive: Option<&str>) -> BinClean
                 return BinCleanOutcome::Failed;
             }
         }
-        if op.PerformOperations().is_ok() {
+        let result = op.PerformOperations();
+        let aborted = op.GetAnyOperationsAborted();
+        if result.is_ok() && aborted.is_ok_and(|flag| !flag.as_bool()) {
             BinCleanOutcome::Cleaned
         } else {
             BinCleanOutcome::Failed
