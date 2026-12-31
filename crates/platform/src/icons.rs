@@ -475,6 +475,10 @@ fn is_safe_icon_filename(name: &str) -> bool {
 }
 
 pub(crate) fn decode_wic_bytes(bytes: &[u8], max_px: u32) -> Option<Pic> {
+    decode_frame(bytes, max_px, false)
+}
+
+pub(crate) fn decode_frame(bytes: &[u8], max_px: u32, square: bool) -> Option<Pic> {
     if bytes.is_empty() || max_px == 0 {
         return None;
     }
@@ -488,6 +492,7 @@ pub(crate) fn decode_wic_bytes(bytes: &[u8], max_px: u32) -> Option<Pic> {
             .CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnLoad)
             .ok()?;
         let count = decoder.GetFrameCount().ok()?.max(1);
+        if square && count != 1 { return None; }
         let mut best_idx = 0u32;
         let mut best_score: Option<(bool, u32)> = None;
         for idx in 0..count {
@@ -524,9 +529,21 @@ pub(crate) fn decode_wic_bytes(bytes: &[u8], max_px: u32) -> Option<Pic> {
         if w == 0 || h == 0 || w > MAX_ICON_SIDE || h > MAX_ICON_SIDE {
             return None;
         }
+        let source: IWICBitmapSource = if square && w != h {
+            use windows::Win32::Graphics::Imaging::WICRect;
+            let side = w.min(h);
+            let region = WICRect {
+                X: ((w - side) / 2) as i32, Y: ((h - side) / 2) as i32,
+                Width: side as i32, Height: side as i32,
+            };
+            let clip = factory.CreateBitmapClipper().ok()?;
+            clip.Initialize(&frame, &region).ok()?;
+            (w, h) = (side, side);
+            clip.into()
+        } else { frame.into() };
         let conv = factory.CreateFormatConverter().ok()?;
         conv.Initialize(
-            &frame,
+            &source,
             &GUID_WICPixelFormat32bppPBGRA,
             WICBitmapDitherTypeNone,
             None,

@@ -13,7 +13,7 @@ use pilune_core::msg::{Emit, Event};
 use serde_json::{Map, Value};
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree};
 use windows::Win32::UI::Shell::{DesktopWallpaper, FOLDERID_Pictures, IDesktopWallpaper, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
-use windows::core::{PCWSTR, PWSTR};
+use windows::core::{PCWSTR, PWSTR, w};
 
 use crate::{http, screens::{Screen, ensure_dpi_aware}, status::ComGuard, worker::{self, Worker}};
 
@@ -97,7 +97,7 @@ impl WallLibrary {
     pub fn pick(&self, monitor: Option<MonitorId>) {
         let s = self.shared.clone();
         worker::aside(move || {
-            let Some(path) = pick_file() else { return };
+            let Some(path) = pick_file(t!(w!("Chọn hình nền"), w!("Choose wallpaper"))) else { return };
             let entry = Entry { id: path.to_string_lossy().into_owned(), title: file_stem(&path), by: String::new(), src: Source::Local(path) };
             apply_all(&s, next_turns(&s, monitor), &entry);
         });
@@ -457,14 +457,13 @@ fn scan_mine(dir: &Path) -> Vec<Entry> {
 }
 
 /// Hộp chọn file của Windows. Gọi ở luồng nền.
-fn pick_file() -> Option<PathBuf> {
+pub(crate) fn pick_file(title: PCWSTR) -> Option<PathBuf> {
     use windows::Win32::UI::Shell::{Common::COMDLG_FILTERSPEC, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FileOpenDialog, IFileOpenDialog, SIGDN_FILESYSPATH};
-    use windows::core::w;
     let _com = ComGuard::init();
     // SAFETY: COM đã khởi tạo trên luồng này, các chuỗi là hằng, PWSTR được trả lại bằng CoTaskMemFree.
     unsafe {
         let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL).ok()?;
-        let _ = dialog.SetTitle(t!(w!("Chọn hình nền"), w!("Choose wallpaper")));
+        let _ = dialog.SetTitle(title);
         if let Ok(o) = dialog.GetOptions() { let _ = dialog.SetOptions(o | FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM); }
         let _ = dialog.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: t!(w!("Ảnh"), w!("Pictures")), pszSpec: w!("*.jpg;*.jpeg;*.png;*.bmp;*.webp") }]);
         crate::files::with_dialog_owner(|owner| dialog.Show(owner)).ok()?;

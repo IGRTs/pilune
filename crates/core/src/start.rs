@@ -20,6 +20,17 @@ const ICONS_KEPT_MS: Ms = 15_000;
 const NEW_APP_SECS: Unix = 3 * 86_400;
 const HOME_ROWS: usize = 4;
 
+// A NUL cannot be part of a Windows path or an AppUserModelID.
+pub const ACCOUNT_MENU: &str = "\0account";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Picture {
+    #[default]
+    Windows,
+    Custom,
+    Initials,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum View {
     #[default]
@@ -59,6 +70,8 @@ pub struct Start {
     pub letter: Option<char>,
     /// App đang mở menu bấm phải. Menu nằm đè lên Start, Start vẫn mở.
     pub menu: Option<String>,
+    pub picture: Option<Pic>,
+    pub picture_source: Picture,
     /// Khởi động lại hoặc tắt máy đã bấm một lần, chờ bấm lần hai.
     pub confirm: Option<Sys>,
     /// Chiều cao màn hình đang mở Start, để biết đủ chỗ cho những phần nào.
@@ -300,6 +313,10 @@ impl App {
                 }
             }
             Action::StartMenu(id) => self.start.menu = id,
+            Action::StartPicture(source) => {
+                self.start.menu = None;
+                fx.push(Effect::StartPicture(source));
+            }
             Action::StartPin(id, on) => {
                 let mut pins = self.config.start.pinned.clone().unwrap_or_default();
                 pins.retain(|p| *p != id);

@@ -35,6 +35,7 @@ mod hid;
 pub mod hooks;
 pub mod http;
 pub mod icons;
+pub mod start_picture;
 pub mod idle;
 pub mod install;
 pub mod keys;

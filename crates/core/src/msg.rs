@@ -58,6 +58,7 @@ pub enum Event {
     CustomIcons(std::collections::HashMap<String, Pic>),
     /// Người dùng vừa chọn file icon riêng cho một app.
     AppIconPicked(String, String, Pic),
+    StartPicture(start::Picture, Option<Pic>),
     Net(Net),
     Volume(Volume),
     WheelResult(Result<String, i32>),
@@ -629,6 +630,7 @@ pub enum Action {
     StartRun(usize),
     /// Mở hoặc đóng menu bấm phải của một app.
     StartMenu(Option<String>),
+    StartPicture(start::Picture),
     StartPin(String, bool),
     /// Ẩn (`true`) hoặc hiện lại (`false`) một app khỏi Start.
     StartHide(String, bool),
@@ -842,6 +844,7 @@ pub enum Effect {
     ForceKillApp(String, Vec<WindowId>),
     /// Mở hộp thoại chọn file icon cho app này.
     PickAppIcon(String),
+    StartPicture(start::Picture),
     /// Mở app theo `AppEntry::id`. Đang chạy rồi thì mở thêm cửa sổ.
     Launch(String),
     /// Start của Windows, dùng khi `win_key` tắt.

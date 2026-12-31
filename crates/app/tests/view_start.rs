@@ -63,6 +63,72 @@ fn start_text_buttons_leave_room_for_hover() {
 }
 
 #[test]
+#[ignore = "Process-wide language selection and off-screen Start portraits"]
+fn render_start_portraits() {
+    use pilune_core::{config::UiSize, settings::{Settings, Tab}, start::{ACCOUNT_MENU, Picture}};
+    fn highlight(node: &mut Node<Action>) {
+        if node.key == Some(Key::of("start-all")) || node.key == Some(Key::at("start-app", ACCOUNT_MENU)) {
+            node.fill = Some(pilune_ui::node::Fill::Color(node.hover.unwrap()));
+        }
+        if let Kind::Row(kids) | Kind::Col(kids) | Kind::Stack(kids) = &mut node.kind {
+            kids.iter_mut().for_each(highlight);
+        }
+    }
+    let ink = Ink::new().unwrap();
+    let dir = std::path::PathBuf::from(std::env::var_os("PILUNE_OUT").unwrap());
+    std::fs::create_dir_all(&dir).unwrap();
+    for lang in ["vi", "en"] {
+        pilune_core::lang::set_english(lang == "en");
+        for (size, w, h) in [(UiSize::Small, 520., 450.), (UiSize::Large, 900., 700.)] {
+            let mut a = app(&ink);
+            a.config.appearance.size = size;
+            a.start.custom = Some((w, h));
+            a.start.picture = Some(sample_pic(&ink, "cover"));
+            a.start.picture_source = Picture::Custom;
+            let (mut node, laid) = view(&ink, &a);
+            let cx = Cx::new(&a, 0, &ink);
+            node.fill = Some(frames::pill(&cx, 1920.)[0].fill.clone());
+            highlight(&mut node);
+            save_png(&paint(&ink, &node, &laid, 1.), &dir.join(format!("start-{lang}-{w}.png"))).unwrap();
+            if size == UiSize::Large {
+                let settings = Settings { tab: Tab::Start, ..Default::default() };
+                let frame = frames::settings(&cx, &settings);
+                let n = frame.content.fill(frame.fill);
+                let l = layout(&ink, &n, view::settings::SIZE.0, view::settings::SIZE.1);
+                assert_eq!(all(&n, &l).iter().filter(|(n, _)| n.on.iter().any(|(_, a)|
+                    matches!(a, Action::StartPicture(_)))).count(), 3);
+                save_png(&paint(&ink, &n, &l, 1.), &dir.join(format!("settings-{lang}.png"))).unwrap();
+            }
+        }
+    }
+}
+
+#[test]
+fn start_picture_menu_offers_all_sources_and_keeps_the_page_open() {
+    use pilune_core::{msg::{Effect, Event}, start::{ACCOUNT_MENU, Picture}};
+    let ink = Ink::new().unwrap();
+    let mut app = app(&ink);
+    let (node, laid) = view(&ink, &app);
+    let open = Action::StartMenu(Some(ACCOUNT_MENU.into()));
+    assert!(all(&node, &laid).iter().any(|(n, _)| n.on.contains(&(Gesture::Right, open.clone()))));
+    act(&mut app, open);
+    let menu = view::menu(&Cx::new(&app, 0, &ink), &Menu::StartApp(ACCOUNT_MENU.into()));
+    let laid = layout(&ink, &menu, 440., f32::INFINITY);
+    for source in [Picture::Custom, Picture::Windows, Picture::Initials] {
+        let action = Action::StartPicture(source);
+        assert!(all(&menu, &laid).iter().any(|(n, _)| n.on.contains(&(Gesture::Click, action.clone()))));
+        let fx = app.on(0, Msg::Do(0, action));
+        assert!(fx.contains(&Effect::StartPicture(source)));
+        assert!(app.start.menu.is_none());
+    }
+    let photo = sample_pic(&ink, "cover");
+    app.on(0, Msg::Event(Event::StartPicture(Picture::Custom, Some(photo.clone()))));
+    assert_eq!(app.start.picture, Some(photo));
+    app.on(0, Msg::Event(Event::StartPicture(Picture::Initials, None)));
+    assert!(app.start.picture.is_none());
+}
+
+#[test]
 fn footer_tooltips_keep_system_actions() {
     let ink = Ink::new().unwrap();
     let mut app = app(&ink);

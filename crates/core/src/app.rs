@@ -2333,6 +2333,10 @@ impl App {
                 self.custom_icons = map;
                 self.rebuild_apps();
             }
+            Event::StartPicture(source, pic) => {
+                self.start.picture_source = source;
+                self.start.picture = pic;
+            }
             Event::AppIconPicked(id, file, pic) => {
                 if self.state.raw_apps.is_empty() && !self.apps.is_empty() {
                     self.state.raw_apps = self.apps.clone();
@@ -3313,6 +3317,7 @@ impl App {
             | Action::StartPick(_)
             | Action::StartRun(_)
             | Action::StartMenu(_)
+            | Action::StartPicture(_)
             | Action::StartPin(..)
             | Action::StartHide(..)
             | Action::StartMove(..)

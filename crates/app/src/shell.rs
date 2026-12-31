@@ -708,6 +708,11 @@ fn start(opt: Options) -> windows::core::Result<()> {
         app.custom_themes = pilune_core::look::parse_custom_themes(&text);
     }
     app.name = name;
+    if !opt.check {
+        let local = files.local().to_path_buf();
+        let emit = emit.clone();
+        worker.slow(move || emit(pilune_platform::start_picture::load(&local)));
+    }
     app.home_dir = std::env::var("USERPROFILE").unwrap_or_default();
     app.taskbar_shown = src.hidden.is_none();
     app.set_windows_light(pilune_ui::win::windows_light());
@@ -3636,6 +3641,7 @@ impl Shell {
                     | Effect::FetchArtwork(_)
                     | Effect::ForceKillApp(..)
                     | Effect::PickAppIcon(_)
+                    | Effect::StartPicture(_)
                     | Effect::Procs(procs::Ask::Kill { .. } | procs::Ask::Eco { .. })
                     | Effect::TaskMgr(
                         taskmgr::Ask::Kill(_)
@@ -3723,6 +3729,9 @@ impl Shell {
                         emit(Event::Say(pilune_core::t!("Không tắt được app này", "Could not force quit this app").into()));
                     }
                 });
+            }
+            Effect::StartPicture(source) => {
+                pilune_platform::start_picture::change(&self.worker, self.files.local(), source, self.emit.clone());
             }
             Effect::PickAppIcon(app_id) => {
                 let icon_dir = self.files.local().join("icon");

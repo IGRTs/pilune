@@ -938,12 +938,26 @@ fn web_name(template: &str) -> String {
 
 // ---- Hàng dưới ----
 
+pub(super) fn picture_options(cx: &Cx) -> [(&'static str, bool, Action); 3] {
+    use pilune_core::start::Picture;
+    [
+        (t!("Chọn ảnh", "Choose picture"), Picture::Custom),
+        (t!("Tài khoản Windows", "Windows account"), Picture::Windows),
+        (t!("Chữ cái đầu", "Initials"), Picture::Initials),
+    ].map(|(label, source)| (label, cx.app.start.picture_source == source, Action::StartPicture(source)))
+}
+
 fn footer(cx: &Cx) -> Node<Action> {
+    use pilune_core::start::ACCOUNT_MENU;
     let accent = cx.theme().accent;
     let name = &cx.app.name;
-    let initial: String = name.trim().chars().next().into_iter().flat_map(char::to_uppercase).collect();
-    let face = if initial.is_empty() { icon("f-person", 16.0) } else { text(initial, 14.0, 700) };
-    let face = row([face.color(BLACK)]).size(30.0, 30.0).center().bg(accent).radius(15.0);
+    let face = if let Some(photo) = &cx.app.start.picture {
+        pic(photo, 30., 30.).radius(15.)
+    } else {
+        let initial: String = name.trim().chars().next().into_iter().flat_map(char::to_uppercase).collect();
+        let face = if initial.is_empty() { icon("f-person", 16.0) } else { text(initial, 14.0, 700) };
+        row([face.color(BLACK)]).size(30.0, 30.0).center().bg(accent).radius(15.0)
+    };
     let pending = cx.app.start.confirm;
     let question = match pending {
         Some(Sys::Restart) => t!("Khởi động lại?", "Restart?"),
@@ -968,6 +982,8 @@ fn footer(cx: &Cx) -> Node<Action> {
             .gap(4.0)
             .pad(0., 0., 10., 0.)
             .radius(11.0)
+            .key(Key::at("start-app", ACCOUNT_MENU), Motion::Slide)
+            .on(Gesture::Right, Action::StartMenu(Some(ACCOUNT_MENU.into())))
             .button(t!("Cài đặt Pilune", "Pilune settings"), Action::Settings(settings::Do::Open(settings::Tab::Hello))),
         row([text(question, 14.0, 600).color(WARN)]).grow().justify(Align::End),
         button("f-settings", t!("Cài đặt", "Settings"), Sys::Settings),

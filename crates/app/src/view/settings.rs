@@ -4204,6 +4204,12 @@ fn start(cx: &Cx, s: &Settings) -> Vec<N> {
                 ),
             ],
         ),
+        group(t!("Ảnh đại diện", "Profile picture"), vec![
+            row(super::start::picture_options(cx).into_iter().map(|(label, selected, action)| {
+                let button = button(label, action);
+                if selected { button.bg(cx.theme().accent.alpha(0.28)) } else { button }
+            }).collect::<Vec<_>>()).gap(8.).pad(12., 8., 12., 8.),
+        ]),
         group((spec(85).title)(), hidden_rows),
         search_engines(cx, s, false),
     ];

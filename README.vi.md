@@ -107,6 +107,7 @@ Mọi đoạn động dưới đây là giao diện do chính Pilune vẽ ra. G�
 
 <img src="docs/media/start.webp" width="100%" alt="Tìm kiếm, tính toán và thêm sự kiện trong Start">
 
+- Bấm phải vào tên bạn hoặc vào Cài đặt → Start để dùng ảnh tài khoản Windows, chọn ảnh trên máy hoặc hiện chữ cái đầu.
 - Mở bằng phím Windows, gõ được ngay. Tìm app, dự án, file, game Steam, cài đặt Windows, cài đặt Pilune và tiện ích. Không cần gõ dấu.
 - Trang đầu có app đã ghim, dự án kèm trạng thái Git và file gần đây. Danh sách mọi app nhảy được theo chữ cái.
 - Phần chi tiết cạnh kết quả có sẵn việc cần làm: chạy quyền quản trị, mở vị trí file, ghim, ẩn, gỡ cài đặt, mở bằng VS Code, T3 Code hoặc terminal.

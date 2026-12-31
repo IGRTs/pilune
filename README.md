@@ -107,6 +107,7 @@ Every animation below is Pilune drawing its own interface. Almost everything can
 
 <img src="docs/media/start.webp" width="100%" alt="Searching, calculating and adding an event from Start">
 
+- Right-click your name or open Settings → Start to use your Windows picture, choose a local image or show initials.
 - Opens with the Windows key, ready to type. Searches apps, projects, files, Steam games, Windows settings, Pilune settings and widgets. Accents are optional.
 - Home shows pinned apps, projects with their Git state and recent files. All apps can jump by letter.
 - Details beside each result, with actions: run as administrator, open file location, pin, hide, uninstall, open in VS Code, T3 Code or the terminal.

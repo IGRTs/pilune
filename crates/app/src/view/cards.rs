@@ -1517,6 +1517,11 @@ pub fn menu(cx: &Cx, m: &Menu) -> Node<Action> {
             }
             (kids, Some(272.0))
         }
+        Menu::StartApp(id) if id == pilune_core::start::ACCOUNT_MENU => {
+            let options = super::start::picture_options(cx).into_iter()
+                .map(|(label, selected, action)| item(label, selected.then_some("f-checkmark"), action));
+            (options.collect(), None)
+        }
         Menu::StartApp(id) if cx.app.start.folder.is_none() && cx.app.start.query.is_empty()
             && cx.app.start.view == pilune_core::start::View::Home && cx.app.start.folder_of(id).is_some() => {
             use pilune_core::start::Folder;
