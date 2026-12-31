@@ -2,6 +2,7 @@
 
 ## 0.1.9
 
+- Blend page backgrounds as the pill is swiped, including when reversing direction (#92).
 - Keep the decorated panel surface over the opening spring’s overshoot (#93).
 - Experimental Discord voice display and optional controls use your own app and require restricted RPC permissions.
 - Optional black corner masks round the two corners of a maximized window beside a floating bar.
