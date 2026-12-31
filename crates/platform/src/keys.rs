@@ -532,13 +532,6 @@ impl Machine {
                 };
             }
         }
-        if let Some((line, own)) = self.want.own(vk, mods) {
-            if own.pass {
-                return PASS;
-            }
-            let mask = if mods.win || mods.alt { Mask::Key } else { Mask::No };
-            return Out { mask, ..block(Hot::Own { line, held: own.held }) };
-        }
         if mods == (Mods { win: true, ..Mods::default() }) {
             if self.want.numbers
                 && let Some(n) = digit(vk)
@@ -558,7 +551,7 @@ impl Machine {
                 VK_X if self.want.win_x => Some(Hot::Quick),
                 _ => None,
             };
-            return hot.map_or(PASS, |hot| Out { mask: Mask::Key, ..block(hot) });
+            if let Some(hot) = hot { return Out { mask: Mask::Key, ..block(hot) }; }
         }
         if mods == (Mods { win: true, ctrl: true, ..Mods::default() })
             && self.want.numbers
@@ -577,6 +570,15 @@ impl Machine {
             && let Some(n) = digit(vk)
         {
             return Out { mask: Mask::Key, ..block(Hot::NewWindow(n)) };
+        }
+        // Right Alt often arrives together with synthetic left Ctrl (AltGr).
+        if mods.alt && mods.ctrl && self.alt_at[1].is_some() { return PASS; }
+        if let Some((line, own)) = self.want.own(vk, mods) {
+            if own.pass {
+                return PASS;
+            }
+            let mask = if mods.win || mods.alt { Mask::Key } else { Mask::No };
+            return Out { mask, ..block(Hot::Own { line, held: own.held }) };
         }
         if self.want.workspaces
             && (Mods { shift: false, ..mods }) == (Mods { alt: true, ctrl: self.want.workspaces_ctrl, ..Mods::default() })
@@ -894,6 +896,18 @@ fn handle(k: &KBDLLHOOKSTRUCT, down: bool) -> bool {
             shift: pressed(VK_SHIFT),
             ctrl: pressed(VK_CONTROL),
         };
+        let configured = s.machine.want;
+        if down && (configured.workspaces || configured.own.0[0].is_some()) {
+            if mods.ctrl && mods.alt && pressed(VK_RMENU) || !crate::desks::active() {
+                s.machine.want.workspaces = false;
+                s.machine.want.tiles = false;
+                s.machine.want.own = Owns::NONE;
+            } else if crate::desks::paused() {
+                for binding in &mut s.machine.want.own.0 {
+                    if binding.is_some_and(|b| !b.always) { *binding = None; }
+                }
+            }
+        }
         s.machine.resizing = down && s.machine.want.tiles && crate::desks::resizing();
         if down && vk == VK_SPACE && mods.win {
             s.machine.layout_picker = true;
@@ -913,6 +927,7 @@ fn handle(k: &KBDLLHOOKSTRUCT, down: bool) -> bool {
             || health.is_some_and(|h| h.alive_at(at)),
             || if health.is_some_and(|h| h.foreground.is_some()) { None } else { letter(k) },
         );
+        s.machine.want = configured;
         // These keys belong to the app, or to GlazeWM, while Pilune's own workspaces are off.
         let always = |line: usize| s.machine.want.own.0.get(line).copied().flatten().is_some_and(|o| o.always);
         let ours = match out.hot {
