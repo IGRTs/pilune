@@ -7,7 +7,7 @@
 **Thanh thay taskbar cho Windows 11: nhanh và đẹp.<br>Dành cho tất cả mọi người, và có thêm nhiều đồ nghề nếu bạn viết code.**
 
 [![Build](https://github.com/JunnDung/pilune/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/JunnDung/pilune/actions/workflows/ci.yml)
-[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-e09a78)](LICENSE)
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-e09a78)](LICENSE)
 ![Windows 11](https://img.shields.io/badge/Windows-11-2b7de9)
 ![Rust](https://img.shields.io/badge/Rust-stable-b7410e)
 [![Good first issues](https://img.shields.io/github/issues/JunnDung/pilune/good%20first%20issue?label=good%20first%20issues&color=7057ff)](https://github.com/JunnDung/pilune/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
@@ -396,4 +396,4 @@ Việc đang mở nằm trong [issues](https://github.com/JunnDung/pilune/issues
 
 ## Giấy phép và ghi công
 
-Pilune dùng giấy phép [GPL-3.0-or-later](LICENSE). Xem [giấy phép bên thứ ba](THIRD-PARTY-NOTICES.md) và [nguồn hình](docs/mockup/assets/LICENSES.md). Tranh nền là *View of Schroon Mountain* của Thomas Cole (1838), Bảo tàng Nghệ thuật Cleveland, CC0. Tên và logo sản phẩm thuộc về chủ sở hữu, chỉ dùng để nhận biết, không hàm ý hợp tác hay chứng thực.
+Pilune phát hành theo giấy phép [GPL-3.0](LICENSE). Mã riêng của Pilune là GPL-3.0-or-later, còn bốn file dựa trên [GlazeWM](https://github.com/glzr-io/glazewm) là GPL-3.0-only. Xem [giấy phép bên thứ ba](THIRD-PARTY-NOTICES.md) và [nguồn hình](docs/mockup/assets/LICENSES.md). Tranh nền là *View of Schroon Mountain* của Thomas Cole (1838), Bảo tàng Nghệ thuật Cleveland, CC0. Tên và logo sản phẩm thuộc về chủ sở hữu, chỉ dùng để nhận biết, không hàm ý hợp tác hay chứng thực.

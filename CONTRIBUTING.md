@@ -87,7 +87,7 @@ node site/build.mjs https://junndung.github.io/pilune/
 - For a release, raise `version` in `Cargo.toml`, tag it `vX.Y.Z` and attach `Pilune-Setup.exe` from `tools/package.ps1` under that exact name. Installed copies look for it.
 - Add licence information for new assets. Logos are used only when their owner clearly allows it.
 
-Contributions are licensed under [GPL-3.0-or-later](LICENSE). By taking part you agree to the [code of conduct](CODE_OF_CONDUCT.md).
+Contributions are licensed under [GPL-3.0-or-later](LICENSE), except in files marked `GPL-3.0-only`, which keep that license. By taking part you agree to the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Tóm tắt tiếng Việt
 

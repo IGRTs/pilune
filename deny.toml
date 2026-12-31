@@ -1,6 +1,7 @@
 [licenses]
 allow = [
     "GPL-3.0-or-later",
+    "GPL-3.0-only",
     "Apache-2.0",
     "MIT",
     "Unicode-3.0",

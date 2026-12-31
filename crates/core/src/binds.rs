@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Command names follow GlazeWM (GPL-3.0), rewritten for Pilune.
 //! Keys of the user's own for windows and workspaces, with commands written as in GlazeWM.
 //!

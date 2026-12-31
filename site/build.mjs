@@ -61,7 +61,7 @@ ${body}
 `;
 // The site's own bar sits at the bottom, because Pilune's bar is at the top.
 const dock = (t, up, home, other, here) => `<nav class="dock" aria-label="Pilune"><a class="brand" href="${home}" aria-label="Pilune">${logo(up, 26)}<span>Pilune</span></a><a href="${home}features.html"${here === 'features' ? ' aria-current="page"' : ''}>${t.features}</a><a class="wide" href="${up}docs/plugins.html"${here === 'docs' ? ' aria-current="page"' : ''}>${t.docs}</a><a href="${REPO}">${t.github}</a>${other}<a class="button" href="${DOWNLOAD}">${t.download}</a></nav>`;
-const footer = (t, up, other = '') => `<footer>${logo(up, 28)}<p>Pilune · GPL-3.0-or-later</p><nav aria-label="Footer"><a href="${up}docs/privacy.html">Privacy</a><a href="${up}docs/security.html">Security</a><a href="${up}docs/changelog.html">Changelog</a><a href="${up}docs/contributing.html">Contributing</a>${other}</nav></footer>`;
+const footer = (t, up, other = '') => `<footer>${logo(up, 28)}<p>Pilune · GPL-3.0</p><nav aria-label="Footer"><a href="${up}docs/privacy.html">Privacy</a><a href="${up}docs/security.html">Security</a><a href="${up}docs/changelog.html">Changelog</a><a href="${up}docs/contributing.html">Contributing</a>${other}</nav></footer>`;
 const still = (f, alt, up) => picture(`<img src="docs/media/${f}.webp" alt="${esc(alt)}">`, up);
 
 rmSync(out, { recursive: true, force: true }); mkdirSync(join(out, 'vi'), { recursive: true }); mkdirSync(join(out, 'docs'));

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Tiling algorithms follow GlazeWM (GPL-3.0), rewritten for Pilune.
 //! How the windows of one workspace share the screen.
 //!

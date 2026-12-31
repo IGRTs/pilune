@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Window hiding follows GlazeWM (GPL-3.0), rewritten for Pilune.
 //! Hides windows of other apps without touching their state: they keep running, keep their place and are just not drawn.
 //!

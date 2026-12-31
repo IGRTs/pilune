@@ -7,7 +7,7 @@ default-members = ["crates/core", "crates/platform", "crates/ui", "crates/app", 
 version = "0.1.9"
 edition = "2024"
 publish = false
-license = "GPL-3.0-or-later"
+license = "GPL-3.0-or-later AND GPL-3.0-only"
 
 # Features của windows khai chung một chỗ: tập features giống nhau với mọi `-p`, nên crate nặng nhất này chỉ phải
 # biên dịch một lần (mỗi lần tốn 4–5 GB RAM) thay vì một lần cho mỗi cách chọn crate.

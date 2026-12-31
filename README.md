@@ -7,7 +7,7 @@
 **A fast, good-looking taskbar replacement for Windows 11.<br>Made for everyone, with extra tools if you code.**
 
 [![Build](https://github.com/JunnDung/pilune/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/JunnDung/pilune/actions/workflows/ci.yml)
-[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-e09a78)](LICENSE)
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-e09a78)](LICENSE)
 ![Windows 11](https://img.shields.io/badge/Windows-11-2b7de9)
 ![Rust](https://img.shields.io/badge/Rust-stable-b7410e)
 [![Good first issues](https://img.shields.io/github/issues/JunnDung/pilune/good%20first%20issue?label=good%20first%20issues&color=7057ff)](https://github.com/JunnDung/pilune/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
@@ -396,4 +396,4 @@ Open work is in the [issues](https://github.com/JunnDung/pilune/issues). What ha
 
 ## License and credits
 
-Pilune is [GPL-3.0-or-later](LICENSE). See [third-party notices](THIRD-PARTY-NOTICES.md) and [artwork credits](docs/mockup/assets/LICENSES.md). The painting is Thomas Cole's *View of Schroon Mountain* (1838), Cleveland Museum of Art, CC0. Product names and logos belong to their owners. They identify integrations and imply no affiliation or endorsement.
+Pilune is released under [GPL-3.0](LICENSE). Its own code is GPL-3.0-or-later, and four files based on [GlazeWM](https://github.com/glzr-io/glazewm) are GPL-3.0-only. See [third-party notices](THIRD-PARTY-NOTICES.md) and [artwork credits](docs/mockup/assets/LICENSES.md). The painting is Thomas Cole's *View of Schroon Mountain* (1838), Cleveland Museum of Art, CC0. Product names and logos belong to their owners. They identify integrations and imply no affiliation or endorsement.

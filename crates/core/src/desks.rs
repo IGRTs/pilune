@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Layout rules and default keys follow GlazeWM (GPL-3.0), rewritten for Pilune.
 //! Pilune's own workspaces: which window belongs to which one, and which one each display shows.
 //!
