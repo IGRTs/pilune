@@ -63,6 +63,7 @@ Mọi đoạn động dưới đây là giao diện do chính Pilune vẽ ra. G�
 - Bấm đúp hoặc bấm chuột giữa vào chỗ trống để hiện desktop, mở Tác vụ, tắt tiếng, chụp màn hình, mở Start hoặc ẩn thanh.
 - Đồng hồ 12 hoặc 24 giờ, có giây, thứ, âm lịch, nhiều kiểu ngày, một hoặc hai dòng.
 - Nút lệnh của riêng bạn, dùng được đường dẫn dự án đang mở.
+- Không gian làm việc thử nghiệm, có thể tự xếp cửa sổ và đặt phím tắt riêng. Mặc định tắt.
 
 #### Pill
 
@@ -237,7 +238,7 @@ Mở Pilune lần nữa để vào Cài đặt hoặc quay lại trang đang xem
 - Mục đã đổi có dấu riêng. Đặt lại một trang rồi hoàn tác được, hoặc đặt lại tất cả sau khi sao lưu.
 - Xuất và nhập file `.pilune`, không kèm địa chỉ thư, đường dẫn riêng hay khoá.
 - Có bản mới thì tải ở nền và cài khi Pilune mở lần sau. Tắt được trong Cài đặt → Hệ thống → Cập nhật và giới thiệu.
-- Tiếng Anh và tiếng Việt.
+- Tiếng Anh, tiếng Việt, tiếng Thổ Nhĩ Kỳ và tiếng Trung giản thể.
 
 ### Đồ nghề thêm cho người viết code
 
@@ -326,7 +327,7 @@ Dịch vụ nào hỗ trợ thì có đăng nhập qua trình duyệt, hoặc d�
 | Win+V | Kho tạm |
 | Win+B | Khay hệ thống |
 | Win+T | Chọn biểu tượng ứng dụng. Dùng phím mũi tên để di chuyển, Enter để mở, Shift+F10 để xem menu và Esc để thoát |
-| Win+X | Menu nhanh, có ngủ, ngủ đông, đăng xuất, khởi động lại và tắt máy |
+| Win+X | Menu nhanh, có ngủ, ngủ đông, đăng xuất, khởi động lại và tắt máy. Nhấn chữ cái hiện cạnh mục để chọn |
 | Win+1…9 | Mở hoặc chuyển tới app. Thêm Shift để mở cửa sổ mới |
 | Win+Ctrl+1…9 | Chuyển tới cửa sổ vừa dùng của ứng dụng hoặc nhóm |
 | Win+Alt+1…9 | Mở menu ứng dụng hoặc nhóm |

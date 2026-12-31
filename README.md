@@ -63,6 +63,7 @@ Every animation below is Pilune drawing its own interface. Almost everything can
 - Double-click or middle-click empty space to show the desktop, open Task manager, mute, take a screenshot, open Start or hide the bar.
 - Clock with 12 or 24 hours, seconds, weekday, lunar date, several date formats, on one line or two.
 - Your own command buttons, with the open project folder as a variable.
+- Experimental workspaces with optional tiling and your own shortcuts. Off by default.
 
 #### Pill
 
@@ -237,7 +238,7 @@ Launch Pilune again to open Settings or return to the page you were using.
 - Changed settings are marked. Reset one page and undo it, or reset everything with a backup.
 - Export and import a `.pilune` file, without addresses, private paths or secrets.
 - New versions download in the background and install the next time Pilune opens. Turn this off in Settings → System → Updates and about.
-- English and Vietnamese.
+- English, Vietnamese, Turkish and Simplified Chinese.
 
 ### Extra tools if you code
 
@@ -326,7 +327,7 @@ Services that support it offer browser sign-in or reuse the official command-lin
 | Win+V | Clipboard |
 | Win+B | System tray |
 | Win+T | Focus app icons. Use the arrow keys to move, Enter to open, Shift+F10 for the menu and Esc to leave |
-| Win+X | Quick menu, with sleep, hibernate, sign out, restart and shut down |
+| Win+X | Quick menu, with sleep, hibernate, sign out, restart and shut down. Press the letter shown beside an item to choose it |
 | Win+1…9 | Open or switch to an app. Add Shift for a new window |
 | Win+Ctrl+1…9 | Switch to the last active window of an app or group |
 | Win+Alt+1…9 | Open an app or group menu |
