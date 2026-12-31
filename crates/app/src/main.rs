@@ -58,6 +58,7 @@ fn main() -> ExitCode {
     if has("--uninstall") {
         return install::uninstall_cli(has("--silent"));
     }
+    if has("--show-all-hidden-windows") { return taskbar::show_hidden_windows(); }
     if has("--restore") {
         pilune_platform::procs::restore_quiet_windows();
         let done = taskbar::restore();

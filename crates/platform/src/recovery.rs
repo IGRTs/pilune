@@ -1,0 +1,186 @@
+//! A marker belongs to the HWND for life, even after an apparently successful show.
+//! A late Explorer request can therefore be undone without the old process or file.
+use crate::{cloak, worker::Worker};
+use pilune_core::data::WindowId;
+use std::sync::{
+    Mutex,
+    atomic::{AtomicBool, Ordering},
+};
+use windows::Win32::Foundation::{HANDLE, HWND, LPARAM};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+use windows::Win32::UI::Shell::{IVirtualDesktopManager, VirtualDesktopManager};
+use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetPropW, SetPropW};
+use windows::core::{BOOL, PCWSTR, w};
+
+const TAG: PCWSTR = w!("Pilune.Workspaces.Hidden.9F8E5DF0");
+static SERIAL: Mutex<()> = Mutex::new(());
+static WATCH: AtomicBool = AtomicBool::new(false);
+static QUEUED: AtomicBool = AtomicBool::new(false);
+static STOP: AtomicBool = AtomicBool::new(false);
+static BLOCKED: AtomicBool = AtomicBool::new(true);
+
+trait Shell {
+    fn mark(&mut self) -> Result<(), ()>;
+    fn marked(&self) -> Result<bool, ()>;
+    fn current(&self) -> Result<bool, ()>;
+    fn hidden(&self) -> Result<bool, ()>;
+    fn cloak(&mut self, on: bool) -> Result<(), ()>;
+}
+
+fn restore_one(s: &mut impl Shell, wanted: bool) -> Result<(), ()> {
+    if wanted || !s.marked()? || !s.hidden()? || !s.current()? {
+        return Ok(());
+    }
+    // A desktop switch in this interval can show the window elsewhere. Prefer visibility.
+    s.cloak(false)?;
+    if s.hidden()? {
+        return Err(());
+    }
+    Ok(())
+}
+
+fn prepare(s: &mut impl Shell) -> Result<(), ()> {
+    if !s.current()? || s.hidden()? {
+        return Err(());
+    }
+    s.mark()?;
+    if !s.marked()? {
+        return Err(());
+    }
+    Ok(())
+}
+
+pub(crate) fn marked(id: WindowId) -> bool {
+    // SAFETY: The property is a sentinel value, never a pointer to dereference.
+    unsafe { GetPropW(HWND(id as _), TAG).0 as usize == 1 }
+}
+
+struct Window(WindowId);
+impl Shell for Window {
+    fn mark(&mut self) -> Result<(), ()> {
+        // SAFETY: A fixed, non-null sentinel. Windows drops it with this HWND.
+        unsafe { SetPropW(HWND(self.0 as _), TAG, Some(HANDLE(1usize as _))) }.map_err(|_| ())
+    }
+    fn marked(&self) -> Result<bool, ()> {
+        Ok(marked(self.0))
+    }
+    fn current(&self) -> Result<bool, ()> {
+        // SAFETY: Called in a COM apartment, with an enumerated top-level handle.
+        unsafe {
+            let manager: IVirtualDesktopManager =
+                CoCreateInstance(&VirtualDesktopManager, None, CLSCTX_INPROC_SERVER)
+                    .map_err(|_| ())?;
+            manager
+                .IsWindowOnCurrentVirtualDesktop(HWND(self.0 as _))
+                .map(|v| v.as_bool())
+                .map_err(|_| ())
+        }
+    }
+    fn hidden(&self) -> Result<bool, ()> {
+        cloak::hidden(self.0).ok_or(())
+    }
+    fn cloak(&mut self, on: bool) -> Result<(), ()> {
+        cloak::set(self.0, on).map_err(|_| ())
+    }
+}
+
+static WANTED: Mutex<Vec<WindowId>> = Mutex::new(Vec::new());
+pub(crate) fn wanted(id: WindowId) -> bool {
+    WANTED.lock().unwrap().contains(&id) && marked(id)
+}
+
+/// Only the workspace engine may call this, after persisting its intent.
+pub(crate) fn hide(id: WindowId) -> bool {
+    let _lock = SERIAL.lock().unwrap();
+    if STOP.load(Ordering::Acquire) || BLOCKED.load(Ordering::Acquire) {
+        return false;
+    }
+    let mut w = Window(id);
+    if prepare(&mut w).is_err() {
+        return false;
+    }
+    WATCH.store(true, Ordering::Release);
+    WANTED.lock().unwrap().push(id);
+    if w.cloak(true).is_err() {
+        forget(id);
+        return false;
+    }
+    true
+}
+pub(crate) fn forget(id: WindowId) {
+    WANTED.lock().unwrap().retain(|x| *x != id);
+}
+pub(crate) fn show(id: WindowId) -> bool {
+    let _lock = SERIAL.lock().unwrap();
+    forget(id);
+    restore_one(&mut Window(id), false).is_ok()
+}
+
+fn windows() -> Result<Vec<WindowId>, ()> {
+    unsafe extern "system" fn add(hwnd: HWND, arg: LPARAM) -> BOOL {
+        let id = hwnd.0 as WindowId;
+        if marked(id) {
+            // SAFETY: EnumWindows calls synchronously with the list below.
+            unsafe {
+                (*(arg.0 as *mut Vec<WindowId>)).push(id);
+            }
+        }
+        BOOL(1)
+    }
+    let mut list = Vec::new();
+    // SAFETY: list lives until enumeration completes.
+    unsafe { EnumWindows(Some(add), LPARAM((&raw mut list) as isize)) }.map_err(|_| ())?;
+    Ok(list)
+}
+
+pub fn scan() -> bool {
+    let _lock = SERIAL.lock().unwrap();
+    let _com = crate::icons::ComGuard::init();
+    let ok = windows().is_ok_and(|ids| {
+        WATCH.store(!ids.is_empty(), Ordering::Release);
+        let mut ok = true;
+        for id in ids {
+            if restore_one(&mut Window(id), wanted(id)).is_err() {
+                ok = false;
+            }
+        }
+        ok
+    });
+    cloak::disconnect();
+    BLOCKED.store(!ok, Ordering::Release);
+    ok
+}
+
+pub(crate) fn event(worker: &Worker) {
+    if WATCH.load(Ordering::Acquire) && !QUEUED.swap(true, Ordering::AcqRel) {
+        worker.run(|| {
+            QUEUED.store(false, Ordering::Release);
+            scan();
+        });
+    }
+}
+
+pub(crate) fn watching() -> bool {
+    WATCH.load(Ordering::Acquire)
+}
+
+pub(crate) fn shutdown() {
+    {
+        let _lock = SERIAL.lock().unwrap();
+        STOP.store(true, Ordering::Release);
+        WANTED.lock().unwrap().clear();
+    }
+    recover_after_exit();
+}
+
+pub fn recover_after_exit() -> bool {
+    let ok = scan();
+    if WATCH.load(Ordering::Acquire) || !ok {
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        return scan();
+    }
+    ok
+}
+
+#[cfg(test)]
+mod tests;

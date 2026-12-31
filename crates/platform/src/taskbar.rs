@@ -2022,6 +2022,7 @@ fn run_hidden_thread(
             drop(worker_guard);
         }
         ExitMode::ParentExited => {
+            crate::recovery::shutdown();
             let orphan = guard_handles.as_ref().is_some_and(|(_, gstop)| {
                 // SAFETY: Handle sự kiện dừng còn hiệu lực cho tới cuối hàm này.
                 unsafe { WaitForSingleObject(gstop.raw(), 0) == WAIT_TIMEOUT }
@@ -2033,6 +2034,7 @@ fn run_hidden_thread(
             std::process::exit(0);
         }
         ExitMode::GlobalStopped => {
+            crate::recovery::shutdown();
             drop(worker_guard);
             std::process::exit(0);
         }
@@ -2148,6 +2150,7 @@ fn guard_inner(bar_args: &[&str]) -> Result<u8, String> {
     let path = state_path()?;
     // Never race an outgoing worker. A failed recovery leaves the file for the child's retry.
     if let Some(_worker) = acquire_mutex(WORKER_NAME, 3000)? {
+        crate::recovery::scan();
         let _ = restore_with_stats(&path, false);
     }
 
@@ -2184,6 +2187,9 @@ fn guard_inner(bar_args: &[&str]) -> Result<u8, String> {
             (w, s)
         };
         let status = child.wait().map_err(|e| format!("wait: {e}"))?;
+        if let Some(_owner) = acquire_mutex(WORKER_NAME, 3000)? {
+            crate::recovery::recover_after_exit();
+        }
         crate::drawer::restore_drawer_windows();
         if wait == WAIT_FAILED {
             let _ = restore_with_stats(&path, false);
@@ -2238,11 +2244,19 @@ fn restore_inner() -> Result<(), String> {
     let Some(_worker_lock) = acquire_mutex(WORKER_NAME, 4000)? else {
         return Err("worker".into());
     };
+    crate::recovery::recover_after_exit();
     drop(_worker_lock);
     restore_with_stats(&state_path()?, true)
 }
 
 /// Luôn trả lại taskbar, trạng thái tự ẩn và vùng làm việc từ file đã lưu.
+pub fn show_hidden_windows() -> ExitCode {
+    match acquire_mutex(WORKER_NAME, 0) {
+        Ok(Some(_owner)) if crate::recovery::recover_after_exit() => ExitCode::SUCCESS,
+        _ => ExitCode::FAILURE,
+    }
+}
+
 pub fn restore() -> ExitCode {
     match restore_inner() {
         Ok(()) => ExitCode::SUCCESS,

@@ -61,7 +61,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, CURSOR_SHOWING, CURSORINFO,
     CreateWindowExW, DefWindowProcW, DeregisterShellHookWindow, DestroyWindow,
     EVENT_OBJECT_CLOAKED, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_OBJECT_LOCATIONCHANGE,
-    EVENT_OBJECT_SHOW, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND,
+    EVENT_OBJECT_SHOW, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_FOREGROUND,
     EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, EnumChildWindows, EnumWindows, FLASHW_STOP,
     FLASHWINFO, FlashWindowEx, GA_ROOT, GA_ROOTOWNER,
     GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW, GetClipCursor, GetCursorInfo,
@@ -501,7 +501,7 @@ impl Inner {
             (EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE),
             (EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED),
         ];
-        for (min_ev, max_ev) in ranges {
+        for (min_ev, max_ev) in ranges.into_iter().chain(crate::recovery::watching().then_some((EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_DESKTOPSWITCH))) {
             // SAFETY: WINEVENT_OUTOFCONTEXT chạy đồng bộ trong vòng thông điệp của luồng này, không chèn DLL.
             let h = unsafe {
                 SetWinEventHook(
@@ -1355,6 +1355,12 @@ unsafe extern "system" fn win_event_proc(
     _event_thread: u32,
     event_time: u32,
 ) {
+    if matches!(event, EVENT_SYSTEM_DESKTOPSWITCH | EVENT_SYSTEM_FOREGROUND | EVENT_OBJECT_CLOAKED | EVENT_OBJECT_UNCLOAKED)
+        && let Some((rc, _)) = lookup_by_hook(hook)
+        && let Ok(st) = rc.try_borrow()
+    {
+        crate::recovery::event(&st.worker);
+    }
     let bucket = if hwnd.0.is_null() { 0 } else if id_object != OBJID_WINDOW.0 { 1 }
         else if id_child != CHILDID_SELF as i32 { 2 } else { 3 };
     let mut counts = EVENT_COUNTS.get();

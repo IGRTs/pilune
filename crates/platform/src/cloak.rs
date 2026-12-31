@@ -1,3 +1,4 @@
+//! Window hiding follows GlazeWM (GPL-3.0), rewritten for Pilune.
 //! Hides windows of other apps without touching their state: they keep running, keep their place and are just not drawn.
 //!
 //! Windows has no documented call for this on other apps' windows. The shell does it for virtual desktops, and this asks the

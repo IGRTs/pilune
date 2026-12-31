@@ -2602,6 +2602,9 @@ fn apps(cx: &Cx, s: &Settings) -> Vec<N> {
         line(vec![img, words(&cx.app.app_display_name(id), ""), button(action_label, action)]).h(Len::Px(46.0))
     };
     let mut out = vec![group("", vec![size_slider(cx, BarSize::Icon), spacing_slider(cx)])];
+    out.push(group(t!("Kh?ng gian l?m vi?c", "Workspaces"), vec![
+        setting("Pilune", "", button(t!("Hi?n t?t c? c?a s? ?? ?n", "Show all hidden windows"), Action::ShowAllWindows)),
+    ]));
 
     out.push(group(
         t!("Hàng app trên thanh", "Bar apps"),

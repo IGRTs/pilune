@@ -560,6 +560,7 @@ fn start(opt: Options) -> windows::core::Result<()> {
     pilune_ui::measure::startup("vùng thanh");
     let ui_health = UiHealth::new(host.0 as isize, WM_UI_PING);
     let log = |what: &str, e: String| files.log(what, &e);
+    if !opt.check && hidden.is_some() { pilune_platform::recovery::scan(); }
     let tray = opt.take_over.then(|| Tray::start(emit.clone()).map_err(|e| log("tray", e)).ok()).flatten();
     let keys = opt
         .take_over
@@ -4114,6 +4115,16 @@ impl Shell {
                     sync_license(&path)?;
                     desktop::open_file(&path);
                     Ok::<_, std::io::Error>(())
+                });
+            }
+            Effect::ShowAllWindows => {
+                let owner = self.src.hidden.is_some();
+                self.worker.run(move || {
+                    if owner {
+                        pilune_platform::recovery::scan();
+                    } else {
+                        let _ = pilune_platform::taskbar::show_hidden_windows();
+                    }
                 });
             }
             Effect::ShowTaskbar => self.toggle_taskbar(),

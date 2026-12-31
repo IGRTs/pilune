@@ -756,6 +756,7 @@ pub enum Action {
 
     OpenConfig,
     OpenLicenses,
+    ShowAllWindows,
     ShowTaskbar,
     Autostart(bool),
     CheckUpdate,
@@ -929,6 +930,7 @@ pub enum Effect {
     EditConfig(Edit),
     OpenConfig,
     OpenLicenses,
+    ShowAllWindows,
     ShowTaskbar,
     SetAutostart(bool),
     CheckUpdate,

@@ -5,6 +5,8 @@ mod art_worker;
 pub mod artwork;
 pub mod ask;
 pub mod apps;
+mod cloak;
+pub mod recovery;
 pub mod arrange;
 pub mod autostart;
 mod busy;

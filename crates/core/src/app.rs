@@ -3717,6 +3717,7 @@ impl App {
                 self.set_open(None, fx);
                 fx.push(Effect::OpenConfig);
             }
+            Action::ShowAllWindows => fx.push(Effect::ShowAllWindows),
             Action::ShowTaskbar => {
                 self.set_open(None, fx);
                 fx.push(Effect::ShowTaskbar);
