@@ -173,7 +173,7 @@ mod diagnostics;
 mod float;
 
 fn admin_update() -> &'static str {
-    pilune_core::t!("Trợ thủ quyền quản trị cần cập nhật", "The administrator helper needs an update")
+    pilune_core::t!("Bấm để cập nhật trợ thủ quản trị", "Click to update the administrator helper")
 }
 
 fn admin_hint() -> &'static str {
@@ -1578,14 +1578,15 @@ impl Shell {
             }
             return;
         }
-        if !self.src.admin_notified && !self.app.config.permissions.admin
+        if !self.src.admin_notified && (!self.app.config.permissions.admin || self.app.admin_keys_failed)
             && let Msg::Event(Event::Fullscreen(i, full)) = &msg
         {
             if *full && pilune_platform::elevation::foreground_high() {
                 self.src.admin_game = Some(*i);
             } else if !full && self.src.admin_game == Some(*i) {
                 self.src.admin_notified = true;
-                (self.emit)(Event::Say(admin_hint().into()));
+                let hint = if self.app.config.permissions.admin { admin_update() } else { admin_hint() };
+                (self.emit)(Event::Say(hint.into()));
             }
         }
         let msg = match msg {

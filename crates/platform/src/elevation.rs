@@ -31,7 +31,7 @@ use windows::{
 };
 
 /// Đổi khi giao thức hoặc trợ thủ đổi. Bản đã cài khác số này thì từ chối, Pilune nhắc bật lại công tắc để cập nhật.
-const VERSION: u8 = 8;
+const VERSION: u8 = 9;
 /// Room for the longest message.
 const LONGEST: usize = 160;
 /// Codes of the user's own keys: first those that act once, then those that go on while held.
@@ -41,6 +41,23 @@ const WORKSPACE: u8 = 22;
 const TILE: u8 = 86;
 // The ranges must not overlap, and 255 stays free as a code that is never valid.
 const _: () = assert!(HOT.len() == WORKSPACE as usize && TILE as usize + KEYS.len() < OWN && OWN + 2 * MAX <= 255);
+/// Lets Pilune see the version of the installed helper without starting it.
+const MARK_NAME: &[u8] = b"pilune-helper-protocol:";
+#[used]
+static MARK: [u8; MARK_NAME.len() + 1] = {
+    let mut mark = [VERSION; MARK_NAME.len() + 1];
+    let mut i = 0;
+    while i < MARK_NAME.len() {
+        mark[i] = MARK_NAME[i];
+        i += 1;
+    }
+    mark
+};
+
+fn is_current(exe: &[u8]) -> bool {
+    exe.windows(MARK.len()).any(|w| w == std::hint::black_box(&MARK))
+}
+
 const WANT: u8 = 0;
 const FRONT: u8 = 1;
 const CLOSE: u8 = 2;
@@ -513,14 +530,20 @@ fn poll<'a>(file: &File, buf: &'a mut [u8; LONGEST]) -> io::Result<Option<&'a [u
 
 /// Gửi một tin về Pilune. Pipe đang đầy thì chờ một chút. Vẫn không gửi được thì thoát hẳn, vì mất một tin là hai bên lệch nhau.
 fn tell(out: &File, msg: [u8; 3]) {
-    let mut out = out;
+    if send_back(out, msg).is_err() {
+        std::process::exit(1);
+    }
+}
+
+fn send_back(mut out: &File, msg: [u8; 3]) -> io::Result<()> {
     for _ in 0..50 {
         match out.write(&msg) {
-            Ok(2) | Err(_) => return,
-            Ok(_) => thread::sleep(Duration::from_millis(10)),
+            // A full pipe takes nothing.
+            Ok(0) => thread::sleep(Duration::from_millis(10)),
+            _ => return Ok(()),
         }
     }
-    std::process::exit(1);
+    Err(io::ErrorKind::TimedOut.into())
 }
 
 fn listen(file: &File, pid: u32, jobs: &mpsc::SyncSender<Ask>) -> io::Result<()> {
@@ -831,9 +854,11 @@ impl Client {
                 GetCurrentThreadId()
             };
             let _ = ready.send(id);
+            // An update of Pilune cannot replace the helper, that needs the user's consent. Say so now, not in the middle of a game.
+            let current = crate::clean::checked_installed().and_then(std::fs::read).is_ok_and(|exe| is_current(&exe));
             match ForegroundEvent::listen() {
-                Ok(_event) => talk.run(),
-                Err(_) => (talk.status)(false),
+                Ok(_event) if current => talk.run(),
+                _ => (talk.status)(false),
             }
         })?;
         let thread = started.recv().map_err(io::Error::other)?;
@@ -1142,6 +1167,33 @@ mod tests {
         let started = Instant::now();
         assert_eq!(listen(&server, std::process::id(), &jobs).unwrap_err().kind(), io::ErrorKind::BrokenPipe);
         assert!(started.elapsed() < Duration::from_millis(500));
+    }
+
+    #[test]
+    fn the_helper_sends_each_key_once() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let path = crate::hooks::pipe::test_name("keys-once");
+        let server = pipe(&crate::hooks::pipe::user().unwrap(), &path).unwrap();
+        let client = File::options().read(true).write(true).custom_flags(FILE_FLAG_OVERLAPPED.0).open(&path).unwrap();
+        // SAFETY: Same read mode as `connect`, on the end opened above.
+        unsafe { SetNamedPipeHandleState(HANDLE(client.as_raw_handle()), Some(&PIPE_READMODE_MESSAGE), None, None).unwrap() };
+        let mut read = Codes::new(Arc::new(client)).unwrap();
+        let key = [KEY, hot_code(Hot::Switch { back: false }).unwrap(), 0];
+        assert_eq!(read.take().unwrap(), None);
+        send_back(&server, key).unwrap();
+        // SAFETY: The event of the pending read.
+        assert_eq!(unsafe { WaitForSingleObject(HANDLE(read.event.as_raw_handle()), 500) }, WAIT_OBJECT_0);
+        assert_eq!(read.take().unwrap(), Some(key));
+        assert_eq!(read.take().unwrap(), None);
+    }
+
+    #[test]
+    fn only_a_helper_of_this_version_is_current() {
+        let mark = |n: u8| [b"MZ..".as_slice(), MARK_NAME, &[n], b".."].concat();
+        assert!(is_current(&mark(VERSION)));
+        assert!(!is_current(&mark(VERSION - 1)));
+        assert!(!is_current(b"a helper from before the mark"));
+        assert_eq!(MARK.split_last(), Some((&VERSION, MARK_NAME)));
     }
 
     #[test]
