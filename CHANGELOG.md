@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.9
+
+- Ask AI supports Cursor and Command Code with per-tool models and sign-in. Command Code installation requires confirmation.
+
 ## 0.1.8 (2026-12-31)
 
 - App icons are no longer cut in half after moving the bar from the top or bottom to a side.

@@ -4287,12 +4287,12 @@ fn cli_setup_rows(s: &Settings, provider: pilune_core::config::Provider) -> Vec<
     }
     match st {
         Setup::Ready | Setup::Checking => vec![],
+        Setup::Missing if provider == Provider::Cursor => vec![
+            card_note(t!("Không thể xác minh bộ cài Cursor CLI. Hãy cài từ cursor.com rồi thử lại.", "Cannot verify Cursor CLI. Install it from cursor.com and retry.")),
+            setting(t!("Chưa có Cursor CLI trên máy này", "Cursor CLI is not on this PC"), "", button(t!("Thử lại", "Try again"), act(Do::CliSetupCheck))),
+        ],
         Setup::Missing if s.cli_setup_ask => {
             let note = match provider {
-                Provider::Cursor => t!(
-                    "Pilune sẽ tải bộ cài chính thức từ cursor.com, chạy nó, rồi mở trình duyệt để bạn đăng nhập.",
-                    "Pilune will download the official installer from cursor.com, run it, then open your browser to sign in."
-                ),
                 Provider::CommandCode => t!(
                     "Pilune sẽ cài gói command-code từ npm, rồi mở cửa sổ để bạn đăng nhập.",
                     "Pilune will install the command-code package from npm, then open a window for you to sign in."
@@ -4630,6 +4630,7 @@ fn chat(cx: &Cx, s: &Settings) -> Vec<N> {
         if chat.provider == Provider::Cursor {
             rows.push(card_note(t!("Cursor t? l?u m?t b?n cu?c tr? chuy?n tr?n m?y n?y.", "Cursor keeps its own copy of the chat on this PC.")));
         }
+        rows.push(card_note(t!("Pilune yêu cầu chế độ chỉ đọc nhưng không thể ngăn công cụ ghi tệp.", "Pilune requests read-only mode but cannot prevent file writes.")));
         rows.extend(cli_setup_rows(s, chat.provider));
         rows.extend(cli_model_rows(cx, s, chat));
     } else {

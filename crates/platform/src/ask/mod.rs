@@ -351,8 +351,8 @@ const LIST_TIMEOUT: Duration = Duration::from_secs(40);
 fn cli_tool_not_found(provider: Provider) -> &'static str {
     match provider {
         Provider::Cursor | Provider::CommandCode => t!(
-            "Không tìm thấy công cụ AI đã chọn. Cài trong Cài đặt → AI và GitHub.",
-            "Selected AI tool not found. Install it in Settings > AI and GitHub."
+            "Không tìm thấy công cụ AI đã chọn. Cài trong Cài đặt → Hỏi AI.",
+            "Selected AI tool not found. Install it in Settings > Ask AI."
         ),
         _ => t!(
             "Không tìm thấy chương trình AI đã chọn trên máy.",
@@ -391,7 +391,7 @@ fn run_list(
         .filter(|o| o.code == Some(0))
         .ok_or_else(|| t!("Không tải được danh sách model.", "Could not load models.").to_string())?;
     let text = String::from_utf8_lossy(&out.stdout);
-    let models = parse(&text);
+    let models: Vec<_> = parse(&text).into_iter().filter(|id| ask::valid_cli_model_name(id).is_ok()).collect();
     if models.is_empty() {
         return Err(t!("Không tải được danh sách model.", "Could not load models.").into());
     }

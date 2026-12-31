@@ -103,19 +103,16 @@ fn check(provider: Provider) -> Setup {
 
 fn install(provider: Provider) -> Setup {
     let search = child_path();
-    let done = if provider == Provider::Cursor {
-        under("SystemRoot", r"System32\WindowsPowerShell\v1.0\powershell.exe").and_then(|shell| {
-            let script = "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; irm 'https://cursor.com/install?win32=true' | iex";
-            let args = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script];
-            run_hidden_output(&shell, &args, None, &[], INSTALL_TIMEOUT, None)
-        })
-    } else {
+    if provider != Provider::CommandCode {
+        return Setup::Failed(t!("Không thể xác minh bộ cài Cursor CLI. Hãy cài từ cursor.com rồi thử lại.", "Cannot verify Cursor CLI. Install it from cursor.com and retry."));
+    }
+    let done = {
         // Chưa có Node.js thì báo lại để người dùng xác nhận riêng.
         if !node_ok() {
             return Setup::NeedsNode;
         }
         find_node_tool("npm", "cmd").and_then(|npm| {
-            let args = ["i", "-g", "command-code@latest"];
+            let args = ["i", "-g", "--ignore-scripts", "--registry=https://registry.npmjs.org/", "--strict-ssl=true", "command-code@latest"];
             run_hidden_output(&npm, &args, None, &[("PATH", &search)], INSTALL_TIMEOUT, None)
         })
     };
@@ -127,11 +124,11 @@ fn install(provider: Provider) -> Setup {
 
 fn install_node(provider: Provider) -> Setup {
     let winget = under("LOCALAPPDATA", r"Microsoft\WindowsApps\winget.exe");
-    let args = ["install", "--id", "OpenJS.NodeJS.LTS", "-e", "--accept-source-agreements", "--accept-package-agreements"];
+    let args = ["install", "--id", "OpenJS.NodeJS.LTS", "-e", "--source", "winget"];
     // Cửa sổ hiện ra để thấy tiến độ; Windows tự hỏi quyền quản trị.
     winget.and_then(|w| wait(&w, &args, true, NODE_TIMEOUT));
     if node_ok() {
-        install(provider)
+        check(provider)
     } else {
         Setup::Failed(t!("Chưa cài được Node.js. Hãy cài từ nodejs.org rồi thử lại.", "Node.js was not installed. Get it from nodejs.org, then try again."))
     }

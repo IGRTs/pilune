@@ -3528,9 +3528,8 @@ Install failed. Check your connection and try again.	Yükleme başarısız. Bağ
 Installing…	Yükleniyor…
 Node.js was not installed. Get it from nodejs.org, then try again.	Node.js yüklenmedi. nodejs.org adresinden yükleyip tekrar dene.
 Not signed in	Oturum açılmadı
-Pilune will download the official installer from cursor.com, run it, then open your browser to sign in.	Pilune resmi yükleyiciyi cursor.com adresinden indirir, çalıştırır ve oturum açman için tarayıcıyı açar.
 Pilune will install the command-code package from npm, then open a window for you to sign in.	Pilune command-code paketini npm üzerinden yükler, ardından oturum açman için bir pencere açar.
-Selected AI tool not found. Install it in Settings > AI and GitHub.	Seçili AI aracı bulunamadı. Ayarlar > AI ve GitHub bölümünden yükleyin.
+Selected AI tool not found. Install it in Settings > Ask AI.	Seçili AI aracı bulunamadı. Ayarlar > AI’a sor bölümünden yükleyin.
 Sign-in did not finish.	Oturum açma tamamlanmadı.
 Uses winget, Windows asks for administrator rights	winget kullanır, Windows yönetici izni ister
 Waiting for you to sign in…	Oturum açmanız bekleniyor…
@@ -3539,3 +3538,5 @@ Cursor keeps its own copy of the chat on this PC.	Cursor sohbetin bir kopyasın�
 Filter by name…	Ada göre filtrele…
 Model name	Model adı
 No model list.	Model listesi yok.
+Cannot verify Cursor CLI. Install it from cursor.com and retry.	Cursor CLI doğrulanamıyor. cursor.com üzerinden yükleyip yeniden deneyin.
+Pilune requests read-only mode but cannot prevent file writes.	Pilune salt okunur mod ister ancak dosya yazmayı engelleyemez.
