@@ -656,7 +656,7 @@ fn cli_setup_running(s: &Settings) -> bool {
 
 fn cli_setup_maybe_check(app: &mut App, provider: crate::config::Provider, fx: &mut Vec<Effect>) {
     use crate::config::Provider;
-    if !matches!(provider, Provider::Cursor | Provider::CommandCode) {
+    if !app.config.chat.enabled || !matches!(provider, Provider::Cursor | Provider::CommandCode) {
         return;
     }
     let Some(s) = &mut app.settings else { return };
@@ -3403,7 +3403,9 @@ mod tests {
 
         let mut app = app();
         app.config.chat.provider = Provider::Cursor;
-        run(&mut app, Do::Open(Tab::Chat));
+        let fx = run(&mut app, Do::Open(Tab::Chat));
+        assert!(!fx.iter().any(|e| matches!(e, Effect::Settings(Ask::CliSetup(..)))));
+        app.config.chat.enabled = true;
         assert!(run(&mut app, Do::CliSetupRun).is_empty());
         if let Some(s) = &mut app.settings {
             s.cli_setup = Some((Provider::Cursor, Setup::Missing));

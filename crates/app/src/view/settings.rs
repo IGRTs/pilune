@@ -4292,12 +4292,9 @@ fn cli_model_rows(cx: &Cx, s: &Settings, chat: &pilune_core::config::ChatConfig)
 fn cli_setup_rows(s: &Settings, provider: pilune_core::config::Provider) -> Vec<N> {
     use pilune_core::ask::Setup;
     use pilune_core::config::Provider;
-    let Some((p, st)) = s.cli_setup else {
-        return vec![];
+    let Some((_, st)) = s.cli_setup.filter(|(p, _)| *p == provider) else {
+        return vec![setting("CLI", "", button(t!("Kiểm tra", "Check"), act(Do::CliSetupCheck)))];
     };
-    if p != provider {
-        return vec![];
-    }
     match st {
         Setup::Ready | Setup::Checking => vec![],
         Setup::Missing if provider == Provider::Cursor => vec![
@@ -4314,12 +4311,12 @@ fn cli_setup_rows(s: &Settings, provider: pilune_core::config::Provider) -> Vec<
             };
             let say = Node::new(Kind::Text(note.into(), TextStyle { lines: 4, line: 1.4, ..TextStyle::new(13.0, 500) }))
                 .color(MUTED)
-                .w(Len::Px(page_w() - 28.0));
+                .w(Len::Px(full_w() - 28.0));
             let choices = row([
                 button(t!("Cài và đăng nhập", "Install and sign in"), act(Do::CliSetupRun)),
                 button(t!("Huỷ", "Cancel"), act(Do::CliSetupCancel)),
             ]);
-            vec![col([say, choices.gap(6.0)]).gap(8.0).pad(15.0, 7.0, 13.0, 9.0).w(Len::Px(page_w()))]
+            vec![col([say, choices.gap(6.0)]).gap(8.0).pad(15.0, 7.0, 13.0, 9.0).w(Len::Px(full_w()))]
         }
         Setup::Missing => {
             let label = match provider {
@@ -4398,7 +4395,13 @@ fn provider_row(cx: &Cx, chat: &pilune_core::config::ChatConfig) -> N {
         ),
     ];
     // Five choices leave no room for the label on the same line.
-    col([text(label, 14.0, 600), segments(cx, label, options)]).gap(8.0).pad(15.0, 9.0, 13.0, 9.0).w(Len::Px(page_w()))
+    let choices = segments(cx, label, options);
+    let choices = if pilune_ui::layout(cx.ink, &choices, 1200., 48.).rect.w > full_w() - 28. {
+        col([segments(cx, label, &options[..3]), segments(cx, label, &options[3..])]).gap(6.)
+    } else {
+        choices
+    };
+    col([text(label, 14.0, 600), choices]).gap(8.0).pad(15.0, 9.0, 13.0, 9.0).w(Len::Px(full_w()))
 }
 
 fn ai(cx: &Cx, _s: &Settings) -> Vec<N> {
@@ -4642,7 +4645,7 @@ fn chat(cx: &Cx, s: &Settings) -> Vec<N> {
         }
     } else if chat.provider != Provider::ApiKey {
         if chat.provider == Provider::Cursor {
-            rows.push(card_note(t!("Cursor t? l?u m?t b?n cu?c tr? chuy?n tr?n m?y n?y.", "Cursor keeps its own copy of the chat on this PC.")));
+            rows.push(card_note(t!("Cursor tự lưu một bản cuộc trò chuyện trên máy này.", "Cursor keeps its own copy of the chat on this PC.")));
         }
         rows.push(card_note(t!("Pilune yêu cầu chế độ chỉ đọc nhưng không thể ngăn công cụ ghi tệp.", "Pilune requests read-only mode but cannot prevent file writes.")));
         rows.extend(cli_setup_rows(s, chat.provider));
