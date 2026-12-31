@@ -31,7 +31,7 @@ use windows::{
 };
 
 /// Đổi khi giao thức hoặc trợ thủ đổi. Bản đã cài khác số này thì từ chối, Pilune nhắc bật lại công tắc để cập nhật.
-const VERSION: u8 = 9;
+const VERSION: u8 = 10;
 /// Room for the longest message.
 const LONGEST: usize = 160;
 /// Codes of the user's own keys: first those that act once, then those that go on while held.
@@ -537,10 +537,11 @@ fn tell(out: &File, msg: [u8; 3]) {
 
 fn send_back(mut out: &File, msg: [u8; 3]) -> io::Result<()> {
     for _ in 0..50 {
-        match out.write(&msg) {
+        match out.write(&msg)? {
             // A full pipe takes nothing.
-            Ok(0) => thread::sleep(Duration::from_millis(10)),
-            _ => return Ok(()),
+            0 => thread::sleep(Duration::from_millis(10)),
+            3 => return Ok(()),
+            _ => return Err(io::ErrorKind::WriteZero.into()),
         }
     }
     Err(io::ErrorKind::TimedOut.into())
@@ -1164,6 +1165,7 @@ mod tests {
         assert!(started.elapsed() >= SILENCE);
         assert_eq!(queue.try_recv(), Ok(Ask::Close(5, 6)));
         drop(client);
+        assert!(send_back(&server, [KEY_UP, b'V', 0]).is_err());
         let started = Instant::now();
         assert_eq!(listen(&server, std::process::id(), &jobs).unwrap_err().kind(), io::ErrorKind::BrokenPipe);
         assert!(started.elapsed() < Duration::from_millis(500));
