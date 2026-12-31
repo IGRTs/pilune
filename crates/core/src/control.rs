@@ -253,7 +253,6 @@ impl App {
         page(self.open.as_ref())
     }
 
-    /// Đăng xuất, khởi động lại và tắt máy phải bấm hai lần trong 3 giây.
     pub(crate) fn quick_key(&mut self, key: u8, fx: &mut Vec<Effect>) {
         let Some(Open { monitor, place: Place::Menu(Menu::Windows), held: true }) = self.open else { return };
         if !self.config.keys.win_x { return; }
@@ -279,6 +278,7 @@ impl App {
         }
     }
 
+    /// Đăng xuất, khởi động lại và tắt máy phải bấm hai lần trong 3 giây.
     fn system(&mut self, mon: MonitorId, what: Sys, fx: &mut Vec<Effect>) {
         if what.closes_apps() {
             let in_start = matches!(self.open, Some(Open { place: Place::Start, .. }));
