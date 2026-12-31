@@ -35,6 +35,7 @@ fn copy_failed<T>(label: impl FnOnce(&'static str, &'static str) -> T) -> T {
     label("Chưa chép được, bấm lại", "Copy failed, try again")
 }
 
+const READ_IDS: usize = 200;
 const HOVER_CLOSE_MS: Ms = 500;
 /// Kéo thanh tua thì chờ tay dừng chừng này rồi mới báo app nhạc, để nhạc không giật theo từng điểm ảnh.
 const SEEK_DELAY_MS: Ms = 150;
@@ -3401,7 +3402,7 @@ impl App {
                     }
                 } else {
                     self.state.pill_unseen.clear();
-                    self.saved.notices_read = self.notices.iter().map(|n| n.at).max().unwrap_or_default();
+                    self.saved.notices_read = self.notices.iter().map(|n| n.at).max().unwrap_or_default().max(self.saved.notices_read);
                     self.saved.notices_read_ids.retain(|id| {
                         self.notices
                             .iter()
@@ -5003,9 +5004,13 @@ impl App {
     }
 
     fn prune_notices_read_ids(&mut self) {
-        self.saved
-            .notices_read_ids
-            .retain(|id| self.notices.iter().any(|n| n.id == *id));
+        // The list only holds the newest notices. One that was pushed out can come back, and must come back as read.
+        let mut spare = self.saved.notices_read_ids.len().saturating_sub(READ_IDS);
+        self.saved.notices_read_ids.retain(|id| {
+            let drop = spare > 0 && !self.notices.iter().any(|n| n.id == *id);
+            spare -= usize::from(drop);
+            !drop
+        });
     }
 
     fn prune_notices_picked(&mut self) {
@@ -5069,6 +5074,8 @@ impl App {
     }
 
     fn on_notice(&mut self, now: Ms, notice: Notice) {
+        // Windows may reuse an ID for a new notification.
+        self.saved.notices_read_ids.retain(|id| *id != notice.id);
         self.state.pill_unseen.retain(|&(id, _)| id != notice.id);
         let pl = notice.is_phone_link();
         let norm_title = normalize_notice_text(&notice.title);
@@ -8211,6 +8218,36 @@ mod tests {
         let fx = app.on(6_100, Msg::Do(0, Action::TrayKill(2)));
         assert!(!fx.iter().any(|e| matches!(e, Effect::KillTray(_))));
         assert_eq!(app.tray_kill_confirm, None);
+    }
+
+    #[test]
+    fn a_read_notice_that_left_the_list_comes_back_as_read() {
+        let mut app = mk_app();
+        let list = |ids: &[u32]| Msg::Event(Event::Notices(ids.iter().map(|&id| mk_notice(id, "Zalo", "Lan", &format!("m{id}"))).collect()));
+        let read = |app: &mut App, now: Ms, id: u32| {
+            app.on(now, Msg::Do(0, Action::Open(Place::Panel(Page::Notices))));
+            app.on(now + 1, Msg::Do(0, Action::NoticeHold(id)));
+            app.on(now + 2, Msg::Do(0, Action::NoticesPickedRead));
+        };
+        app.on(0, list(&[1, 2]));
+        read(&mut app, 10, 1);
+        app.on(20, list(&[2, 3]));
+        read(&mut app, 30, 2);
+        app.on(40, list(&[1, 2, 3]));
+        assert_eq!(app.notices.iter().filter(|n| app.is_unread(n)).map(|n| n.id).collect::<Vec<_>>(), [3]);
+
+        // Reading an empty list does not bring old ones back.
+        app.on(50, Msg::Do(0, Action::Open(Place::Panel(Page::Notices))));
+        app.on(51, Msg::Do(0, Action::NoticesRead));
+        app.on(52, list(&[]));
+        app.on(53, Msg::Do(0, Action::NoticesRead));
+        app.on(54, list(&[1, 2, 3]));
+        assert_eq!(app.unread(), 0);
+
+        app.saved.notices_read_ids = (100..100 + READ_IDS as u32 + 5).chain([1]).collect();
+        app.prune_notices_read_ids();
+        assert_eq!(app.saved.notices_read_ids.len(), READ_IDS);
+        assert!(app.saved.notices_read_ids.contains(&1));
     }
 
     #[test]
