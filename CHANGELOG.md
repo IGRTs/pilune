@@ -5,6 +5,7 @@
 - Remove leftover program backups after successful installations and updates.
 - Use letter shortcuts in Win+X and press U for the power choices (#100).
 - Show battery levels for more wireless mice and headsets: VAXEE, Pulsar eS, SteelSeries, Razer, Alienware and ROG Pelta. Thanks to Phamezan (#101).
+- Pilune is available in Simplified Chinese. Thanks to Pengyou0926 (#99).
 
 ## 0.1.9 (2026-12-31)
 
