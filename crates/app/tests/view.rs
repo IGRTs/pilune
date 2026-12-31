@@ -11,7 +11,7 @@ use pilune_core::data::{
 };
 use pilune_core::msg::{Action, Card, Event, Menu, Msg, Page, Place};
 use pilune_core::sample;
-use pilune_ui::node::{Fill, Icon, Key, Kind, Motion, Node, Shape as UiShape, row, stack};
+use pilune_ui::node::{Fill, Gesture, Icon, Key, Kind, Motion, Node, Shape as UiShape, row, stack};
 use pilune_ui::{Diff, Ink, Laid, compare_with, layout, paint, sample_pic, save_png};
 
 const TOL: Diff = Diff { mean: 4.0, edge: 1.0 };
@@ -2212,13 +2212,21 @@ fn native_workspace_views() {
     app.config.dock.workspaces = true;
     app.config.tiling.enabled = true;
     app.config.bar.left_edge = vec!["workspaces".into()];
-    app.workspaces = Some(pilune_core::desks::Desks::default().list());
+    let mut list = pilune_core::desks::Desks::default().list();
+    (list[0].focused, list[0].shown, list[0].axis) = (true, true, Some(pilune_core::tiling::Axis::Row));
+    app.workspaces = Some(list);
     let settings = Settings { tab: Tab::Apps, ..Default::default() };
     for edge in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right] {
         app.config.bar.position = edge;
         let cx = Cx::new(&app, 0, &ink);
         let bar = view::cluster(&cx, Cluster::of("workspaces"));
         assert!(collect_text(&bar).contains('1'));
+        let laid = layout(&ink, &bar, 720., 720.);
+        let tree = pilune_ui::hit::build(&bar, &laid, (0., 0.), &Default::default());
+        let turn = |t: &pilune_ui::hit::HitTree<Action>| t.targets.iter().filter(|t| matches!(t.gesture(Gesture::Click),
+            Some(Action::Hot(pilune_core::msg::Hot::Tile(pilune_core::desks::Tile::Turn))))).count();
+        assert_eq!(turn(&tree), 1, "{edge:?}: the tiling direction has its own button");
+        assert!(!collect_text(&bar).contains(['↔', '↕']));
         let menu = view::menu(&cx, &Menu::Windows);
         let page = view::settings::settings(&cx, &settings);
         let Some(dir) = std::env::var_os("PILUNE_OUT") else { continue };

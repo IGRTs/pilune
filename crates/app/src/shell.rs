@@ -69,7 +69,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, GetCursorPos, GetForegroundWindow,
-    GetWindowRect, HWND_TOP, IsIconic, KillTimer, PBT_APMRESUMEAUTOMATIC,
+    GetWindowRect, HWND_TOPMOST, IsIconic, KillTimer, PBT_APMRESUMEAUTOMATIC,
     PBT_APMSUSPEND, PostMessageW, PostQuitMessage,
     RegisterClassExW, SIZE_MINIMIZED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
     SetCoalescableTimer, SetForegroundWindow, SetTimer, SetWindowPos, WA_INACTIVE, WM_ACTIVATE, WM_APP,
@@ -256,6 +256,8 @@ struct Monitor {
     last_pill_page: usize,
     bar_tucked: bool,
     pill_tucked: bool,
+    /// A page is open in the pill window.
+    pill_open: bool,
     interactive_style: Option<i32>,
     bar_frames: Vec<Frame<Action>>,
     pill_frames: Vec<Frame<Action>>,
@@ -2012,6 +2014,7 @@ impl Shell {
                     last_pill_page: 0,
                     bar_tucked: false,
                     pill_tucked: false,
+                    pill_open: false,
                     interactive_style: None,
                     bar_frames: Vec::new(),
                     pill_frames: Vec::new(),
@@ -2385,7 +2388,10 @@ impl Shell {
                     raise(&self.pop);
                 }
             }
-            if waiting_pill != Some(i) && !show(&m.pill, pill_on) && raise_pill(i, typing, self.typing) {
+            let opened = pill_page(self.app.open.as_ref(), i);
+            let m = &mut self.monitors[i];
+            let opening = !std::mem::replace(&mut m.pill_open, opened) && opened;
+            if waiting_pill != Some(i) && !show(&m.pill, pill_on) && (opening || raise_pill(i, typing, self.typing)) {
                 raise(&m.pill);
             }
         }
@@ -4590,6 +4596,33 @@ fn typing_role(open: &Open) -> Option<Role> {
 }
 
 #[test]
+fn raising_brings_an_overlay_back_to_the_topmost_windows() {
+    use windows::Win32::System::StationsAndDesktops::{CreateDesktopW, SetThreadDesktop};
+    use windows::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetWindowLongW, HWND_NOTOPMOST, WS_EX_TOPMOST};
+    // SAFETY: Only this test thread moves to the private desktop.
+    unsafe {
+        let desk = CreateDesktopW(w!("PiluneRaiseTest"), None, None, Default::default(), 0x1ff, None).unwrap();
+        SetThreadDesktop(desk).unwrap();
+    }
+    let ui = Ui::new().unwrap();
+    let win: Win<Action> = Win::new(&ui, false, |_| {}).unwrap();
+    // SAFETY: Only reads this test's own window.
+    let topmost = || unsafe { GetWindowLongW(win.hwnd(), GWL_EXSTYLE) } as u32 & WS_EX_TOPMOST.0 != 0;
+    assert!(topmost());
+    // SAFETY: Only reorders this test's own window.
+    unsafe { SetWindowPos(win.hwnd(), Some(HWND_NOTOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE).unwrap(); }
+    assert!(!topmost());
+    raise(&win);
+    assert!(topmost());
+
+    let open = |place| Open { monitor: 1, place, held: false };
+    assert!(pill_page(Some(&open(Place::Panel(pilune_core::msg::Page::Home))), 1), "also when opened by pointing");
+    assert!(!pill_page(Some(&open(Place::Start)), 0));
+    assert!(!pill_page(Some(&open(Place::Card(Card::Tray))), 1));
+    assert!(!pill_page(None, 1));
+}
+
+#[test]
 fn a_card_opened_by_pointing_leaves_the_keyboard_alone() {
     let role = |card, held| typing_role(&Open { monitor: 1, place: Place::Card(card), held });
     for held in [false, true] {
@@ -4598,6 +4631,11 @@ fn a_card_opened_by_pointing_leaves_the_keyboard_alone() {
         assert_eq!(role(Card::Windows("a".into()), held), pop.filter(|_| held));
         assert_eq!(role(Card::Tray, held), pop);
     }
+}
+
+/// A page grows out of the pill of this display, also one that only opens by pointing.
+fn pill_page(open: Option<&Open>, i: MonitorId) -> bool {
+    open.is_some_and(|o| o.monitor == i && matches!(o.place, Place::Panel(_) | Place::Start | Place::Chat))
 }
 
 fn raise_pill(i: MonitorId, want: Option<Role>, had: Option<Role>) -> bool {
@@ -4996,9 +5034,10 @@ fn passive_pill(win: &Win<Action>, saved: &mut Option<i32>, passive: bool) {
 }
 
 fn raise(win: &Win<Action>) {
-    // SAFETY: Các lớp phủ đã có WS_EX_TOPMOST từ lúc tạo. Chỉ đưa lên đầu nhóm một lần.
+    // Another program can take an overlay out of the topmost windows. HWND_TOP would leave it behind them.
+    // SAFETY: Only changes the order of our own window, without activating it.
     unsafe {
-        let _ = SetWindowPos(win.hwnd(), Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        let _ = SetWindowPos(win.hwnd(), Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 }
 

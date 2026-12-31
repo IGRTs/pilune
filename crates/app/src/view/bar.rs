@@ -8,8 +8,10 @@ use pilune_core::app::{BarItem, Pill};
 use pilune_core::color::{BLACK, MUTED, OK, WARN, WHITE};
 use pilune_core::config::{Magnify, group_key};
 use pilune_core::data::{AppEntry, Battery, Bitmap, Pic, Quota, QuotaKind, QuotaState, Rect, TrayClick, TrayIcon, TrayId, Workspace};
-use pilune_core::msg::{Action, Card, ControlPage, Menu, Place, Tab};
+use pilune_core::desks::Tile;
+use pilune_core::msg::{Action, Card, ControlPage, Hot, Menu, Place, Tab};
 use pilune_core::settings::{self, Part, Zone};
+use pilune_core::tiling::Axis;
 use pilune_core::widget::{WidgetId, chat, intern};
 use pilune_ui::node::{Align, Fill, Gesture, Key, Kind, Len, Motion, Node, Shape, col, icon, pic, row, shape, stack, text};
 use pilune_ui::{RectF, layout};
@@ -946,15 +948,43 @@ const CHIP_INSET: f32 = 4.;
 fn workspaces(cx: &Cx) -> Node<Action> {
     let native = cx.app.config.dock.workspaces && cx.app.workspace_rest.is_none() && cx.app.config.dock.workspace_source != pilune_core::config::WorkspaceSource::Glazewm;
     let list = cx.app.workspaces.iter().flatten().filter(|w| native || w.shown || !w.windows.is_empty());
+    let turn = || cx.app.workspaces.iter().flatten().find(|w| native && w.focused).and_then(|w| w.axis).map(|axis| axis_chip(cx, axis));
+    let chips = |icons| list.clone().map(|w| workspace_chip(cx, w, icons)).chain(turn()).collect::<Vec<_>>();
     if cx.edge.vertical() {
-        return col(list.map(|w| workspace_chip(cx, w, 0)).collect::<Vec<_>>()).gap(CHIP_INSET);
+        return col(chips(0)).gap(CHIP_INSET).align(Align::Center);
     }
-    let chips = |icons| row(list.clone().map(|w| workspace_chip(cx, w, icons)).collect::<Vec<_>>()).gap(CHIP_INSET);
-    let mut content = chips(3);
+    let mut content = row(chips(3)).gap(CHIP_INSET);
     if layout(cx.ink, &content, f32::INFINITY, bar_h(cx)).rect.w > cx.screen_w() * 0.25 {
-        content = chips(0);
+        content = row(chips(0)).gap(CHIP_INSET);
     }
     island(cx, content.align(Align::Center), CHIP_INSET, CHIP_INSET)
+}
+
+fn chip_radius(cx: &Cx) -> f32 {
+    (cx.app.bar_radius() - CHIP_INSET).max(0.)
+}
+
+/// Which way new windows in this workspace go. A click turns it, like Alt+V.
+fn axis_chip(cx: &Cx, axis: Axis) -> Node<Action> {
+    let side = bar_h(cx) - 2.0 * CHIP_INSET;
+    let across = axis == Axis::Row;
+    let (w, h) = if across { (5.5, 13.0) } else { (13.0, 5.5) };
+    let pane = |strong: f32| Node::new(Kind::Space).size(w, h).radius(1.5).bg(WHITE.alpha(strong));
+    let panes = [pane(0.95), pane(0.5)];
+    let sign = if across { row(panes) } else { col(panes) };
+    let tip = if across {
+        t!("Cửa sổ mới xếp cạnh nhau. Bấm để đổi hướng", "New windows go side by side. Click to turn")
+    } else {
+        t!("Cửa sổ mới xếp trên dưới. Bấm để đổi hướng", "New windows go below each other. Click to turn")
+    };
+    row([sign.gap(2.0)])
+        .center()
+        .size(side, side)
+        .radius(chip_radius(cx))
+        .bg(WHITE.alpha(0.08))
+        .key(Key::of("workspace-axis"), Motion::Slide)
+        .button(t!("Đổi hướng xếp cửa sổ", "Turn the tiling direction"), Action::Hot(Hot::Tile(Tile::Turn)))
+        .tip(tip)
 }
 
 fn workspace_chip(cx: &Cx, w: &Workspace, icons: usize) -> Node<Action> {
@@ -964,10 +994,6 @@ fn workspace_chip(cx: &Cx, w: &Workspace, icons: usize) -> Node<Action> {
     let color = if w.focused || w.shown { WHITE } else { WHITE.alpha(0.75) };
     let label_w = if cx.edge.vertical() { cx.thickness() - 2.0 * CHIP_INSET - 4.0 } else { 120.0 };
     let mut kids = vec![super::ellipsis(cx.app.workspace_label(w), 13.0, 600).color(color).max_w(label_w)];
-    if w.focused && let Some(axis) = w.axis {
-        let direction = match axis { pilune_core::tiling::Axis::Row => "↔", pilune_core::tiling::Axis::Column => "↕" };
-        kids.push(text(direction, 12., 600).color(color));
-    }
     for app in apps.iter().take(icons) {
         kids.push(match cx.app.app_icon(&app.id).or(app.icon.as_ref()) {
             Some(p) => pic(p, side, side),
@@ -992,14 +1018,14 @@ fn workspace_chip(cx: &Cx, w: &Workspace, icons: usize) -> Node<Action> {
     } else {
         row(kids).gap(5.0).align(Align::Center).h(Len::Px(h)).pad(9.0, 0.0, 9.0, 0.0)
     };
-    let chip = chip.radius((cx.app.bar_radius() - CHIP_INSET).max(0.))
+    let chip = chip.radius(chip_radius(cx))
         .bg(back)
         .key(Key::at("workspace", &w.name), Motion::Slide)
         .tip(tip);
     if cx.app.config.dock.workspaces && cx.app.workspace_rest.is_none() && cx.app.config.dock.workspace_source != pilune_core::config::WorkspaceSource::Glazewm {
         let chip = chip.button(&title, Action::Workspace(w.name.clone()));
         if let Ok(n @ 1..=9) = w.name.parse::<usize>() {
-            return chip.on(Gesture::Right, Action::Hot(pilune_core::msg::Hot::ToWorkspace(n - 1)));
+            return chip.on(Gesture::Right, Action::Hot(Hot::ToWorkspace(n - 1)));
         }
         chip
     } else { chip }

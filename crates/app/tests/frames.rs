@@ -288,6 +288,8 @@ fn transparent_dock_adds_contrast_without_moving_icons_or_changing_the_source() 
 
     fn first_icon(n: &Node<Action>) -> Option<Pic> {
         match &n.kind {
+            // Start draws its own picture on a transparent bar.
+            _ if n.key == Some(Key::of("app-start")) => None,
             Kind::Pic(p) => Some(p.clone()),
             Kind::Row(k) | Kind::Col(k) | Kind::Stack(k) => k.iter().find_map(first_icon),
             _ => None,
