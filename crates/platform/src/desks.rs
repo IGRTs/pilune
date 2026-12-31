@@ -236,7 +236,7 @@ pub fn resizing() -> bool {
     mutex_exists(RESIZING)
 }
 
-fn glaze_runs() -> bool {
+pub(crate) fn glaze_runs() -> bool {
     mutex_exists(GLAZE)
 }
 

@@ -25,6 +25,7 @@ struct Fake {
     reused: bool,
     new_start: bool,
     marked: bool,
+    released: bool,
     other: bool,
     unavailable: bool,
     denied: bool,
@@ -65,6 +66,15 @@ impl Shell for Fake {
             return Err(());
         }
         self.marked = true;
+        self.released = false;
+        Ok(())
+    }
+    fn released(&self) -> bool {
+        self.released
+    }
+    fn release_marker(&mut self, handoff: bool) -> Result<(), ()> {
+        self.released = true;
+        self.marked = !handoff;
         Ok(())
     }
     fn marked(&self) -> Result<bool, ()> {
@@ -136,12 +146,12 @@ fn recover(s: &mut Fake, j: &mut Journal) -> Result<(), ()> {
     if !s.current()? {
         return Err(());
     }
-    restore_one(s, false)?;
+    restore_checked(s, false, false)?;
     j.record = None;
     Ok(())
 }
 fn scan(s: &mut Fake) -> Result<(), ()> {
-    restore_one(s, false)
+    restore_checked(s, false, false)
 }
 #[test]
 fn waits_for_dwm_but_gives_up_on_a_stuck_cloak() {
@@ -273,7 +283,7 @@ fn visible_foreign_and_wanted_windows_are_untouched() {
     let _ = scan(&mut s);
     s.other = false;
     s.hidden = true;
-    restore_one(&mut s, true).unwrap();
+    restore_checked(&mut s, true, false).unwrap();
     assert_eq!(s.shows, 0);
     scan(&mut s).unwrap();
     assert_eq!(s.shows, 1);
@@ -312,4 +322,29 @@ fn independent_retry_does_not_wait_on_the_first_shell() {
     );
     assert_eq!(bounded(Duration::from_secs(2), || true), Some(true));
     let _ = tx.send(());
+}
+
+#[test]
+fn handoff_does_not_reopen_a_window_hidden_by_glazewm() {
+    let mut window = Fake { marked: true, hidden: true, ..Default::default() };
+    restore_checked(&mut window, false, false).unwrap();
+    assert!(window.marked && !window.hidden);
+    window.hidden = true;
+    restore_checked(&mut window, false, true).unwrap();
+    scan(&mut window).unwrap();
+    assert!(window.hidden && !window.marked);
+    assert_eq!(window.shows, 1);
+}
+
+#[test]
+fn handoff_keeps_unverified_pilune_hides_recoverable() {
+    let mut window = Fake { marked: true, hidden: true, other: true, ..Default::default() };
+    restore_checked(&mut window, false, true).unwrap();
+    assert!(window.hidden && window.marked);
+    window.other = false;
+    restore_checked(&mut window, false, true).unwrap();
+    assert!(!window.hidden && !window.marked);
+    window.hidden = true;
+    scan(&mut window).unwrap();
+    assert!(window.hidden);
 }

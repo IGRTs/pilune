@@ -1,4 +1,4 @@
-//! A marker belongs to the HWND for life, even after an apparently successful show.
+//! Keep a marker after a successful show until the HWND dies or GlazeWM takes over.
 //! A late Explorer request can therefore be undone without the old process or file.
 use crate::{cloak, worker::Worker};
 use pilune_core::data::WindowId;
@@ -10,7 +10,7 @@ use std::sync::{
 use windows::Win32::Foundation::{HANDLE, HWND, LPARAM};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::UI::Shell::{IVirtualDesktopManager, VirtualDesktopManager};
-use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetPropW, SetPropW};
+use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetPropW, RemovePropW, SetPropW};
 use windows::core::{BOOL, PCWSTR, w};
 
 const TAG: PCWSTR = w!("Pilune.Workspaces.Hidden.9F8E5DF0");
@@ -23,13 +23,30 @@ static BLOCKED: AtomicBool = AtomicBool::new(true);
 trait Shell {
     fn mark(&mut self) -> Result<(), ()>;
     fn marked(&self) -> Result<bool, ()>;
+    fn released(&self) -> bool;
+    fn release_marker(&mut self, handoff: bool) -> Result<(), ()>;
     fn current(&self) -> Result<bool, ()>;
     fn hidden(&self) -> Result<bool, ()>;
     fn cloak(&mut self, on: bool) -> Result<(), ()>;
 }
 
 fn restore_one(s: &mut impl Shell, wanted: bool) -> Result<(), ()> {
-    if wanted || !s.marked()? || !s.hidden()? || !s.current()? {
+    restore_checked(s, wanted, crate::desks::glaze_runs())
+}
+
+fn restore_checked(s: &mut impl Shell, wanted: bool, handoff: bool) -> Result<(), ()> {
+    if wanted || !s.marked()? {
+        return Ok(());
+    }
+    // A previously verified show ends our claim once another manager takes over.
+    // A later cloak may now belong to GlazeWM, including on the guard's retry.
+    if handoff && s.released() {
+        return s.release_marker(true);
+    }
+    if !s.hidden()? {
+        return s.release_marker(handoff);
+    }
+    if !s.current()? {
         return Ok(());
     }
     // A desktop switch in this interval can show the window elsewhere. Prefer visibility.
@@ -37,11 +54,11 @@ fn restore_one(s: &mut impl Shell, wanted: bool) -> Result<(), ()> {
     // Explorer can acknowledge before DWM publishes the new state.
     for _ in 0..12 {
         if !s.hidden()? {
-            return Ok(());
+            return s.release_marker(handoff);
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-    if s.hidden()? { Err(()) } else { Ok(()) }
+    if s.hidden()? { Err(()) } else { s.release_marker(handoff) }
 }
 
 fn prepare(s: &mut impl Shell) -> Result<(), ()> {
@@ -55,9 +72,13 @@ fn prepare(s: &mut impl Shell) -> Result<(), ()> {
     Ok(())
 }
 
-pub(crate) fn marked(id: WindowId) -> bool {
+fn marker(id: WindowId) -> usize {
     // SAFETY: The property is a sentinel value, never a pointer to dereference.
-    unsafe { GetPropW(HWND(id as _), TAG).0 as usize == 1 }
+    unsafe { GetPropW(HWND(id as _), TAG).0 as usize }
+}
+
+pub(crate) fn marked(id: WindowId) -> bool {
+    matches!(marker(id), 1 | 2)
 }
 
 struct Window(WindowId);
@@ -65,6 +86,24 @@ impl Shell for Window {
     fn mark(&mut self) -> Result<(), ()> {
         // SAFETY: A fixed, non-null sentinel. Windows drops it with this HWND.
         unsafe { SetPropW(HWND(self.0 as _), TAG, Some(HANDLE(1usize as _))) }.map_err(|_| ())
+    }
+    fn released(&self) -> bool {
+        marker(self.0) == 2
+    }
+    fn release_marker(&mut self, handoff: bool) -> Result<(), ()> {
+        let hwnd = HWND(self.0 as _);
+        // A closed or recycled handle no longer carries our original property.
+        if !marked(self.0) {
+            return Ok(());
+        }
+        if handoff {
+            // SAFETY: Only remove Pilune's property from the verified HWND.
+            unsafe { RemovePropW(hwnd, TAG) }.map_err(|_| ())?;
+        } else if !self.released() {
+            // SAFETY: A second sentinel keeps late hides recoverable under Pilune.
+            unsafe { SetPropW(hwnd, TAG, Some(HANDLE(2usize as _))) }.map_err(|_| ())?;
+        }
+        Ok(())
     }
     fn marked(&self) -> Result<bool, ()> {
         Ok(marked(self.0))
@@ -191,10 +230,11 @@ fn scan_report() -> (bool, bool) {
     let ok = windows().is_ok_and(|ids| {
         WATCH.store(!ids.is_empty(), Ordering::Release);
         let mut ok = true;
+        let handoff = crate::desks::glaze_runs();
         for id in ids {
             let mut window = Window(id);
             cloaked |= window.hidden() == Ok(true);
-            if restore_one(&mut window, wanted(id)).is_err() {
+            if restore_checked(&mut window, wanted(id), handoff).is_err() {
                 ok = false;
             }
         }
