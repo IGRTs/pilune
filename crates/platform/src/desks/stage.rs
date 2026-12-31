@@ -25,7 +25,7 @@ pub(super) struct Stage {
     pub apps: HashMap<(WindowId, u32), String>,
     pub emit: Output,
     pub last: Vec<Column>,
-    pub hook: Option<crate::keys::Hook>,
+    hook: Option<MouseThread>,
     pub _events: Hooks,
 }
 
@@ -39,17 +39,16 @@ impl Stage {
     }
 
     pub fn watch(&mut self, edges: Vec<(usize, Rect, bool)>, desktop: bool) {
-        let listen = desktop || !edges.is_empty();
-        POINTER.with_borrow_mut(|p| {
-            p.edges = edges;
-            p.desktop = desktop;
-            if !desktop { p.down = None; }
-            p.peek = p.peek.filter(|i| p.edges.iter().any(|e| e.0 == *i));
-        });
-        if listen && self.hook.is_none() {
-            self.hook = crate::keys::Hook::install(WH_MOUSE_LL, mouse).ok();
-        } else if !listen {
+        if !desktop && edges.is_empty() {
             self.hook = None;
+            return;
+        }
+        if self.hook.is_none() {
+            self.hook = MouseThread::start();
+        }
+        if let Some(hook) = &self.hook {
+            let _ = hook.send.send(Some((edges, desktop)));
+            hook.wake();
         }
     }
 
@@ -74,8 +73,67 @@ pub(super) fn identity(face: HWND, pid: u32) -> String {
 pub(super) const CLICK: u32 = WM_APP + 2;
 pub(super) const PEEK: u32 = WM_APP + 3;
 
+type Watch = (Vec<(usize, Rect, bool)>, bool);
+
+struct MouseThread {
+    id: u32,
+    send: Sender<Option<Watch>>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl MouseThread {
+    fn start() -> Option<Self> {
+        // SAFETY: Only numeric messages go back to the engine's existing queue.
+        let engine = unsafe { GetCurrentThreadId() };
+        let (send, changes) = mpsc::channel::<Option<Watch>>();
+        let (ready, started) = mpsc::sync_channel(1);
+        let worker = thread::Builder::new().name("stage-mouse".into()).spawn(move || {
+            let mut msg = MSG::default();
+            POINTER.with_borrow_mut(|p| p.engine = engine);
+            // SAFETY: Create this thread's queue before publishing its ID.
+            let id = unsafe {
+                let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
+                GetCurrentThreadId()
+            };
+            let Ok(_hook) = crate::keys::Hook::install(WH_MOUSE_LL, mouse) else { return };
+            if ready.send(id).is_err() { return; }
+            // SAFETY: GetMessage dispatches the low-level hook on this thread.
+            while unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 > 0 {
+                if msg.message != WM_APP { continue; }
+                for change in changes.try_iter() {
+                    let Some((edges, desktop)) = change else { return };
+                    POINTER.with_borrow_mut(|p| {
+                        p.edges = edges;
+                        p.desktop = desktop;
+                        if !desktop { p.down = None; }
+                        p.peek = p.peek.filter(|i| p.edges.iter().any(|e| e.0 == *i));
+                    });
+                }
+            }
+        }).ok()?;
+        Some(Self { id: started.recv().ok()?, send, worker: Some(worker) })
+    }
+
+    fn wake(&self) {
+        // SAFETY: Wake the hook's queue without passing any pointers.
+        let _ = unsafe { PostThreadMessageW(self.id, WM_APP, WPARAM(0), LPARAM(0)) };
+    }
+}
+
+impl Drop for MouseThread {
+    fn drop(&mut self) {
+        // A full queue already has wakeups. Each one drains all pending changes.
+        let _ = self.send.send(None);
+        self.wake();
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
 #[derive(Default)]
 struct Pointer {
+    engine: u32,
     edges: Vec<(usize, Rect, bool)>,
     desktop: bool,
     down: Option<POINT>,
@@ -111,8 +169,8 @@ unsafe extern "system" fn mouse(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                         (CLICK, at.x as usize, at.y as isize),
                     _ => return,
                 };
-                // SAFETY: Only numeric values go to this thread's queue.
-                let _ = unsafe { PostThreadMessageW(GetCurrentThreadId(), msg, WPARAM(x), LPARAM(y)) };
+                // SAFETY: Only numeric values go to the engine's queue.
+                let _ = unsafe { PostThreadMessageW(p.engine, msg, WPARAM(x), LPARAM(y)) };
             });
         }
     }
