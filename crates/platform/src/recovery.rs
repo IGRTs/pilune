@@ -34,10 +34,14 @@ fn restore_one(s: &mut impl Shell, wanted: bool) -> Result<(), ()> {
     }
     // A desktop switch in this interval can show the window elsewhere. Prefer visibility.
     s.cloak(false)?;
-    if s.hidden()? {
-        return Err(());
+    // Explorer can acknowledge before DWM publishes the new state.
+    for _ in 0..12 {
+        if !s.hidden()? {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(10));
     }
-    Ok(())
+    if s.hidden()? { Err(()) } else { Ok(()) }
 }
 
 fn prepare(s: &mut impl Shell) -> Result<(), ()> {

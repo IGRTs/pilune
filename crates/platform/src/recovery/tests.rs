@@ -37,6 +37,7 @@ struct Fake {
     pending: bool,
     foreign_show: bool,
     shows: usize,
+    stale: std::cell::Cell<usize>,
 }
 impl Fake {
     fn advance(&mut self, ms: u64) {
@@ -83,6 +84,11 @@ impl Shell for Fake {
         if self.unavailable {
             Err(())
         } else {
+            let left = self.stale.get();
+            if self.shows > 0 && left > 0 {
+                self.stale.set(left - 1);
+                return Ok(true);
+            }
             Ok(self.hidden || self.other)
         }
     }
@@ -137,6 +143,15 @@ fn recover(s: &mut Fake, j: &mut Journal) -> Result<(), ()> {
 fn scan(s: &mut Fake) -> Result<(), ()> {
     restore_one(s, false)
 }
+#[test]
+fn waits_for_dwm_but_gives_up_on_a_stuck_cloak() {
+    for reads in [10, 100] {
+        let mut window = Fake { hidden: true, marked: true, stale: reads.into(), ..Default::default() };
+        assert_eq!(scan(&mut window).is_ok(), reads == 10);
+        assert_eq!(window.shows, 1);
+    }
+}
+
 #[test]
 fn kill_matrix() {
     for kill in 0..=4 {
