@@ -443,7 +443,7 @@ pub fn parse_unix_or_date(raw: &str, clock: &Clock) -> Option<(i64, i64)> {
         (s, None)
     };
     if let Ok(n) = num_part.parse::<i64>() {
-        let is_ms = forced_ms.unwrap_or(n.abs() >= 100_000_000_000);
+        let is_ms = forced_ms.unwrap_or(n.unsigned_abs() >= 100_000_000_000);
         return if is_ms {
             Some((n.div_euclid(1_000), n))
         } else {
@@ -912,6 +912,7 @@ mod tests {
         assert_eq!(parse_unix_or_date("2026-12-24T07:05:00Z", &clock), Some((1_798_095_900, 1_798_095_900_000)));
         assert_eq!(parse_unix_or_date("24/12/2026 14:05:00", &clock), Some((1_798_095_900, 1_798_095_900_000)));
         assert_eq!(parse_unix_or_date("2026-02-30", &clock), None);
+        assert_eq!(parse_unix_or_date(&i64::MIN.to_string(), &clock), Some((i64::MIN.div_euclid(1000), i64::MIN)));
     }
 
     #[test]
