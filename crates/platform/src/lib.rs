@@ -65,6 +65,7 @@ pub mod taskbar;
 pub mod taskmgr;
 pub mod tokens;
 pub mod tray;
+pub mod touchpad;
 pub mod update;
 pub mod wallpaper;
 mod wallpaper_engine;
