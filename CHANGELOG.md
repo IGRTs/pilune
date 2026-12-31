@@ -2,6 +2,7 @@
 
 ## 0.1.9
 
+- Messages and app icons show unread counts. Mark all as read manually and retain up to 200 individual read marks.
 - Codex can search the web on request and show links to returned sources.
 - Ask AI supports Cursor and Command Code with per-tool models and sign-in. Command Code installation requires confirmation.
 
