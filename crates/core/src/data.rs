@@ -1128,6 +1128,7 @@ pub struct CodeDay {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Saved {
+    pub seen_version: String,
     #[serde(skip)]
     pub recovered: bool,
     #[serde(

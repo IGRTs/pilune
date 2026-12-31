@@ -267,6 +267,7 @@ pub struct App {
     pub terminal_shells: Option<Vec<String>>,
     pub terminal_alert: Option<u64>,
     pub now: Ms,
+    pub release_hint: bool,
     pub clock: Clock,
     /// `now` lúc nhận `clock`, để tính ra giây hiện tại.
     pub clock_at: Ms,
@@ -526,6 +527,7 @@ impl App {
         let pill = saved.timer.as_ref().map_or(Pill::Date, |t| Pill::Timer(t.clone()));
         let mut app = Self {
             now: 0,
+            release_hint: false,
             clock: Clock::default(),
             clock_at: 0,
             config,

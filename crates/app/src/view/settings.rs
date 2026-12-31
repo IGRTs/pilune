@@ -5384,8 +5384,18 @@ fn startup(cx: &Cx, s: &Settings) -> Vec<N> {
 }
 fn about(cx: &Cx, s: &Settings) -> Vec<N> {
     let app = cx.app;
+    let title = t!("Có gì mới", "What's new");
+    let language = t!("Ghi chú phiên bản bằng tiếng Anh", "Release notes in English");
+    if s.release_notes {
+        let mut rows = vec![setting(language, env!("CARGO_PKG_VERSION"),
+            button(t!("Quay lại", "Back"), act(Do::Open(Tab::About))))];
+        rows.extend(include_str!(concat!(env!("OUT_DIR"), "/notes.txt")).lines()
+            .filter(|line| !line.trim().is_empty()).map(card_note));
+        return vec![group(title, rows)];
+    }
 vec![
 group("",vec![
+                setting(title, language, button(t!("Xem", "View"), act(Do::ReleaseNotes(true)))),
                 update_row(app),
                 toggle(cx, t!("Tự cập nhật", "Update automatically"), t!("Mỗi ngày hỏi GitHub một lần", "Asks GitHub once a day"), app.config.updates.auto, "updates", "auto"),
                 setting(

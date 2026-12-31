@@ -677,6 +677,16 @@ fn start(opt: Options) -> windows::core::Result<()> {
     #[cfg(feature = "measure")]
     pilune_ui::measure::startup("cửa sổ phụ");
     let mut app = App::new(config, saved);
+    if !opt.check {
+        let version = env!("CARGO_PKG_VERSION");
+        let previous = &app.saved.seen_version;
+        app.release_hint = !first_open && pilune_core::update::release_hint(previous, version)
+            && !include_str!(concat!(env!("OUT_DIR"), "/notes.txt")).trim().is_empty();
+        if previous.is_empty() || app.release_hint {
+            app.saved.seen_version = version.into();
+            files.save(&app.saved);
+        }
+    }
     let mut decimal = [0u16; 4];
     // SAFETY: Tên null chọn vùng người dùng, Windows chỉ ghi trong lát cắt được truyền.
     let written = unsafe {

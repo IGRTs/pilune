@@ -120,6 +120,7 @@ impl ShortcutRecording {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Settings {
+    pub release_notes: bool,
     pub recording: Option<ShortcutRecording>,
     pub page_undo: Option<crate::config::page::PageReset>,
     pub advanced: bool,
@@ -401,6 +402,7 @@ pub enum Side {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Do {
+    ReleaseNotes(bool),
     RecordShortcut,
     ShortcutKey { vk: u16, down: bool },
     CancelShortcut,
@@ -980,6 +982,13 @@ impl App {
             s.discord = discord::Wizard::default();
         }
         match what {
+            Do::ReleaseNotes(open) => {
+                self.release_hint = false;
+                if open {
+                    self.settings_do(mon, Do::Open(Tab::About), fx);
+                    if let Some(s) = &mut self.settings { s.release_notes = true; }
+                }
+            }
             Do::Open(tab) => {
                 // Bấm sang trang khác ngay trong cửa sổ thì nó đang ở trước rồi.
                 self.settings_up = self.settings.is_none() || self.open.is_some();

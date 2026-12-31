@@ -136,3 +136,15 @@ mod tests {
         }
     }
 }
+
+pub fn release_hint(previous: &str, version: &str) -> bool {
+    !previous.is_empty() && newer(version, previous)
+}
+
+#[test]
+fn release_hint_is_only_for_an_upgrade() {
+    assert!(!release_hint("", "0.1.9"));
+    assert!(release_hint("0.1.8", "0.1.9"));
+    assert!(!release_hint("0.1.9", "0.1.9"));
+    assert!(!release_hint("0.1.10", "0.1.9"));
+}
