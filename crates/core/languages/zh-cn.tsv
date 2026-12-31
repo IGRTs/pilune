@@ -233,7 +233,6 @@ Automatic updates on	自动更新已开启
 Available	可用
 Avg. latency	平均延迟
 Back	返回
-Back to right corner	回到右下角
 Back to work	回到工作
 Background	背景
 Background app memory	后台应用内存
@@ -871,7 +870,6 @@ Downloads on pill	胶囊显示下载进度
 Draft question	草拟问题
 Drag icons here to hide	将图标拖到此处以隐藏
 Drag to a page number to move a tile, or outside to remove it.	拖到页码上可移动磁贴，拖到外部可移除。
-Drag to move, drag out to remove.	拖动以移动，拖出以移除。
 Drag to select	拖动以选择
 Drag to the bar to keep visible	拖到任务栏以保持显示
 Dragon Boat Festival	端午节
@@ -882,7 +880,6 @@ Drop a file to see which app holds it	拖入文件以查看占用它的应用
 Drop an item here	将项目拖放到此处
 Drop files on the pill for later	将文件拖到胶囊上以便稍后使用
 Drop files on the pill to keep them here	将文件拖到胶囊上暂存于此
-Drop here	拖放到此处
 Drop on shelf	拖放到暂存架
 Duplicate	复制
 Dynamic Lighting	动态光效
@@ -1183,7 +1180,6 @@ Hide only when music stops	仅在音乐停止时隐藏
 Hide password	隐藏密码
 Hide pill temporarily	临时隐藏胶囊
 Hide projects and recent files on Start home	在开始菜单主页隐藏项目和最近文件
-Hide {name} on bar	在任务栏隐藏 {name}
 Hides the Windows corner banner and keeps the sound	隐藏 Windows 角落横幅并保留提示音
 High	高
 High / low	最高 / 最低
@@ -1586,8 +1582,6 @@ Mount Starr King, Yosemite	约塞米蒂斯塔尔金峰
 Mountain stream	山间溪流
 Mouse	鼠标
 Move files into folders by rule	按规则将文件移动到文件夹
-Move left	左移
-Move right	右移
 Move to Recycle Bin cancelled	已取消移至回收站
 Move {checked} files	移动 {checked} 个文件
 Moved {count} files	已移动 {count} 个文件
@@ -1657,7 +1651,6 @@ Next new moon	下次新月
 Night light	夜间模式
 Nitrogen dioxide (NO₂)	二氧化氮 (NO₂)
 No 7-day forecast	暂无 7 天预报
-No AI tools found. Install Claude Code, Codex or agy (Antigravity's command-line tool), then sign in.	未找到 AI 工具。请安装 Claude Code、Codex 或 agy（Antigravity 命令行工具），然后登录。
 No GPU found	未找到 GPU
 No Git projects found	未找到 Git 项目
 No IP in response	响应中无 IP
@@ -1709,11 +1702,9 @@ No matching processes	无匹配的进程
 No matching themes.	无匹配的主题。
 No matching windows	无匹配的窗口
 No memory freed at {when}	{when} 未释放任何内存
-No messages	暂无消息
 No messages yet	暂无消息
 No music playing	当前未播放音乐
 No networks found	未找到网络
-No new messages	暂无新消息
 No news	暂无新闻
 No news from selected feeds	所选订阅源暂无新闻
 No notes yet	暂无笔记
@@ -1943,7 +1934,6 @@ Percent encoding and decoding per RFC 3986.	遵循 RFC 3986 的百分号编码�
 Performance	性能
 Performance Monitor	性能监视器
 Permanent · Administrator rights needed	永久 · 需要管理员权限
-Permanent · All drives	永久 · 所有驱动器
 Permanent · Cannot restore previous Windows	永久 · 无法恢复旧版 Windows
 Permanent · Crash logs	永久 · 崩溃日志
 Personalization	个性化
@@ -2396,7 +2386,6 @@ Show on other displays	在其他显示器上显示
 Show password	显示密码
 Show pill	显示胶囊
 Show synced lyrics on the pill using Better Lyrics and LRCLIB.	使用 Better Lyrics 和 LRCLIB 在胶囊上显示同步歌词。
-Show {name} on bar	在任务栏上显示 {name}
 Showers	阵雨
 Showing current time. Enter Unix time or a date and time.	正在显示当前时间。请输入 Unix 时间戳或日期和时间。
 Showing the first 200 KB. Too long to transform.	仅显示前 200 KB，内容过长无法转换。
@@ -2462,7 +2451,7 @@ Solid	纯色
 Some calendars could not load	部分日历无法加载
 Some devices do not report battery levels to Windows.	部分设备不会向 Windows 上报电池电量。
 Sort	排序
-Sort already undone	排序已撤销
+Sort already undone	整理已撤销
 Sort by rule	按规则整理
 Sort by {label}	按{label}排序
 Sort files	整理文件
@@ -2478,7 +2467,6 @@ Source	来源
 Source code	源代码
 South Africa	南非
 South Korea	韩国
-Spacing and speed	间距与速度
 Spain	西班牙
 Speed	速度
 Speed {}	速度 {}
@@ -3018,7 +3006,7 @@ charging	充电中
 charging · full in {}	充电中 · {} 后充满
 choose an interval below	在下方选择间隔
 choose either request or command	请选择请求或命令之一
-clean	整洁
+clean	无变更
 close	关闭
 contains	包含
 could not count unread mail	无法统计未读邮件
@@ -3027,7 +3015,6 @@ could not send mail command	无法发送邮件命令
 custom app icons ([apps.icons])	自定义应用图标 ([apps.icons])
 d	天
 days	天
-default right corner	默认右下角
 deg	度
 download URLs	下载 URL
 downloads	下载
@@ -3090,7 +3077,6 @@ larger than	大于
 larger than {}	大于 {}
 leap month {m}	闰 {m} 月
 left	左侧
-left of pill	胶囊左侧
 limit reached, resets in {reset}	已达上限，将于 {reset} 后重置
 line {line}: {}	第 {line} 行：{}
 linked calendars ([calendar].sources)	已关联的日历 ([calendar].sources)
@@ -3165,7 +3151,6 @@ resets at {}	重置于 {}
 resets in {reset}	{reset} 后重置
 resets {}	{} 重置
 resolved URL does not match domain	解析后的 URL 与域名不匹配
-right of pill	胶囊右侧
 running	正在运行
 runs out in {}	{} 后耗尽
 runs out in {} at this rate	按当前速率，{} 后耗尽
@@ -3342,7 +3327,6 @@ yields to the active timer	让位于当前计时器
 {} files match in {}	{} 中有 {} 个匹配文件
 {} finished	{} 已完成
 {} free	{} 可用
-{} free: {} · selected: {}	{} 可用：{} · 已选：{}
 {} has {pop_frames} frames	{} 有 {pop_frames} 帧
 {} hr ago	{} 小时前
 {} hr left	剩余 {} 小时
@@ -3409,11 +3393,6 @@ Center	居中
 App alignment	应用对齐
 Bar width	任务栏宽度
 Bottom corner	底角
-upper part	上半部分
-lower part	下半部分
-Move down	下移
-Move up	上移
-Back to bottom corner	返回底角
 Bottom corner shows desktop	底角显示桌面
 App names are only shown on horizontal bars.	应用名称仅在横向任务栏上显示。
 Brightness	亮度
@@ -3468,8 +3447,6 @@ Turn off Run commands to use servers with keys.	要使用带密钥的服务器�
 Turn off MCP	关闭 MCP
 MCP server profile	MCP 服务器配置文件
 Use a public URL. Enter keys only as header values.	请使用公开 URL。密钥仅作为请求头的值填写。
-Jalali date	波斯历日期
-Show Persian dates on the clock and instead of lunar dates in the calendar	在时钟上显示波斯历日期，并在日历中替代农历显示
 {} {}	{} {}
 {} {} {}	{} {} {}
 Farvardin	法尔瓦丁月
@@ -3517,3 +3494,158 @@ Folder name	文件夹名称
 Folder {}, {} apps	文件夹 {}，{} 个应用
 This window cannot be kept in the pill	此窗口无法保留在胶囊中
 The window has closed	窗口已关闭
+Discord confirmed revocation.	Discord 已确认撤销授权。
+Signed out locally. Discord revocation is unconfirmed.	已在本地退出登录，但 Discord 尚未确认撤销授权。
+App not running	应用未运行
+Could not read the hotspot password	无法读取热点密码
+Could not update the saved Discord login.	无法更新已保存的 Discord 登录信息。
+Voice subscription failed. Reconnecting.	语音状态订阅失败，正在重新连接。
+Could not leave the channel. Resyncing.	无法离开频道，正在重新同步。
+Discord is not running. Open Discord and try again.	Discord 未运行。请打开 Discord 后重试。
+Invalid Client ID or Discord rejected it. Check step 2.	Client ID 无效或被 Discord 拒绝，请检查第 2 步。
+You did not approve in the Discord window.	你未在 Discord 窗口中授权。
+Public Client or redirect http://127.0.0.1 is missing on OAuth2. Repeat steps 3 and 4.	OAuth2 页面未启用 Public Client，或缺少重定向地址 http://127.0.0.1。请重新完成第 3 步和第 4 步。
+This account cannot use the app. Add a tester on the Developer portal.	此账号无法使用该应用。请在开发者平台中添加测试人员。
+Could not reach the network to sign in to Discord.	无法连接网络以登录 Discord。
+Could not connect to Discord. Try again later.	无法连接到 Discord，请稍后重试。
+No page left. Delete one first	无法再添加页面，请先删除一个
+Could not save the window position. Check write access.	无法保存窗口位置，请检查写入权限。
+This app runs as administrator, Pilune cannot move it	此应用以管理员身份运行，Pilune 无法移动它
+This window cannot be resized	此窗口无法调整大小
+Calendar system	历法
+Corner radius	圆角大小
+Collect behind a bar icon	收纳到任务栏图标中
+Show new ones briefly	短暂显示新通知
+Discord voice channel	Discord 语音频道
+Far left	最左侧
+Left of pill	胶囊左侧
+Right of pill	胶囊右侧
+Far right	最右侧
+Spacing	间距
+Release to let it float	松开以使其浮动
+Release to put it on the bar	松开以放到任务栏
+server is already authenticated, STARTTLS is not available	服务器已完成身份验证，无法使用 STARTTLS
+unexpected data before TLS encryption	TLS 加密前收到意外数据
+the server does not support STARTTLS	服务器不支持 STARTTLS
+Workspaces	工作区
+Read-only list from GlazeWM on this PC	来自此电脑上 GlazeWM 的只读列表
+Discord	Discord
+Avatars of people in the voice channel	语音频道成员的头像
+discord.com and cdn.discordapp.com	discord.com 和 cdn.discordapp.com
+Could not scan	无法扫描
+No QR code found	未找到二维码
+Could not start scan	无法开始扫描
+Scanning QR codes…	正在扫描二维码…
+Recognizing text…	正在识别文字…
+Copy failed	复制失败
+Could not open link	无法打开链接
+Workspace {}	工作区 {}
+{unread} new notifications	{unread} 条新通知
+No AI tools found. Install Claude Code or Codex and sign in. For Antigravity desktop, install the agy CLI and sign in to see usage.	未找到 AI 工具。请安装 Claude Code 或 Codex 并登录。如使用 Antigravity 桌面版，请安装 agy CLI 并登录以查看用量。
+AI settings	AI 设置
+Move to	移动到
+Hide bar and pill temporarily	暂时隐藏任务栏和胶囊
+Drop here to keep {app_name} in the pill	拖放到此处，将 {app_name} 保留在胶囊中
+Starts with Windows, click to turn off	已设为随 Windows 启动，点击可关闭
+{} used {} · free {} · selected {}	{} 已用 {} · 可用 {} · 已选 {}
+What's new	新增内容
+Avatars on the bar. Point at them for voice controls	在任务栏显示头像，指向头像可使用语音控制
+Only the app owner and invited testers can sign in. Discord may deny RPC access.	只有应用所有者和受邀的测试人员可以登录。Discord 可能会拒绝 RPC 访问。
+View only	仅查看
+Sign-in needed	需要登录
+Discord no longer accepts the last sign-in	Discord 已不再接受上次的登录
+Open the guide	打开指南
+Waiting for Discord	正在等待 Discord
+Connects once Discord is open	打开 Discord 后将自动连接
+Paste the Application ID, digits only	粘贴 Application ID，仅限数字
+Create a Discord app	创建 Discord 应用
+Free. Choose New Application and name it Pilune	免费。选择 New Application，并命名为 Pilune
+Open Discord site	打开 Discord 网站
+Copy the Application ID	复制 Application ID
+On the General Information page of the new app	位于新应用的 General Information 页面
+An Application ID has 17 to 20 digits. Copy it again in step 2.	Application ID 为 17 至 20 位数字，请在第 2 步重新复制。
+Open OAuth2 page	打开 OAuth2 页面
+Turn on Public Client	启用 Public Client
+On the OAuth2 page of the app	位于应用的 OAuth2 页面
+Add this address under Redirects, then save	在 Redirects 下添加此地址，然后保存
+Allow voice controls	允许语音控制
+Choose Authorize in the Discord window	在 Discord 窗口中选择“授权”
+Discord must be open on this PC	此电脑上必须已打开 Discord
+Connect and agree in Discord	连接并在 Discord 中同意
+Pilune does not need the Client Secret. Do not paste it anywhere.	Pilune 不需要 Client Secret，请勿将其粘贴到任何地方。
+Drag to an edge, the pill or the status icons. Drag out to remove. Works on the bar too.	拖到边缘、胶囊或状态图标处；拖出可移除。也可直接在任务栏上操作。
+Upper part	上半部分
+Lower part	下半部分
+Place on the bar	在任务栏上的位置
+On the bar	在任务栏上
+Reads from GlazeWM on this PC. The list is hidden while disconnected.	从此电脑上的 GlazeWM 读取。未连接时隐藏列表。
+Open plugin settings	打开插件设置
+This widget has no options of its own.	此小组件没有单独的选项。
+Installed plugins	已安装的插件
+Left and right	左侧和右侧
+Round corners by the floating bar	浮动任务栏旁的圆角
+Mask two maximized window corners in black.	用黑色遮盖最大化窗口的两个角。
+Shadow and speed	阴影与速度
+In the panel	在面板中
+Hidden	已隐藏
+Tray icons	托盘图标
+Menu buttons on the hover panel	悬停面板上的菜单按钮
+Click the icon for the list. Calls always show	点击图标可查看列表，来电始终显示
+Back to the icon after a few seconds, never over fullscreen apps	几秒后收回到图标中，且不会遮挡全屏应用
+Model name	模型名称
+Filter by name…	按名称筛选…
+Cannot verify Cursor CLI. Install it from cursor.com and retry.	无法验证 Cursor CLI。请从 cursor.com 安装后重试。
+Cursor CLI is not on this PC	此电脑上没有 Cursor CLI
+Pilune will install the command-code package from npm, then open a window for you to sign in.	Pilune 将从 npm 安装 command-code 软件包，然后打开窗口供你登录。
+Install and sign in	安装并登录
+Command Code CLI is not on this PC	此电脑上没有 Command Code CLI
+Command Code needs Node.js 22 or newer	Command Code 需要 Node.js 22 或更高版本
+Uses winget, Windows asks for administrator rights	使用 winget 安装，Windows 会请求管理员权限
+Install Node.js	安装 Node.js
+Not signed in	未登录
+Installing…	正在安装…
+Waiting for you to sign in…	正在等待你登录…
+Provider	提供商
+Search the web	搜索网页
+Cursor keeps its own copy of the chat on this PC.	Cursor 会在此电脑上自行保留一份聊天记录。
+Pilune requests read-only mode but cannot prevent file writes.	Pilune 会请求只读模式，但无法阻止其写入文件。
+For the calendar, home tile and date pill	用于日历、主页磁贴和日期胶囊
+Gregorian	公历
+Jalali	波斯历
+Discord voice	Discord 语音
+discord.com to sign in, cdn.discordapp.com for avatars	discord.com 用于登录，cdn.discordapp.com 用于获取头像
+Release notes in English	英文版更新说明
+{} settings	{} 设置
+Scan QR	扫描二维码
+Drag to select · Double-click for a line	拖动以选择 · 双击选择一行
+Copy selected	复制所选内容
+Open link	打开链接
+Exit (Esc)	退出 (Esc)
+Ctrl+P move  ·  Del take out  ·  Shift+Enter rename	Ctrl+P 移动  ·  Del 移出  ·  Shift+Enter 重命名
+Put on the bar	放到任务栏
+Leave	离开
+Unmute	取消静音
+Microphone volume	麦克风音量
+Undeafen	恢复收听
+Deafen	停止收听
+Sound volume	声音音量
+You are not in a voice channel	你不在语音频道中
+Discord: {n} people in the voice channel	Discord：语音频道中有 {n} 人
+Volume of {}	{} 的音量
+Hear {} again	恢复收听 {}
+Stop hearing {}	停止收听 {}
+Selected AI tool not found. Install it in Settings > Ask AI.	未找到所选的 AI 工具。请在“设置”→“询问 AI”中安装。
+No model list.	没有模型列表。
+Could not load models.	无法加载模型。
+Another tool is being installed or signed in.	正在安装或登录另一个工具。
+Could not check this tool.	无法检查此工具。
+Install failed. Check your connection and try again.	安装失败，请检查网络连接后重试。
+Node.js was not installed. Get it from nodejs.org, then try again.	Node.js 未安装。请从 nodejs.org 获取后重试。
+Sign-in did not finish.	登录未完成。
+Choose a writable local folder outside system folders. The Pilune folder must be empty or the current installation.	请选择系统文件夹以外的可写本地文件夹。Pilune 文件夹必须为空，或为当前安装所在的文件夹。
+Choose where to install Pilune	选择 Pilune 的安装位置
+Pilune runs at sign-in. Continue only if other users cannot change files in this folder.	Pilune 会在登录时运行。请仅在其他用户无法更改此文件夹中的文件时继续。
+Choose folder	选择文件夹
+Change…	更改…
+Press a power key	请按电源操作键
+Esc to go back	Esc 返回
