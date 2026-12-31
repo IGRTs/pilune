@@ -4,6 +4,7 @@
 
 - Remove leftover program backups after successful installations and updates.
 - Use letter shortcuts in Win+X and press U for the power choices (#100).
+- Pilune is available in Simplified Chinese. Thanks to Pengyou0926 (#99).
 
 ## 0.1.9 (2026-12-31)
 

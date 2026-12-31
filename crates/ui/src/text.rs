@@ -498,6 +498,29 @@ fn make_format(
     Ok((format3, axes, line_h))
 }
 
+fn chinese() -> bool {
+    let i = usize::from(pilune_core::lang::active());
+    i.checked_sub(2).and_then(|i| pilune_core::lang::LANGUAGES.get(i)).is_some_and(|l| l.0 == "zh-cn")
+}
+
+/// Chinese and Japanese share code points but not shapes, and Windows picks the font by locale.
+/// Text with kana is Japanese and keeps the default.
+fn han_runs(utf16: &[u16]) -> Vec<(usize, usize)> {
+    if utf16.iter().any(|c| matches!(c, 0x3040..=0x30ff)) {
+        return Vec::new();
+    }
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    for (i, c) in utf16.iter().enumerate() {
+        if matches!(c, 0x2e80..=0x9fff | 0xf900..=0xfaff | 0xff00..=0xffef) {
+            match runs.last_mut() {
+                Some(run) if run.1 == i => run.1 = i + 1,
+                _ => runs.push((i, i + 1)),
+            }
+        }
+    }
+    runs
+}
+
 fn make_layout(
     eng: &TextEngine,
     utf16: &[u16],
@@ -545,6 +568,11 @@ fn make_layout(
             }
             if let Ok(layout2) = layout.cast::<IDWriteTextLayout2>() {
                 layout2.SetFontFallback(&eng.fallback)?;
+            }
+            if chinese() {
+                for (start, end) in han_runs(utf16) {
+                    layout.SetLocaleName(w!("zh-Hans"), DWRITE_TEXT_RANGE { startPosition: start as u32, length: (end - start) as u32 })?;
+                }
             }
             if spacing.abs() > 1e-4
                 && let Ok(layout1) = layout.cast::<IDWriteTextLayout1>()
@@ -971,4 +999,12 @@ mod tests {
 
         assert!(thin.width < normal.width && normal.width < bold.width);
     }
+}
+
+#[test]
+fn only_chinese_text_gets_chinese_shapes() {
+    let runs = |s: &str| han_runs(&s.encode_utf16().collect::<Vec<_>>());
+    assert_eq!(runs("Pilune 设置, 5 小时"), [(7, 9), (13, 15)]);
+    assert_eq!(runs("Cài đặt"), []);
+    assert_eq!(runs("日本語の直骨"), []);
 }

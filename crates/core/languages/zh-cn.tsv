@@ -239,7 +239,7 @@ Background app memory	后台应用内存
 Background: {}	背景：{}
 Backup and reset	备份与重置
 Balanced	平衡
-Band	条带
+Band	频段
 Bar	任务栏
 Bar apps	任务栏应用
 Bar apps (Win+1…9)	任务栏应用 (Win+1…9)
@@ -287,7 +287,7 @@ Bottom	底部
 Bottom color	底部颜色
 Bounce	回弹
 Bounce like a spring or stop smoothly at the target	像弹簧一样回弹，或平滑停在目标位置
-Box	框
+Box	矩形框
 Brightness {v}%	亮度 {v}%
 Browse	浏览
 Browse {total_str} themes	浏览 {total_str} 个主题
@@ -483,7 +483,7 @@ Checking your mailbox…	正在检查邮箱…
 Checking…	正在检查…
 China	中国
 Choose	选择
-Choose AI quota sources and get notified when coding agents finish	选择 AI 配额来源，并在编程代理完成时接收通知
+Choose AI quota sources and get notified when coding agents finish	选择 AI 配额来源，并在编程智能体完成时接收通知
 Choose Outlook to sign in with Microsoft.	选择 Outlook 以使用 Microsoft 登录。
 Choose a city once for weather, air quality and sunrise	选择城市，即可获取天气、空气质量和日出时间
 Choose a file, or pick from the gallery below	选择文件，或从下方图库挑选
@@ -891,7 +891,7 @@ Each `not` item must be a condition table	每个 `not` 项必须是条件表
 Each `not` item needs one condition	每个 `not` 项需要一个条件
 Each `when` item must be a table	每个 `when` 项必须是表
 Each calendar URL every 15 min	每个日历 URL 每 15 分钟更新
-Edge	Edge
+Edge	触碰边缘
 Edge gap	边缘间距
 Edge of the Woods Near L'Hermitage	埃尔米塔日附近的林边
 Edit	编辑
@@ -1022,7 +1022,7 @@ File shelf save failed. Retrying	文件暂存架保存失败，正在重试
 File type	文件类型
 Files and cleanup	文件与清理
 Files ignored by .gitignore will also be deleted.	.gitignore 忽略的文件也会被删除。
-Files unchecked	文件未勾选
+Files unchecked	无法检查文件
 Fill in “{}”	填写“{}”
 Filter {label}	筛选 {label}
 Find a name or paste a path	查找名称或粘贴路径
@@ -1063,7 +1063,7 @@ Folder {name}	文件夹 {name}
 Folder · {}	文件夹 · {}
 Folders to sort	待整理的文件夹
 Folk verse	民谣诗句
-Follow	关注
+Follow	跟随播放
 Follows Windows Settings > Accessibility > Visual effects > Animation effects.	跟随 Windows 设置 > 辅助功能 > 视觉效果 > 动画效果。
 Font	字体
 Font size	字号
@@ -1071,7 +1071,7 @@ Fonts	字体
 For developers	开发者选项
 For month, week and seven-day charts	用于月、周和七日图表
 Force quit	强制退出
-Forget	忽略
+Forget	忘记
 Forget this device? You’ll need to pair again.	要忽略此设备吗？之后需要重新配对。
 Forgetting device…	正在忽略设备…
 Format JSON	格式化 JSON
@@ -1212,7 +1212,7 @@ ISP	网络运营商
 Icon file missing	图标文件缺失
 Icon spacing	图标间距
 Icons	图标
-Idle agent	空闲代理
+Idle agent	空闲智能体
 Image	图像
 Image 1920 × 1080	图像 1920 × 1080
 Image buffer too small	图像缓冲区过小
@@ -1225,10 +1225,10 @@ Images	图像
 Import settings	导入设置
 In Pilune	在 Pilune 中
 In pill	在胶囊中
-In use	已用
+In use	使用中
 In use: {} ({})	已用：{}（{}）
 In {left} days	{left} 天后
-Inactive	未激活
+Inactive	未启用
 Inactive projects	非活跃项目
 Include Pilune settings in screenshots	截图中包含 Pilune 设置
 Includes API keys and calendar URLs. This cannot be undone.	包含 API 密钥和日历 URL。此操作无法撤销。
@@ -1470,7 +1470,7 @@ Mail server error	邮件服务器错误
 Mail services for your accounts	你的账户对应的邮件服务
 Mailbox	邮箱
 Mailbox removed. Could not clear Windows password	已移除邮箱。无法清除 Windows 密码
-Main	主分支
+Main	主屏
 Main branch	主分支
 Main display	主显示器
 Main only	仅主屏幕
@@ -2038,7 +2038,7 @@ Private RAM	私有内存
 Process access denied	进程访问被拒绝
 Process changed or is critical	进程已更改或属于关键进程
 Process exited	进程已退出
-Process or agent running	进程或代理正在运行
+Process or agent running	进程或智能体正在运行
 Processes	进程
 Processes unchecked	未检查进程
 Processor	处理器
@@ -2075,8 +2075,8 @@ Ranges must start at zero	范围必须从零开始
 Ranges on empty file	空文件上的范围无效
 Ranges overlap or leave gaps	范围重叠或存在间隔
 Ranges without total size	缺少总大小的范围
-Rates	速率
-Rates missing	缺少速率
+Rates	汇率
+Rates missing	缺少汇率
 Read access denied. Check the permissions	读取访问被拒绝，请检查权限
 Read all	全部已读
 Read only. Signature not verified.	只读。签名未验证。
@@ -2182,7 +2182,7 @@ Reset this page’s preferences. Undo before leaving this page.	重置此页偏�
 Resize	调整大小
 Resize image	调整图像大小
 Resize the bar and panels	调整任务栏和面板大小
-Resolve	解决
+Resolve	解析
 Resource Monitor	资源监视器
 Response over 4 MB	响应超过 4 MB
 Restart	重启
@@ -2284,7 +2284,7 @@ Search web	网页搜索
 Search web for “{q}”	在网页中搜索“{q}”
 Searching Windows	正在搜索 Windows
 Second	秒
-Second only	仅第二项
+Second only	仅副屏
 Second reminder	第二次提醒
 Second reminder (min)	第二次提醒（分钟）
 Seconds	秒
@@ -2327,7 +2327,7 @@ Service busy. Try again later ({status})	服务繁忙，请稍后重试（{statu
 Services	服务
 Session expired. Sign in again	会话已过期，请重新登录
 Session expired. Sign in again.	会话已过期，请重新登录。
-Set	设置
+Set	日落
 Set a local picture or pick from the wallpaper gallery per display	为每台显示器设置本地图片或从壁纸库中选取
 Set a timer	设置计时器
 Set default	设为默认
@@ -2438,7 +2438,7 @@ Sleep	睡眠
 Sleeping devices may need a mouse move or key press to report charge.	休眠中的设备可能需要移动鼠标或按键才能上报电量。
 Slide	滑动
 Slide speed	滑动速度
-Slots	槽位
+Slots	插槽数
 Slow	慢
 Slowest	最慢
 Small	小
@@ -2675,7 +2675,7 @@ Try another shortcut	换一个快捷键
 Tue	周二
 Tuesday	星期二
 Turkey	土耳其
-Turn	轮次
+Turn	圈
 Turn on 2-Step Verification for Google.	为 Google 开启两步验证。
 Turn on Bluetooth	开启蓝牙
 Turn on Wi-Fi	开启 Wi-Fi
@@ -2691,7 +2691,7 @@ Type this code on the device and press Enter.	在设备上输入此代码并按 
 Type to filter windows	输入以筛选窗口
 Type to find a window	输入以查找窗口
 Type {}	输入 {}
-Typical	典型
+Typical	常见
 Typing	输入中
 Typing · Enter done · Esc cancel	输入中 · Enter 完成 · Esc 取消
 UK	英国
@@ -2721,7 +2721,7 @@ Undoing…	正在撤销…
 Undone	已撤销
 Unexpected Google redirect	Google 重定向异常
 Ungroup	取消分组
-Unhealthy	异常
+Unhealthy	不健康
 UniKey: Vietnamese	UniKey：越南语
 Uninstall	卸载
 Uninstall Pilune	卸载 Pilune
@@ -2757,7 +2757,7 @@ Unsupported drive type	不支持的驱动器类型
 Unsupported pilune-{ver} code. Use pilune-1.	不支持的 pilune-{ver} 代码，请使用 pilune-1。
 Unsupported state version	不支持的状态版本
 Unsynced lyrics	非同步歌词
-Until agent finishes	直到代理完成
+Until agent finishes	直到智能体完成
 Until disabled	直到禁用
 Until {}	直到 {}
 Update	更新
@@ -2821,7 +2821,7 @@ Validate, back up to config.before-import.toml and apply immediately	校验、�
 Version {old} to {}	版本 {old} 至 {}
 Version {version} is ready to install	版本 {version} 已准备好安装
 Version {}	版本 {}
-Very unhealthy	极差
+Very unhealthy	非常不健康
 Video playback	视频播放
 Vietnam	越南
 View	视图
@@ -2969,7 +2969,7 @@ Zoom out	缩小
 `{field}` items must be strings	`{field}` 项必须是字符串
 a secret cannot be a domain	密钥不能是域名
 about {per_day}% a day until then	在此之前每天约 {per_day}%
-ahead	领先
+ahead	快
 all caught up	已全部处理
 all caught up · {}	已全部处理 · {}
 all caught up · {} accounts	已全部处理 · {} 个账号
@@ -2991,7 +2991,7 @@ appears for files on the shelf	暂存架上有文件时显示
 appears for files to sort	有待整理文件时显示
 appears for local servers	有本地服务器时显示
 appears for monitored addresses	有受监控地址时显示
-appears when tools report agent status	工具报告代理状态时显示
+appears when tools report agent status	工具报告智能体状态时显示
 appears when usage is available	用量可用时显示
 appears with two or more windows	有两个或更多窗口时显示
 aria2.addTorrent returned no gid	aria2.addTorrent 未返回 gid
@@ -2999,7 +2999,7 @@ aria2.addUri returned no gid	aria2.addUri 未返回 gid
 as of {date_tag}	截至 {date_tag}
 as of {}	截至 {}
 asleep	休眠中
-behind	落后
+behind	慢
 blog	博客
 calendar URLs you add	你添加的日历 URL
 charging	充电中
@@ -3076,7 +3076,7 @@ key page must use a fixed HTTPS URL	密钥页面必须使用固定的 HTTPS URL
 larger than	大于
 larger than {}	大于 {}
 leap month {m}	闰 {m} 月
-left	左侧
+left	剩余
 limit reached, resets in {reset}	已达上限，将于 {reset} 后重置
 line {line}: {}	第 {line} 行：{}
 linked calendars ([calendar].sources)	已关联的日历 ([calendar].sources)
@@ -3181,7 +3181,7 @@ today, {} less than yesterday	今天，比昨天少 {}
 today, {} more than yesterday	今天，比昨天多 {}
 trial ends in {left} days	试用期还剩 {left} 天
 trial ends today	试用期今天结束
-turn	轮次
+turn	圈
 unavailable	不可用
 unavailable, as of {}	不可用，截至 {}
 unavailable, {}	不可用，{}
@@ -3647,5 +3647,6 @@ Choose where to install Pilune	选择 Pilune 的安装位置
 Pilune runs at sign-in. Continue only if other users cannot change files in this folder.	Pilune 会在登录时运行。请仅在其他用户无法更改此文件夹中的文件时继续。
 Choose folder	选择文件夹
 Change…	更改…
-Press a power key	请按电源操作键
+Press a power key	请选择电源操作
 Esc to go back	Esc 返回
+Second [display]	副屏

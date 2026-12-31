@@ -249,7 +249,7 @@ use pilune_core::widget::machine::{DeviceBattery, device_batteries, device_icon}
 fn screen_name(monitor: usize) -> String {
     match monitor {
         0 => t!("Màn chính", "Main").into(),
-        1 => t!("Màn phụ", "Second").into(),
+        1 => t!("Màn phụ", "Second", "display").into(),
         n => tf!("Màn {}", "Display {}", n + 1),
     }
 }
