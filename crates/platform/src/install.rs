@@ -259,6 +259,13 @@ pub fn is_installed(target: &Target) -> bool {
     target.exe_path().is_file() || reg_key_exists(&target.uninstall_key)
 }
 
+// Used only when upgrading from a build that predates the saved version marker.
+pub fn previous_version() -> Option<String> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = PathBuf::from(read_reg_sz(UNINSTALL_KEY, "InstallLocation")?);
+    (exe == dir.join(PILUNE_EXE_NAME)).then(|| read_reg_sz(UNINSTALL_KEY, "PreviousVersion"))?
+}
+
 /// Bản đang nằm trên máy, để bộ cài nói rõ cập nhật từ đâu.
 pub fn installed_version(target: &Target) -> Option<String> {
     read_reg_sz(&target.uninstall_key, "DisplayVersion")
@@ -1096,6 +1103,8 @@ fn write_uninstall_key(
     let kb = total_bytes.div_ceil(1024).max(1).min(u64::from(u32::MAX)) as u32;
 
     set_reg_sz(key.0, "DisplayName", "Pilune")?;
+    let previous = read_reg_sz(subkey, "DisplayVersion").unwrap_or_default();
+    set_reg_sz(key.0, "PreviousVersion", &previous)?;
     set_reg_sz(key.0, "DisplayVersion", env!("CARGO_PKG_VERSION"))?;
     set_reg_sz(key.0, "Publisher", "Pilune")?;
     set_reg_sz(key.0, "DisplayIcon", &format!("{exe_str},0"))?;

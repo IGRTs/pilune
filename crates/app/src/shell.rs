@@ -679,10 +679,12 @@ fn start(opt: Options) -> windows::core::Result<()> {
     let mut app = App::new(config, saved);
     if !opt.check {
         let version = env!("CARGO_PKG_VERSION");
-        let previous = &app.saved.seen_version;
+        let legacy = (app.saved.seen_version.is_empty() && !first_open)
+            .then(pilune_platform::install::previous_version).flatten();
+        let previous = legacy.as_deref().unwrap_or(&app.saved.seen_version);
         app.release_hint = !first_open && pilune_core::update::release_hint(previous, version)
             && !include_str!(concat!(env!("OUT_DIR"), "/notes.txt")).trim().is_empty();
-        if previous.is_empty() || app.release_hint {
+        if app.saved.seen_version.is_empty() || app.release_hint {
             app.saved.seen_version = version.into();
             files.save(&app.saved);
         }
