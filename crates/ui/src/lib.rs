@@ -19,6 +19,7 @@ pub mod surface;
 pub mod svg;
 pub mod text;
 mod thumbs;
+pub use thumbs::CornerEdges;
 pub mod win;
 
 pub use layout::{Laid, RectF, layout};

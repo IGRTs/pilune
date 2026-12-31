@@ -310,6 +310,62 @@ struct Patch {
     colors: [Color; 4],
 }
 
+/// Two small Pilune-owned surfaces. No capture or changes to the underlying HWND.
+#[derive(Default)]
+pub struct CornerEdges(Vec<Corners>);
+
+fn corner_pair(f: pilune_core::data::Rect, edge: pilune_core::config::Edge, radius: i32) -> [Patch; 2] {
+    use pilune_core::config::Edge;
+    let rect = RECT { left: f.x, top: f.y, right: f.x + f.w, bottom: f.y + f.h };
+    [false, true].map(|second| {
+        let right = edge == Edge::Right || (!edge.vertical() && second);
+        let bottom = edge == Edge::Bottom || (edge.vertical() && second);
+        let left = if right { rect.right - radius } else { rect.left };
+        let top = if bottom { rect.bottom - radius } else { rect.top };
+        let clip = RECT { left, top, right: left + radius, bottom: top + radius };
+        Patch { rect, clip, radius: radius as f32, colors: [BLACK; 4] }
+    })
+}
+
+impl CornerEdges {
+    pub fn update(&mut self, host: HWND, frame: Option<pilune_core::data::Rect>, edge: pilune_core::config::Edge, scale: f32) {
+        let Some(f) = frame else { self.0.clear(); return };
+        let radius = (12.0 * scale).round().clamp(1., 64.) as i32;
+        for (i, patch) in corner_pair(f, edge, radius).into_iter().enumerate() {
+            if self.0.len() == i {
+                let Some(layer) = Corners::new(host) else { self.0.clear(); return };
+                self.0.push(layer);
+            }
+            if self.0[i].patches.first() != Some(&patch) {
+                self.0[i].draw(vec![patch]);
+            }
+        }
+    }
+}
+
+#[test]
+fn floating_corner_pixels_and_cost() {
+    use pilune_core::config::Edge;
+    let frame = pilune_core::data::Rect { x: -1920, y: 40, w: 1920, h: 1040 };
+    let start = std::time::Instant::now();
+    for edge in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right] {
+        for n in [12, 15, 18, 24] {
+            for p in corner_pair(frame, edge, n) {
+                let mut px = vec![[0; 4]; (n*n) as usize];
+                paint_patch(&mut px, (p.clip.left, p.clip.top, n), &p);
+                assert!(px.contains(&[0, 0, 0, 255]) && px.contains(&[0; 4]));
+                assert!(match edge {
+                    Edge::Top => p.clip.top == p.rect.top,
+                    Edge::Bottom => p.clip.bottom == p.rect.bottom,
+                    Edge::Left => p.clip.left == p.rect.left,
+                    Edge::Right => p.clip.right == p.rect.right,
+                });
+            }
+        }
+    }
+    eprintln!("32 corner masks including rasterization: {:?}", start.elapsed());
+}
+
 /// Cửa sổ trong suốt chỉ có các miếng góc, luôn nằm trên cửa sổ chứa ảnh vì được nó sở hữu.
 struct Corners {
     hwnd: HWND,
