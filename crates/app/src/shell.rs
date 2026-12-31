@@ -2203,6 +2203,7 @@ impl Shell {
     fn render(&mut self) {
         let _cost = crate::ram::cost("build");
         if self.src.hidden.as_ref().is_some_and(Hidden::stopped) {
+            self.src.spaces = None;
             self.src.hidden = None;
             self.taskbar_changed();
             self.retry_taskbar();
@@ -4337,6 +4338,7 @@ impl Shell {
     fn toggle_taskbar(&mut self) {
         if !self.opt.take_over || self.taskbar_starting { return; }
         self.timer(TIMER_TASKBAR, None);
+        self.src.spaces = None;
         if self.src.hidden.take().is_some() {
             self.taskbar_attempt = 0;
             self.taskbar_changed();
@@ -4354,6 +4356,11 @@ impl Shell {
 
     fn taskbar_changed(&mut self) {
         self.app.taskbar_shown = self.src.hidden.is_none();
+        if self.app.taskbar_shown {
+            self.app.workspaces = None;
+        } else {
+            self.src.spaces = spaces(&self.app.config, &self.files, !self.opt.check, &self.emit);
+        }
         self.sync_quiet_windows();
         if self.opt.take_over {
             let hidden = self.src.hidden.is_some();
