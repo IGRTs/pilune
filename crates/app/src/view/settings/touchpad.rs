@@ -166,6 +166,10 @@ pub(super) fn group_view(cx: &Cx, s: &Settings, win: [bool; 4]) -> N {
                         .on(Gesture::Enter, act(Do::PadPreview(Some(key))))
                         .on(Gesture::Leave, act(Do::PadPreview(None)));
                 }
+                #[cfg(test)]
+                if active {
+                    item = item.bg(HOVER);
+                }
                 rows.push(item);
                 if open {
                     for (binding, token, title) in choices {
@@ -204,9 +208,18 @@ fn touchpad_pictures() {
     for en in [false, true] {
         pilune_core::lang::set_english(en);
         for light in [false, true] {
-            for conflict in [false, true] {
+            for mode in 0..4 {
+                if mode >= 2 && (!en || light) {
+                    continue;
+                }
+                let conflict = mode == 1;
+                let settings = Settings {
+                    pad_menu: (mode == 2).then_some("three_horizontal"),
+                    pad_preview: (mode == 3).then_some("three_up"),
+                    ..Default::default()
+                };
                 let cx = Cx::new(&app, 0, &ink);
-                let mut node = col([group_view(&cx, &Settings::default(), [conflict; 4])])
+                let mut node = col([group_view(&cx, &settings, [conflict; 4])])
                     .pad(20., 16., 20., 0.)
                     .color(WHITE);
                 if light {
@@ -217,12 +230,12 @@ fn touchpad_pictures() {
                 } else {
                     Color::rgb(0x191c24)
                 });
-                let laid = layout(&ink, &node, full_w() + 40., 1000.);
+                let laid = layout(&ink, &node, full_w() + 40., 1500.);
                 let path = std::path::Path::new(&dir).join(format!(
                     "{}-{}-{}.png",
                     if en { "en" } else { "vi" },
                     if light { "light" } else { "dark" },
-                    if conflict { "conflict" } else { "clear" }
+                    ["clear", "conflict", "menu", "hover"][mode]
                 ));
                 save_png(&paint(&ink, &node, &laid, 1.), &path).unwrap();
             }

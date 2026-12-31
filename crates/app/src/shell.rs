@@ -279,7 +279,7 @@ struct Sources {
     glaze: Option<Glaze>,
     update: Updater,
     touchpad: Option<touchpad::Listener>,
-    gesture: Option<(isize, bool, Binding, bool)>,
+    gesture: PadSession,
     keys: Option<Keys>,
     admin: Option<pilune_platform::elevation::Client>,
     admin_busy: bool,
@@ -598,7 +598,7 @@ fn start(opt: Options) -> windows::core::Result<()> {
         admin_notified: false,
         keys,
         touchpad: listen_pad(&queue, &config, opt),
-        gesture: None,
+        gesture: PadSession::default(),
         tray,
         _status: Status::start(&worker, emit.clone()),
         wallpaper: Wallpaper::start(
@@ -1103,6 +1103,99 @@ fn admin_keys(queue: &Arc<Queue>, c: &Config, hidden: bool, health: &UiHealth) -
         move |running| status.push(Item::AdminStatus(running)),
     )
     .ok()
+}
+
+#[derive(Default)]
+struct PadSession(Option<(isize, bool, Binding, bool)>);
+
+impl PadSession {
+    fn cancel(&mut self) -> Option<Action> {
+        matches!(self.0.take(), Some((_, _, Binding::Switch, _))).then_some(Action::Hot(Hot::Cancel))
+    }
+
+    fn route(&mut self, app: &App, id: isize, event: PadGesture, allowed: bool) -> Option<Action> {
+        use pilune_core::touchpad::Direction::{Left, Right, Up, Down};
+        if !allowed || app.away || !app.config.touchpad.enabled { return self.cancel(); }
+        let b = app.config.touchpad;
+        let spaces = app.config.dock.workspaces;
+        if let PadGesture::Start(n) = event {
+            if self.0.is_none() && app.switch.is_none()
+                && let Some(win) = app.touchpad
+                && b.conflict(n == 4, win, spaces).is_none()
+            {
+                self.0 = Some((id, n == 4, Binding::Nothing, false));
+            }
+            return None;
+        }
+        let (owner, four, active, vertical) = self.0?;
+        if owner != id { return None; }
+        match event {
+            PadGesture::Direction(_) | PadGesture::Tap => {
+                let (index, back) = match event {
+                    PadGesture::Direction(Left) => (0, true),
+                    PadGesture::Direction(Right) => (0, false),
+                    PadGesture::Direction(Up) => (1, true),
+                    PadGesture::Direction(Down) => (2, false),
+                    _ => (3, false),
+                };
+                let binding = b.rows(four)[index].1.available(spaces);
+                let vertical = matches!(index, 1 | 2);
+                self.0 = Some((id, four, binding, vertical));
+                binding.action(back ^ (vertical && binding == Binding::Volume))
+            }
+            PadGesture::Step(back) if matches!(active, Binding::Switch | Binding::Volume) => {
+                active.action(back ^ (vertical && active == Binding::Volume))
+            }
+            PadGesture::End | PadGesture::Cancel => {
+                self.0 = None;
+                (active == Binding::Switch).then_some(Action::Hot(if event == PadGesture::End { Hot::Commit } else { Hot::Cancel }))
+            }
+            _ => None,
+        }
+    }
+}
+
+#[test]
+fn touchpad_switch_lifecycle() {
+    use pilune_core::{data::{AppEntry, AppWindow}, touchpad::{Recognizer, Contact}};
+    for reason in ["lift", "return", "unplug", "disabled", "lock"] {
+        let mut app = App::new(Config::default(), Default::default());
+        app.touchpad = Some([false; 4]);
+        app.config.touchpad.enabled = true;
+        app.apps = vec![AppEntry {
+            name: String::new(), id: "fixture".into(), icon: None,
+            windows: [1,2].map(|id| AppWindow { id, title: String::new(), monitor: 0,
+                minimized: false, active: id == 1, attention: false, used: 3 - id as u64 }).to_vec(),
+        }];
+        let mut session = PadSession::default();
+        let mut pad = Recognizer::default();
+        let mut fx = vec![];
+        let mut dispatch = |app: &mut App, session: &mut PadSession, event| {
+            if let Some(action) = session.route(app, 1, event, true) {
+                fx.extend(app.on(app.now + 1, Msg::Do(0, action)));
+            }
+        };
+        for (t, x) in [(0, 0.), (400, 5.)] {
+            let points: [_; 3] = std::array::from_fn(|i| Contact { id: i as _, x, y: 0. });
+            pad.frame(t, &points, |e| dispatch(&mut app, &mut session, e));
+        }
+        assert!(app.switch.is_some());
+        assert!(session.route(&app, 2, PadGesture::Cancel, true).is_none());
+        match reason {
+            "lift" => pad.frame(480, &[], |e| dispatch(&mut app, &mut session, e)),
+            "return" => {
+                let points: [_; 3] = std::array::from_fn(|i| Contact { id: i as _, x: 0., y: 0. });
+                pad.frame(480, &points, |e| dispatch(&mut app, &mut session, e));
+            }
+            "unplug" => dispatch(&mut app, &mut session, PadGesture::Cancel),
+            _ => {
+                if reason == "lock" { app.away = true; } else { app.config.touchpad.enabled = false; }
+                dispatch(&mut app, &mut session, PadGesture::End);
+            }
+        }
+        assert!(app.switch.is_none(), "{reason}");
+        assert_eq!(fx.contains(&Effect::Activate(2)), reason == "lift", "{reason}");
+    }
 }
 
 fn listen_pad(queue: &Arc<Queue>, config: &Config, opt: Options) -> Option<touchpad::Listener> {
@@ -1878,53 +1971,14 @@ impl Shell {
     }
 
     fn cancel_pad(&mut self, effects: &mut Vec<Effect>) {
-        if let Some((_, _, Binding::Switch, _)) = self.src.gesture.take() {
-            self.feed(Msg::Do(0, Action::Hot(Hot::Cancel)), effects);
+        if let Some(action) = self.src.gesture.cancel() {
+            self.feed(Msg::Do(0, action), effects);
         }
     }
 
     fn pad_event(&mut self, id: isize, event: PadGesture, effects: &mut Vec<Effect>) {
-        use pilune_core::touchpad::Direction::{Left, Right, Up, Down};
-        if self.src.touchpad.is_none() || self.app.away || apps::exclusive_foreground().is_some() {
-            self.cancel_pad(effects);
-            return;
-        }
-        let b = self.app.config.touchpad;
-        let spaces = self.app.config.dock.workspaces;
-        if let PadGesture::Start(n) = event {
-            if self.src.gesture.is_none() && self.app.switch.is_none()
-                && let Some(win) = self.app.touchpad
-                && b.conflict(n == 4, win, spaces).is_none()
-            {
-                self.src.gesture = Some((id, n == 4, Binding::Nothing, false));
-            }
-            return;
-        }
-        let Some((owner, four, active, vertical)) = self.src.gesture else { return };
-        if owner != id { return; }
-        let action = match event {
-            PadGesture::Direction(_) | PadGesture::Tap => {
-                let (index, back) = match event {
-                    PadGesture::Direction(Left) => (0, true),
-                    PadGesture::Direction(Right) => (0, false),
-                    PadGesture::Direction(Up) => (1, true),
-                    PadGesture::Direction(Down) => (2, false),
-                    _ => (3, false),
-                };
-                let binding = b.rows(four)[index].1.available(spaces);
-                let vertical = matches!(index, 1 | 2);
-                self.src.gesture = Some((id, four, binding, vertical));
-                binding.action(back ^ (vertical && binding == Binding::Volume))
-            }
-            PadGesture::Step(back) if matches!(active, Binding::Switch | Binding::Volume) => {
-                active.action(back ^ (vertical && active == Binding::Volume))
-            }
-            PadGesture::End | PadGesture::Cancel => {
-                self.src.gesture = None;
-                (active == Binding::Switch).then_some(Action::Hot(if event == PadGesture::End { Hot::Commit } else { Hot::Cancel }))
-            }
-            _ => None,
-        };
+        let allowed = self.src.touchpad.is_some() && !self.app.away && apps::exclusive_foreground().is_none();
+        let action = self.src.gesture.route(&self.app, id, event, allowed);
         if let Some(action) = action {
             let switching = matches!(action, Action::Hot(Hot::Switch { .. }));
             self.feed(Msg::Do(self.cursor_monitor(), action), effects);

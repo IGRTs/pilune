@@ -130,7 +130,8 @@ impl Recognizer {
         if self.steps == 0 {
             self.steps = 1;
             emit(Gesture::Direction(dir));
-        } else if distance < 1.5 {
+        }
+        if distance < 1.5 {
             emit(Gesture::Cancel);
             self.blocked = true;
         } else {
@@ -295,7 +296,23 @@ mod tests {
         .unwrap();
         let b = parse(&text).unwrap().touchpad;
         assert_eq!(b.four_tap, Binding::TaskManager);
-        assert_eq!(b.conflict(false, [false, true, false, true], true), None);
+        for mask in 0..16 {
+            let win = std::array::from_fn(|i| mask & (1 << i) != 0);
+            assert_eq!(b.conflict(false, win, true), win[0].then_some(0));
+            assert_eq!(
+                b.conflict(true, win, true),
+                win[2].then_some(0).or(win[3].then_some(1))
+            );
+            assert_eq!(Bindings::default().conflict(true, win, true), None);
+        }
+        let only_spaces = Bindings {
+            four_up: Binding::Nothing,
+            four_down: Binding::Nothing,
+            enabled: true,
+            ..Default::default()
+        };
+        assert_eq!(only_spaces.conflict(true, [true; 4], false), None);
+        assert_eq!(only_spaces.conflict(true, [true; 4], true), Some(0));
         assert_eq!(b.conflict(true, [false, true, false, true], true), Some(1));
         assert_eq!(b.conflict(false, [true; 4], true), Some(0));
         assert_eq!(Bindings::default().conflict(false, [true; 4], true), None);
@@ -307,6 +324,29 @@ mod tests {
         r.frame(t, &points[..n], |e| out.push(e));
         out
     }
+    #[test]
+    fn taps_across_scan_wrap_and_late_contact() {
+        for n in [3, 4] {
+            for dt in [40u16, 80] {
+                let mut r = Recognizer::default();
+                let start = 65500u16;
+                for t in (0..400).step_by(dt as usize) {
+                    assert!(feed(&mut r, start.wrapping_add(t), n, 0., 0.).is_empty());
+                }
+                assert_eq!(feed(&mut r, start.wrapping_add(400), n, 1., 0.), [Start(n)]);
+                assert_eq!(
+                    feed(&mut r, start.wrapping_add(400 + dt), 0, 0., 0.),
+                    [Tap, End]
+                );
+            }
+        }
+        let mut r = Recognizer::default();
+        feed(&mut r, 0, 3, 0., 0.);
+        assert_eq!(feed(&mut r, 400, 3, 0., 0.), [Start(3)]);
+        assert_eq!(feed(&mut r, 480, 4, 0., 0.), [Cancel]);
+        assert!(feed(&mut r, 960, 4, 10., 0.).is_empty());
+    }
+
     #[test]
     fn swipes() {
         for n in [3, 4] {
