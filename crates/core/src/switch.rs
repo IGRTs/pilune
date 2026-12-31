@@ -227,6 +227,21 @@ mod tests {
     const PREV: Hot = Hot::Switch { back: true };
 
     #[test]
+    fn workspace_change_removes_hidden_switch_targets() {
+        let mut app = app();
+        app.config.start.alt_tab_this_workspace = true;
+        let desks = |focused| Event::Workspaces(Some(vec![crate::data::Workspace {
+            name: "1".into(), label: "1".into(), focused, shown: focused,
+            monitor: None, axis: None, windows: vec![3],
+        }]));
+        app.on(1, Msg::Event(desks(true)));
+        key(&mut app, NEXT);
+        app.on(3, Msg::Event(desks(false)));
+        assert_eq!(app.switch.as_ref().unwrap().windows, [1, 4, 2]);
+        assert!(!key(&mut app, Hot::Commit).contains(&Effect::Activate(3)));
+    }
+
+    #[test]
     fn quick_switch_in_game_never_shows_overlay() {
         let mut app = app();
         app.fullscreen = vec![true, false];

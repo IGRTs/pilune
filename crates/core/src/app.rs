@@ -2296,7 +2296,12 @@ impl App {
                 if let Some(s) = &mut self.settings { s.glaze = Some(result); }
             }
             Event::WorkspaceRest(rest) => self.workspace_rest = rest,
-            Event::Workspaces(list) => self.workspaces = list,
+            Event::Workspaces(list) => {
+                self.workspaces = list;
+                if self.config.start.alt_tab_this_workspace {
+                    self.switch_sync();
+                }
+            }
             Event::Apps(list) => {
                 let before: Vec<_> = self.apps.iter().flat_map(|a| &a.windows).map(|w| w.id).collect();
                 let changed = self.focus.is_some() && front_key(&list) != front_key(&self.state.raw_apps);
