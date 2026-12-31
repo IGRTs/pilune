@@ -52,6 +52,7 @@ pub mod widget;
 pub mod wifi;
 pub mod windows_pages;
 pub mod term;
+pub mod touchpad;
 
 pub mod sweep;
 pub mod sort;
