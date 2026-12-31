@@ -731,6 +731,7 @@ impl App {
             }
             Msg::Event(Event::Away(true)) => {
                 self.away = true;
+                self.switch = None;
                 self.control.hide_hotspot_key();
                 self.control.sharing.name = None;
                 self.focus_front(&mut fx);
@@ -5751,6 +5752,17 @@ mod tests {
         app.on(5_004, Msg::Do(0, Action::PillEnter));
         app.on(9_000, Msg::Event(Event::Wake));
         assert!(matches!(app.open, Some(Open { place: Place::Menu(Menu::Pill), .. })), "{:?}", app.open);
+    }
+
+    #[test]
+    fn going_away_cancels_a_pending_switch() {
+        let mut app = mk_app();
+        app.on(0, Msg::Event(Event::Apps(vec![mk_entry("editor", vec![mk_win(11, false)])])));
+        app.on(1, Msg::Do(0, Action::Hot(Hot::Switch { back: false })));
+        assert!(app.switch.is_some());
+        app.on(2, Msg::Event(Event::Away(true)));
+        app.on(3, Msg::Event(Event::Away(false)));
+        assert!(app.switch.is_none());
     }
 
     fn mk_app() -> App {
