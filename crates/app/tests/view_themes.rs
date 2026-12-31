@@ -631,3 +631,41 @@ fn opening_panel_covers_the_spring_even_at_overshoot() {
     }
     assert!(misses.is_empty(), "exposed shell {misses:?}");
 }
+
+#[test]
+fn issue_views_offscreen() {
+    if std::env::var_os("PILUNE_OUT").is_none() { return; }
+    let ink = Ink::new().unwrap();
+    let mut app = make_rich_sample(&ink);
+    let pill = |app: &App, title| {
+        let frame = frames::pill(&Cx::new(app, 0, &ink), 1920.).remove(0);
+        save_out(title, &paint_frame(&ink, &frame, 1.));
+    };
+    app.open = Some(Open { monitor: 0, place: Place::Start, held: true });
+    for (at, name) in [(10, "move"), (400, "join")] {
+        app.start.pin_drag = Some((0, 2, Some(220)));
+        app.now = at;
+        pill(&app, name);
+    }
+    app.start.pin_drag = None;
+    for (w, h, name) in [(520., 450., "small"), (900., 700., "wide")] {
+        app.start.custom = Some((w, h));
+        pill(&app, name);
+    }
+    app.start.custom = None;
+    app.start.view = pilune_core::start::View::All;
+    app.start.grid = true;
+    pill(&app, "grid");
+    app.open = Some(Open { monitor: 0, place: Place::Panel(Page::Sweep), held: true });
+    app.sweep.drives = ["C:", "D:"].into_iter().map(|letter| pilune_core::widget::machine::Drive {
+        letter: letter.into(), label: String::new(), free: 130_000_000_000, total: 400_000_000_000, system: letter == "C:",
+    }).collect();
+    pill(&app, "drives");
+    app.config.tray.order = vec!["offline.exe:1".into(), "example.exe:1".into()];
+    app.config.tray.hidden = vec!["hidden.exe:1".into()];
+    for (action, name) in [(Do::Open(Tab::Status), "tray"), (Do::ReleaseNotes(true), "notes")] {
+        app.on(500, Msg::Do(0, Action::Settings(action)));
+        let frame = frames::settings(&Cx::new(&app, 0, &ink), app.settings.as_ref().unwrap());
+        save_out(name, &paint_frame(&ink, &frame, 1.));
+    }
+}
