@@ -411,6 +411,7 @@ impl Plugins {
             | Ask::Reset(_)
             | Ask::PasteThemeCode
             | Ask::ListCliModels(_)
+            | Ask::PreviewGlaze
             | Ask::CliSetup(..) => {}
         }
     }
