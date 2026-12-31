@@ -165,7 +165,8 @@ impl Repos {
                 (false, st.poll.take())
             } else if !was_open {
                 let weak = Arc::downgrade(&self.state);
-                st.poll = Some(self.worker.every(PROJECT_POLL_TICKS, move || {
+                // Rests in fullscreen games: the count is also on the bar.
+                st.poll = Some(self.worker.on_bar(PROJECT_POLL_TICKS, move || {
                     trigger_project_read(&weak, ReadReason::Look);
                 }));
                 (false, None)
