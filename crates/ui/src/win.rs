@@ -149,6 +149,7 @@ const TIMER_TYPED: usize = 5;
 const TIMER_SORT_SCROLL: usize = 6;
 mod access;
 mod paging;
+mod resize;
 mod region;
 const TIMER_PAGE: usize = 7;
 /// Nhấn giữ một nút có [`Node::on_hold`].
@@ -3499,6 +3500,8 @@ struct WinState<A> {
     selected_button: Option<A>,
     lit_grip: Option<(Key, Key)>,
     grip_drag: Option<(Key, Key, f32)>,
+    resize: Option<resize::Config<A>>,
+    resizing: Option<resize::Drag>,
     active_press: Option<ActivePress<A>>,
     ghost: Option<GhostOverlay>,
     input_state: Option<InputFieldState>,
@@ -3743,6 +3746,8 @@ impl<A: Clone + PartialEq + 'static> Win<A> {
                 selected_button: None,
                 lit_grip: None,
                 grip_drag: None,
+                resize: None,
+                resizing: None,
                 active_press: None,
                 ghost: None,
                 input_state: None,
@@ -5353,6 +5358,10 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
 
         let (lx, ly) = self.client_to_logical(&st, cx, cy);
         st.pointer = (lx, ly);
+        if let Some(drag) = st.resizing && let Some(f) = st.frames.first() {
+            drag.preview(f, st.scale, st.pointer);
+            return out;
+        }
         let scale = st.scale;
         let reduced = self.ui.is_reduced_motion();
 
@@ -5654,6 +5663,17 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
 
             let (lx, ly) = self.client_to_logical(&st, cx, cy);
             st.pointer = (lx, ly);
+            if let Some(drag) = st.resize_at(st.pointer) {
+                st.resizing = Some(drag);
+                let area = RectF { x: 0., y: 0., w: (st.area.right - st.area.left) as f32 / st.scale,
+                    h: (st.area.bottom - st.area.top) as f32 / st.scale };
+                self.expand_hwnd_to_include(&mut st, area);
+                self.sync_region(&mut st);
+                drop(st);
+                // SAFETY: Capture only the edge drag initiated on this window.
+                unsafe { let _ = SetCapture(self.hwnd); }
+                return out;
+            }
             if let Some(f) = self.find_frame_at(&st, lx, ly)
                 && let Some((key, grab)) = hit::grip_at(&f.hit, &st.scrolls, lx, ly)
             {
@@ -6049,6 +6069,14 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
             let mut st = self.state.borrow_mut();
             let (lx, ly) = self.client_to_logical(&st, cx, cy);
 
+            if let Some(drag) = st.end_resize() {
+                let (w, h) = drag.size((lx, ly));
+                if !escape_down() && let Some(cfg) = &st.resize {
+                    out.push(Input::Do((cfg.finish)(w.round() as u16, h.round() as u16)));
+                }
+                self.sync_hwnd_bounds(&mut st, true);
+                self.sync_region(&mut st);
+            }
             // Windows có thể gộp các tin rê chuột ngay trước khi nhả nút.
             if let Some(events) = self.page_move(&mut st, lx, ly) {
                 out.extend(events);
@@ -6854,7 +6882,11 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
             WM_LBUTTONDBLCLK => {
                 let x = (lparam.0 & 0xffff) as i16 as i32;
                 let y = ((lparam.0 >> 16) & 0xffff) as i16 as i32;
-                let inputs = self.handle_button_action(x, y, Gesture::Double);
+                let reset = {
+                    let st = self.state.borrow();
+                    st.resize_at(self.client_to_logical(&st, x, y)).and_then(|_| st.resize.as_ref()).map(|c| (c.finish)(0, 0))
+                };
+                let inputs = reset.map_or_else(|| self.handle_button_action(x, y, Gesture::Double), |a| vec![Input::Do(a)]);
                 if inputs.is_empty() {
                     let down = self.handle_lbutton_down(x, y);
                     self.emit(down);
@@ -6918,6 +6950,10 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                     st.pan = None;
                     self.page_release(&mut st, true);
                     st.grip_drag = None;
+                    if st.end_resize().is_some() {
+                        self.sync_hwnd_bounds(&mut st, true);
+                        self.sync_region(&mut st);
+                    }
                     Self::light_grip(&mut st, None);
                     let cancelled = self.sort_end(&mut st, Sorted::Cancel);
                     self.release_active_press(&mut st);

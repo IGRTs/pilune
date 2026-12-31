@@ -1129,6 +1129,7 @@ pub struct CodeDay {
 #[serde(default)]
 pub struct Saved {
     pub seen_version: String,
+    pub start_sizes: std::collections::BTreeMap<String, (u16, u16)>,
     #[serde(skip)]
     pub recovered: bool,
     #[serde(

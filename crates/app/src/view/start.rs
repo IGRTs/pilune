@@ -39,14 +39,14 @@ const CHIP: Color = WHITE.alpha(0.12);
 
 /// Bề rộng hiện tại của Start: giữ nguyên [`START_W`] ở trang chính và Tất cả, nới sang [`START_SEARCH_W`] khi tìm.
 pub fn start_width(cx: &Cx) -> f32 {
-    let width = if cx.app.start.found.is_empty() { START_W } else { START_SEARCH_W };
+    let width = if cx.app.start.found.is_empty() { cx.app.start.custom.map_or(START_W, |r| r.0) } else { START_SEARCH_W };
     width.min((cx.screen_w() - 24.).max(1.))
 }
 
 /// Nội dung Start. Trang nào đang hiện thì đọc trong `cx.app.start`.
 pub fn start(cx: &Cx) -> Node<Action> {
     let s = &cx.app.start;
-    let w = if s.found.is_empty() { START_W } else { START_SEARCH_W };
+    let w = if s.found.is_empty() { s.custom.map_or(START_W, |r| r.0.max(START_W)) } else { START_SEARCH_W };
     if let Some(view) = super::panel::file_preview(cx, w, LIST_H) { return view; }
     let motion = if s.folder.is_some() || s.view == View::All { Motion::PageForward } else { Motion::PageBack };
     let (name, body, foot) = if !s.found.is_empty() {
@@ -85,6 +85,9 @@ pub fn start(cx: &Cx) -> Node<Action> {
         page = page.on(Gesture::Click, Action::Back);
     }
     let scale = start_width(cx) / w;
+    if let Some((_, height)) = s.custom && s.found.is_empty() {
+        page = page.h(Len::Px(height / scale));
+    }
     if scale < 1. { page.shrink(scale) } else { page }
 }
 
@@ -198,7 +201,7 @@ fn home(cx: &Cx) -> Node<Action> {
     } else { head };
 
     let pins = s.tiles().into_iter().enumerate().map(|(i, id)| pinned(cx, i, id, hot(Some(i)))).collect::<Vec<_>>();
-    let pins = pins.chunks(6).map(|line| row(line.to_vec()).align(Align::Start)).collect::<Vec<_>>();
+    let pins = pins.chunks(s.columns()).map(|line| row(line.to_vec()).align(Align::Start)).collect::<Vec<_>>();
     let mut kids = vec![inset(0.0, head), col(pins).pad((START_W - GRID) / 2.0, 8.0, 0.0, 0.0)];
     if repos > 0 {
         let tiles = (0..repos).map(|i| repo(cx, &s.repos[i], at(&Cell::Repo(i)), hot(at(&Cell::Repo(i)))));
@@ -212,7 +215,7 @@ fn home(cx: &Cx) -> Node<Action> {
     }
     let mut body = col(kids);
     // Ghim rất nhiều app thì cuộn được, hàng dưới luôn thấy.
-    let room = s.room - 24.0 - 64.0 - 72.0;
+    let room = s.custom.map_or(s.room - 24., |(w, h)| h * START_W.max(w) / w.max(1.)) - 64. - 72.;
     if s.room > 0.0 && layout(cx.ink, &body, START_W, f32::INFINITY).rect.h > room {
         if s.folder.is_none() && s.moving.is_none() {
             let title = t!("Tất cả ứng dụng", "All apps");
@@ -226,7 +229,7 @@ fn home(cx: &Cx) -> Node<Action> {
             body = body.reveal(Key::at("start-app", id), s.reveal, false);
         }
     }
-    body
+    if s.custom.is_some() { body.h(Len::Px(room.max(1.))) } else { body }
 }
 
 fn below(top: f32, n: Node<Action>) -> Node<Action> {
@@ -273,8 +276,9 @@ fn pinned(cx: &Cx, i: usize, id: &str, hot: bool) -> Node<Action> {
     } else { action };
     let label = Node::new(Kind::Text(super::single_line(name), TextStyle { lines: 2, ..TextStyle::new(12.0, 500) }));
     // Khoá để trượt khi đổi chỗ, và để menu biết mọc ra từ đâu.
-    let cell = col([image, label.max_w(GRID / 6.0 - 8.0).justify(Align::Center)])
-        .size(GRID / 6.0, 88.0)
+    let width = s.custom.map_or(GRID / 6., |(w, _)| (w.max(START_W) - 24.) / s.columns() as f32);
+    let cell = col([image, label.max_w(width - 8.0).justify(Align::Center)])
+        .size(width, 88.0)
         .align(Align::Center)
         .gap(7.0)
         .pad(4.0, 11.0, 4.0, 0.0)
@@ -289,7 +293,6 @@ fn pinned(cx: &Cx, i: usize, id: &str, hot: bool) -> Node<Action> {
     let keyboard = s.moving.as_ref().and_then(|id| s.tiles().iter().position(|t| *t == id))
         .filter(|&from| hot && from != i).map(|from| (from, i, s.folder.is_none()));
     let Some((from, _, join)) = s.pin_target(cx.app.now).or(keyboard).filter(|t| t.1 == i) else { return cell };
-    let width = GRID / 6.;
     let accent = cx.theme().accent;
     let line = || space().size(3., 72.).radius(1.5).bg(accent);
     let mut layers = vec![cell];

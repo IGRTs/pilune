@@ -2332,6 +2332,23 @@ impl Shell {
         if self.monitors[i].pill.paging_motion(self.app.page_index(), count, |n| Action::Settings(settings::Do::PillPage(n)), slide) {
             return;
         }
+        let resizing = matches!(self.app.open, Some(Open { monitor, place: Place::Start, .. }) if monitor == i)
+            && self.app.start.found.is_empty();
+        let edge = self.app.config.pill_at(self.app.bar_edge(i));
+        let screen = &self.monitors[i].screen;
+        let bounds = ((screen.work.w as f32 / screen.info.scale - 24.).max(1.),
+                      (screen.work.h as f32 / screen.info.scale - 24.).max(1.));
+        self.monitors[i].pill.resize_edges(resizing.then_some(edge), bounds, Action::StartSize);
+        if resizing {
+            let s = &mut self.app.start;
+            s.display.clone_from(&screen.key);
+            s.bounds = bounds;
+            s.custom = self.app.saved.start_sizes.get(&screen.key).map(|&(w, h)| {
+                let size = |share, limit: f32, min: f32| (f32::from(share) * limit / 10000.).round().max(min).min(limit);
+                (size(w, bounds.0, 520.), size(h, bounds.1, 300.))
+            });
+            s.room = s.custom.map_or(screen.info.rect.h as f32 / screen.info.scale, |(_, h)| h + 24.);
+        }
         let art_surf = self.art_surface_for(i);
         let mut cx = self.cx(i);
         cx.art = art_surf.as_ref();

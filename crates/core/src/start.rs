@@ -41,6 +41,9 @@ pub enum Folder {
 /// Trạng thái của Start. Có chữ trong ô tìm thì hiện `found`, không thì hiện `view`.
 #[derive(Clone, Debug, Default)]
 pub struct Start {
+    pub display: String,
+    pub bounds: (f32, f32),
+    pub custom: Option<(f32, f32)>,
     pub grid: bool,
     pub decimal_point: bool,
     pub windows_build: Option<u32>,
@@ -102,6 +105,10 @@ impl Start {
     }
 
     // Flat pins remain the source of truth for search, icons and uninstalled apps.
+    pub fn columns(&self) -> usize {
+        self.custom.map_or(6, |(w, _)| ((w - 24.) / 100.).floor().clamp(4., 12.) as usize)
+    }
+
     pub fn pin_target(&self, now: Ms) -> Option<(usize, usize, bool)> {
         let (from, to, hold) = self.pin_drag?;
         (from != to).then_some((from, to, self.folder.is_none() && hold.is_some_and(|at| now >= at)))
@@ -149,7 +156,7 @@ pub fn home_counts(s: &Start) -> (usize, usize) {
     // Số đo lấy từ mockup: ô tìm và hàng dưới, tiêu đề và lưới app ghim, dự án, file.
     let half = |n: usize| n.div_ceil(2) as f32;
     let (repos, files) = (s.repos.len().min(HOME_ROWS), s.recent.len().min(HOME_ROWS));
-    let pins = 24.0 + s.tiles().len().div_ceil(6) as f32 * 88.0;
+    let pins = 24.0 + s.tiles().len().div_ceil(s.columns()) as f32 * 88.0;
     let repo_h = if repos == 0 { 0.0 } else { 38.0 + half(repos) * 66.0 - 8.0 };
     let file_h = if files == 0 { 0.0 } else { 38.0 + half(files) * 54.0 - 8.0 };
     let left = s.room - 24.0 - 136.0 - pins;
@@ -186,7 +193,7 @@ pub fn cells(s: &Start) -> Vec<(u16, u16, Cell)> {
         out.extend(cells.into_iter().enumerate().map(|(i, c)| (row + (i / cols) as u16, (i % cols) as u16, c)));
         row += rows;
     };
-    add(6, s.tiles().into_iter().cloned().map(Cell::App).collect());
+    add(s.columns(), s.tiles().into_iter().cloned().map(Cell::App).collect());
     add(2, (0..repos).map(Cell::Repo).collect());
     add(2, (0..files).map(Cell::File).collect());
     out
@@ -256,6 +263,16 @@ impl App {
             }
             Action::StartType(text) => self.start_type(text, fx),
             Action::StartNav(nav) => self.start_nav(mon, nav, fx),
+            Action::StartSize(w, h) => {
+                let s = &self.start;
+                if w == 0 || h == 0 {
+                    self.saved.start_sizes.remove(&s.display);
+                } else {
+                    let share = |size: u16, limit: f32| (f32::from(size) * 10000. / limit.max(1.)).round() as u16;
+                    self.saved.start_sizes.insert(s.display.clone(), (share(w, s.bounds.0), share(h, s.bounds.1)));
+                }
+                fx.push(Effect::Save(Box::new(self.saved.clone())));
+            }
             Action::StartGrid(grid) => {
                 self.start.grid = grid;
                 self.config.start.grid = grid;

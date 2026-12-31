@@ -3258,6 +3258,7 @@ impl App {
             | Action::StartNav(_)
             | Action::StartGo(_)
             | Action::StartGrid(_)
+            | Action::StartSize(..)
             | Action::StartLetter(_)
             | Action::StartPick(_)
             | Action::StartRun(_)
