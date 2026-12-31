@@ -253,9 +253,38 @@ pub(crate) fn inspect(path: &str) -> Option<Collection> {
 
 /// Một nhóm khung đang mở để hỏi đáp.
 pub struct Port {
+    io: std::cell::RefCell<Option<Request>>,
+    input: usize,
+}
+
+struct Request {
     file: Owned,
     event: Owned,
-    input: usize,
+    op: Box<OVERLAPPED>,
+    frame: Vec<u8>,
+    path: String,
+}
+
+// SAFETY: Both handles are owned, and the kernel only retains pointers to stable
+// allocations. Parked requests are never accessed again until their event fires.
+unsafe impl Send for Request {}
+
+// Reserve space before issuing I/O, even if several drivers stop responding.
+static PARKED: [std::sync::Mutex<Option<Request>>; 16] =
+    [const { std::sync::Mutex::new(None) }; 16];
+
+fn reap(path: &str) -> bool {
+    for slot in &PARKED {
+        if let Ok(mut slot) = slot.try_lock() && let Some(req) = slot.as_ref() {
+            // SAFETY: The request owns the event until completion.
+            if unsafe { WaitForSingleObject(req.event.0, 0) } == WAIT_OBJECT_0 {
+                *slot = None;
+            } else if req.path == path {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 impl Port {
@@ -269,21 +298,28 @@ impl Port {
     }
 
     fn with_access(path: &str, input: u16, access: u32) -> Option<Self> {
+        if !reap(path) { return None; }
         let file = open(path, access).ok()?;
         // SAFETY: Tạo một event không tên, `Owned` đóng nó.
         let event = unsafe { CreateEventW(None, true, false, PCWSTR::null()) }.ok()?;
-        Some(Self { file, event: Owned(event), input: input.into() })
+        let io = Request {
+            file, event: Owned(event), op: Box::default(), frame: vec![], path: path.into(),
+        };
+        Some(Self { io: std::cell::RefCell::new(Some(io)), input: input.into() })
     }
 
     /// Gửi `request` rồi đọc tới khi `read` nhận ra câu trả lời hoặc hết `wait`. Thiết bị đang ngủ thì im lặng.
     pub fn ask<T>(&self, request: &[u8], wait: Duration, read: impl FnMut(&[u8]) -> Option<T>) -> Option<T> {
-        let mut sent = request.to_vec();
-        // SAFETY: `sent` sống tới khi `transfer` báo Windows đã dùng xong.
-        let wrote = self.transfer(WRITE_WAIT, |op| unsafe { WriteFile(self.file.0, Some(&sent), None, Some(op)) });
+        // SAFETY: The request owns its buffer through completion.
+        let wrote = self.transfer(WRITE_WAIT, request.to_vec(), |file, frame, op| unsafe {
+            WriteFile(file, Some(frame), None, Some(op))
+        });
         if wrote.is_none() {
-            // Vài đầu thu 8K không nhận `WriteFile` mà chỉ nhận lệnh đặt khung.
-            // SAFETY: `sent` dài đúng số byte báo kèm.
-            let set = unsafe { HidD_SetOutputReport(self.file.0, sent.as_mut_ptr().cast(), sent.len() as u32) };
+            // Some 8K receivers only accept output reports. Never retry a parked port.
+            let file = self.io.borrow().as_ref()?.file.0;
+            let mut sent = request.to_vec();
+            // SAFETY: The buffer is live for this synchronous call.
+            let set = unsafe { HidD_SetOutputReport(file, sent.as_mut_ptr().cast(), sent.len() as u32) };
             if set == 0 {
                 return None;
             }
@@ -293,10 +329,13 @@ impl Port {
 
     pub(crate) fn ask_fresh<T>(&self, request: &[u8], wait: Duration, read: impl FnMut(&[u8]) -> Option<T>) -> Option<T> {
         use windows::Win32::Devices::HumanInterfaceDevice::HidD_FlushQueue;
+        let file = self.io.borrow().as_ref()?.file.0;
         // SAFETY: Only discard queued events on this worker's own collection handle.
-        if unsafe { HidD_FlushQueue(self.file.0) } == 0 { return None; }
+        if unsafe { HidD_FlushQueue(file) } == 0 { return None; }
         // SAFETY: The request stays live through completion or cancellation.
-        let n = self.transfer(WRITE_WAIT, |op| unsafe { WriteFile(self.file.0, Some(request), None, Some(op)) })?;
+        let (_, n) = self.transfer(WRITE_WAIT, request.to_vec(), |file, frame, op| unsafe {
+            WriteFile(file, Some(frame), None, Some(op))
+        })?;
         if n != request.len() { return None; }
         self.receive(wait, read)
     }
@@ -305,9 +344,10 @@ impl Port {
         let end = Instant::now() + wait;
         loop {
             let left = end.checked_duration_since(Instant::now())?;
-            let mut frame = vec![0u8; self.input];
-            // SAFETY: `frame` sống tới khi `transfer` báo Windows đã dùng xong.
-            let n = self.transfer(left, |op| unsafe { ReadFile(self.file.0, Some(&mut frame), None, Some(op)) })?;
+            // SAFETY: The request owns the entire output buffer through completion.
+            let (frame, n) = self.transfer(left, vec![0; self.input], |file, frame, op| unsafe {
+                ReadFile(file, Some(frame), None, Some(op))
+            })?;
             if let Some(answer) = read(frame.get(..n)?) {
                 return Some(answer);
             }
@@ -323,18 +363,18 @@ impl Port {
         const IOCTL_HID_GET_FEATURE: u32 = 0x000B_0192;
         let id = *request.first()?;
         let len = u32::try_from(N).ok()?;
-        // SAFETY: transfer waits for completion before releasing the input or OVERLAPPED.
-        self.transfer(WRITE_WAIT, |op| unsafe {
-            DeviceIoControl(self.file.0, IOCTL_HID_SET_FEATURE, Some(request.as_ptr().cast()), len,
+        // SAFETY: The request retains its input and OVERLAPPED through completion.
+        self.transfer(WRITE_WAIT, request.to_vec(), |file, request, op| unsafe {
+            DeviceIoControl(file, IOCTL_HID_SET_FEATURE, Some(request.as_ptr().cast()), len,
                 None, 0, None, Some(op))
         })?;
         for _ in 0..attempts {
             std::thread::sleep(delay);
-            let mut reply = [0; N];
+            let mut reply = vec![0; N];
             reply[0] = id;
             // SAFETY: HIDClass takes the report ID in the output buffer. It lives through transfer.
-            let n = self.transfer(WRITE_WAIT, |op| unsafe {
-                DeviceIoControl(self.file.0, IOCTL_HID_GET_FEATURE, None, 0,
+            let (reply, n) = self.transfer(WRITE_WAIT, reply, |file, reply, op| unsafe {
+                DeviceIoControl(file, IOCTL_HID_GET_FEATURE, None, 0,
                     Some(reply.as_mut_ptr().cast()), len, None, Some(op))
             })?;
             // HIDClass can exclude the synthetic zero ID from the byte count for unnumbered features.
@@ -346,23 +386,35 @@ impl Port {
         None
     }
 
-    /// Chạy một lệnh đọc hoặc ghi, chờ nhiều nhất `wait`. Chỉ trở về khi Windows không còn giữ bộ đệm của lệnh.
-    fn transfer(&self, wait: Duration, start: impl FnOnce(*mut OVERLAPPED) -> Result<()>) -> Option<usize> {
-        let mut op = OVERLAPPED { hEvent: self.event.0, ..Default::default() };
-        if let Err(e) = start(&mut op)
-            && e.code() != ERROR_IO_PENDING.to_hresult()
-        {
-            return None;
+    fn transfer(
+        &self, wait: Duration, frame: Vec<u8>,
+        start: impl FnOnce(HANDLE, &mut [u8], *mut OVERLAPPED) -> Result<()>,
+    ) -> Option<(Vec<u8>, usize)> {
+        let mut slot = PARKED.iter().find_map(|s| s.try_lock().ok().filter(|s| s.is_none()))?;
+        let mut io = self.io.borrow_mut();
+        let req = io.as_mut()?;
+        req.frame = frame;
+        *req.op = OVERLAPPED { hEvent: req.event.0, ..Default::default() };
+        let op = &raw mut *req.op;
+        if let Err(e) = start(req.file.0, &mut req.frame, op) {
+            if e.code() != ERROR_IO_PENDING.to_hresult() { return None; }
+            let ms = wait.as_millis().min(u128::from(u32::MAX - 1)) as u32;
+            // SAFETY: Even if cancellation fails, retain all kernel-visible storage
+            // and both handles until the manual-reset completion event is signalled.
+            unsafe {
+                if WaitForSingleObject(req.event.0, ms) != WAIT_OBJECT_0 {
+                    let _ = CancelIoEx(req.file.0, Some(op));
+                    if WaitForSingleObject(req.event.0, 50) != WAIT_OBJECT_0 {
+                        *slot = io.take();
+                        return None;
+                    }
+                }
+            }
         }
         let mut n = 0;
-        // SAFETY: `op` và bộ đệm còn sống tới khi `GetOverlappedResult` với `true` xác nhận lệnh đã xong hoặc đã huỷ.
-        unsafe {
-            if WaitForSingleObject(self.event.0, wait.as_millis() as u32) != WAIT_OBJECT_0 {
-                let _ = CancelIoEx(self.file.0, Some(&op));
-            }
-            GetOverlappedResult(self.file.0, &op, &mut n, true).ok()?;
-        }
-        Some(n as usize)
+        // SAFETY: Completed synchronously or the event was signalled.
+        unsafe { GetOverlappedResult(req.file.0, op, &mut n, false).ok()?; }
+        Some((std::mem::take(&mut req.frame), n as usize))
     }
 }
 
@@ -473,6 +525,27 @@ fn property(id: &str, key: &DEVPROPKEY) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stalled_cancellation_retains_storage_until_signalled() {
+        // SAFETY: Private, initially unsignalled events. No device is opened.
+        let event = || unsafe { CreateEventW(None, true, false, PCWSTR::null()).unwrap() };
+        let done = event();
+        let io = Request {
+            file: Owned(event()), event: Owned(done), op: Box::default(), frame: vec![], path: "test-stalled".into(),
+        };
+        let port = Port { io: std::cell::RefCell::new(Some(io)), input: 1 };
+        let start = Instant::now();
+        let result = port.transfer(Duration::ZERO, vec![42], |_, _, _| {
+            Err(windows::core::Error::from_hresult(ERROR_IO_PENDING.to_hresult()))
+        });
+        assert!(result.is_none() && start.elapsed() < Duration::from_secs(2));
+        assert!(port.io.borrow().is_none());
+        assert!(!reap("test-stalled"));
+        // SAFETY: The parked request still owns this event.
+        unsafe { windows::Win32::System::Threading::SetEvent(done).unwrap() };
+        assert!(reap("test-stalled"));
+    }
 
     fn set(names: &[&str]) -> BTreeSet<String> {
         names.iter().map(|n| n.to_string()).collect()
