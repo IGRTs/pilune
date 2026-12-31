@@ -394,7 +394,25 @@ fn install_steps(target: &Target, bins: Binaries<'_>, opts: InstallOptions, step
             .map_err(|e| tf!("Đã cài xong nhưng không mở được Pilune: {e}", "Installed, but could not open Pilune: {e}"))?;
     }
 
+    remove_backups(&target.install_dir);
     Ok(warnings)
+}
+
+fn remove_backups(dir: &Path) {
+    use std::os::windows::fs::MetadataExt;
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if let Some(digits) = name.to_str().and_then(|s| s.strip_prefix(".pilune-old-"))
+            .and_then(|s| s.strip_suffix(".tmp"))
+            && !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+            && let Ok(meta) = entry.metadata()
+            && meta.is_file() && meta.file_attributes() & 0x400 == 0
+        {
+            // A running copy may still have the old image mapped. Retry only on a later install.
+            let _ = fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// After a move, takes away the two programs in the old folder and nothing else. A leftover file does no harm.
@@ -1260,6 +1278,32 @@ mod tests {
             }
             let _ = fs::remove_dir_all(&self.root);
         }
+    }
+
+    #[test]
+    fn removes_only_obsolete_program_backups() {
+        let sb = Sandbox::new("backups");
+        let dir = &sb.target.install_dir;
+        fs::create_dir_all(dir).unwrap();
+        let keep = ["pilune.exe", "pilune-clean.exe", ".pilune-old-.tmp", ".pilune-old-2.tmp.more",
+            ".pilune-old-2x.tmp", ".pilune-old-١.tmp", ".Pilune-old-3.tmp", ".pilune-old-4.TMP"];
+        for name in keep { fs::write(dir.join(name), b"keep").unwrap(); }
+        let sub = dir.join(".pilune-old-9.tmp");
+        fs::create_dir(&sub).unwrap();
+        fs::write(sub.join(".pilune-old-12.tmp"), b"keep").unwrap();
+        let locked = dir.join(".pilune-old-0001.tmp");
+        fs::write(&locked, b"locked").unwrap();
+        let guard = OpenOptions::new().read(true).share_mode(0).open(&locked).unwrap();
+        let old = dir.join(".pilune-old-123456789012345678901.tmp");
+        fs::write(&old, b"old").unwrap();
+        remove_backups(dir);
+        assert!(!old.exists());
+        assert!(locked.exists());
+        drop(guard);
+        remove_backups(dir);
+        assert!(!locked.exists());
+        for name in keep { assert_eq!(fs::read(dir.join(name)).unwrap(), b"keep"); }
+        assert!(sub.join(".pilune-old-12.tmp").is_file());
     }
 
     #[test]
