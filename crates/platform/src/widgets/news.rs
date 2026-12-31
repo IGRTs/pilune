@@ -2,6 +2,7 @@
 
 use pilune_core::{t, tf};
 use std::collections::HashSet;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -49,6 +50,13 @@ impl Drop for News {
     }
 }
 
+// Bind the cache to its feeds without storing a second copy of private URLs.
+fn feed_key(urls: &[String]) -> u64 {
+    let mut key = DefaultHasher::new();
+    urls.hash(&mut key);
+    key.finish()
+}
+
 impl News {
     pub fn start(ctx: &Ctx) -> Self {
         let cache_path = ctx.local.join("news.json");
@@ -57,7 +65,8 @@ impl News {
         let mut last_ok = 0;
 
         if !urls.is_empty()
-            && let Some(c) = load_json::<NewsReport>(&cache_path)
+            && let Some((key, c)) = load_json::<(u64, NewsReport)>(&cache_path)
+            && key == feed_key(&urls)
             && !c.items.is_empty()
         {
             last_ok = c.read_at;
@@ -99,18 +108,12 @@ impl Source for News {
                 return;
             }
             st.urls = next.clone();
-            if next.is_empty() {
-                st.cached = None;
-                st.dirty = false;
-                st.retry.reset();
-                drop(st);
-                (self.shared.emit)(Event::Widget(Data::Online(online::Data::News(None, None))));
-                return;
-            }
-            st.dirty = true;
+            st.cached = None;
+            st.dirty = !next.is_empty();
             st.retry.reset();
-            true
+            st.dirty
         };
+        (self.shared.emit)(Event::Widget(Data::Online(online::Data::News(None, None))));
         if should_fetch {
             fetch_aside(&self.shared);
         }
@@ -165,7 +168,7 @@ fn fetch_aside(shared: &Arc<Shared>) {
             }
             let (report, err) = if ok_count > 0 {
                 let rep = NewsReport { read_at: unix_now(), stale: false, items: merge_items(lists) };
-                save_json(&s.cache_path, &rep);
+                save_json(&s.cache_path, &(feed_key(&urls), &rep));
                 (Some(rep), None)
             } else if let Some(mut old) = prev {
                 old.stale = true;
@@ -869,13 +872,13 @@ mod tests {
         });
 
         let dir = std::env::temp_dir().join(format!("pilune-news-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir(&dir).unwrap();
         let cfg = Config {
             news: pilune_core::config::NewsConfig { sources: vec![format!("http://127.0.0.1:{port}/rss.xml")] },
             ..Default::default()
         };
         let (tx, rx) = mpsc::channel();
-        let ctx = Ctx {
+        let mut ctx = Ctx {
             worker: crate::worker::Worker::start(),
             emit: Arc::new(move |ev| {
                 let _ = tx.send(ev);
@@ -888,7 +891,17 @@ mod tests {
         assert!(matches!(ev, Event::Widget(Data::Online(online::Data::News(Some(r), None))) if r.items.len() == 1 && r.items[0].title == "Bài mới"));
         assert!(dir.join("news.json").exists());
         drop(news);
+        ctx.worker.pause(true);
+        let same = News::start(&ctx);
+        assert!(matches!(rx.try_recv(), Ok(Event::Widget(Data::Online(online::Data::News(Some(_), None))))));
+        drop(same);
+
+        ctx.config.news.sources[0].push_str("?other");
+        let changed = News::start(&ctx);
+        let stale = rx.try_recv().is_ok();
+        drop(changed);
         let _ = std::fs::remove_dir_all(&dir);
+        assert!(!stale, "a different feed must not restore old headlines");
     }
 
     #[test]
