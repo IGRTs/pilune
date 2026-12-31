@@ -1312,8 +1312,9 @@ impl Keys {
                                 h.reset_admin_key();
                             }
                         });
-                        drop(watchdog.hook.take());
-                        watchdog.hook = Hook::install(WH_KEYBOARD_LL, keyboard).ok();
+                        if let Ok(new) = Hook::install(WH_KEYBOARD_LL, keyboard) {
+                            watchdog.hook = Some(new);
+                        }
                         watchdog.previous = last_input().unwrap_or_default();
                         watchdog.mouse = cursor();
                     }
