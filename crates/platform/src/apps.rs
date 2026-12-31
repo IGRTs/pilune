@@ -513,6 +513,13 @@ impl Inner {
             let n = self.static_hooks.len();
             self.install_ranges(weak, &[(EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_DESKTOPSWITCH)]);
             self.desktop_hook = self.static_hooks.len() > n;
+        } else if self.desktop_hook && !enabled && !crate::recovery::watching()
+            && let Some(hook) = self.static_hooks.pop()
+        {
+            self.desktop_hook = false;
+            unregister_hook(hook);
+            // SAFETY: The desktop hook is installed last and owned by this thread.
+            unsafe { let _ = UnhookWinEvent(hook); }
         }
     }
 

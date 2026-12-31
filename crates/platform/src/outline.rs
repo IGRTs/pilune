@@ -273,4 +273,3 @@ fn raise(parts: &[HWND; 4], window: HWND) {
         after = part;
     }
 }
-

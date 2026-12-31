@@ -78,7 +78,7 @@ const WM_WAKE: u32 = WM_APP + 1;
 pub type Now = Result<Vec<Workspace>, WorkspaceRest>;
 
 /// What the user can change while the workspaces run.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Options {
     /// Only the primary display has workspaces.
     pub primary_only: bool,
@@ -88,7 +88,7 @@ pub struct Options {
     pub toggle: bool,
     /// `None` leaves windows where they are.
     pub rules: Option<Rules>,
-    /// Colors for the frame of the window in use and of the others. `None` leaves it to Windows.
+    /// Optional overlay around the active window.
     pub border: Option<Color>,
     /// How thick the frame of the window in use is, in pixels at 100%. Windows itself draws one pixel.
     pub border_width: u16,
@@ -96,22 +96,6 @@ pub struct Options {
     /// The window under the mouse gets the keyboard.
     pub follow: bool,
     pub apps: AppRules,
-}
-
-impl Default for Options {
-    fn default() -> Self {
-        Self {
-            primary_only: false,
-            bound: Default::default(),
-            toggle: false,
-            rules: None,
-            border: None,
-            border_width: 0,
-            jump: CursorJump::Off,
-            follow: false,
-            apps: AppRules::default(),
-        }
-    }
 }
 
 enum Cmd {

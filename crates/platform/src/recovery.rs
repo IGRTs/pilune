@@ -102,7 +102,9 @@ pub(crate) fn ours() -> Vec<WindowId> {
 
 pub(crate) fn set(id: WindowId, on: bool) -> Result<(), &'static str> {
     if on {
-        if !hide(id) { return Err("hide refused"); }
+        if !hide(id) {
+            return Err("hide refused");
+        }
     } else if !show(id) {
         BLOCKED.store(true, Ordering::Release);
         return Err("show pending");
@@ -159,7 +161,9 @@ fn windows() -> Result<Vec<WindowId>, ()> {
 }
 
 pub fn scan() -> bool {
-    if stopping() { return scan_windows(); }
+    if stopping() {
+        return scan_windows();
+    }
     let _lock = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     scan_windows()
 }
@@ -201,25 +205,35 @@ pub(crate) fn release() {
 
 pub(crate) fn emergency() {
     STOP.store(true, Ordering::Release);
-    let _ = std::thread::Builder::new().name("workspace-rescue".into()).spawn(scan_windows);
+    let _ = std::thread::Builder::new()
+        .name("workspace-rescue".into())
+        .spawn(scan_windows);
 }
 
 pub(crate) fn shutdown() {
     // Even an unresponsive COM call must not keep the orphaned taskbar worker alive.
     STOP.store(true, Ordering::Release);
     let (tx, rx) = std::sync::mpsc::channel();
-    let _ = std::thread::Builder::new().name("workspace-restore".into()).spawn(move || {
-        scan_windows();
-        let _ = tx.send(());
-    });
+    let _ = std::thread::Builder::new()
+        .name("workspace-restore".into())
+        .spawn(move || {
+            scan_windows();
+            let _ = tx.send(());
+        });
     let _ = rx.recv_timeout(std::time::Duration::from_millis(1200));
 }
 
-fn bounded(timeout: std::time::Duration, job: impl FnOnce() -> bool + Send + 'static) -> Option<bool> {
+fn bounded(
+    timeout: std::time::Duration,
+    job: impl FnOnce() -> bool + Send + 'static,
+) -> Option<bool> {
     let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::Builder::new().name("workspace-scan".into()).spawn(move || {
-        let _ = tx.send(job());
-    }).ok()?;
+    std::thread::Builder::new()
+        .name("workspace-scan".into())
+        .spawn(move || {
+            let _ = tx.send(job());
+        })
+        .ok()?;
     rx.recv_timeout(timeout).ok()
 }
 
@@ -231,7 +245,9 @@ pub(crate) fn guard_scan() -> Option<bool> {
 
 pub(crate) fn recover_after_exit() -> bool {
     let first = guard_scan();
-    if first == Some(true) && !watching() { return true; }
+    if first == Some(true) && !watching() {
+        return true;
+    }
     if first.is_some() {
         std::thread::sleep(std::time::Duration::from_secs(2));
     }

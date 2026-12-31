@@ -1321,4 +1321,3 @@ pub enum WorkspaceRest {
     /// Windows no longer hides windows for Pilune, or the file that brings them back cannot be written.
     Broken,
 }
-
