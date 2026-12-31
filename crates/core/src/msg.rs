@@ -43,6 +43,7 @@ pub enum Event {
     /// Danh sách đầy đủ, theo thứ tự mở. Đã gộp cửa sổ theo app.
     Apps(Vec<AppEntry>),
     Workspaces(Option<Vec<crate::data::Workspace>>),
+    WorkspaceRest(Option<crate::data::WorkspaceRest>),
     /// An app showed its own notification window. Carries the app id.
     AppPopup(String),
     FrontIcons(Vec<Option<Pic>>),

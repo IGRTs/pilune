@@ -1,3 +1,4 @@
+//! Layout rules and default keys follow GlazeWM (GPL-3.0), rewritten for Pilune.
 //! Pilune's own workspaces: which window belongs to which one, and which one each display shows.
 //!
 //! Only the bookkeeping lives here. `platform::desks` hides, shows and moves the real windows.
@@ -1162,6 +1163,10 @@ impl Desks {
     }
 
     /// Repair what a damaged file could break.
+    pub fn retain_windows(&mut self, valid: impl Fn(WindowId, u32) -> bool) {
+        self.windows.retain(|w| valid(w.id, w.pid));
+    }
+
     pub fn checked(mut self) -> Self {
         self.windows.retain(|w| w.desk < COUNT);
         self.trees = self.trees.map(Tiling::checked);

@@ -1,3 +1,4 @@
+//! Tiling algorithms follow GlazeWM (GPL-3.0), rewritten for Pilune.
 //! How the windows of one workspace share the screen.
 //!
 //! The rules come from GlazeWM (<https://github.com/glzr-io/glazewm>, GPL-3.0, Copyright (C) its contributors), from

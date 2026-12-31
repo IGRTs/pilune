@@ -608,7 +608,9 @@ impl TilingConfig {
     }
 
     pub fn binds(&self) -> Vec<crate::binds::Bind> {
-        crate::binds::parse(&self.keys)
+        crate::binds::parse(&self.keys).into_iter()
+            .filter(|b| b.acts.iter().all(|a| matches!(a, crate::binds::Act::Hot(_))))
+            .collect()
     }
 
     /// The colors of the frames around the window in use and around the others.
@@ -693,15 +695,15 @@ pub enum WorkspaceSource {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkspaceKeys {
-    #[default]
     Alt,
     CtrlAlt,
+    #[default]
     Off,
 }
 
 impl Default for DockConfig {
     fn default() -> Self {
-        Self { magnify: Magnify::Large, previews: true, middle_click_closes: false, labels: false, split_windows: false, workspaces: false, workspace_source: WorkspaceSource::Auto, workspace_keys: WorkspaceKeys::Alt, workspace_primary_only: false, workspace_other_screens: true, workspace_toggle: false, workspace_names: vec![], workspace_keep: vec![], workspace_displays: vec![], browser_profiles: true }
+        Self { magnify: Magnify::Large, previews: true, middle_click_closes: false, labels: false, split_windows: false, workspaces: false, workspace_source: WorkspaceSource::Auto, workspace_keys: WorkspaceKeys::Off, workspace_primary_only: false, workspace_other_screens: true, workspace_toggle: false, workspace_names: vec![], workspace_keep: vec![], workspace_displays: vec![], browser_profiles: true }
     }
 }
 
@@ -1973,7 +1975,7 @@ workspaces = false
 workspace_source = \"auto\"
 # Hold this with 1-9 to switch Pilune's own workspaces, with D to go back, and add Shift to take the window along:
 # \"alt\", \"ctrl_alt\" or \"off\".
-workspace_keys = \"alt\"
+workspace_keys = \"off\"
 # Only the primary display has workspaces. Windows on the others are left alone.
 workspace_primary_only = false
 # List workspaces on the bars of the other displays too. When off, those bars show the app icons.
@@ -2340,6 +2342,9 @@ pub fn parse(text: &str) -> Result<Config, String> {
     let mut clusters = std::collections::HashSet::new();
     for zone in [BarZone::LeftEdge, BarZone::RightEdge, BarZone::Right, BarZone::Left] {
         cfg.bar.zone_mut(zone).retain(|id| clusters.insert(id.clone()));
+    }
+    if cfg.dock.workspaces && !cfg.bar.has("workspaces") {
+        cfg.bar.left.insert(0, "workspaces".into());
     }
     if cfg.pill.tiles == OLD_TILES {
         cfg.pill.tiles = default_tiles();

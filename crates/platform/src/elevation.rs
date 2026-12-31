@@ -9,7 +9,7 @@ use crate::{
     keys::{KeyEvent, Keys, UiHealth, Want},
     procs,
 };
-use pilune_core::{msg::Hot, snap::Shortcut};
+use pilune_core::{binds::{MAX, Own, Owns}, desks::{KEYS, Tile}, msg::Hot, snap::Shortcut};
 use std::{
     collections::VecDeque,
     fs::File,
@@ -31,7 +31,16 @@ use windows::{
 };
 
 /// Đổi khi giao thức hoặc trợ thủ đổi. Bản đã cài khác số này thì từ chối, Pilune nhắc bật lại công tắc để cập nhật.
-const VERSION: u8 = 4;
+const VERSION: u8 = 8;
+/// Room for the longest message.
+const LONGEST: usize = 160;
+/// Codes of the user's own keys: first those that act once, then those that go on while held.
+const OWN: usize = 126;
+/// First codes of the workspaces, right after [`HOT`], and of the tiling keys.
+const WORKSPACE: u8 = 22;
+const TILE: u8 = 86;
+// The ranges must not overlap, and 255 stays free as a code that is never valid.
+const _: () = assert!(HOT.len() == WORKSPACE as usize && TILE as usize + KEYS.len() < OWN && OWN + 2 * MAX <= 255);
 const WANT: u8 = 0;
 const FRONT: u8 = 1;
 const CLOSE: u8 = 2;
@@ -40,8 +49,8 @@ const ZONES: u8 = 3;
 const KEY: u8 = 1;
 const DONE: u8 = 2;
 const KEY_UP: u8 = 3;
-// Giữ khung hai byte: bit cao báo nhấn, các bit thấp là lệnh, byte sau là phím thật.
-const KEY_DOWN: u8 = 0x80;
+/// The code of the shortcut, then the key itself. Every message has three bytes, because the codes need a whole one.
+const KEY_DOWN: u8 = 4;
 /// Pilune im quá lâu thì trợ thủ trả hết phím cho Windows rồi thoát.
 const SILENCE: Duration = Duration::from_millis(1500);
 const REST: Duration = Duration::from_secs(5);
@@ -58,7 +67,7 @@ pub enum Ask {
 /// Một tin Pilune gửi sang.
 #[derive(Clone, Debug, PartialEq)]
 enum Packet {
-    Want(Want),
+    Want(Box<Want>),
     Front(isize),
     Do(Ask),
 }
@@ -69,7 +78,7 @@ impl Packet {
         match self {
             Self::Want(w) => {
                 b.push(WANT);
-                b.extend(encode(*w));
+                b.extend(encode(**w));
             }
             Self::Front(id) => {
                 b.push(FRONT);
@@ -93,7 +102,7 @@ impl Packet {
             isize::try_from(i64::from_le_bytes(b.try_into().ok()?)).ok().filter(|&id| id > 0)
         };
         match b {
-            [VERSION, WANT, rest @ ..] => decode(rest).map(Self::Want),
+            [VERSION, WANT, rest @ ..] => decode(rest).map(|w| Self::Want(w.into())),
             [VERSION, FRONT, rest @ ..] => window(rest).map(Self::Front),
             [VERSION, CLOSE, rest @ ..] => {
                 let (id, pid) = rest.split_at_checked(8)?;
@@ -130,6 +139,7 @@ const HOT: &[Hot] = &[
     Hot::Cancel,
     Hot::Commit,
     Hot::Bar,
+    Hot::LastWorkspace,
 ];
 fn hot_from(n: u8) -> Option<Hot> {
     Some(match n {
@@ -138,14 +148,31 @@ fn hot_from(n: u8) -> Option<Hot> {
         50..=58 => Hot::Jump((n - 50).into()),
         59..=67 => Hot::AppMenu((n - 59).into()),
         68..=76 => Hot::LastActive((n - 68).into()),
+        WORKSPACE..=30 => Hot::Workspace((n - WORKSPACE).into()),
+        77..=85 => Hot::ToWorkspace((n - 77).into()),
+        n if usize::from(n) >= OWN => {
+            let line = usize::from(n) - OWN;
+            match line.checked_sub(MAX) {
+                None => Hot::Own { line, held: false },
+                Some(line) if line < MAX => Hot::Own { line, held: true },
+                Some(_) => return None,
+            }
+        }
+        TILE.. => Hot::Tile(match usize::from(n - TILE) {
+            i if i == KEYS.len() => Tile::Resizing(false),
+            i => KEYS.get(i)?.2,
+        }),
         _ => *HOT.get(n as usize)?,
     })
 }
 fn hot_code(h: Hot) -> Option<u8> {
-    (0..=76).find(|&n| hot_from(n) == Some(h))
+    (0..=u8::MAX).find(|&n| hot_from(n) == Some(h))
 }
 
-fn encode(w: Want) -> [u8; 18] {
+/// Without the user's own keys.
+const PLAIN: usize = 21;
+
+fn encode(w: Want) -> Vec<u8> {
     let sc = |s: Option<Shortcut>| {
         s.map_or([0, 0], |s| {
             [
@@ -156,7 +183,7 @@ fn encode(w: Want) -> [u8; 18] {
     };
     let [s, m] = sc(w.snap);
     let [c, n] = sc(w.chat);
-    [
+    let mut all = vec![
         w.win as u8,
         w.disable_game_win as u8,
         w.tab as u8,
@@ -175,7 +202,32 @@ fn encode(w: Want) -> [u8; 18] {
         m,
         c,
         n,
-    ]
+        w.workspaces as u8,
+        w.workspaces_ctrl as u8,
+        w.tiles as u8,
+    ];
+    for own in w.own.0 {
+        let [vk, held] = sc(own.map(|o| o.key));
+        all.extend([vk, own.map_or(0, |o| held | (o.pass as u8) << 4 | (o.held as u8) << 5 | (o.always as u8) << 6)]);
+    }
+    all
+}
+
+/// The user's own keys, two bytes each.
+fn owns(b: &[u8]) -> Option<Owns> {
+    let mut all = Owns::default();
+    let (pairs, rest) = b.as_chunks::<2>();
+    if !rest.is_empty() || pairs.len() != MAX {
+        return None;
+    }
+    for (own, &[vk, m]) in all.0.iter_mut().zip(pairs) {
+        let key = if m < 128 { shortcut(vk, m & 15)? } else { return None };
+        if key.is_none() && m != 0 {
+            return None;
+        }
+        *own = key.map(|key| Own { key, pass: m & 16 != 0, held: m & 32 != 0, always: m & 64 != 0 });
+    }
+    Some(all)
 }
 
 fn shortcut(vk: u8, m: u8) -> Option<Option<Shortcut>> {
@@ -185,7 +237,7 @@ fn shortcut(vk: u8, m: u8) -> Option<Option<Shortcut>> {
     if m > 15
         || !(matches!(vk, 0x2c | 0x70..=0x87)
             // Chỉ có Shift thì vẫn là chữ người dùng gõ, không được nhận.
-            || m & 0b1011 != 0 && matches!(vk,0x20|0x23|0x24|0x2d|0x2e|b'0'..=b'9'|b'A'..=b'Z'))
+            || m & 0b1011 != 0 && matches!(vk, 0x0d | 0x20..=0x28 | 0x2d | 0x2e | b'0'..=b'9' | b'A'..=b'Z' | 0x60..=0x6b | 0x6d..=0x6f | 0xba..=0xc0 | 0xdb..=0xdf | 0xe2))
     {
         return None;
     }
@@ -198,15 +250,21 @@ fn shortcut(vk: u8, m: u8) -> Option<Option<Shortcut>> {
     }))
 }
 fn decode(b: &[u8]) -> Option<Want> {
-    let &[win, game, tab, a, b_, v, n, s, x, esc, volume, numbers, prtsc, terminal, sk, sm, ck, cm] = b else {
+    let (b, own) = b.split_at_checked(PLAIN)?;
+    let own = owns(own)?;
+    let &[win, game, tab, a, b_, v, n, s, x, esc, volume, numbers, prtsc, terminal, sk, sm, ck, cm, spaces, spaces_ctrl, tiles] = b else {
         return None;
     };
-    let on = [win, game, tab, a, b_, v, n, s, x, esc, volume, numbers, prtsc];
+    let on = [win, game, tab, a, b_, v, n, s, x, esc, volume, numbers, prtsc, spaces, spaces_ctrl, tiles];
     if on.iter().any(|&v| v > 1) || !matches!(terminal, 0 | 192 | b'A'..=b'Z') {
         return None;
     }
     Some(Want {
         win: win != 0,
+        workspaces: spaces != 0,
+        workspaces_ctrl: spaces_ctrl != 0,
+        tiles: tiles != 0,
+        own,
         disable_game_win: game != 0,
         tab: tab != 0,
         win_a: a != 0,
@@ -436,14 +494,14 @@ pub fn serve(run: impl Fn(Ask) -> bool + Send + 'static) -> io::Result<()> {
             if let Some(z) = zones && !fresh {
                 cleaned = Some((Instant::now(), z));
             }
-            tell(&out, [DONE, ok as u8]);
+            tell(&out, [DONE, ok as u8, 0]);
         }
     }).expect("Không tạo được luồng viec-quyen");
     listen(&file, pid, &jobs)
 }
 
 /// Đọc một tin nếu có. Không dùng `File::read`: nó trả 0 cho cả pipe đang trống lẫn pipe đã đứt.
-fn poll<'a>(file: &File, buf: &'a mut [u8; 32]) -> io::Result<Option<&'a [u8]>> {
+fn poll<'a>(file: &File, buf: &'a mut [u8; LONGEST]) -> io::Result<Option<&'a [u8]>> {
     let mut n = 0;
     // SAFETY: Pipe ở chế độ không chờ, bộ đệm và số byte sống suốt lời gọi.
     match unsafe { ReadFile(HANDLE(file.as_raw_handle()), Some(buf), Some(&mut n), None) } {
@@ -454,7 +512,7 @@ fn poll<'a>(file: &File, buf: &'a mut [u8; 32]) -> io::Result<Option<&'a [u8]>> 
 }
 
 /// Gửi một tin về Pilune. Pipe đang đầy thì chờ một chút. Vẫn không gửi được thì thoát hẳn, vì mất một tin là hai bên lệch nhau.
-fn tell(out: &File, msg: [u8; 2]) {
+fn tell(out: &File, msg: [u8; 3]) {
     let mut out = out;
     for _ in 0..50 {
         match out.write(&msg) {
@@ -475,11 +533,12 @@ fn listen(file: &File, pid: u32, jobs: &mpsc::SyncSender<Ask>) -> io::Result<()>
     let mut health = UiHealth::new(0, 0);
     let choosing = Arc::new(AtomicBool::new(false));
     loop {
-        while let Some(packet) = poll(file, &mut [0; 32])? {
+        while let Some(packet) = poll(file, &mut [0; LONGEST])? {
             match Packet::parse(packet).ok_or(io::ErrorKind::InvalidData)? {
                 Packet::Front(id) => front(id),
                 Packet::Do(ask) => jobs.try_send(ask).map_err(io::Error::other)?,
                 Packet::Want(next) => {
+                    let next = *next;
                     if want != Some(next) {
                         keys.take();
                         want = Some(next);
@@ -514,7 +573,7 @@ fn listen(file: &File, pid: u32, jobs: &mpsc::SyncSender<Ask>) -> io::Result<()>
                 Some(health.clone()),
                 move |event| {
                     let hot = match event {
-                        KeyEvent::Up(vk) => return tell(&out, [KEY_UP, vk]),
+                        KeyEvent::Up(vk) => return tell(&out, [KEY_UP, vk, 0]),
                         KeyEvent::Down(hot, _) | KeyEvent::Hot(hot) => hot,
                     };
                     match hot {
@@ -529,8 +588,8 @@ fn listen(file: &File, pid: u32, jobs: &mpsc::SyncSender<Ask>) -> io::Result<()>
                             let _ = AllowSetForegroundWindow(pid);
                         }
                         tell(&out, match event {
-                            KeyEvent::Down(_, vk) => [KEY_DOWN | code, vk],
-                            _ => [KEY, code],
+                            KeyEvent::Down(_, vk) => [KEY_DOWN, code, vk],
+                            _ => [KEY, code, 0],
                         });
                     }
                 },
@@ -598,17 +657,17 @@ struct Codes {
     file: Arc<File>,
     event: OwnedHandle,
     ov: Box<OVERLAPPED>,
-    buf: Box<[u8; 2]>,
+    buf: Box<[u8; 3]>,
     busy: bool,
 }
 impl Codes {
     fn new(file: Arc<File>) -> io::Result<Self> {
         let event = event()?;
         let ov = Box::new(OVERLAPPED { hEvent: HANDLE(event.as_raw_handle()), ..Default::default() });
-        Ok(Self { file, event, ov, buf: Box::new([0; 2]), busy: false })
+        Ok(Self { file, event, ov, buf: Box::new([0; 3]), busy: false })
     }
 
-    fn take(&mut self) -> io::Result<Option<(u8, u8)>> {
+    fn take(&mut self) -> io::Result<Option<[u8; 3]>> {
         let h = HANDLE(self.file.as_raw_handle());
         // SAFETY: `buf` và `ov` nằm trên heap, không đổi chỗ và sống tới khi lần đọc xong hoặc bị huỷ trong Drop.
         unsafe {
@@ -629,10 +688,10 @@ impl Codes {
                 return Err(e.into());
             }
             self.busy = false;
-            if n != 2 {
+            if n != 3 {
                 return Err(io::ErrorKind::InvalidData.into());
             }
-            Ok(Some((self.buf[0], self.buf[1])))
+            Ok(Some(*self.buf))
         }
     }
 }
@@ -681,7 +740,7 @@ fn send(file: &File, msg: &[u8]) -> io::Result<()> {
 type Link = Arc<Mutex<Option<Arc<File>>>>;
 
 enum Msg {
-    Want(Want),
+    Want(Box<Want>),
     Ask(Ask, mpsc::Sender<bool>),
 }
 
@@ -725,7 +784,7 @@ impl Client {
     }
 
     pub fn update(&self, w: Want) {
-        self.handle.send(Msg::Want(w));
+        self.handle.send(Msg::Want(w.into()));
     }
 
     /// Nhờ trợ thủ đưa cửa sổ lên trước khi app quản trị đang giữ tiêu điểm hoặc chính cửa sổ đó là của app quản trị.
@@ -808,6 +867,7 @@ impl<H: Fn(Hot), S: Fn(bool)> Talk<H, S> {
         while let Ok(msg) = self.rx.try_recv() {
             match msg {
                 Msg::Want(w) => {
+                    let w = *w;
                     self.want = w;
                     changed = true;
                 }
@@ -903,13 +963,13 @@ impl<H: Fn(Hot), S: Fn(bool)> Talk<H, S> {
             changed |= self.inbox();
             while let Some(code) = read.take()? {
                 match code {
-                    (KEY_UP, vk @ 1..=254) => self.health.admin_up(vk),
-                    (tag @ KEY_DOWN.., vk @ 1..=254) => {
-                        let hot = hot_from(tag & !KEY_DOWN).ok_or(io::ErrorKind::InvalidData)?;
+                    [KEY_UP, vk @ 1..=254, 0] => self.health.admin_up(vk),
+                    [KEY_DOWN, code, vk @ 1..=254] => {
+                        let hot = hot_from(code).ok_or(io::ErrorKind::InvalidData)?;
                         self.health.admin_down(vk);
                         (self.hot)(hot);
                     }
-                    (KEY, n) => {
+                    [KEY, n, 0] => {
                         let hot = hot_from(n).ok_or(io::ErrorKind::InvalidData)?;
                         match hot {
                             Hot::Switch { .. } => self.switching = true,
@@ -918,7 +978,7 @@ impl<H: Fn(Hot), S: Fn(bool)> Talk<H, S> {
                         }
                         (self.hot)(hot);
                     }
-                    (DONE, ok) => {
+                    [DONE, ok, 0] => {
                         let reply: mpsc::Sender<bool> = waiting.pop_front().ok_or(io::ErrorKind::InvalidData)?;
                         let _ = reply.send(ok == 1);
                     }
@@ -929,7 +989,7 @@ impl<H: Fn(Hot), S: Fn(bool)> Talk<H, S> {
             if pong != beat || changed && self.health.just_ponged() {
                 changed = false;
                 let volume = self.want.volume && crate::status::has_audio_output();
-                send(&file, &Packet::Want(Want { volume, ..self.want }).bytes())?;
+                send(&file, &Packet::Want(Want { volume, ..self.want }.into()).bytes())?;
                 beat = pong;
                 if !linked {
                     linked = true;
@@ -968,29 +1028,50 @@ mod tests {
     use super::*;
 
     #[test]
+    fn workspace_keys_cross_to_the_helper() {
+        for n in 0..9 {
+            for hot in [Hot::Workspace(n), Hot::ToWorkspace(n), Hot::LastWorkspace] {
+                assert_eq!(hot_code(hot).and_then(hot_from), Some(hot));
+            }
+        }
+        for tile in KEYS.map(|k| k.2).into_iter().chain([Tile::Resizing(false)]) {
+            assert_eq!(hot_code(Hot::Tile(tile)).and_then(hot_from), Some(Hot::Tile(tile)));
+        }
+    }
+
+    #[test]
     fn strict_packets() {
         let want = Want {
             win_v: true,
             tab: true,
+            workspaces: true,
+            tiles: true,
             chat: pilune_core::snap::parse_shortcut("Ctrl+Shift+S"),
+            own: Owns::of(&pilune_core::binds::parse(&[
+                "alt+left: resize --width -2%".into(),
+                "alt+oops: close".into(),
+                "win+,: shell-exec wt".into(),
+                "alt+f: none".into(),
+                "ctrl+alt+z: wm-toggle-pause".into(),
+            ])),
             ..Want::default()
         };
         let all = [
-            Packet::Want(want),
+            Packet::Want(want.into()),
             Packet::Front(123),
             Packet::Do(Ask::Close(456, 789)),
             Packet::Do(Ask::Zones(vec![2, 5, 8])),
         ];
         for packet in all {
             let bytes = packet.bytes();
-            assert!(bytes.len() <= 32);
+            assert!(bytes.len() <= LONGEST);
             assert_eq!(Packet::parse(&bytes).as_ref(), Some(&packet));
             assert_eq!(Packet::parse(&bytes[..bytes.len() - 1]), None);
             assert_eq!(Packet::parse(&[bytes.as_slice(), &[0]].concat()), None);
             let old = [&[VERSION - 1], &bytes[1..]].concat();
             assert_eq!(Packet::parse(&old), None, "khác phiên bản phải từ chối");
         }
-        let bytes = Packet::Want(want).bytes();
+        let bytes = Packet::Want(want.into()).bytes();
         for i in 0..bytes.len() {
             let mut bad = bytes.clone();
             bad[i] = 255;
@@ -1005,7 +1086,8 @@ mod tests {
         assert_eq!(hot_from(255), None);
         for code in 0..=255 {
             if let Some(hot) = hot_from(code) {
-                assert_eq!(hot_code(hot), Some(code));
+                // Two keys may do the same thing, so the code can differ, but not what it does.
+                assert_eq!(hot_code(hot).and_then(hot_from), Some(hot));
             }
         }
     }
@@ -1032,17 +1114,17 @@ mod tests {
             .open(&path)
             .unwrap();
         let client = Arc::new(client);
-        send(&client, &Packet::Want(Want::default()).bytes()).unwrap();
-        assert_eq!(poll(&server, &mut [0; 32]).unwrap().and_then(Packet::parse), Some(Packet::Want(Want::default())));
-        assert_eq!(poll(&server, &mut [0; 32]).unwrap(), None);
+        send(&client, &Packet::Want(Box::default()).bytes()).unwrap();
+        assert_eq!(poll(&server, &mut [0; LONGEST]).unwrap().and_then(Packet::parse), Some(Packet::Want(Box::default())));
+        assert_eq!(poll(&server, &mut [0; LONGEST]).unwrap(), None);
         let mut read = Codes::new(client.clone()).unwrap();
         assert_eq!(read.take().unwrap(), None);
-        server.write_all(&[KEY, hot_code(Hot::Clips).unwrap()]).unwrap();
-        server.write_all(&[KEY, hot_code(Hot::Win).unwrap()]).unwrap();
+        server.write_all(&[KEY, hot_code(Hot::Clips).unwrap(), 0]).unwrap();
+        server.write_all(&[KEY, hot_code(Hot::Win).unwrap(), 0]).unwrap();
         // SAFETY: Sự kiện của lần đọc đang chờ.
         assert_eq!(unsafe { WaitForSingleObject(HANDLE(read.event.as_raw_handle()), 500) }, WAIT_OBJECT_0);
-        assert_eq!(read.take().unwrap(), Some((KEY, hot_code(Hot::Clips).unwrap())));
-        assert_eq!(read.take().unwrap(), Some((KEY, hot_code(Hot::Win).unwrap())));
+        assert_eq!(read.take().unwrap(), Some([KEY, hot_code(Hot::Clips).unwrap(), 0]));
+        assert_eq!(read.take().unwrap(), Some([KEY, hot_code(Hot::Win).unwrap(), 0]));
         assert_eq!(read.take().unwrap(), None);
         server.write_all(&[9]).unwrap();
         assert!(read.take().is_err());
@@ -1095,30 +1177,30 @@ mod tests {
         let wait = Duration::from_secs(3);
         let next = || (0..600).find_map(|_| {
             thread::sleep(Duration::from_millis(5));
-            poll(&server, &mut [0; 32]).unwrap().map(|b| Packet::parse(b).unwrap())
+            poll(&server, &mut [0; LONGEST]).unwrap().map(|b| Packet::parse(b).unwrap())
         });
-        assert_eq!(next(), Some(Packet::Want(want)));
+        assert_eq!(next(), Some(Packet::Want(want.into())));
         assert!(link.lock().unwrap().is_some());
         // Cấu hình mới tới ngay, không chờ hết nhịp.
-        tx.send(Msg::Want(Want::default())).unwrap();
+        tx.send(Msg::Want(Box::default())).unwrap();
         // SAFETY: Luồng còn chạy.
         unsafe { PostThreadMessageW(id, WM_APP, WPARAM(0), LPARAM(0)).unwrap() };
-        assert_eq!(next(), Some(Packet::Want(Want::default())));
+        assert_eq!(next(), Some(Packet::Want(Box::default())));
         // Nhờ việc: gửi sang, có kết quả thì bên gọi nhận được.
         let (reply, done) = mpsc::channel();
         tx.send(Msg::Ask(Ask::Zones(vec![2]), reply)).unwrap();
         // SAFETY: Luồng còn chạy.
         unsafe { PostThreadMessageW(id, WM_APP, WPARAM(0), LPARAM(0)).unwrap() };
         assert_eq!(next(), Some(Packet::Do(Ask::Zones(vec![2]))));
-        server.write_all(&[DONE, 1]).unwrap();
+        server.write_all(&[DONE, 1, 0]).unwrap();
         assert_eq!(done.recv_timeout(wait), Ok(true));
         let at = Instant::now();
-        server.write_all(&[KEY_DOWN | hot_code(Hot::Clips).unwrap(), b'V']).unwrap();
+        server.write_all(&[KEY_DOWN, hot_code(Hot::Clips).unwrap(), b'V']).unwrap();
         assert_eq!(hots.recv_timeout(wait), Ok(Hot::Clips));
         assert!(at.elapsed() < Duration::from_millis(100), "phím phải tới ngay");
         assert!(hook.admin_held(b'V'));
-        server.write_all(&[KEY_UP, b'V']).unwrap();
-        server.write_all(&[KEY, hot_code(Hot::Win).unwrap()]).unwrap();
+        server.write_all(&[KEY_UP, b'V', 0]).unwrap();
+        server.write_all(&[KEY, hot_code(Hot::Win).unwrap(), 0]).unwrap();
         assert_eq!(hots.recv_timeout(wait), Ok(Hot::Win));
         assert!(!hook.admin_held(b'V'));
         assert_eq!(ups.recv_timeout(wait), Ok(true));

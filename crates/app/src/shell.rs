@@ -29,6 +29,8 @@ use pilune_platform::files::Files;
 use pilune_platform::find::Finder;
 use pilune_platform::github::GitHubSource;
 use pilune_platform::glaze::Glaze;
+use pilune_platform::desks::Engine as Spaces;
+use pilune_core::config::{WorkspaceSource, WorkspaceKeys, WindowCorners};
 use pilune_platform::hooks::Hooks;
 use pilune_platform::keys::{Keys, ShortcutRecorder, UiHealth, Want};
 use pilune_platform::landing::Landing;
@@ -263,6 +265,7 @@ struct Monitor {
 
 /// Các nguồn dữ liệu. Thứ tự khai báo là thứ tự dừng: trả phím và khay trước, taskbar sau cùng.
 struct Sources {
+    spaces: Option<Spaces>,
     glaze: Option<Glaze>,
     update: Updater,
     keys: Option<Keys>,
@@ -571,7 +574,8 @@ fn start(opt: Options) -> windows::core::Result<()> {
     let t3 = config.t3code.enabled.then(|| T3::start(&worker, emit.clone())).flatten();
     let (cached, name) = ready.recv().unwrap_or_else(|_| (Catalog::cached(files.local()), desktop::display_name()));
     let src = Sources {
-        glaze: config.bar.has("workspaces").then(|| Glaze::start(&worker, emit.clone())),
+        spaces: spaces(&config, &files, hidden.is_some() && !opt.check, &emit),
+        glaze: external(&config).then(|| Glaze::start(&worker, emit.clone())),
         admin: (opt.take_over && !opt.check && config.permissions.admin)
             .then(|| admin_keys(&queue, &config, hidden.is_some(), &ui_health))
             .flatten(),
@@ -976,6 +980,27 @@ fn first_run(files: &Files, config: &mut Config, write: bool) {
     }
 }
 
+fn space_options(c: &Config) -> pilune_platform::desks::Options {
+    pilune_platform::desks::Options { apps: c.tiling.apps(), bound: c.dock.bound(), primary_only: c.dock.workspace_primary_only, toggle: c.dock.workspace_toggle, rules: c.tiling.rules(), borders: c.tiling.borders(), border_width: c.tiling.border_width.min(20), alphas: c.tiling.alphas(), corners: if c.tiling.enabled { c.tiling.corners } else { WindowCorners::Auto }, no_titles: c.tiling.enabled && c.tiling.hide_title_bars, jump: if c.tiling.enabled { c.tiling.cursor_jump } else { Default::default() }, follow: c.tiling.enabled && c.tiling.focus_follows_mouse }
+}
+
+/// Pilune hides windows itself only when a guard would show them again after a crash.
+fn external(c: &Config) -> bool {
+    c.bar.has("workspaces") && (!c.dock.workspaces || c.dock.workspace_source == WorkspaceSource::Glazewm)
+}
+
+fn spaces(c: &Config, files: &Files, owner: bool, emit: &Emit) -> Option<Spaces> {
+    if !owner || !c.dock.workspaces || c.dock.workspace_source == WorkspaceSource::Glazewm
+        || !pilune_platform::taskbar::has_guard() { return None; }
+    let log = files.logger();
+    let send = emit.clone();
+    Spaces::start(pilune_platform::desks::journal_path(files.local()), space_options(c),
+        move |e| log("workspaces", e), move |result| {
+            send(Event::WorkspaceRest(result.as_ref().err().copied()));
+            send(Event::Workspaces(result.ok()));
+        }).inspect_err(|_| emit(Event::WorkspaceRest(Some(pilune_core::data::WorkspaceRest::Broken)))).ok()
+}
+
 fn keys_want(config: &Config, hidden: bool) -> Want {
     let pilune_snap = config.screenshot.tool == SnapTool::Pilune;
     Want {
@@ -1001,6 +1026,17 @@ fn keys_want(config: &Config, hidden: bool) -> Want {
             .then(|| core_snap::parse_shortcut(&config.screenshot.shortcut))
             .flatten(),
         terminal: config.terminal.hotkey(),
+        workspaces: hidden && config.dock.workspaces
+            && config.dock.workspace_source != WorkspaceSource::Glazewm
+            && config.dock.workspace_keys != WorkspaceKeys::Off,
+        workspaces_ctrl: config.dock.workspace_keys == WorkspaceKeys::CtrlAlt,
+        tiles: hidden && config.dock.workspaces && config.dock.workspace_source != WorkspaceSource::Glazewm
+            && config.dock.workspace_keys != WorkspaceKeys::Off && config.tiling.enabled,
+        own: if hidden && config.dock.workspaces && config.dock.workspace_keys != WorkspaceKeys::Off && config.dock.workspace_source != WorkspaceSource::Glazewm {
+            pilune_core::binds::Owns::of(&config.tiling.binds())
+        } else {
+            Default::default()
+        },
     }
 }
 
@@ -1797,9 +1833,18 @@ impl Shell {
         }
         self.src.apps.watch_bounds(c.bar.auto_hide.smart() || c.bar.round_window_corners);
         self.src.apps.configure(c);
-        if c.bar.has("workspaces") != self.src.glaze.is_some() {
-            self.src.glaze = c.bar.has("workspaces").then(|| Glaze::start(&self.worker, self.emit.clone()));
+        if external(c) != self.src.glaze.is_some() {
+            self.src.glaze = external(c).then(|| Glaze::start(&self.worker, self.emit.clone()));
             self.app.workspaces = None;
+        }
+        if (c.dock.workspaces, c.dock.workspace_source) != (old.dock.workspaces, old.dock.workspace_source) {
+            // The old one first shows every window it hid.
+            self.src.spaces = None;
+            (self.emit)(Event::Workspaces(None));
+            (self.emit)(Event::WorkspaceRest(None));
+            self.src.spaces = spaces(c, &self.files, hidden && !self.opt.check, &self.emit);
+        } else if let Some(s) = self.src.spaces.as_ref().filter(|_| space_options(c) != space_options(old)) {
+            s.options(space_options(c));
         }
         if c.apps.icons != old.apps.icons {
             let icon_dir = self.files.local().join("icon");
@@ -3585,11 +3630,33 @@ impl Shell {
             }
             Effect::Activate(w) => {
                 self.claim(HWND(w as _));
-                apps::activate(w);
+                if !self.src.spaces.as_ref().is_some_and(|s| s.reveal(w)) {
+                    apps::activate(w);
+                }
             }
             Effect::Minimize(w) => apps::minimize(w),
             Effect::CloseWindow(w) => self.close_windows(&[w]),
             Effect::CloseApp(windows) => self.close_windows(&windows),
+            Effect::FocusWorkspace(name) => {
+                if let Some(s) = &self.src.spaces {
+                    if let Ok(n @ 1..=9) = name.parse::<usize>() { s.focus(n - 1); }
+                }
+            }
+            Effect::SendToWorkspace(n) => {
+                if let Some(s) = &self.src.spaces {
+                    s.send(n);
+                }
+            }
+            Effect::LastWorkspace => {
+                if let Some(s) = &self.src.spaces {
+                    s.back();
+                }
+            }
+            Effect::Tile(what) => {
+                if let Some(s) = &self.src.spaces {
+                    s.tile(what);
+                }
+            }
             Effect::LoadAppTasks(id, windows) => {
                 let emit = self.emit.clone();
                 self.worker.slow(move || {
@@ -3954,6 +4021,9 @@ impl Shell {
                 if ui.turn == id && ui.preview.is_some() { self.src.shelf.preview(id, path); }
             }
             Effect::Layout(what) => {
+                if self.src.spaces.is_some() && self.app.config.tiling.enabled && !matches!(what, layout::Ask::Read(_)) {
+                    pilune_platform::desks::manual_layout();
+                }
                 let (arrange, emit) = (self.arrange.clone(), self.emit.clone());
                 let screens = self.app.monitors.iter().map(|m| (m.rect, m.scale)).collect();
                 Arrange::enqueue(&self.worker, move || match what {
@@ -4147,6 +4217,8 @@ impl Shell {
                 });
             }
             Effect::ShowAllWindows => {
+                self.src.spaces = None;
+                self.app.workspaces = None;
                 let owner = self.src.hidden.is_some();
                 self.worker.run(move || {
                     if owner {
@@ -5577,6 +5649,7 @@ fn rate_follows_device() {
 fn unplug_cancels_switch() {
     let mut app = App::new(Config::default(), Default::default());
     app.switch = Some(pilune_core::switch::Switch {
+        desktop: false,
         monitor: 1, hover: None, show_at: 0, windows: vec![1, 2], picked: 1, filter: String::new(),
     });
     screens_changed(&mut app, &[Some(0), None], &mut Vec::new(), 100);

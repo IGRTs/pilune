@@ -2022,6 +2022,7 @@ fn run_hidden_thread(
             drop(worker_guard);
         }
         ExitMode::ParentExited => {
+            crate::desks::leave(std::time::Duration::from_millis(800));
             crate::recovery::shutdown();
             let orphan = guard_handles.as_ref().is_some_and(|(_, gstop)| {
                 // SAFETY: Handle sự kiện dừng còn hiệu lực cho tới cuối hàm này.
@@ -2034,6 +2035,7 @@ fn run_hidden_thread(
             std::process::exit(0);
         }
         ExitMode::GlobalStopped => {
+            crate::desks::leave(std::time::Duration::from_millis(800));
             crate::recovery::shutdown();
             drop(worker_guard);
             std::process::exit(0);

@@ -8,13 +8,13 @@ use std::time::Duration;
 
 use pilune_core::data::{MonitorId, Rect, WindowId};
 use pilune_core::layout::{self, Grid, Spot, cell_of, place, rect_of};
-use windows::Win32::Foundation::{HWND, POINT, RECT};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_STYLE, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect, IsIconic, IsWindow, IsZoomed, SHOW_WINDOW_CMD, SW_MAXIMIZE,
-    SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPlacement, SetWindowPos, ShowWindowAsync,
-    WINDOWPLACEMENT, WPF_ASYNCWINDOWPLACEMENT, WS_CAPTION, WS_THICKFRAME,
+    GWL_STYLE, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect, IsIconic, IsWindow, IsZoomed, MINMAXINFO, SHOW_WINDOW_CMD, SW_MAXIMIZE,
+    SW_SHOWNOACTIVATE, SMTO_ABORTIFHUNG, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPlacement, SetWindowPos, ShowWindowAsync,
+    SendMessageTimeoutW, WINDOWPLACEMENT, WM_GETMINMAXINFO, WPF_ASYNCWINDOWPLACEMENT, WS_CAPTION, WS_THICKFRAME,
 };
 
 /// Màn hình theo đúng thứ tự của `Event::Monitors`: khung và tỉ lệ.
@@ -57,7 +57,7 @@ impl Arrange {
         let Some(&(full, scale)) = screens.get(monitor) else { return };
         let work = works(screens)[monitor];
         let gap = (layout::GAP * scale).round() as i32;
-        let usable = ids.iter().map(|&id| hwnd(id)).filter(|&h| resizable(h, full));
+        let usable = ids.iter().map(|&id| hwnd(id)).filter(|&h| !crate::recovery::wanted(h.0 as _) && !crate::cloak::is_hidden(h.0 as _) && resizable(h, full));
         let mut undo = self.undo.lock().unwrap();
         undo.clear();
         for (h, cell) in usable.zip(grid.cells()) {
@@ -72,6 +72,7 @@ impl Arrange {
             undo.clear();
         }
         for &(id, spot) in list {
+            if crate::recovery::wanted(id) || crate::cloak::is_hidden(id) { continue; }
             // Màn hình đã rút thì về màn hình đầu tiên.
             if let Some(work) = works.get(spot.monitor).or(works.first()) {
                 put(hwnd(id), rect_of(spot.cell, *work), spot.max, &mut undo);
@@ -83,6 +84,8 @@ impl Arrange {
         let Ok(screens) = crate::screens::screens() else { return };
         let works: Vec<_> = screens.iter().map(|m| m.work).collect();
         for was in std::mem::take(&mut *self.undo.lock().unwrap()) {
+            let id = match &was { Was::Normal(id, _) | Was::Placement(id, _) => *id };
+            if crate::recovery::wanted(id) || crate::cloak::is_hidden(id) { continue; }
             match was {
                 Was::Normal(id, rect) => {
                     unzoom(hwnd(id));
@@ -92,6 +95,19 @@ impl Arrange {
             }
         }
     }
+}
+
+/// Move each window to the same place on another display.
+pub fn to_displays(list: &[(WindowId, MonitorId)], screens: &Screens) {
+    let arrange = Arrange::default();
+    let ids: Vec<_> = list.iter().map(|w| w.0).collect();
+    let mut spots = arrange.read(&ids, screens);
+    for (id, spot) in &mut spots {
+        if let Some(to) = list.iter().find(|w| w.0 == *id) {
+            spot.monitor = to.1;
+        }
+    }
+    arrange.put(&spots, true, screens);
 }
 
 fn special(h: HWND) -> bool {
@@ -140,11 +156,11 @@ fn other_pc_empty_work_area_does_not_panic_when_restoring_a_layout() {
     assert_eq!(rect_of([0., 0., 1., 1.], area), screen);
 }
 
-fn from_win(r: RECT) -> Rect {
+pub(crate) fn from_win(r: RECT) -> Rect {
     Rect { x: r.left, y: r.top, w: r.right - r.left, h: r.bottom - r.top }
 }
 
-fn zoomed(h: HWND) -> bool {
+pub(crate) fn zoomed(h: HWND) -> bool {
     // SAFETY: Chỉ hỏi trạng thái, handle cũ thì Windows trả `false`.
     unsafe { IsZoomed(h).as_bool() }
 }
@@ -166,7 +182,7 @@ fn bounds(h: HWND) -> Option<RECT> {
     Some(r)
 }
 
-fn visible(h: HWND) -> Option<Rect> {
+pub(crate) fn visible(h: HWND) -> Option<Rect> {
     frame(h)?;
     bounds(h).map(from_win)
 }
@@ -179,7 +195,7 @@ fn resizable(h: HWND, monitor: Rect) -> bool {
     style & WS_THICKFRAME.0 != 0 && !full
 }
 
-fn show(h: HWND, how: SHOW_WINDOW_CMD) {
+pub(crate) fn show(h: HWND, how: SHOW_WINDOW_CMD) {
     // SAFETY: Gửi không chờ. Cửa sổ quyền quản trị thì Windows từ chối và không có gì đổi.
     unsafe {
         let _ = ShowWindowAsync(h, how);
@@ -208,13 +224,29 @@ fn unzoom(h: HWND) {
     }
 }
 
-fn set(h: HWND, r: RECT) -> bool {
+pub(crate) fn set(h: HWND, r: RECT) -> bool {
     let flags = SWP_ASYNCWINDOWPOS | SWP_NOACTIVATE | SWP_NOZORDER;
     // SAFETY: Chỉ gửi yêu cầu, handle cũ hoặc khác quyền thì Windows từ chối.
     unsafe { SetWindowPos(h, None, r.left, r.top, r.right - r.left, r.bottom - r.top, flags).is_ok() }
 }
 
-fn fit(h: HWND, to: Rect) -> Option<RECT> {
+/// The smallest size the app gives this window, without the edges one cannot see. 0 when it does not care, `None` when it does
+/// not answer in time.
+pub(crate) fn least(h: HWND, wait_ms: u32) -> Option<(i32, i32)> {
+    let info = Box::into_raw(Box::new(MINMAXINFO::default()));
+    // SAFETY: The record lives on when the answer is late. Otherwise nobody else has it any more.
+    let least = unsafe {
+        let done = SendMessageTimeoutW(h, WM_GETMINMAXINFO, WPARAM(0), LPARAM(info as isize), SMTO_ABORTIFHUNG, wait_ms, None);
+        if done.0 == 0 {
+            return None;
+        }
+        Box::from_raw(info).ptMinTrackSize
+    };
+    let (full, seen) = (from_win(frame(h)?), from_win(bounds(h)?));
+    Some(((least.x - (full.w - seen.w)).max(0), (least.y - (full.h - seen.h)).max(0)))
+}
+
+pub(crate) fn fit(h: HWND, to: Rect) -> Option<RECT> {
     let (full, seen) = (frame(h)?, bounds(h)?);
     Some(RECT {
         left: to.x - (seen.left - full.left),

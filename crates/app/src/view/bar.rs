@@ -908,7 +908,8 @@ fn start_button(n: Node<Action>) -> Node<Action> {
 const CHIP_INSET: f32 = 4.;
 
 fn workspaces(cx: &Cx) -> Node<Action> {
-    let list = cx.app.workspaces.iter().flatten().filter(|w| w.shown || !w.windows.is_empty());
+    let native = cx.app.config.dock.workspaces && cx.app.config.dock.workspace_source != pilune_core::config::WorkspaceSource::Glazewm;
+    let list = cx.app.workspaces.iter().flatten().filter(|w| native || w.shown || !w.windows.is_empty());
     if cx.edge.vertical() {
         return col(list.map(|w| workspace_chip(cx, w, 0)).collect::<Vec<_>>()).gap(CHIP_INSET);
     }
@@ -926,7 +927,7 @@ fn workspace_chip(cx: &Cx, w: &Workspace, icons: usize) -> Node<Action> {
     let side = (cx.app.bar_icon() - 4.0).min(h - 4.0);
     let color = if w.focused || w.shown { WHITE } else { WHITE.alpha(0.75) };
     let label_w = if cx.edge.vertical() { cx.thickness() - 2.0 * CHIP_INSET - 4.0 } else { 120.0 };
-    let mut kids = vec![super::ellipsis(&w.label, 13.0, 600).color(color).max_w(label_w)];
+    let mut kids = vec![super::ellipsis(cx.app.workspace_label(w), 13.0, 600).color(color).max_w(label_w)];
     for app in apps.iter().take(icons) {
         kids.push(match cx.app.app_icon(&app.id).or(app.icon.as_ref()) {
             Some(p) => pic(p, side, side),
@@ -945,16 +946,23 @@ fn workspace_chip(cx: &Cx, w: &Workspace, icons: usize) -> Node<Action> {
     };
     let names: Vec<&str> = apps.iter().map(|a| a.name.as_str()).collect();
     let title = tf!("Không gian làm việc {}", "Workspace {}", &w.label);
-    let tip = if names.is_empty() { title } else { format!("{title}: {}", names.join(", ")) };
+    let tip = if names.is_empty() { title.clone() } else { format!("{title}: {}", names.join(", ")) };
     let chip = if cx.edge.vertical() {
         col(kids).gap(4.0).align(Align::Center).w(Len::Px(cx.thickness() - 2.0 * CHIP_INSET)).pad(2.0, 5.0, 2.0, 5.0)
     } else {
         row(kids).gap(5.0).align(Align::Center).h(Len::Px(h)).pad(9.0, 0.0, 9.0, 0.0)
     };
-    chip.radius((cx.app.bar_radius() - CHIP_INSET).max(0.))
+    let chip = chip.radius((cx.app.bar_radius() - CHIP_INSET).max(0.))
         .bg(back)
         .key(Key::at("workspace", &w.name), Motion::Slide)
-        .tip(tip)
+        .tip(tip);
+    if cx.app.config.dock.workspaces && cx.app.config.dock.workspace_source != pilune_core::config::WorkspaceSource::Glazewm {
+        let chip = chip.button(&title, Action::Workspace(w.name.clone()));
+        if let Ok(n @ 1..=9) = w.name.parse::<usize>() {
+            return chip.on(Gesture::Right, Action::Hot(pilune_core::msg::Hot::ToWorkspace(n - 1)));
+        }
+        chip
+    } else { chip }
 }
 
 fn message_label(label: &str, new: usize) -> String {

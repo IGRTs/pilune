@@ -1,3 +1,4 @@
+//! Command names follow GlazeWM (GPL-3.0), rewritten for Pilune.
 //! Keys of the user's own for windows and workspaces, with commands written as in GlazeWM.
 //!
 //! One line is one key: `alt+g: toggle-floating`. Several commands have a semicolon between them, and `shell-exec` takes

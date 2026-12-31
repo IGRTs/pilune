@@ -321,6 +321,7 @@ pub struct App {
     pub dock: Option<Dock>,
     /// App đã ghim đứng trước theo thứ tự trong cấu hình, rồi tới app đang mở.
     pub apps: Vec<AppEntry>,
+    pub workspace_rest: Option<crate::data::WorkspaceRest>,
     pub workspaces: Option<Vec<crate::data::Workspace>>,
     pub net: Net,
     pub volume: Volume,
@@ -563,6 +564,7 @@ impl App {
             back: false,
             dock: None,
             apps: Vec::new(),
+            workspace_rest: None,
             workspaces: None,
             net: Net::default(),
             volume: Volume::default(),
@@ -2282,6 +2284,7 @@ impl App {
                 }
             }
             Event::AppPopup(id) => self.on_app_popup(now, id),
+            Event::WorkspaceRest(rest) => self.workspace_rest = rest,
             Event::Workspaces(list) => self.workspaces = list,
             Event::Apps(list) => {
                 let before: Vec<_> = self.apps.iter().flat_map(|a| &a.windows).map(|w| w.id).collect();
@@ -3166,10 +3169,7 @@ impl App {
                 for act in all.get(line).into_iter().flat_map(|b| b.acts.iter()) {
                     match act {
                         Act::Hot(hot) => self.on_action(now, mon, Action::Hot(*hot), fx),
-                        Act::Run { line, hidden } => {
-                            let run = crate::widget::machine::Ask::Start { line: line.clone(), hidden: *hidden };
-                            fx.push(Effect::Widget(crate::widget::Ask::Machine(run)));
-                        }
+                        Act::Run { .. } => {}
                     }
                 }
             }
@@ -3782,7 +3782,12 @@ impl App {
                 self.set_open(None, fx);
                 fx.push(Effect::OpenConfig);
             }
-            Action::ShowAllWindows => fx.push(Effect::ShowAllWindows),
+            Action::ShowAllWindows => {
+                if self.config.dock.workspaces {
+                    self.on_action(now, mon, Action::Settings(crate::settings::Do::Put("dock".into(), "workspaces".into(), crate::config::Value::Bool(false))), fx);
+                }
+                fx.push(Effect::ShowAllWindows);
+            }
             Action::ShowTaskbar => {
                 self.set_open(None, fx);
                 fx.push(Effect::ShowTaskbar);
@@ -8633,14 +8638,10 @@ mod tests {
     }
 
     #[test]
-    fn a_key_of_the_user_does_all_its_commands() {
-        let mut app = App::new(Config::default(), Saved::default());
-        app.config.tiling.keys = vec!["nonsense".into(), "alt+e: focus --workspace 2; shell-exec wt -d .".into()];
-        let fx = app.on(0, Msg::Do(0, Action::Hot(Hot::Own { line: 0, held: false })));
-        let run = crate::widget::machine::Ask::Start { line: "wt -d .".into(), hidden: false };
-        assert!(fx.contains(&Effect::FocusWorkspace("2".into())), "lines that make no sense do not count: {fx:?}");
-        assert!(fx.contains(&Effect::Widget(crate::widget::Ask::Machine(run))));
-        assert!(app.on(0, Msg::Do(0, Action::Hot(Hot::Own { line: 5, held: false }))).iter().all(|e| !matches!(e, Effect::FocusWorkspace(_))));
+    fn shell_commands_never_become_shortcuts() {
+        let mut app = mk_app();
+        app.config.tiling.keys = vec!["alt+e: focus --workspace 2; shell-exec wt".into()];
+        assert!(app.config.tiling.binds().is_empty());
     }
 
     #[test]

@@ -113,3 +113,34 @@ pub(crate) fn hidden(id: WindowId) -> Option<bool> {
     };
     read.is_ok().then_some(cloak & DWM_CLOAKED_SHELL != 0)
 }
+
+use std::{collections::HashMap, sync::Mutex, time::{Duration, Instant}};
+/// Windows Pilune just showed. Windows can take some 70 ms to act on it and calls them hidden until then.
+static COMING: Mutex<Option<HashMap<WindowId, Instant>>> = Mutex::new(None);
+const COMING_FOR: Duration = Duration::from_secs(1);
+const LANDED: Duration = Duration::from_millis(60);
+
+fn coming_with<T>(f: impl FnOnce(&mut HashMap<WindowId, Instant>) -> T) -> T {
+    let mut all = COMING.lock().unwrap_or_else(|e| e.into_inner());
+    let all = all.get_or_insert_default();
+    all.retain(|_, at| at.elapsed() < COMING_FOR);
+    f(all)
+}
+
+pub(crate) fn is_coming(id: WindowId) -> bool {
+    coming_with(|c| c.contains_key(&id))
+}
+
+/// Too early to hide this window again: hidden now, it would come back by itself. A normal window needs some 15 ms after it
+/// shows, a Store app does not even show before 100 ms.
+pub(crate) fn is_landing(id: WindowId) -> bool {
+    coming_with(|c| c.get(&id).map(|at| at.elapsed())).is_some_and(|age| age < LANDED || is_hidden(id))
+}
+
+
+pub(crate) fn is_hidden(id: WindowId) -> bool {
+    hidden(id) != Some(false)
+}
+pub(crate) fn coming(id: WindowId, on: bool) {
+    coming_with(|c| if on { c.remove(&id) } else { c.insert(id, Instant::now()) });
+}

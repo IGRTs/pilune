@@ -179,8 +179,16 @@ fn seat(seats: &[Seat], apps: &[AppEntry], taken: &[WindowId]) -> (Vec<(WindowId
 
 impl App {
     /// Số cửa sổ đang hiện trên một màn hình.
+    fn layout_skip(&self) -> HashSet<WindowId> {
+        let mut skip = self.drawer.skip_windows();
+        for desk in self.workspaces.iter().flatten().filter(|w| !w.shown) {
+            skip.extend(&desk.windows);
+        }
+        skip
+    }
+
     pub fn windows_on(&self, monitor: MonitorId) -> usize {
-        self.apps.iter().flat_map(|a| &a.windows).filter(|w| !w.minimized && w.monitor == monitor).count()
+        self.apps.iter().flat_map(|a| &a.windows).filter(|w| !w.minimized && w.monitor == monitor && !self.is_elsewhere(w.id)).count()
     }
 
     /// App của một chỗ đã lưu, nếu máy còn app đó.
@@ -193,7 +201,7 @@ impl App {
         match what {
             Do::Grid(grid) => {
                 self.layout.waiting = None;
-                let skip = self.drawer.skip_windows();
+                let skip = self.layout_skip();
                 let here = shown(&self.apps, &skip).into_iter().filter(|w| w.2 == monitor).map(|w| w.1).collect::<Vec<_>>();
                 if !here.is_empty() {
                     self.layout.undo = true;
@@ -206,7 +214,7 @@ impl App {
                 fx.push(Effect::Layout(Ask::Undo));
             }
             Do::Save(name) => {
-                let skip = self.drawer.skip_windows();
+                let skip = self.layout_skip();
                 let ids: Vec<WindowId> = shown(&self.apps, &skip).into_iter().map(|w| w.1).collect();
                 let name = name.trim();
                 let free = || (1..).map(|i| crate::tf!("Bố cục {i}", "Layout {i}")).find(|n| self.saved.layouts.iter().all(|l| l.name != *n));
@@ -225,7 +233,7 @@ impl App {
             }
             Do::Use(id) => {
                 let Some(l) = self.saved.layouts.iter().find(|l| l.id == id) else { return };
-                let (put, left) = seat(&l.seats, &self.apps, &[]);
+                let (put, left) = seat(&l.seats, &self.apps, &self.layout_skip().into_iter().collect::<Vec<_>>());
                 let mut opened = Vec::new();
                 for s in &left {
                     // Mỗi app mở một lần: cửa sổ thứ hai của nó thường do chính nó mở lại.
@@ -277,7 +285,7 @@ impl App {
         if now > until {
             return;
         }
-        let (put, left) = seat(&seats, &self.apps, before);
+        let (put, left) = seat(&seats, &self.apps, &self.layout_skip().into_iter().chain(before.iter().copied()).collect::<Vec<_>>());
         if !put.is_empty() {
             fx.push(Effect::Layout(Ask::Put(put, false)));
         }
@@ -371,6 +379,20 @@ mod tests {
         assert_eq!(app.windows_on(0), 2);
         assert_eq!(run(&mut app, 2, Do::Grid(Grid::Halves)), [Ask::Grid(Grid::Halves, 0, vec![3, 1])]);
         assert_eq!(run(&mut app, 3, Do::Save("x".into())), [Ask::Read(vec![3, 1])]);
+    }
+
+    #[test]
+    fn both_seat_passes_skip_other_workspaces() {
+        let mut app = app(vec![entry("term", &[(1, 5)])]);
+        let spot = Spot { monitor: 0, cell: [0., 0., 0.5, 1.], max: false };
+        run(&mut app, 1, Do::Save("test".into()));
+        app.on(2, Msg::Event(Event::Spots(vec![(1, spot)])));
+        app.on(3, Msg::Event(Event::Workspaces(Some(vec![crate::data::Workspace {
+            name: "2".into(), label: "2".into(), focused: false, shown: false, monitor: None, axis: None, windows: vec![1,2],
+        }]))));
+        assert_eq!(run(&mut app, 4, Do::Use(1)), [Ask::Put(vec![], true)]);
+        let result = asks(app.on(6, Msg::Event(Event::Apps(vec![entry("term", &[(1,5),(2,7)])]))));
+        assert!(result.iter().all(|a| !matches!(a, Ask::Put(list, _) if !list.is_empty())));
     }
 
     #[test]

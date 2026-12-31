@@ -90,6 +90,23 @@ pub(crate) fn wanted(id: WindowId) -> bool {
 }
 
 /// Only the workspace engine may call this, after persisting its intent.
+pub(crate) fn ours() -> Vec<WindowId> {
+    let mut ids = WANTED.lock().unwrap();
+    ids.retain(|id| marked(*id));
+    ids.clone()
+}
+
+pub(crate) fn set(id: WindowId, on: bool) -> Result<(), &'static str> {
+    if on {
+        if !hide(id) { return Err("hide refused"); }
+    } else if !show(id) {
+        BLOCKED.store(true, Ordering::Release);
+        return Err("show pending");
+    }
+    cloak::coming(id, on);
+    Ok(())
+}
+
 pub(crate) fn hide(id: WindowId) -> bool {
     let _lock = SERIAL.lock().unwrap();
     if STOP.load(Ordering::Acquire) || BLOCKED.load(Ordering::Acquire) {
@@ -100,6 +117,7 @@ pub(crate) fn hide(id: WindowId) -> bool {
         return false;
     }
     WATCH.store(true, Ordering::Release);
+    forget(id);
     WANTED.lock().unwrap().push(id);
     if w.cloak(true).is_err() {
         forget(id);

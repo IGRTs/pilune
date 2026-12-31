@@ -2609,9 +2609,32 @@ fn apps(cx: &Cx, s: &Settings) -> Vec<N> {
         line(vec![img, words(&cx.app.app_display_name(id), ""), button(action_label, action)]).h(Len::Px(46.0))
     };
     let mut out = vec![group("", vec![size_slider(cx, BarSize::Icon), spacing_slider(cx)])];
-    out.push(group(t!("Kh?ng gian l?m vi?c", "Workspaces"), vec![
-        setting("Pilune", "", button(t!("Hi?n t?t c? c?a s? ?? ?n", "Show all hidden windows"), Action::ShowAllWindows)),
+    out.push(group(t!("Không gian làm việc", "Workspaces"), vec![
+        toggle(cx, t!("Workspace của Pilune (thử nghiệm)", "Pilune workspaces (experimental)"),
+            t!("Pilune ẩn cửa sổ ở không gian khác. Dùng nút bên dưới để hiện lại tất cả.", "Pilune hides windows on other workspaces. Use the button below to show them all."),
+            c.dock.workspaces, "dock", "workspaces"),
+        setting("Pilune", match cx.app.workspace_rest {
+            Some(pilune_core::data::WorkspaceRest::Glazewm) => t!("Đang tạm dừng vì GlazeWM đang chạy.", "Paused while GlazeWM is running."),
+            Some(pilune_core::data::WorkspaceRest::Broken) => t!("Không thể quản lý cửa sổ an toàn.", "Window management is unavailable."),
+            None => t!("Nhấp để chuyển, nhấp phải để gửi cửa sổ.", "Click to switch, right-click to send a window."),
+        }, button(t!("Hiện tất cả cửa sổ đã ẩn", "Show all hidden windows"), Action::ShowAllWindows)),
     ]));
+    if c.dock.workspaces {
+        use pilune_core::config::WorkspaceKeys;
+        let key = |label, value, name| (label, c.dock.workspace_keys == value, choose("dock", "workspace_keys", name));
+        let keys = t!("Phím chuyển không gian (1–9)", "Workspace shortcuts (1–9)");
+        out.push(group(t!("Xếp cửa sổ (thử nghiệm)", "Tiling (experimental)"), vec![
+            toggle(cx, t!("Tự động xếp cửa sổ", "Tile windows automatically"),
+                t!("Xếp thủ công sẽ tạm dừng xếp tự động.", "Manual layouts pause automatic tiling."),
+                c.tiling.enabled, "tiling", "enabled"),
+            setting(keys, t!("Thêm Shift để gửi cửa sổ.", "Add Shift to send a window."), segments(cx, keys, &[
+                key(t!("Tắt", "Off"), WorkspaceKeys::Off, "off"), key("Alt", WorkspaceKeys::Alt, "alt"),
+                key("Ctrl+Alt", WorkspaceKeys::CtrlAlt, "ctrl_alt"),
+            ])),
+            toggle(cx, t!("Alt+Tab trong không gian hiện tại", "Alt+Tab on the current workspace"), "",
+                c.start.alt_tab_this_workspace, "start", "alt_tab_this_workspace"),
+        ]));
+    }
 
     out.push(group(
         t!("Hàng app trên thanh", "Bar apps"),
