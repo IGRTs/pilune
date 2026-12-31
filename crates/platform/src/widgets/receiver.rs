@@ -99,7 +99,11 @@ impl PlugWatch {
         let context: *const Sender<Job> = &*tx;
         // SAFETY: `context` trỏ vào `tx`, sống tới sau khi `drop` huỷ đăng ký.
         let status = unsafe { CM_Register_Notification(&filter, Some(context.cast()), Some(plugged), &mut handle) };
-        (status == CR_SUCCESS).then_some(Self { handle, _tx: tx })
+        if status == CR_SUCCESS {
+            Some(Self { handle, _tx: tx })
+        } else {
+            None
+        }
     }
 }
 

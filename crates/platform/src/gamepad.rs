@@ -452,7 +452,11 @@ pub(crate) fn watch_hid(on_change: impl Fn() + Send + Sync + 'static) -> Option<
     let context: *const Box<dyn Fn() + Send + Sync> = &*cb;
     // SAFETY: context points to cb on the heap, which stays alive until CM_Unregister_Notification returns in Drop.
     let status = unsafe { CM_Register_Notification(&filter, Some(context.cast()), Some(hid_changed), &mut handle) };
-    (status == CR_SUCCESS).then_some(HidWatch { handle, _on_change: cb })
+    if status == CR_SUCCESS {
+        Some(HidWatch { handle, _on_change: cb })
+    } else {
+        None
+    }
 }
 
 unsafe extern "system" fn hid_changed(
