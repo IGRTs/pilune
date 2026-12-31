@@ -793,7 +793,7 @@ impl State {
     fn deliver(&mut self, vk: VIRTUAL_KEY, out: Out) -> bool {
         if let Some(hot) = out.hot {
             if return_on_failure(hot) {
-                let event = if self.health.as_ref().is_some_and(|h| h.foreground.is_some())
+                let event = if out.block && self.health.as_ref().is_some_and(|h| h.foreground.is_some())
                     && !matches!(hot, Hot::VolumeUp | Hot::VolumeDown | Hot::VolumeMute)
                 {
                     KeyEvent::Down(hot, vk.0 as u8)
@@ -1397,6 +1397,11 @@ mod tests {
             machine: Machine::new(ALL), seen: 0, tx, owed: None, dead: false, mouse: None,
             health: Some(UiHealth::for_helper(1)),
         };
+        let hot = Hot::Tile(Tile::Resizing(false));
+        assert!(!s.deliver(VK_A, Out { hot: Some(hot), ..PASS }));
+        assert_eq!(rx.try_recv(), Ok(KeyEvent::Hot(hot)));
+        s.release_admin(VK_A.0 as u8);
+        assert!(rx.try_recv().is_err());
         for (vk, hot) in [(VK_V, Hot::Clips), (VK_T, Hot::Bar), (ONE, Hot::LastActive(0))] {
             let key = vk.0 as u8;
             assert!(s.deliver(vk, block(hot)));
