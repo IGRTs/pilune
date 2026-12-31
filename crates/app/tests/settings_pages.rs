@@ -71,7 +71,7 @@ fn original_literal_config_keys_remain_in_the_settings_view() {
         screen_time enabled
         weather place
         news sources
-        chat api enabled provider
+        chat api enabled provider claude_model codex_model cursor_model command_code_model
     ";
     let source: String = concat!(include_str!("../src/view/settings.rs"), include_str!("../src/view/settings/overview.rs"))
         .replace(".into()", "")

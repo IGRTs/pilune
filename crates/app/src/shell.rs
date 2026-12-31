@@ -3783,6 +3783,12 @@ impl Shell {
             Effect::Settings(settings::Ask::Mcp(id, job)) => {
                 pilune_platform::ask::run_mcp_settings(id, job, self.emit.clone());
             }
+            Effect::Settings(settings::Ask::ListCliModels(provider)) => {
+                pilune_platform::ask::list_cli_models(provider, self.emit.clone());
+            }
+            Effect::Settings(settings::Ask::CliSetup(provider, job)) => {
+                pilune_platform::ask::cli_setup(provider, job, self.emit.clone());
+            }
             Effect::Settings(what) => {
                 if let settings::Ask::Secret(owner, key, value) = &what
                     && matches!(owner.as_str(), settings::CALENDARS | settings::MAIL)

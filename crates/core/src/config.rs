@@ -1478,12 +1478,14 @@ impl Value {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Provider {
     #[default]
     ClaudeCode,
     Codex,
+    Cursor,
+    CommandCode,
     ApiKey,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
@@ -1504,6 +1506,8 @@ pub struct ChatConfig {
     pub model: String,
     pub claude_model: String,
     pub codex_model: String,
+    pub cursor_model: String,
+    pub command_code_model: String,
     pub mcp_profile: String,
     pub read_files: bool,
     pub use_web: bool,
@@ -1521,6 +1525,8 @@ impl ChatConfig {
         match self.provider {
             Provider::ClaudeCode => &self.claude_model,
             Provider::Codex => &self.codex_model,
+            Provider::Cursor => &self.cursor_model,
+            Provider::CommandCode => &self.command_code_model,
             Provider::ApiKey => "",
         }
     }
@@ -1542,6 +1548,8 @@ impl Default for ChatConfig {
             edit_files: false,
             run_commands: false,
             folder: String::new(),
+            cursor_model: String::new(),
+            command_code_model: String::new(),
         }
     }
 }
@@ -1826,7 +1834,7 @@ ctrl_shift_esc = true
 volume = true
 
 [chat]
-# Off by default. An empty shortcut turns it off. Provider: \"claude_code\", \"codex\" or \"api_key\".
+# Off by default. An empty shortcut turns it off. Provider: \"claude_code\", \"codex\", \"cursor\", \"command_code\" or \"api_key\".
 enabled = false
 shortcut = \"Alt+C\"
 provider = \"claude_code\"
@@ -1844,6 +1852,8 @@ use_web = false
 edit_files = false
 run_commands = false
 folder = \"\"
+cursor_model = \"\"
+command_code_model = \"\"
 
 [screenshot]
 # \"pilune\" or \"windows\".

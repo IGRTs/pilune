@@ -187,6 +187,7 @@ pub enum Event {
     DrawerClosed(crate::data::WindowId),
     /// Docked window entered or left in-app fullscreen (e.g. video); not bar fullscreen.
     DrawerDockedFullscreen { window: crate::data::WindowId, on: bool },
+    Settings(crate::settings::Data),
 }
 
 /// Nơi đang mở. Mỗi lúc chỉ mở một nơi, trên một màn hình.

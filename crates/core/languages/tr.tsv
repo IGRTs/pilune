@@ -3517,3 +3517,25 @@ Folder name	Klasör adı
 Folder {}, {} apps	{} klasörü, {} uygulama
 This window cannot be kept in the pill	Bu pencere pill'de tutulamaz
 The window has closed	Pencere kapandı
+Another tool is being installed or signed in.	Başka bir araç yükleniyor veya oturum açılıyor.
+Command Code CLI is not on this PC	Bu bilgisayarda Command Code CLI yok
+Command Code needs Node.js 22 or newer	Command Code için Node.js 22 veya üzeri gerekir
+Could not check this tool.	Bu araç denetlenemedi.
+Cursor CLI is not on this PC	Bu bilgisayarda Cursor CLI yok
+Install Node.js	Node.js yükle
+Install and sign in	Yükle ve oturum aç
+Install failed. Check your connection and try again.	Yükleme başarısız. Bağlantını kontrol edip tekrar dene.
+Installing…	Yükleniyor…
+Node.js was not installed. Get it from nodejs.org, then try again.	Node.js yüklenmedi. nodejs.org adresinden yükleyip tekrar dene.
+Not signed in	Oturum açılmadı
+Pilune will download the official installer from cursor.com, run it, then open your browser to sign in.	Pilune resmi yükleyiciyi cursor.com adresinden indirir, çalıştırır ve oturum açman için tarayıcıyı açar.
+Pilune will install the command-code package from npm, then open a window for you to sign in.	Pilune command-code paketini npm üzerinden yükler, ardından oturum açman için bir pencere açar.
+Selected AI tool not found. Install it in Settings > AI and GitHub.	Seçili AI aracı bulunamadı. Ayarlar > AI ve GitHub bölümünden yükleyin.
+Sign-in did not finish.	Oturum açma tamamlanmadı.
+Uses winget, Windows asks for administrator rights	winget kullanır, Windows yönetici izni ister
+Waiting for you to sign in…	Oturum açmanız bekleniyor…
+Could not load models.	Model listesi yüklenemedi.
+Cursor keeps its own copy of the chat on this PC.	Cursor sohbetin bir kopyasını bu bilgisayarda kendi tutar.
+Filter by name…	Ada göre filtrele…
+Model name	Model adı
+No model list.	Model listesi yok.
