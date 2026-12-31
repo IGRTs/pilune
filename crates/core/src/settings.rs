@@ -1100,14 +1100,10 @@ impl App {
                                 if *b { Material::FrostedGlass } else { Material::Wallpaper };
                             self.tint();
                         }
-                        ("language", Value::Text(code)) => {
+                        // The saved settings carry the new language, so the shell sees the change.
+                        ("language", _) => {
                             if let Some(s) = &mut self.settings {
                                 s.language_menu = false;
-                            }
-                            if let Ok(parsed) = serde::Deserialize::deserialize(
-                                serde::de::value::StrDeserializer::<serde::de::value::Error>::new(code),
-                            ) {
-                                self.config.appearance.language = parsed;
                             }
                         }
                         _ => {}
@@ -3531,8 +3527,13 @@ mod tests {
         app.on(30, Msg::Do(0, Action::Settings(Do::ToggleLanguageMenu)));
         let fx = app.on(40, Msg::Do(0, Action::Settings(Do::Put("appearance".into(), "language".into(), Value::Text("tr".into())))));
         assert!(!app.settings.as_ref().unwrap().language_menu);
-        assert_eq!(app.config.appearance.language, Language::Other(2));
         assert!(fx.iter().any(|e| matches!(e, Effect::EditConfig(_))));
+        // The shell switches the texts when the saved settings differ from these.
+        assert_eq!(app.config.appearance.language, Language::Auto);
+        let mut saved = app.config.clone();
+        saved.appearance.language = Language::Other(2);
+        app.on(50, Msg::Event(crate::msg::Event::Config(Box::new(saved))));
+        assert_eq!(app.config.appearance.language, Language::Other(2));
     }
 
     #[test]
