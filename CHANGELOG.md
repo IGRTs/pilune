@@ -21,7 +21,9 @@
 - The direction of new tiles has its own button beside the workspaces, and pill pages stay above other windows (#118).
 - The What's new pill has even margins. Thanks to nauqpm (#113, #117).
 - Chinese and Korean lyrics without a romanization get one on your PC (#70).
-- Mice, headsets and gamepads that stop answering can no longer hold up Pilune.
+- Devices and folders that stop answering can no longer hold up Pilune.
+- Shortcuts keep working if Windows refuses to renew them after sleep or unlocking.
+- Countdowns hidden in the pill no longer wake the PC every second, and the dots between verses follow the playback speed.
 
 ## 0.1.10 (2026-12-31)
 
