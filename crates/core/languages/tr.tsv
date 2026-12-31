@@ -1935,7 +1935,6 @@ Percent encoding and decoding per RFC 3986.	RFC 3986 standardına göre yüzde k
 Performance	Performans
 Performance Monitor	Performans İzleyicisi
 Permanent · Administrator rights needed	Kalıcı · Yönetici izni gerekli
-Permanent · All drives	Kalıcı · Tüm sürücüler
 Permanent · Cannot restore previous Windows	Kalıcı · Önceki Windows geri yüklenemez
 Permanent · Crash logs	Kalıcı · Çökme günlükleri
 Personalization	Kişiselleştirme
@@ -3329,7 +3328,6 @@ yields to the active timer	etkin zamanlayıcıya yer verir
 {} files match in {}	{1} içinde {0} dosya eşleşti
 {} finished	{} tamamlandı
 {} free	{} boş
-{} free: {} · selected: {}	{} boş: {} · seçili: {}
 {} has {pop_frames} frames	{} için {pop_frames} kare var
 {} hr ago	{} sa önce
 {} hr left	{} sa kaldı
