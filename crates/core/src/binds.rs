@@ -38,7 +38,15 @@ impl Owns {
     pub const NONE: Self = Self([None; MAX]);
 
     pub fn of(binds: &[Bind]) -> Self {
-        Self(std::array::from_fn(|i| binds.get(i).map(Bind::own)))
+        Self::configured(binds, true)
+    }
+
+    pub fn configured(binds: &[Bind], tiling: bool) -> Self {
+        Self(std::array::from_fn(|i| {
+            let bind = binds.get(i)?;
+            let needs_tiles = bind.acts.iter().any(|act| matches!(act, Act::Hot(Hot::Tile(_))));
+            (tiling || !needs_tiles).then(|| bind.own())
+        }))
     }
 }
 
@@ -217,6 +225,19 @@ mod tests {
         assert_eq!(acts("alt+e: shell-exec wt -d C:\\x; new-tab"), Some(vec![run("wt -d C:\\x; new-tab", false)]));
         let both = acts("alt+e: focus --workspace 2; shell-exec --hide-window a.bat").unwrap();
         assert_eq!(both, [Act::Hot(Hot::Workspace(1)), run("a.bat", true)]);
+    }
+
+    #[test]
+    fn disabled_tiling_leaves_gaps_in_own_keys() {
+        let binds = parse(&[
+            "alt+y: toggle-floating".into(),
+            "alt+x: focus --workspace 2".into(),
+            "alt+j: focus --workspace 2; set-tiling".into(),
+        ]);
+        let slots = Owns::configured(&binds, false).0;
+        assert!(slots[0].is_none() && slots[2].is_none());
+        assert_eq!(slots[1], Some(binds[1].own()));
+        assert_eq!(Owns::configured(&binds, true), Owns::of(&binds));
     }
 
     #[test]

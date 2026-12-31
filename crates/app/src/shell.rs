@@ -1044,7 +1044,7 @@ fn keys_want(config: &Config, hidden: bool) -> Want {
         tiles: hidden && config.dock.workspaces && config.dock.workspace_source != WorkspaceSource::Glazewm
             && config.dock.workspace_keys != WorkspaceKeys::Off && config.tiling.enabled,
         own: if hidden && config.dock.workspaces && config.dock.workspace_keys != WorkspaceKeys::Off && config.dock.workspace_source != WorkspaceSource::Glazewm {
-            pilune_core::binds::Owns::of(&config.tiling.binds())
+            pilune_core::binds::Owns::configured(&config.tiling.binds(), config.tiling.enabled)
         } else {
             Default::default()
         },
