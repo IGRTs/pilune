@@ -410,6 +410,9 @@ impl Apps {
         {
             let mut st = self.inner.borrow_mut();
             st.watch_desktop(&Rc::downgrade(&self.inner), config.dock.workspaces);
+            if st.profile_options.as_ref().is_some_and(|(old, enabled)| *old != pins || *enabled != config.dock.browser_profiles) {
+                st.hwnd_cache.retain(|_, (_, w)| !w.exe.as_deref().is_some_and(profiles::browser));
+            }
             st.profile_options = Some((pins, config.dock.browser_profiles));
             st.profiles_dirty = true;
         }
@@ -768,6 +771,9 @@ impl Inner {
     /// Cửa sổ của một exe nhận về đúng app đang ghim trỏ tới exe đó, trừ khi chính exe cũng được ghim.
     fn rebuild_alias(&mut self) {
         self.alias = unique_aliases(self.pinned.iter().filter_map(|id| {
+            if id.to_ascii_lowercase().ends_with(".exe") && looks_like_path(id) {
+                return Some((id.as_str(), id.as_str()));
+            }
             let MetaState::Ready(entry) = self.meta.get(id)? else { return None };
             let target = entry.target.as_ref()?;
             (!self.pinned.contains(target)).then_some((target.as_str(), id.as_str()))
@@ -813,7 +819,10 @@ impl Inner {
                 let side = |p: &Pic| p.0.w.max(p.0.h);
                 let large_icon = icon.as_ref().filter(|p| side(p) < LARGE_ICON_PX)
                     .and_then(|small| icon_at(LARGE_ICON_PX).filter(|p| side(p) > side(small)));
-                let target = link.and_then(|l| l.target.clone()).or_else(|| link_target(&id));
+                let target = link.and_then(|l| l.target.clone()).or_else(|| {
+                    let path = Path::new(&id);
+                    if is_shortcut(path) { read_shortcut(path)?.target } else { link_target(&id) }
+                });
                 resolved.push((
                     id,
                     MetaEntry {
@@ -885,13 +894,16 @@ impl Inner {
             let Some((pid, mut ident)) = self.identify_window(hwnd) else {
                 continue;
             };
-            if ident.exe.as_deref() == Some(ident.id.as_str()) {
+            if let Some(exe) = ident.exe.as_deref()
+                && (exe == ident.id || (version_root(exe).is_some() && ident.profile.is_none()
+                    && !profiles::browser(exe) && !self.pinned.contains(&ident.id)))
+            {
                 let parent = if ident.id.ends_with(r"\steamwebhelper.exe")
                     && self.alias.keys().any(|p| p.ends_with(r"\steam.exe"))
                 {
                     self.steam_parents.entry(pid).or_insert_with(|| steam_parent(pid, &ident.id)).as_ref()
                 } else { None };
-                if let Some(id) = self.alias.get(parent.unwrap_or(&ident.id)) {
+                if let Some(id) = self.alias.get(&install_key(parent.map_or(exe, String::as_str))) {
                     ident.id.clone_from(id);
                 }
             }
@@ -919,6 +931,25 @@ impl Inner {
                 z_order,
                 last_used,
             });
+        }
+        // A browser may publish the profile folder before its window AUMID.
+        // Use a pinned peer from that same folder regardless of enumeration order.
+        if self.profiles_dirty {
+            let peers: HashMap<_, _> = self.hwnd_cache.values().filter_map(|(_, w)| {
+                let profile = w.profile.as_ref()?;
+                self.pinned.contains(&w.id).then(|| (profile.fallback_id(), w.id.clone()))
+            }).collect();
+            if !peers.is_empty() {
+                for (w, meta) in raw_windows.iter_mut().zip(&mut meta_requests) {
+                    if let Some(id) = peers.get(&w.app_id)
+                        && let Some((_, cached)) = self.hwnd_cache.get_mut(&w.id)
+                    {
+                        cached.id.clone_from(id);
+                        w.app_id.clone_from(id);
+                        meta.0.clone_from(id);
+                    }
+                }
+            }
         }
         self.steam_parents.retain(|pid, _| live_pids.contains(pid));
         self.pid_cache.retain(|pid, _| live_pids.contains(pid));
@@ -1072,17 +1103,25 @@ impl Inner {
             .clone();
 
         let profile = exe.as_deref().and_then(|path| profiles::Profile::window(hwnd, path));
-        let pinned_profile = profile.as_ref().map(profiles::Profile::fallback_id)
-            .filter(|id| self.profile_options.as_ref().is_some_and(|(pins, _)| pins.contains(id)));
-        let id = pinned_profile.or(win_aumid)
+        let profile_id = profile.as_ref().map(|p| {
+            let fallback = p.fallback_id();
+            let Some((pins, enabled)) = &self.profile_options else { return fallback };
+            if pins.contains(&fallback) { return fallback; }
+            if let Some(id) = win_aumid.as_ref().filter(|id| pins.contains(id)) {
+                return id.clone();
+            }
+            if !enabled && let Some(path) = &exe { return path.clone(); }
+            fallback
+        });
+        let id = profile_id.or(win_aumid)
             .or(child_aumid)
-            .or_else(|| profile.as_ref().map(profiles::Profile::fallback_id))
             .or(proc_aumid)
             .or_else(|| exe.clone())?;
         if exe.as_deref().is_some_and(is_ignored_launcher) || is_ignored_launcher(&id) {
             return None;
         }
         self.profiles_dirty |= profile.is_some();
+        let profile = profile.filter(|_| exe.as_ref() != Some(&id));
         let ident = WindowIdentity { id, exe, profile };
         self.hwnd_cache.insert(wid, (pid, ident.clone()));
         Some((effective_pid, ident))
@@ -1103,7 +1142,7 @@ impl Inner {
                 {
                     // Chromium can set the properties after showing the window.
                     self.profiles_dirty = true;
-                    if w.profile.is_none() || w.id.starts_with("Pilune.Browser.") {
+                    if w.profile.is_none() {
                         self.hwnd_cache.remove(&wid);
                     }
                 }
@@ -1771,6 +1810,9 @@ pub fn launch(id: &str) -> io::Result<()> {
     let id = link.map_or(id, |l| l.path.as_str());
     if looks_like_path(id) {
         let path = Path::new(id);
+        if !path.exists() && let Some(updated) = updated_executable(id) {
+            return open_path(&updated, false);
+        }
         if !path.exists() {
             return Err(io::Error::new(
                 io::ErrorKind::NotFound,
@@ -2052,12 +2094,53 @@ fn steam_parent(pid: u32, path: &str) -> Option<String> {
     None
 }
 
+// Only collapse one known updater directory. A filename alone is never an identity.
+fn version_root(exe: &str) -> Option<&Path> {
+    let path = Path::new(exe);
+    let stem = path.file_stem()?.to_str()?;
+    let folder = path.parent()?;
+    let (prefix, version) = folder.file_name()?.to_str()?.rsplit_once('-')?;
+    if !path.extension()?.eq_ignore_ascii_case("exe")
+        || !(prefix.eq_ignore_ascii_case("app") || prefix.eq_ignore_ascii_case(stem))
+        || !version.contains('.')
+        || !version.split('.').all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+    { return None; }
+    folder.parent()
+}
+
+fn updated_executable(exe: &str) -> Option<PathBuf> {
+    let root = version_root(exe)?;
+    let path = Path::new(exe);
+    let name = path.file_name()?;
+    let launcher = root.join(name);
+    if launcher.is_file() { return Some(launcher); }
+    let (prefix, _) = path.parent()?.file_name()?.to_str()?.rsplit_once('-')?;
+    let mut matches = std::fs::read_dir(root).ok()?.flatten().filter_map(|entry| {
+        if !entry.file_type().ok()?.is_dir() { return None; }
+        let candidate = entry.path().join(name);
+        let folder = entry.file_name();
+        let (other, _) = folder.to_str()?.rsplit_once('-')?;
+        (prefix.eq_ignore_ascii_case(other) && version_root(candidate.to_str()?) == Some(root)
+            && candidate.is_file()).then_some(candidate)
+    });
+    let first = matches.next()?;
+    matches.next().is_none().then_some(first)
+}
+
+fn install_key(exe: &str) -> String {
+    if let Some(root) = version_root(exe) && let Some(name) = Path::new(exe).file_name() {
+        return root.join(name).to_string_lossy().to_lowercase();
+    }
+    exe.to_lowercase()
+}
+
 fn unique_aliases<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> HashMap<String,String> {
     let mut aliases = HashMap::new();
     let mut ambiguous = HashSet::new();
     for (exe,id) in pairs {
-        if aliases.insert(exe.to_owned(),id.to_owned()).is_some() {
-            ambiguous.insert(exe);
+        let key = install_key(exe);
+        if aliases.insert(key.clone(), id.to_owned()).is_some() {
+            ambiguous.insert(key);
         }
     }
     aliases.retain(|exe,_| !ambiguous.contains(exe.as_str()));
@@ -4526,6 +4609,22 @@ mod profile_tests {
         assert_eq!(shortcut_key(&same, &same[1]), "b.lnk");
         assert!(shortcut_for(&same,"browser").is_none());
         assert_eq!(shortcut_key(&links, &links[1]), "profile.b");
+    }
+
+    #[test]
+    fn versioned_pins_keep_the_install_root_and_executable() {
+        let aliases = unique_aliases([
+            (r"c:\zalo\zalo.exe", "zalo"),
+            (r"d:\chat\app-1.2.3\chat.exe", "old"),
+        ]);
+        assert_eq!(aliases[&install_key(r"c:\zalo\zalo-24.3.1\zalo.exe")], "zalo");
+        assert_eq!(aliases[&install_key(r"d:\chat\app-2.0\chat.exe")], "old");
+        for unrelated in [r"d:\zalo\zalo.exe", r"c:\zalo\other-1.2\zalo.exe",
+            r"c:\zalo\zalo-test\zalo.exe", r"d:\chat\app-1.2\other.exe"] {
+            assert!(!aliases.contains_key(&install_key(unrelated)));
+        }
+        assert!(unique_aliases([(r"d:\chat\app-1.0\chat.exe", "one"),
+            (r"d:\chat\chat.exe", "two")]).is_empty());
     }
 
     #[test]

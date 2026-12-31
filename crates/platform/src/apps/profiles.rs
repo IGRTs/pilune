@@ -28,7 +28,8 @@ fn local(s: &str) -> bool {
 }
 pub(super) fn browser(exe: &str) -> bool {
     local(exe)
-        && matches!(
+        && ((exe.ends_with(r"\browser.exe") && pilune_core::focus::browser(exe))
+            || matches!(
             exe.rsplit('\\').next(),
             Some(
                 "chrome.exe"
@@ -39,7 +40,7 @@ pub(super) fn browser(exe: &str) -> bool {
                     | "opera.exe"
                     | "coccoc.exe"
             )
-        )
+        ))
 }
 
 impl Profile {
@@ -424,6 +425,9 @@ mod tests {
     #[test]
     fn properties_never_supply_executable_or_extra_arguments() {
         let home = r"C:\Users\Test";
+        let coc = r"c:\coccoc\browser\application\browser.exe";
+        assert!(browser(coc));
+        assert!(!browser(r"c:\other\browser.exe"));
         let parse = |icon: &str, command: &str| Profile::parse(EXE, icon, command, home);
         let cmd = r#""other.exe" "--profile-directory=Profile 1""#;
         let icon = r"C:\Users\Test\Browser\User Data\Profile 1\Browser Profile.ico,0";
