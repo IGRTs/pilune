@@ -77,6 +77,7 @@ fn setup_window_renders_every_state_cleanly() {
     let cases = [
         ("installer-ready", Phase::Ready, None, "Cài đặt"),
         ("installer-update", Phase::Ready, Some("0.0.9"), "Cập nhật"),
+        ("installer-picking", Phase::Picking, None, "Chọn thư mục"),
         ("installer-working", Phase::Installing(1), None, "Đang cài"),
         ("installer-updating", Phase::Installing(3), Some("0.0.9"), "Đang cập nhật"),
         ("installer-done", Phase::Done(None), None, "Xong"),

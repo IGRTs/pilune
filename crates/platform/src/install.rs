@@ -185,6 +185,20 @@ fn check_folder(dir: &Path, registered: bool) -> Result<Vec<File>, String> {
     Ok(held)
 }
 
+/// The folder of the current installation. A folder that is gone, such as one on a removed drive, does not count.
+fn registered_dir(uninstall_key: &str) -> Option<PathBuf> {
+    let dir = PathBuf::from(read_reg_sz(uninstall_key, "InstallLocation")?);
+    (dir.is_absolute() && dir.ends_with("Pilune") && dir.join(PILUNE_EXE_NAME).is_file()).then_some(dir)
+}
+
+/// Checks only a folder the user just chose. The default and current folders may sit behind a redirected profile.
+fn hold_new_folder(dir: &Path, default: &Path, uninstall_key: &str) -> Result<Vec<File>, String> {
+    if dir == default || registered_dir(uninstall_key).is_some_and(|d| d == dir) { return Ok(Vec::new()); }
+    let _parents = check_folder(dir, false)?;
+    if !dir.exists() { fs::create_dir(dir).map_err(|_| folder_error())?; }
+    check_folder(dir, false)
+}
+
 pub fn choose_folder(target: &Target) -> Result<Option<PathBuf>, String> {
     let Some(parent) = crate::sort::pick_folder_dialog(t!("Chọn nơi cài Pilune", "Choose where to install Pilune")) else { return Ok(None) };
     let dir = PathBuf::from(parent).join("Pilune");
@@ -207,11 +221,7 @@ impl Target {
         let local_root = known_folder(&FOLDERID_LocalAppData)?;
         let roaming_root = known_folder(&FOLDERID_RoamingAppData)?;
         let start_menu_dir = known_folder(&FOLDERID_Programs)?;
-        let install_dir = if let Some(path) = read_reg_sz(UNINSTALL_KEY, "InstallLocation") {
-            let dir = PathBuf::from(path);
-            check_folder(&dir, true)?;
-            dir
-        } else { local_root.join("Programs").join("Pilune") };
+        let install_dir = registered_dir(UNINSTALL_KEY).unwrap_or_else(|| local_root.join("Programs").join("Pilune"));
         Ok(Self {
             install_dir,
             start_menu_dir,
@@ -330,16 +340,10 @@ fn install_steps(target: &Target, bins: Binaries<'_>, opts: InstallOptions, step
         return Err(t!("Bản dựng này chưa nhúng file chạy Pilune.", "This build has no embedded Pilune binaries").into());
     }
     let updating = is_installed(target);
-    let registered = read_reg_sz(&target.uninstall_key, "InstallLocation").map(PathBuf::from);
+    let old_dir = registered_dir(&target.uninstall_key);
     let _held = if target.restore_taskbar {
-        let parent = target.install_dir.parent().ok_or_else(folder_error)?;
-        if !parent.exists() && parent == known_folder(&FOLDERID_LocalAppData)?.join("Programs") {
-            fs::create_dir(parent).map_err(|_| folder_error())?;
-        }
-        let current = registered.as_ref() == Some(&target.install_dir);
-        let _parents = check_folder(&target.install_dir, current)?;
-        if !target.install_dir.exists() { fs::create_dir(&target.install_dir).map_err(|_| folder_error())?; }
-        check_folder(&target.install_dir, current)?
+        let default = known_folder(&FOLDERID_LocalAppData)?.join("Programs").join("Pilune");
+        hold_new_folder(&target.install_dir, &default, &target.uninstall_key)?
     } else { Vec::new() };
 
     // 1. Dừng Pilune đang chạy ở bất kỳ đâu, chờ tối đa stop_timeout (10 giây).
@@ -381,6 +385,8 @@ fn install_steps(target: &Target, bins: Binaries<'_>, opts: InstallOptions, step
     // 6. Sửa hook đã bật của Claude Code, Codex về đường dẫn cài mới; chưa bật thì bỏ qua.
     let warnings = update_hooks(target, Some(&exe));
 
+    if let Some(old) = old_dir { remove_moved_copy(&old, &target.install_dir); }
+
     // 7. Mở Pilune sau khi cài.
     if target.launch_after {
         step(Step::Open);
@@ -389,6 +395,14 @@ fn install_steps(target: &Target, bins: Binaries<'_>, opts: InstallOptions, step
     }
 
     Ok(warnings)
+}
+
+/// After a move, takes away the two programs in the old folder and nothing else. A leftover file does no harm.
+fn remove_moved_copy(old: &Path, new: &Path) {
+    let (Ok(a), Ok(b)) = (fs::canonicalize(old), fs::canonicalize(new)) else { return };
+    if a == b { return; }
+    for name in [PILUNE_EXE_NAME, CLEAN_EXE_NAME] { let _ = fs::remove_file(old.join(name)); }
+    let _ = fs::remove_dir(old);
 }
 
 fn update_hooks(target: &Target, exe: Option<&Path>) -> Vec<String> {
@@ -1261,6 +1275,31 @@ mod tests {
         assert_eq!(fs::read(dir.join("unrelated.txt")).unwrap(), b"keep");
     }
 
+    #[test]
+    fn redirected_or_missing_folders_do_not_block_updates() {
+        let sb = Sandbox::new("redirected");
+        let key = &sb.target.uninstall_key;
+        fs::create_dir(sb.root.join("Real")).unwrap();
+        let link = sb.root.join("Link");
+        let made = Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(sb.root.join("Real")).creation_flags(CREATE_NO_WINDOW.0).output().unwrap();
+        assert!(made.status.success());
+        let dir = link.join("Pilune");
+        let elsewhere = sb.root.join("Default").join("Pilune");
+        assert!(hold_new_folder(&dir, &elsewhere, key).is_err(), "a new choice behind a junction is refused");
+        assert!(hold_new_folder(&dir, &dir, key).is_ok(), "the default folder may be redirected");
+
+        fs::create_dir(&dir).unwrap();
+        let exe = dir.join(PILUNE_EXE_NAME);
+        fs::write(&exe, b"old").unwrap();
+        write_uninstall_key(key, &dir, &exe, 1).unwrap();
+        assert_eq!(registered_dir(key).as_deref(), Some(dir.as_path()));
+        assert!(hold_new_folder(&dir, &elsewhere, key).is_ok(), "the current folder keeps updating");
+
+        fs::remove_file(&exe).unwrap();
+        assert_eq!(registered_dir(key), None, "a folder without Pilune falls back to the default");
+        fs::remove_dir(&link).unwrap();
+    }
+
     fn read_reg_dword(subkey: &str, name: &str) -> Option<u32> {
         let sub = HSTRING::from(subkey);
         let val = HSTRING::from(name);
@@ -1427,6 +1466,25 @@ mod tests {
             read_reg_sz(&sb.target.run_key, "Pilune").as_deref(),
             Some(format!("\"{}\" --guard", exe.display()).as_str())
         );
+    }
+
+    #[test]
+    fn moving_the_install_removes_only_the_old_programs() {
+        let mut sb = Sandbox::new("move");
+        install(&sb.target, Binaries { pilune: b"v1", clean: b"c1" }, InstallOptions::default()).unwrap();
+        let old = sb.target.install_dir.clone();
+        fs::write(old.join("mine.txt"), b"keep").unwrap();
+
+        // The same folder in another spelling is not a move.
+        sb.target.install_dir = sb.root.join("PROGRAMS").join("Pilune");
+        install(&sb.target, Binaries { pilune: b"v2", clean: b"c2" }, InstallOptions::default()).unwrap();
+        assert_eq!(fs::read(old.join(PILUNE_EXE_NAME)).unwrap(), b"v2");
+
+        sb.target.install_dir = sb.root.join("Other").join("Pilune");
+        install(&sb.target, Binaries { pilune: b"v3", clean: b"c3" }, InstallOptions::default()).unwrap();
+        assert_eq!(fs::read(sb.target.exe_path()).unwrap(), b"v3");
+        assert_eq!(registered_dir(&sb.target.uninstall_key).as_deref(), Some(sb.target.install_dir.as_path()));
+        assert_eq!(fs::read_dir(&old).unwrap().map(|e| e.unwrap().file_name()).collect::<Vec<_>>(), ["mine.txt"]);
     }
 
     #[test]
