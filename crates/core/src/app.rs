@@ -6105,6 +6105,26 @@ mod tests {
     }
 
     #[test]
+    fn floating_corner_masks_require_an_opted_in_maximized_work_area() {
+        let mut app = mk_app();
+        let area = app.monitors[0].rect;
+        let px = app.config.reserved_at(crate::config::Edge::Top).round() as i32;
+        let work = Rect { y: px, h: area.h - px, ..area };
+        app.state.bar_windows = vec![(0, true, work)];
+        assert_eq!(app.corner_frame(0), None);
+        app.config.bar.round_window_corners = true;
+        assert_eq!(app.corner_frame(0), Some(work));
+        assert_eq!(app.corner_frame(1), None);
+        app.state.bar_windows[0].1 = false;
+        assert_eq!(app.corner_frame(0), None);
+        app.state.bar_windows[0] = (0, true, area);
+        assert_eq!(app.corner_frame(0), None);
+        app.state.bar_windows[0] = (0, true, work);
+        app.fullscreen = vec![true];
+        assert_eq!(app.corner_frame(0), None);
+    }
+
+    #[test]
     fn smart_bar_only_tucks_on_the_covered_monitor() {
         use crate::config::AutoHide;
         let mut app = mk_app();
