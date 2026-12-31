@@ -710,14 +710,18 @@ impl Shared {
 
     fn log(&self, source: &str, error: &str) {
         let _guard = self.log_lock.lock().unwrap();
-        let path = self.local.join("pilune.log");
-        let line = format!("[{source}] {error}\n");
-        if fs::metadata(&path).is_ok_and(|m| m.len() + line.len() as u64 > 1024 * 1024) {
-            let _ = fs::rename(&path, self.local.join("pilune.log.1"));
-        }
-        if let Ok(mut f) = OpenOptions::new().append(true).create(true).open(path) {
-            let _ = f.write_all(line.as_bytes());
-        }
+        append_log(&self.local, source, error);
+    }
+}
+
+pub(crate) fn append_log(local: &Path, source: &str, error: &str) {
+    let path = local.join("pilune.log");
+    let line = format!("[{source}] {error}\n");
+    if fs::metadata(&path).is_ok_and(|m| m.len() + line.len() as u64 > 1024 * 1024) {
+        let _ = fs::rename(&path, local.join("pilune.log.1"));
+    }
+    if let Ok(mut f) = OpenOptions::new().append(true).create(true).open(path) {
+        let _ = f.write_all(line.as_bytes());
     }
 }
 

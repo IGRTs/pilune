@@ -2287,6 +2287,7 @@ fn restore_inner() -> Result<(), String> {
 
 fn report_recovery(recovered: bool) {
     if !recovered {
+        crate::files::append_log(&crate::files::Files::local_dir(), "workspaces", "recovery pending");
         let _ = writeln!(io::stderr(), "workspace recovery pending");
     }
 }
