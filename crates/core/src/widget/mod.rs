@@ -49,7 +49,6 @@ pub struct Face {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Glyph {
     Icon(&'static str),
-    Charging(&'static str),
     Pic(Pic),
     /// Một ô màu tròn.
     Swatch(Color),
@@ -148,6 +147,8 @@ pub struct Line {
     pub tone: Tone,
     /// Đường nhỏ đứng trước `value`.
     pub spark: Vec<f32>,
+    /// Dấu nhỏ sát trước `value`, như tia sét khi đang sạc.
+    pub badge: Option<Glyph>,
     pub track: Track,
     pub end: End,
     pub action: Option<Action>,
@@ -277,6 +278,10 @@ impl Line {
     }
     pub fn mark(mut self, mark: Glyph) -> Self {
         self.mark = Some(mark);
+        self
+    }
+    pub fn badge(mut self, badge: Option<Glyph>) -> Self {
+        self.badge = badge;
         self
     }
     pub fn tone(mut self, tone: Tone) -> Self {

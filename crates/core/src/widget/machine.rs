@@ -172,15 +172,6 @@ impl DeviceBattery {
         }
     }
 
-    pub fn tone(&self) -> Tone {
-        match (self.percent, self.level) {
-            (Some(0..=19), _) | (None, Some(BatteryLevel::Empty)) => Tone::Bad,
-            (Some(20..=49), _) | (None, Some(BatteryLevel::Low)) => Tone::Warn,
-            (None, None) => Tone::Muted,
-            _ => Tone::Good,
-        }
-    }
-
     fn sort_rank(&self) -> u8 {
         if let Some(p) = self.percent {
             return p;
@@ -936,7 +927,7 @@ fn battery_face(app: &App) -> Face {
 
 // ---- Pin thiết bị ----
 
-/// Only shared device identities can combine readings across sources.
+/// Only shared device identities can combine readings across sources, so two devices with one name stay apart.
 pub fn device_batteries(app: &App) -> Vec<DeviceBattery> {
     let st = &app.widgets.machine;
     let mut list: Vec<DeviceBattery> = Vec::new();
@@ -960,8 +951,11 @@ pub fn device_batteries(app: &App) -> Vec<DeviceBattery> {
 fn device_batteries_face(app: &App) -> Face {
     let (bluetooth, receivers) = (&app.widgets.machine.bt_batteries, &app.widgets.machine.receiver_batteries);
     let devices = device_batteries(app);
+    // Only a USB receiver stays silent because its device sleeps.
+    let on_receiver = |d: &DeviceBattery| receivers.iter().flatten().any(|r| r.id == d.id)
+        && !bluetooth.iter().flatten().any(|b| b.id == d.id);
     let mut list: Vec<_> = devices.iter().map(|d| {
-        let unknown = if d.id.starts_with("hid:") {
+        let unknown = if on_receiver(d) {
             crate::t!("đang ngủ", "asleep")
         } else {
             crate::t!("không báo pin", "no reading")
@@ -985,6 +979,13 @@ fn device_batteries_face(app: &App) -> Face {
         return Face { chip: vec![Bit::Text(chip.into(), Tone::Muted)], card: vec![Block::Note(note.into()), settings, copy] };
     };
 
+    let level_tone = |lvl: BatteryLevel, charging: bool| match lvl {
+        _ if charging => Tone::Good,
+        BatteryLevel::Empty => Tone::Bad,
+        BatteryLevel::Low => Tone::Warn,
+        BatteryLevel::Medium | BatteryLevel::High | BatteryLevel::Full => Tone::Plain,
+    };
+
     // Trên thanh chỉ có hai thiết bị yếu pin nhất, tên để trong thẻ: cụm rộng quá chỗ trống thì thanh ẩn cả cụm.
     let mut chip: Vec<Bit> = list
         .iter()
@@ -992,11 +993,13 @@ fn device_batteries_face(app: &App) -> Face {
         .take(2)
         .flat_map(|(d, _)| {
             let value = match (d.percent, d.level) {
-                (Some(p), _) => Bit::Text(format!("{p}%"), d.tone()),
-                (None, Some(lvl)) => Bit::Text(lvl.label().into(), d.tone()),
+                (Some(p), _) => Bit::Number(format!("{p}%")),
+                (None, Some(lvl)) => Bit::Text(lvl.label().into(), level_tone(lvl, d.charging)),
                 (None, None) => unreachable!(),
             };
-            [Bit::Glyph(battery_mark(d)), value]
+            [Bit::Glyph(Glyph::Icon(device_icon(d.kind))), value]
+                .into_iter()
+                .chain(d.charging.then_some(Bit::Glyph(CHARGING)))
         })
         .collect();
     if chip.is_empty() {
@@ -1006,17 +1009,25 @@ fn device_batteries_face(app: &App) -> Face {
     let lines = list
         .iter()
         .map(|(d, unknown)| {
-            let mark = battery_mark(d);
+            let mark = Glyph::Icon(device_icon(d.kind));
             if let Some(percent) = d.percent {
+                let tone = match percent {
+                    _ if d.charging => Tone::Good,
+                    0..=19 => Tone::Bad,
+                    20..=30 => Tone::Warn,
+                    _ => Tone::Plain,
+                };
                 return Line::new(&d.name, format!("{percent}%"))
                     .mark(mark)
-                    .tone(d.tone())
+                    .badge(d.charging.then_some(CHARGING))
+                    .tone(tone)
                     .track(Track::Under((f32::from(percent) / 100.0).clamp(0.0, 1.0)));
             }
             if let Some(lvl) = d.level {
                 return Line::new(&d.name, lvl.label())
                     .mark(mark)
-                    .tone(d.tone())
+                    .badge(d.charging.then_some(CHARGING))
+                    .tone(level_tone(lvl, d.charging))
                     .track(Track::Under(lvl.fill()));
             }
             Line::new(&d.name, *unknown).mark(mark).tone(Tone::Muted)
@@ -1024,7 +1035,7 @@ fn device_batteries_face(app: &App) -> Face {
         .collect();
 
     let mut card = vec![Block::Lines(lines)];
-    if devices.iter().any(|d| !d.has_reading() && d.id.starts_with("hid:")) {
+    if devices.iter().any(|d| !d.has_reading() && on_receiver(d)) {
         card.push(Block::Note(crate::t!("Thiết bị đang ngủ chưa báo pin. Di chuột hoặc gõ vài phím là có số.", "Sleeping devices may need a mouse move or key press to report charge.").into()));
     } else if devices.iter().any(|d| !d.has_reading()) {
         card.push(Block::Note(crate::t!("Một số thiết bị không báo pin cho Windows.", "Some devices do not report battery levels to Windows.").into()));
@@ -1034,10 +1045,8 @@ fn device_batteries_face(app: &App) -> Face {
     Face { chip, card }
 }
 
-fn battery_mark(d: &DeviceBattery) -> Glyph {
-    let name = device_icon(d.kind);
-    if d.charging && d.has_reading() { Glyph::Charging(name) } else { Glyph::Icon(name) }
-}
+/// Thiết bị đang sạc.
+const CHARGING: Glyph = Glyph::Icon("f-flash");
 
 pub fn device_icon(kind: DeviceKind) -> &'static str {
     match kind {
@@ -1693,8 +1702,8 @@ mod tests {
         let charging = DeviceBattery { charging: true, ..device("Chuột", DeviceKind::Mouse, Some(9)) };
         machine(&mut app, Data::ReceiverBatteries(vec![charging]));
         let f = face(&app, "device_batteries").unwrap();
-        assert_eq!(f.chip, [Bit::Glyph(Glyph::Charging("f-mouse")), Bit::Text("9%".into(), Tone::Bad)]);
-        assert!(matches!(&f.card[0], Block::Lines(l) if l[0].mark == Some(Glyph::Charging("f-mouse")) && l[0].tone == Tone::Bad));
+        assert_eq!(f.chip, [Bit::Glyph(Glyph::Icon("f-mouse")), Bit::Number("9%".into()), Bit::Glyph(CHARGING)]);
+        assert!(matches!(&f.card[0], Block::Lines(l) if l[0].badge == Some(CHARGING) && l[0].tone == Tone::Good));
     }
 
     #[test]
@@ -1725,8 +1734,9 @@ mod tests {
             [
                 Bit::Glyph(Glyph::Icon("f-gamepad")),
                 Bit::Text("Thấp".into(), Tone::Warn),
-                Bit::Glyph(Glyph::Charging("f-gamepad")),
+                Bit::Glyph(Glyph::Icon("f-gamepad")),
                 Bit::Text("Vừa".into(), Tone::Good),
+                Bit::Glyph(CHARGING),
             ]
         );
         let Block::Lines(lines) = &f.card[0] else { panic!("expected lines") };
@@ -1735,7 +1745,7 @@ mod tests {
         assert_eq!(lines[0].tone, Tone::Warn);
         assert_eq!(lines[1].title, "Pro Controller");
         assert_eq!(lines[1].value, "Vừa");
-        assert_eq!(lines[1].mark, Some(Glyph::Charging("f-gamepad")));
+        assert_eq!(lines[1].badge, Some(CHARGING));
         assert!(!format!("{:?}", f.card).contains("không báo pin"));
 
         // An exact percentage overrides a discrete level when two sources share the same container ID.

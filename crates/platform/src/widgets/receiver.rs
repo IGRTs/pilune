@@ -406,7 +406,12 @@ fn merged(dongles: &[Dongle]) -> Vec<DeviceBattery> {
             }
         }
     }
-    out.into_iter().map(|(_, _, device)| device).collect()
+    let read: Vec<_> = out.iter().filter(|(_, at, _)| at.is_some()).map(|(_, _, d)| (d.kind, d.name.clone())).collect();
+    // A mouse on its cable is a second USB device. Its receiver has nothing to say meanwhile.
+    out.into_iter()
+        .filter(|(_, at, d)| at.is_some() || !read.iter().any(|(kind, name)| (*kind, name) == (d.kind, &d.name)))
+        .map(|(_, _, device)| device)
+        .collect()
 }
 
 impl Dongle {
@@ -955,6 +960,13 @@ mod tests {
         let list = merged(&[dongle(Some(20), false, Some(now)), dongle(Some(95), true, Some(now + TICK)), dongle(None, false, None)]);
         assert_eq!(list.len(), 1);
         assert_eq!((list[0].percent, list[0].charging), (Some(95), true));
+
+        // Its cable and its receiver are two USB devices. Two mice of one model that both answer stay apart.
+        let other = |mut d: Dongle| { d.id = "hid:2".into(); d.devices[0].device.id = "hid:2".into(); d };
+        let list = merged(&[dongle(None, false, None), other(dongle(Some(95), true, Some(now)))]);
+        assert_eq!(list.iter().map(|d| (&*d.id, d.percent)).collect::<Vec<_>>(), [("hid:2", Some(95))]);
+        assert_eq!(merged(&[dongle(Some(20), false, Some(now)), other(dongle(Some(95), true, Some(now)))]).len(), 2);
+        assert_eq!(merged(&[dongle(None, false, None), other(dongle(None, false, None))]).len(), 2);
     }
 
     /// Hỏi thiết bị thật nếu máy có: danh sách phải về ngay cả khi mọi thứ đang ngủ.
