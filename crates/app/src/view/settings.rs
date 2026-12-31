@@ -22,6 +22,7 @@ use pilune_core::{settings::rows::row as spec, t};
 mod discord;
 mod mail;
 mod overview;
+mod touchpad;
 use pilune_core::settings::mail::Step as MailStep;
 
 thread_local! {
@@ -4116,9 +4117,9 @@ fn switch_group(cx: &Cx, s: &Settings) -> Vec<N> {
     });
     out
 }
-fn keys(cx: &Cx, _s: &Settings) -> Vec<N> {
+fn keys(cx: &Cx, s: &Settings) -> Vec<N> {
     let k = &cx.app.config.keys;
-    vec![group(
+    let mut out = vec![group(
         t!("Phím tắt", "Shortcuts"),
         vec![
             toggle(
@@ -4203,7 +4204,11 @@ fn keys(cx: &Cx, _s: &Settings) -> Vec<N> {
                 "volume",
             ),
         ],
-    )]
+    )];
+    if let Some(win) = cx.app.touchpad {
+        out.push(touchpad::group_view(cx, s, win));
+    }
+    out
 }
 fn start(cx: &Cx, s: &Settings) -> Vec<N> {
     let c = &cx.app.config.start;

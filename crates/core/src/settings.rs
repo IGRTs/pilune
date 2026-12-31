@@ -211,6 +211,8 @@ pub struct Settings {
     pub language_menu: bool,
     /// Danh sách chọn việc khi bấm chỗ trống đang mở (`Some(false)` bấm đôi, `Some(true)` bấm giữa).
     pub blank_menu: Option<bool>,
+    pub pad_menu: Option<&'static str>,
+    pub pad_preview: Option<&'static str>,
     /// Thông báo kết quả chép / dán mã chia sẻ chủ đề (`true` là lỗi).
     pub share_note: Option<(String, bool)>,
     /// Chủ đề riêng đang chờ bấm lần hai trong 4 giây để xoá.
@@ -530,6 +532,9 @@ pub enum Do {
     ToggleLanguageMenu,
     /// Mở/đóng danh sách chọn việc khi bấm chỗ trống (`false` bấm đôi, `true` bấm giữa).
     ToggleBlankMenu(bool),
+    PadMenu(&'static str),
+    PadPreview(Option<&'static str>),
+    WindowsTouchpad,
     /// Đổi việc khi bấm chỗ trống (`false` bấm đôi, `true` bấm giữa) và đóng danh sách.
     SetBlank(bool, crate::config::BlankAction),
     SetBrightness(crate::look::Brightness),
@@ -979,6 +984,8 @@ impl App {
             if !matches!(what, Do::Find(_)) {
                 close_mcp_draft(s);
             }
+            s.pad_menu = None;
+            s.pad_preview = None;
             s.reset=None;
             s.cancel_mail(fx);
             s.mail = mail::Wizard::default();
@@ -1072,6 +1079,9 @@ impl App {
                 }
             }
             Do::Put(section, key, value) => {
+                if section == "touchpad" && let Some(s) = &mut self.settings {
+                    s.pad_menu = None;
+                }
                 // Cập nhật trực tiếp cấu hình màu/giao diện để người dùng và test thấy ngay không chờ đĩa.
                 if section == "chat" && key == "provider" && let Some(s) = &mut self.settings {
                     close_mcp_draft(s);
@@ -1405,6 +1415,7 @@ impl App {
                     }
                     Some(s) if s.material_menu => s.material_menu = false,
                     Some(s) if s.language_menu => s.language_menu = false,
+                    Some(s) if s.pad_menu.is_some() => s.pad_menu = None,
                     Some(s) if s.blank_menu.is_some() => s.blank_menu = None,
                     Some(s) if s.cli_models_open => close_cli_models(s),
                     Some(s) if s.cli_setup_ask => close_cli_setup(s),
@@ -1960,6 +1971,19 @@ impl App {
                         s.material_menu = false;
                         s.blank_menu = None;
                     }
+                }
+            }
+            Do::WindowsTouchpad => {
+                if let Some(i) = crate::windows_pages::PAGES.iter().position(|p| p.id == "win:touchpad") {
+                    fx.push(Effect::OpenWindowsPage(i));
+                }
+            }
+            Do::PadPreview(key) => {
+                if let Some(s) = &mut self.settings { s.pad_preview = key; }
+            }
+            Do::PadMenu(key) => {
+                if let Some(s) = &mut self.settings {
+                    s.pad_menu = (s.pad_menu != Some(key)).then_some(key);
                 }
             }
             Do::ToggleBlankMenu(middle) => {

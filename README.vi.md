@@ -344,6 +344,8 @@ Dịch vụ nào hỗ trợ thì có đăng nhập qua trình duyệt, hoặc d�
 
 Phím nào cũng trả lại cho Windows được trong Cài đặt → Start, cửa sổ và phím → Phím tắt. Có thể chặn riêng phím Windows trong game toàn màn hình.
 
+Nếu có bàn di chuột chính xác, hãy bật cử chỉ ba và bốn ngón trong Cài đặt → Phím tắt rồi chọn Không làm gì cho các cử chỉ trùng trong Windows.
+
 #### Riêng tư và khôi phục
 
 - Không gửi dữ liệu đo đạc, không cần tài khoản Pilune. Cài đặt → Hệ thống → Riêng tư và dữ liệu liệt kê mọi địa chỉ mà cấu hình hiện tại kết nối tới. Chi tiết trong [PRIVACY.md](PRIVACY.md).

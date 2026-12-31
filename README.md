@@ -344,6 +344,8 @@ Services that support it offer browser sign-in or reuse the official command-lin
 
 Each one can be given back to Windows in Settings → Start, windows and keys → Keyboard shortcuts. The Windows key alone can be blocked in fullscreen games.
 
+On a Precision Touchpad, enable three- and four-finger gestures in Settings → Keyboard shortcuts and set matching Windows gestures to Nothing.
+
 #### Privacy and recovery
 
 - No telemetry and no Pilune account. Settings → System → Privacy and data lists every address your current setup contacts. Details in [PRIVACY.md](PRIVACY.md).
