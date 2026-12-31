@@ -264,12 +264,9 @@ fn pinned(cx: &Cx, i: usize, id: &str, hot: bool) -> Node<Action> {
     let action = if let Some(from) = s.moving.as_ref().and_then(|p| s.tiles().iter().position(|t| *t == p)) {
         Action::StartFolder(Folder::Join(from, i))
     } else { action };
-    let image = if s.folder.is_none() {
-        image.accept(i as u64, |a, b| Action::StartFolder(Folder::Join(a as usize, b as usize)))
-    } else { image };
     let label = Node::new(Kind::Text(super::single_line(name), TextStyle { lines: 2, ..TextStyle::new(12.0, 500) }));
     // Khoá để trượt khi đổi chỗ, và để menu biết mọc ra từ đâu.
-    col([image, label.max_w(GRID / 6.0 - 8.0).justify(Align::Center)])
+    let cell = col([image, label.max_w(GRID / 6.0 - 8.0).justify(Align::Center)])
         .size(GRID / 6.0, 88.0)
         .align(Align::Center)
         .gap(7.0)
@@ -280,8 +277,24 @@ fn pinned(cx: &Cx, i: usize, id: &str, hot: bool) -> Node<Action> {
         .key(Key::at("start-app", id), Motion::Slide)
         .button(spoken, action)
         .on(Gesture::Right, Action::StartMenu(Some(id.into())))
-        .carry(i as u64)
-        .accept(i as u64, |from, to| Action::StartMove(from as usize, to as usize))
+        .sort(i as u64, Some(|from, step| Action::StartSort(from as usize, step)));
+    let cell = if s.folder.is_none() { cell.sort_nest() } else { cell };
+    let keyboard = s.moving.as_ref().and_then(|id| s.tiles().iter().position(|t| *t == id))
+        .filter(|&from| hot && from != i).map(|from| (from, i, s.folder.is_none()));
+    let Some((from, _, join)) = s.pin_target(cx.app.now).or(keyboard).filter(|t| t.1 == i) else { return cell };
+    let width = GRID / 6.;
+    let accent = cx.theme().accent;
+    let line = || space().size(3., 72.).radius(1.5).bg(accent);
+    let mut layers = vec![cell];
+    if join {
+        let side = || space().size(2., 84.).bg(accent);
+        let edge = || space().size(width - 4., 2.).bg(accent);
+        layers.push(col([edge(), row([side(), space().size(width - 8., 84.), side()]), edge()]).pad(2., 0., 2., 0.));
+    }
+    if !join || keyboard.is_some() {
+        layers.push(row([line()]).pad(if from < i { width - 3. } else { 0. }, 8., 0., 8.));
+    }
+    stack(layers).size(width, 88.)
 }
 
 fn repo_state(r: &Repo) -> String {

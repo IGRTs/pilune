@@ -1550,6 +1550,7 @@ impl App {
                 consider(*end);
             }
         }
+        if let Some((_, _, Some(at))) = self.start.pin_drag && at > now { consider(at); }
         if let Some(s) = &self.switch && s.show_at > now { consider(s.show_at); }
         let second = if self.config.clock.seconds && self.config.bar.shows("time") && !self.away && self.monitors.iter().enumerate().any(|(i, _)| {
             self.has_bar(i) && !self.bar_tucked(i)
@@ -3261,6 +3262,7 @@ impl App {
             | Action::StartPin(..)
             | Action::StartHide(..)
             | Action::StartMove(..)
+            | Action::StartSort(..)
             | Action::StartFolder(_)
             | Action::AppOpen(_)
             | Action::AppVerb(..)

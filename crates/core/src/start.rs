@@ -67,6 +67,7 @@ pub struct Start {
     pub folders: Vec<AppGroup>,
     pub folder: Option<usize>,
     pub moving: Option<String>,
+    pub pin_drag: Option<(usize, usize, Option<Ms>)>,
     pub rename: Option<String>,
     /// App ẩn khỏi "Tất cả" và tìm kiếm, đồng bộ từ `config.start.hidden`.
     pub hidden: Vec<String>,
@@ -100,6 +101,11 @@ impl Start {
     }
 
     // Flat pins remain the source of truth for search, icons and uninstalled apps.
+    pub fn pin_target(&self, now: Ms) -> Option<(usize, usize, bool)> {
+        let (from, to, hold) = self.pin_drag?;
+        (from != to).then_some((from, to, self.folder.is_none() && hold.is_some_and(|at| now >= at)))
+    }
+
     pub fn tiles(&self) -> Vec<&String> {
         if let Some(i) = self.folder {
             return self.folders[i].apps.iter().collect();
@@ -110,6 +116,7 @@ impl Start {
     pub(crate) fn leave_folder(&mut self) {
         self.folder = None;
         self.moving = None;
+        self.pin_drag = None;
         self.rename = None;
         self.picked = None;
         self.refill += 1;
@@ -289,6 +296,21 @@ impl App {
                     self.start_refind(fx);
                 }
                 fx.push(Effect::EditConfig(Edit::StartHidden(hidden)));
+            }
+            Action::StartSort(from, step) => {
+                use crate::msg::Sorted;
+                match step {
+                    Sorted::Near(to, _) => self.start.pin_drag = Some((from, to as usize, None)),
+                    Sorted::Over(to) => self.start.pin_drag = Some((from, to as usize, Some(self.now + 220))),
+                    Sorted::Drop => {
+                        let target = self.start.pin_target(self.now);
+                        self.start.pin_drag = None;
+                        if let Some((source, to, join)) = target {
+                            self.move_pins(source, to, join, fx);
+                        }
+                    }
+                    _ => self.start.pin_drag = None,
+                }
             }
             Action::StartMove(from, to) => self.move_pins(from, to, false, fx),
             Action::StartFolder(op) => self.folder_action(op, fx),
@@ -1238,6 +1260,21 @@ mod tests {
         a.on(7, Msg::Event(Event::Installed(vec![installed("A1"), installed("A2")])));
         assert_eq!(a.start.folders[0].apps.len(), 2);
         assert_eq!(a.start.tiles().len(), 1);
+    }
+
+    #[test]
+    fn pin_preview_and_drop_share_the_same_hold_threshold() {
+        use crate::msg::Sorted;
+        for (delay, join) in [(219, false), (220, true)] {
+            let mut a = app(1080);
+            act(&mut a, 0, Action::StartButton);
+            act(&mut a, 1, Action::StartSort(0, Sorted::Start));
+            act(&mut a, 2, Action::StartSort(0, Sorted::Over(2)));
+            assert_eq!(a.start.pin_target(2 + delay), Some((0, 2, join)));
+            act(&mut a, 2 + delay, Action::StartSort(0, Sorted::Drop));
+            assert_eq!(!a.start.folders.is_empty(), join);
+            assert!(a.start.pin_target(500).is_none());
+        }
     }
 
     #[test]

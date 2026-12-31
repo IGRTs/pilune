@@ -2,6 +2,7 @@
 
 ## 0.1.9
 
+- Show the insertion edge or folder target while rearranging Start pins, with a short hold to group (#90).
 - Fade app tints on the compositor, including glass and partially transparent bars (#94).
 - Blend page backgrounds as the pill is swiped, including when reversing direction (#92).
 - Keep the decorated panel surface over the opening spring’s overshoot (#93).

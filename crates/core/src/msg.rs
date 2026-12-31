@@ -617,6 +617,7 @@ pub enum Action {
     StartHide(String, bool),
     /// Kéo app ghim từ ô này sang ô kia.
     StartMove(usize, usize),
+    StartSort(usize, Sorted),
     StartFolder(crate::start::Folder),
     AppOpen(String),
     AppVerb(String, Verb),
