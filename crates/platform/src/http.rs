@@ -84,17 +84,20 @@ fn query_named(req: *mut c_void, which: u32, name: PCWSTR) -> Option<String> {
     (!trimmed.is_empty()).then(|| trimmed.to_string())
 }
 
-fn resolve_redirect(cur: &ParsedUrl, loc: &str) -> io::Result<ParsedUrl> {
+pub(crate) fn resolve_redirect(cur: &ParsedUrl, loc: &str) -> io::Result<ParsedUrl> {
     let scheme = if cur.secure { "https" } else { "http" };
-    let starts = |p: &str| loc.get(..p.len()).is_some_and(|s| s.eq_ignore_ascii_case(p));
-    let full = if starts("http://") || starts("https://") {
+    let base = cur.target.split('?').next().unwrap_or("/");
+    let full = if loc.starts_with('?') {
+        format!("{scheme}://{}{base}{loc}", cur.host_display())
+    } else if loc.starts_with('#') || loc.is_empty() {
+        cur.to_url()
+    } else if loc.split(['/', '?', '#']).next().is_some_and(|part| part.contains(':')) {
         loc.to_string()
     } else if let Some(rest) = loc.strip_prefix("//") {
         format!("{scheme}://{rest}")
     } else if loc.starts_with('/') {
         format!("{scheme}://{}{loc}", cur.host_display())
     } else {
-        let base = cur.target.split('?').next().unwrap_or("/");
         let dir = base.rsplit_once('/').map_or("", |(d, _)| d);
         format!("{scheme}://{}{dir}/{loc}", cur.host_display())
     };
@@ -547,6 +550,16 @@ mod tests {
     use std::net::TcpListener;
     use std::sync::mpsc;
     use std::thread;
+
+    #[test]
+    fn query_redirect_preserves_file_path() {
+        let cur = parse_url("https://example.org:8443/a/file?old").unwrap();
+        let next = resolve_redirect(&cur, "?page=2").unwrap();
+        assert_eq!(next.to_url(), "https://example.org:8443/a/file?page=2");
+        assert_eq!(resolve_redirect(&cur, "#top").unwrap(), cur);
+        assert_eq!(resolve_redirect(&cur, "?to=https://example.org/").unwrap().target, "/a/file?to=https://example.org/");
+        assert!(resolve_redirect(&cur, "ftp://example.org/").is_err());
+    }
 
     fn serve_once(handler: impl FnOnce(std::net::TcpStream) + Send + 'static) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();

@@ -164,23 +164,7 @@ fn parse_unsatisfied_total(s: &str) -> Option<u64> {
 }
 
 pub(crate) fn resolve_redirect_checked(cur: &ParsedUrl, loc: &str) -> io::Result<ParsedUrl> {
-    let loc = loc.trim();
-    let scheme = if cur.secure { "https" } else { "http" };
-    let starts = |p: &str| loc.get(..p.len()).is_some_and(|s| s.eq_ignore_ascii_case(p));
-    let full = if loc.contains("://") {
-        loc.to_string()
-    } else if let Some(rest) = loc.strip_prefix("//") {
-        format!("{scheme}://{rest}")
-    } else if loc.starts_with('/') {
-        format!("{scheme}://{}{loc}", cur.host_display())
-    } else if starts("http:") || starts("https:") {
-        loc.to_string()
-    } else {
-        let base = cur.target.split('?').next().unwrap_or("/");
-        let dir = base.rsplit_once('/').map_or("", |(d, _)| d);
-        format!("{scheme}://{}{dir}/{loc}", cur.host_display())
-    };
-    let next = parse_url(&full)?;
+    let next = crate::http::resolve_redirect(cur, loc.trim())?;
     if cur.secure && !next.secure {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
@@ -436,6 +420,13 @@ fn query_text(req: *mut c_void, which: u32, custom_name: Option<&str>) -> Option
 mod tests {
     use super::*;
     use crate::http::parse_url;
+
+    #[test]
+    fn query_redirect_preserves_file_path() {
+        let cur = parse_url("https://example.org:8443/a/file?old").unwrap();
+        let next = resolve_redirect_checked(&cur, "?page=2").unwrap();
+        assert_eq!(next.to_url(), "https://example.org:8443/a/file?page=2");
+    }
 
     #[test]
     fn parses_content_range_headers() {
