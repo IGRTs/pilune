@@ -253,17 +253,17 @@ struct TcpListener { port: u16, pid: u32, v4: bool, v6: bool }
 #[derive(Clone)]
 struct ProcInfo { exe: String, stem: String, start: u64, cmdline: String, cwd: String }
 
-fn tcp_rows<T: Copy>(af: u32, offset: usize) -> Vec<T> {
+fn tcp_rows<T: Copy>(af: u32, offset: usize, class: TCP_TABLE_CLASS) -> Vec<T> {
     let mut size = 0u32;
     // SAFETY: Hỏi kích thước bộ đệm cần thiết trước khi cấp phát.
-    if unsafe { GetExtendedTcpTable(None, &mut size, false, af, TCP_TABLE_OWNER_PID_LISTENER, 0) } != ERROR_INSUFFICIENT_BUFFER.0 || size == 0 {
+    if unsafe { GetExtendedTcpTable(None, &mut size, false, af, class, 0) } != ERROR_INSUFFICIENT_BUFFER.0 || size == 0 {
         return vec![];
     }
     for _ in 0..3 {
         let mut buf = vec![0u32; (size as usize).div_ceil(4) + 16];
         let mut cap = (buf.len() * 4) as u32;
         // SAFETY: `buf` căn lề 4 byte và đủ `cap` byte cho bảng TCP.
-        let err = unsafe { GetExtendedTcpTable(Some(buf.as_mut_ptr().cast()), &mut cap, false, af, TCP_TABLE_OWNER_PID_LISTENER, 0) };
+        let err = unsafe { GetExtendedTcpTable(Some(buf.as_mut_ptr().cast()), &mut cap, false, af, class, 0) };
         if err == 0 {
             let n = (buf[0] as usize).min((cap as usize).saturating_sub(offset) / size_of::<T>());
             // SAFETY: Đã kiểm tra kích thước trả về chứa đủ `n` phần tử kiểu `T` căn lề 4 byte tại `offset`.
@@ -275,6 +275,12 @@ fn tcp_rows<T: Copy>(af: u32, offset: usize) -> Vec<T> {
     vec![]
 }
 
+pub(crate) fn local_tcp_rows() -> Vec<MIB_TCPROW_OWNER_PID> {
+    let local = u32::from_ne_bytes([127, 0, 0, 1]);
+    tcp_rows::<MIB_TCPROW_OWNER_PID>(u32::from(AF_INET.0), offset_of!(MIB_TCPTABLE_OWNER_PID, table), TCP_TABLE_OWNER_PID_ALL)
+        .into_iter().filter(|r| r.dwLocalAddr == local).collect()
+}
+
 fn tcp_listeners() -> Vec<TcpListener> {
     let (mut map, listen) = (HashMap::<(u16, u32), TcpListener>::new(), MIB_TCP_STATE_LISTEN.0 as u32);
     let mut add = |port, pid, v4, v6| {
@@ -284,10 +290,10 @@ fn tcp_listeners() -> Vec<TcpListener> {
             e.v6 |= v6;
         }
     };
-    for r in tcp_rows::<MIB_TCPROW_OWNER_PID>(u32::from(AF_INET.0), offset_of!(MIB_TCPTABLE_OWNER_PID, table)) {
+    for r in tcp_rows::<MIB_TCPROW_OWNER_PID>(u32::from(AF_INET.0), offset_of!(MIB_TCPTABLE_OWNER_PID, table), TCP_TABLE_OWNER_PID_LISTENER) {
         if r.dwState == listen { add(u16::from_be(r.dwLocalPort as u16), r.dwOwningPid, r.dwLocalAddr == 0 || (r.dwLocalAddr & 0xff) == 127, false); }
     }
-    for r in tcp_rows::<MIB_TCP6ROW_OWNER_PID>(u32::from(AF_INET6.0), offset_of!(MIB_TCP6TABLE_OWNER_PID, table)) {
+    for r in tcp_rows::<MIB_TCP6ROW_OWNER_PID>(u32::from(AF_INET6.0), offset_of!(MIB_TCP6TABLE_OWNER_PID, table), TCP_TABLE_OWNER_PID_LISTENER) {
         let a = Ipv6Addr::from(r.ucLocalAddr);
         if r.dwState == listen { add(u16::from_be(r.dwLocalPort as u16), r.dwOwningPid, false, a.is_unspecified() || a.is_loopback()); }
     }
@@ -301,7 +307,7 @@ struct ProcParams {
     _dll: UNICODE_STRING, _img: UNICODE_STRING, cmd_line: UNICODE_STRING,
 }
 
-fn open_proc(rights: PROCESS_ACCESS_RIGHTS, pid: u32) -> Option<OwnedHandle> {
+pub(crate) fn open_proc(rights: PROCESS_ACCESS_RIGHTS, pid: u32) -> Option<OwnedHandle> {
     // SAFETY: Handle tiến trình thuộc sở hữu riêng của `OwnedHandle`.
     unsafe { OpenProcess(rights, false, pid).ok().map(|h| OwnedHandle::from_raw_handle(h.0)) }
 }
@@ -363,7 +369,7 @@ fn read_proc_info(pid: u32) -> Option<ProcInfo> {
     })
 }
 
-fn process_image(raw: HANDLE) -> Option<String> {
+pub(crate) fn process_image(raw: HANDLE) -> Option<String> {
     let (mut buf, mut len) = (vec![0u16; 512], 512u32);
     // SAFETY: Bộ đệm UTF-16 đủ `len` phần tử cho `QueryFullProcessImageNameW`.
     unsafe { QueryFullProcessImageNameW(raw, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len).ok()? };

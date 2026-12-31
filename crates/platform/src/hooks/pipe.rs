@@ -40,12 +40,17 @@ fn sid_string(sid: PSID) -> Result<String> {
 }
 
 pub(crate) fn user() -> Result<String> {
+    // SAFETY: The pseudo-handle is valid in this process.
+    process_user(unsafe { GetCurrentProcess() })
+}
+
+pub(crate) fn process_user(process: HANDLE) -> Result<String> {
     let mut token = HANDLE::default();
     let mut buf = [0usize; 32];
     let mut len = 0;
     // SAFETY: Bộ đệm căn theo con trỏ, Windows kiểm tra độ dài trước khi ghi TOKEN_USER.
     unsafe {
-        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token)?;
+        OpenProcessToken(process, TOKEN_QUERY, &mut token)?;
         let _token = OwnedHandle::from_raw_handle(token.0);
         GetTokenInformation(
             token,

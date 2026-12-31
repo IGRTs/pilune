@@ -1,6 +1,8 @@
 //! Hỏi hạn mức AI bằng chính công cụ đã cài, hoặc qua T3 Code.
 //! Cursor và Command Code không có lệnh nào cho việc này. Người dùng bật thì mới đọc file đăng nhập của chúng rồi hỏi thẳng máy chủ của hãng.
 
+mod antigravity_app;
+
 use crate::{google::base64_decode, http, worker::Worker};
 use pilune_core::{
     data::{Quota, QuotaSource, QuotaState, Tool, Unix},
@@ -519,7 +521,7 @@ impl Quotas {
     /// Rows of a service that was turned off go at once, even while a request is still running.
     pub fn set_online(&self, tools: Vec<Tool>) {
         let mut online = self.online.lock().unwrap();
-        for tool in online.iter().filter(|t| !tools.contains(t)) {
+        for tool in online.iter().filter(|t| ONLINE.contains(t) && !tools.contains(t)) {
             (self.emit)(Event::Quota(*tool, vec![]));
         }
         *online = tools;
@@ -602,12 +604,22 @@ impl State {
     }
 
     fn refresh_tools(&mut self, why: Why) {
+        let allowed = self.online.clone();
         let search = std::cell::OnceCell::new();
         let find = |name: &str| search.get_or_init(CliSearch::system).candidates(name).next();
         self.refresh_tools_with(
             why,
             || find("t3").and_then(|path| invoke(&path, &["usage", "limits"], "")),
-            |tool, name, known| native(tool, find(name).as_deref(), known, now()),
+            |tool, name, known| {
+                let path = find(name);
+                if tool == Tool::Antigravity && path.is_none() && allowed.lock().unwrap().contains(&tool) {
+                    let rows = antigravity_app::read(now());
+                    if allowed.lock().unwrap().contains(&tool) {
+                        return rows.unwrap_or_else(|| failed(tool, known, QuotaState::Unreadable, QuotaSource::Tool));
+                    }
+                }
+                native(tool, path.as_deref(), known, now())
+            },
         );
     }
 

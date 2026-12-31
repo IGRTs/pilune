@@ -352,7 +352,7 @@ impl Tab {
             about: || crate::t!("Chọn nguồn đọc hạn mức AI và bật báo tin khi agent làm xong hoặc chờ duyệt", "Choose AI quota sources and get notified when coding agents finish"),
             parent: None, related: &[26, 160],
             @fields
-            quota { command_code, cursor }
+            quota { command_code, cursor, antigravity_app }
             t3code { enabled }
         },
         Chat {

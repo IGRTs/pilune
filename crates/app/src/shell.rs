@@ -935,7 +935,11 @@ fn other_pc_empty_display_snapshot_cannot_replace_the_last_screen() {
 
 /// Services the user lets Pilune ask with the sign-in their app keeps on this PC.
 fn online_quotas(c: &Config) -> Vec<Tool> {
-    let allowed = [(c.quota.cursor, Tool::Cursor), (c.quota.command_code, Tool::CommandCode)];
+    let allowed = [
+        (c.quota.cursor, Tool::Cursor),
+        (c.quota.command_code, Tool::CommandCode),
+        (c.quota.antigravity_app, Tool::Antigravity),
+    ];
     allowed.into_iter().filter(|a| a.0).map(|a| a.1).collect()
 }
 

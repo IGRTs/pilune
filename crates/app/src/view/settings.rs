@@ -4621,6 +4621,14 @@ fn ai(cx: &Cx, _s: &Settings) -> Vec<N> {
                 "quota",
                 "command_code",
             ),
+            toggle(
+                cx,
+                t!("Hạn mức từ ứng dụng Antigravity", "Antigravity app usage"),
+                t!("Khi thiếu agy, Pilune hỏi ứng dụng Antigravity trên máy này", "Without agy, Pilune asks the Antigravity app on this PC"),
+                c.quota.antigravity_app,
+                "quota",
+                "antigravity_app",
+            ),
         ],
     )];
     let hooks = &cx.app.coding.hooks;

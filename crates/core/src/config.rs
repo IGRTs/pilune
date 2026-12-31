@@ -467,6 +467,8 @@ pub struct QuotaBar {
     pub cursor: bool,
     /// The same for Command Code.
     pub command_code: bool,
+    /// Allow local Antigravity usage requests when the CLI is missing.
+    pub antigravity_app: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -1916,6 +1918,7 @@ show = []
 # and sends it only to that app's own server.
 cursor = false
 command_code = false
+antigravity_app = false
 
 [color]
 # Tint the bar with the icon of the app in front, screen by screen.
