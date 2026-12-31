@@ -46,9 +46,13 @@ impl Parser<'_> {
             self.s = self.s.trim_start();
             if self.s.is_empty()
                 || self.s.starts_with(['}', '&'])
-                || [r"\right", r"\\", r"\end"]
-                    .iter()
-                    .any(|t| self.s.starts_with(t))
+                || self.s.starts_with(r"\\")
+                || [r"\right", r"\end"].iter().any(|t| {
+                    self.s
+                        .strip_prefix(t)
+                        // `\rightarrow` is a symbol, not the end of `\left`.
+                        .is_some_and(|r| !r.starts_with(|c: char| c.is_ascii_alphabetic()))
+                })
             {
                 break;
             }
@@ -199,6 +203,7 @@ fn formulas() {
         r"\int_0^1 x\,dx",
         r"\lim_{x\to 0}\hat{x}",
         r"\left(\frac{\pi}{2}\right)",
+        r"\left(a \rightarrow b\right)",
         r"\begin{pmatrix}1&2\\3&4\end{pmatrix}",
     ] {
         assert!(parse(good).is_some(), "{good}");
