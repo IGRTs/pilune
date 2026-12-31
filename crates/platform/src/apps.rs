@@ -742,6 +742,10 @@ impl Inner {
         let mut pid = 0;
         // SAFETY: HWND có thể đã biến mất trong lúc chờ timer. Khi đó quét lại.
         unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+        // A window that belongs to no app has no title to show. A waiting UAC prompt flashes every second.
+        if pid != 0 && !self.hwnd_cache.contains_key(&id) && self.identify_window(hwnd).is_none() {
+            return true;
+        }
         if pid == 0 || self.hwnd_cache.get(&id).is_none_or(|(old, _)| *old != pid) {
             return false;
         }
@@ -4253,6 +4257,24 @@ pub(crate) mod tests {
         st.schedule_refresh(RefreshKind::Fast);
         st.schedule_refresh(RefreshKind::Title(id));
         assert_eq!(st.pending_refresh, Some(RefreshKind::Fast));
+    }
+
+    #[test]
+    fn flashing_window_without_an_app_does_not_rescan() {
+        let _serial = LIVE_HWND_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let win = TestWindow::create(WS_EX_APPWINDOW, WS_POPUP, "prompt", Rect { x: -3000, y: -3000, w: 220, h: 120 }, None);
+        let id = win.0.0 as isize;
+        let worker = Worker::start();
+        let apps = Apps::start(&worker, Arc::new(|_| {}));
+        let mut st = apps.inner.borrow_mut();
+        assert!(st.tracked_windows.contains(&id));
+        let pid = std::process::id();
+        st.hwnd_cache.remove(&id);
+        st.pid_cache.insert(pid, (None, None));
+        assert!(st.refresh_title(id), "nothing to rescan");
+        st.pid_cache.remove(&pid);
+        assert!(st.identify_window(win.0).is_some());
+        assert!(st.refresh_title(id));
     }
 
     #[test]
