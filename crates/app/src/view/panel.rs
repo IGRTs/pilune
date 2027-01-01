@@ -2151,10 +2151,11 @@ fn mini(grid: Grid) -> Node<Action> {
     const W: f32 = 54.0;
     const H: f32 = 34.0;
     let pane = |c: &Cell| {
-        let r = place(*c, Rect { x: 0, y: 0, w: W as i32 + 4, h: H as i32 + 4 }, 2);
-        row([Node::new(Kind::Space).size(r.w as f32, r.h as f32).bg(WHITE.alpha(if c[0] + c[1] == 0.0 { 0.85 } else { 0.35 })).radius(3.0)])
+        // Two pixels apart, or the panes would look like one.
+        let r = place(*c, Rect { x: 0, y: 0, w: W as i32 + 2, h: H as i32 + 2 });
+        row([Node::new(Kind::Space).size(r.w as f32 - 2.0, r.h as f32 - 2.0).bg(WHITE.alpha(if c[0] + c[1] == 0.0 { 0.85 } else { 0.35 })).radius(3.0)])
             .size(W, H)
-            .pad(r.x as f32 - 2.0, r.y as f32 - 2.0, 0.0, 0.0)
+            .pad(r.x as f32, r.y as f32, 0.0, 0.0)
             .align(Align::Start)
     };
     stack(grid.cells().iter().map(pane).collect::<Vec<_>>()).size(W, H)
