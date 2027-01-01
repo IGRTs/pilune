@@ -660,11 +660,16 @@ impl Tiling {
         if !(2..=PACKED).contains(&windows.len()) {
             return false;
         }
-        for any_order in [false, true] {
-            let Some(root) = packed(&windows, any_order, area, gap, least) else { continue };
+        // Places are rounded, so first leave each window two pixels more than it needs.
+        for (spare, any_order) in [(2, false), (2, true), (0, false), (0, true)] {
+            let roomy: Least = &|id| {
+                let (w, h) = least(id);
+                (w + spare, h + spare)
+            };
+            let Some(root) = packed(&windows, any_order, area, gap, roomy) else { continue };
             let mut new = Self { root: Split { key: 0, axis: root.axis, tiles: vec![] }, next: self.next };
             new.root.tiles = new.build(root.parts);
-            new.root.hand_out(area, gap, least);
+            new.root.hand_out(area, gap, roomy);
             new.root.tidy();
             if new.fits(area, gap, least) {
                 *self = new;
