@@ -172,7 +172,8 @@ impl<A: Clone + PartialEq + 'static> Win<A> {
     pub fn prepare_page(&self, index: usize, build: impl FnOnce() -> Frame<A>) -> windows::core::Result<()> {
         let mut st = self.inner.state.borrow_mut();
         let Some(p) = &st.pages else { return Ok(()) };
-        if index >= p.count || index == p.index || st.frames.len() != 1 || st.active_press.is_some() || st.grip_drag.is_some()
+        // The pages are in the first frame. Others, like the small pill beside the panel, stay as they are.
+        if index >= p.count || index == p.index || st.frames.is_empty() || st.active_press.is_some() || st.grip_drag.is_some()
             || p.neighbours.iter().any(|n| n.index == index)
             || (p.busy() && !p.requested.contains(&index))
         {
@@ -411,7 +412,7 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
             p.queued = (goal != next).then_some(goal);
             out.push(Input::PreparePage(next));
         }
-        if (!st.tracking_mouse || !hit::rect_contains(st.frames[0].frame.rect, st.pointer.0, st.pointer.1))
+        if (!st.tracking_mouse || self.find_frame_at(&st, st.pointer.0, st.pointer.1).is_none())
             && let Some(a) = &st.frames[0].frame.leave {
             out.push(Input::Do(a.clone()));
             st.hovered_frame = None;

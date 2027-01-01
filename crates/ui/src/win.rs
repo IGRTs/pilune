@@ -6371,9 +6371,10 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
             st.pan = self.find_frame_at(&st, lx, ly)
                 .and_then(|f| hit::at_wheel(&f.hit, lx, ly))
                 .and_then(|t| paging::Pan::new(t.wheel.as_ref()?, lx, ly));
+            let on_page = st.frames.first().is_some_and(|f| hit::rect_contains(f.frame.rect, lx, ly));
             if let Some(pages) = &mut st.pages {
                 if pages.busy() { return out; }
-                if found.as_ref().is_none_or(|(_, t)| !t.is_input && t.drag.is_none() && t.carry.is_none()) {
+                if on_page && found.as_ref().is_none_or(|(_, t)| !t.is_input && t.drag.is_none() && t.carry.is_none()) {
                     pages.press(lx, ly);
                     if found.is_none() {
                         drop(st);
@@ -6940,7 +6941,9 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
             hit::at_wheel(&f.hit, lx, ly).map(|t| (f.id, t.wheel.clone(), t.scroll_key, t.scroll_max, t.spring_wheel, t.scrolled.clone()))
         });
 
-        if st.pages.is_some() {
+        // Over the small pill beside the panel the wheel does not turn the pages of the panel.
+        let on_page = st.frames.first().is_some_and(|f| hit::rect_contains(f.frame.rect, lx, ly));
+        if st.pages.is_some() && (on_page || st.pages.as_ref().is_some_and(paging::Pages::busy)) {
             let owns = wheel_hit.as_ref().is_some_and(|(_, wheel, _, max, ..)| {
                 *max > 0. || matches!(wheel, Some(crate::node::Wheel::Plain(_) | crate::node::Wheel::Named(..)))
             });
@@ -10007,6 +10010,42 @@ mod tests {
         for _ in 0..5 { assert!(w.handle_wheel(50, 50, -120).is_empty()); }
         assert_eq!(w.state.borrow().scrolls.get(&Key(88)), Some(&100.));
         assert!(w.handle_wheel(350, 50, -120).is_empty());
+    }
+
+    /// The small pill beside the open panel is a frame of the same window. The page buttons and the wheel still work.
+    #[test]
+    fn pages_turn_both_ways_with_another_pill_beside_the_panel() {
+        let ui = Ui::new().unwrap();
+        let win = Win::new(&ui, false, |_| {}).unwrap();
+        let panel = || at_origin(row([
+            row([]).size(40., 40.).button("First", 0usize),
+            row([]).size(40., 40.).button("Second", 1usize),
+        ]).size(400., 100.), 400., 100.);
+        let side = || {
+            let mut f = at_origin(row([]).size(60., 30.).button("Side", 9usize), 60., 30.);
+            (f.id, f.rect.x) = (Key::of("side"), 410.);
+            f
+        };
+        let w = &win.inner;
+        let end = || w.tick_page(Instant::now() + Duration::from_secs(1));
+        let mut at = 1;
+        for (x, to) in [(20, 0), (60, 1), (20, 0)] {
+            win.paging(at, 2, |n| n);
+            win.set(vec![panel(), side()]);
+            w.handle_lbutton_down(x, 50);
+            assert_eq!(w.handle_lbutton_up(x, 50), [Input::PreparePage(to)]);
+            win.prepare_page(to, panel).unwrap();
+            assert!(end().contains(&Input::Do(to)), "page {at} -> {to}");
+            at = to;
+        }
+        assert_eq!(w.handle_wheel(50, 50, -120), [Input::PreparePage(1)]);
+        win.prepare_page(1, panel).unwrap();
+        assert!(end().contains(&Input::Do(1)));
+        win.set(vec![panel(), side()]);
+        assert!(w.handle_wheel(430, 10, 120).is_empty());
+        w.handle_lbutton_down(430, 10);
+        assert_eq!(w.handle_lbutton_up(430, 10), [Input::Do(9)]);
+        assert_eq!(w.state.borrow().frames.len(), 2);
     }
 
     #[test]
