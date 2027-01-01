@@ -4166,7 +4166,10 @@ impl App {
         self.sync_open_group(fx);
         if let Some(id) = &self.app_kill_confirm
             // Another browser profile can take over the pin. Never end windows the user was not asked about.
-            && !self.app_window_ids(id).iter().any(|w| self.state.app_kill_windows.contains(w))
+            && {
+                let windows = self.app_window_ids(id);
+                windows.is_empty() || windows.iter().any(|w| !self.state.app_kill_windows.contains(w))
+            }
         {
             self.app_kill_confirm = None;
         }
@@ -7826,7 +7829,15 @@ mod tests {
         for a in &mut after { for w in &mut a.windows { w.id += 1_000; } }
         app.on(5_120, Msg::Event(Event::Apps(after)));
         assert_eq!(app.app_kill_confirm, None);
-        app.on(5_130, Msg::Event(Event::Apps(before)));
+        app.on(5_130, Msg::Event(Event::Apps(before.clone())));
+
+        // Even one remaining window must not authorize killing a new arrival.
+        app.on(5_140, Msg::Do(0, Action::AppKill("vscode".into())));
+        let mut changed = before.clone();
+        changed.iter_mut().find(|a| a.id == "vscode").unwrap().windows[0].id += 1_000;
+        app.on(5_150, Msg::Event(Event::Apps(changed)));
+        assert_eq!(app.app_kill_confirm, None);
+        app.on(5_160, Msg::Event(Event::Apps(before)));
 
         // Bấm 2 lần trong 3 giây -> gửi ForceKillApp và đóng menu.
         app.on(5_200, Msg::Do(0, Action::AppKill("vscode".into())));
