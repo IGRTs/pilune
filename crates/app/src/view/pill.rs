@@ -25,14 +25,20 @@ use super::{BAR_TEXT, Cx, Span, digits, single_line, speaker_icon, tool_logo};
 /// The height of the closed pill: always the height of the bar (Floating and Notch).
 fn pill_h(cx: &Cx) -> f32 {
     let h = f32::from(cx.app.bar_size(true));
-    if cx.app.terminal_alert.is_none() && cx.app.pill_visible_on(cx.monitor) && matches!(cx.app.pill, Pill::Notice(_)) {
-        h.max(60.)
+    if cx.app.terminal_alert.is_none() && cx.app.pill_visible_on(cx.monitor) {
+        match cx.app.pill {
+            Pill::Notice(_) => h.max(60.),
+            Pill::Media(_) if !cx.notch() => h + MUSIC_GROWS,
+            _ => h,
+        }
     } else { h }
 }
+/// With music the floating pill is this much higher than the clusters beside it, away from the edge of the screen.
+const MUSIC_GROWS: f32 = 6.0;
 const MAX_PILL_W: f32 = 440.0;
-/// The width of the pill with music. A long line makes it wider, up to [`LYRIC_MAX_W`], and a longer one slides.
-pub const LYRIC_W: f32 = 288.0;
-pub const LYRIC_MAX_W: f32 = 340.0;
+/// The width of the pill with music. It stays the same for every line, and a longer one slides.
+pub const LYRIC_W: f32 = 300.0;
+pub const LYRIC_MAX_W: f32 = LYRIC_W;
 /// A pill alone at the other edge does not have to make room for anything.
 pub const LYRIC_ALONE_W: f32 = 410.0;
 /// A music pill with only the name of the track is just as wide as the name, but not narrower than this.
@@ -381,20 +387,22 @@ pub fn pills_span(cx: &Cx) -> Span {
     Span::beside(layout(cx.ink, &pill(cx), cx.screen_w(), 100.0).rect.w, side_room(cx))
 }
 
-/// The cover keeps 6 px to the top and the bottom of the pill. This far from the side, its corners keep the same
-/// 6 px to the round end.
-const COVER: f32 = 22.0;
+/// The cover keeps 6 px to the top and the bottom of the pill, and one pixel less in the notch.
+fn cover_size(h: f32) -> f32 {
+    (h - 12.0).clamp(22.0, 28.0)
+}
+/// This far from the side, the corners of the cover keep the same 6 px to the round end.
 const COVER_X: f32 = 10.0;
 
 /// The cover, the music wave, the margins and the gaps around the text of the music pill.
-fn around_lyric(show_wait: bool) -> f32 {
-    COVER_X + COVER + 9.0 + 9.0 + 17.5 + if show_wait { 24.0 } else { 14.0 }
+fn around_lyric(show_wait: bool, h: f32) -> f32 {
+    COVER_X + cover_size(h) + 9.0 + 9.0 + 17.5 + if show_wait { 24.0 } else { 14.0 }
 }
 
 /// Wide enough for most lines of the song, and it stays the same during the song, so the clusters at its sides do not
 /// move with every line.
 fn lyric_pill_w(cx: &Cx, media: &Media, show_wait: bool, h: f32) -> f32 {
-    let need = |s: &str| (layout(cx.ink, &ellipsis(s, BAR_TEXT, 600), f32::INFINITY, h).rect.w + around_lyric(show_wait)).ceil();
+    let need = |s: &str| (layout(cx.ink, &ellipsis(s, BAR_TEXT, 600), f32::INFINITY, h).rect.w + around_lyric(show_wait, h)).ceil();
     let Some(line) = cx.app.lyric_for_width() else { return need(&media.title).clamp(TITLE_MIN_W, LYRIC_W) };
     let room = if cx.notch() { cx.lyric_room - SHOULDER_SZ * 2.0 } else { cx.lyric_room };
     need(line).min(room).max(LYRIC_W)
@@ -425,9 +433,10 @@ pub(crate) fn wave_height(level: f32) -> f32 {
 
 fn pill_media(cx: &Cx, media: &Media, show_wait: bool, w: f32, h: f32) -> Node<Action> {
     let theme = cx.theme();
+    let size = cover_size(h);
     let cover = match cx.app.current_cover().or(media.cover.as_ref()) {
-        Some(p) => pic(p, COVER, COVER).radius(7.0),
-        None => row([text("♪", 17., 600).color(MUTED)]).size(COVER, COVER).center(),
+        Some(p) => pic(p, size, size).radius(7.0),
+        None => row([text("♪", 17., 600).color(MUTED)]).size(size, size).center(),
     };
     let bars: Vec<Node<Action>> = cx
         .wave
@@ -445,7 +454,7 @@ fn pill_media(cx: &Cx, media: &Media, show_wait: bool, w: f32, h: f32) -> Node<A
     let right_pad = if show_wait { 24.0 } else { 14.0 };
     let eq = row(bars).gap(2.5).h(Len::Px(14.0)).align(Align::Center);
     let label = match cx.app.current_lyric() {
-        Some(line) => lyric(cx, line, w - around_lyric(show_wait), h)
+        Some(line) => lyric(cx, line, w - around_lyric(show_wait, h), h)
             .h(Len::Px(h))
             .align(Align::Center)
             .button(t!("Lời bài hát", "Lyrics"), Action::Open(Place::Panel(Page::Lyrics))),

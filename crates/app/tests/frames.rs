@@ -555,7 +555,7 @@ fn floating_reserves_the_top_edge_by_default_until_auto_hide_is_enabled() {
     let mut config = Config::default();
     assert_eq!(config.pill.shape, Shape::Floating);
     assert_eq!(config.bar.auto_hide, AutoHide::Never);
-    assert_eq!(frames::reserved(&config, config.bar.position), [(Edge::Top, 48.)]);
+    assert_eq!(frames::reserved(&config, config.bar.position), [(Edge::Top, 52.)]);
     for mode in [AutoHide::Always, AutoHide::Maximized, AutoHide::Touching] {
         config.bar.auto_hide = mode;
         assert!(frames::reserved(&config, config.bar.position).is_empty());
@@ -643,7 +643,7 @@ fn lyrics_take_only_the_free_space_beside_the_pill() {
             }
             widest = widest.max(room);
         }
-        assert_eq!(widest, 340.0, "a wide screen gives it all it may take");
+        assert_eq!(widest, LYRIC_W, "every line has the same width");
     }
 }
 
@@ -1046,7 +1046,7 @@ fn floating_gap_and_shadow_follow_config() {
     assert_eq!(places[0].1.y, 18.);
     assert_eq!(frames::pill(&cx, W)[0].rect.y, 18.);
     assert!(frames.iter().all(|f| f.shadow == pilune_ui::Shadow::None));
-    assert_eq!(app.config.bar_height_reserved(), app.bar_height() + 22.);
+    assert_eq!(app.config.bar_height_reserved(), app.bar_height() + 26.);
 }
 
 #[test]

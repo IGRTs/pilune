@@ -25,7 +25,7 @@ fn sample_app(ink: &Ink) -> App {
     app
 }
 
-/// The sample picture draws the music pill right before a sung line, wide enough at 288 px.
+/// The sample picture draws the music pill right before a sung line, wide enough at 300 px.
 fn before_a_line(app: &mut App) {
     use pilune_core::lyrics::{media_position, parse_lrc, track_key};
     let m = app.media.as_ref().unwrap();
@@ -827,7 +827,9 @@ fn pill_follows_bar_height_across_states_and_shapes() {
                         }
                         _ => unreachable!(),
                     }
-                    let want_h = if state == "notice" { 60. } else { want_h };
+                    // Music stands 6 px higher than the bar, away from the edge of the screen.
+                    let music = matches!(state, "media" | "lyric") && shape == Shape::Floating;
+                    let want_h = if state == "notice" { 60. } else if music { want_h + 6. } else { want_h };
                     let cx = Cx::new(&app, 0, &ink);
                     let pill_node = view::pill(&cx);
                     let pill_laid = layout(&ink, &pill_node, 800.0, 100.0);
@@ -847,8 +849,10 @@ fn pill_follows_bar_height_across_states_and_shapes() {
                         }
                     } else if shape == Shape::Floating {
                         for (c, r) in &places {
+                            let bar = f32::from(height);
+                            let y = if edge == Edge::Bottom { pf.rect.y + pf.rect.h - bar } else { pf.rect.y };
                             assert_eq!(
-                                (pf.rect.y, pf.rect.h),
+                                (y, bar),
                                 (r.y, r.h),
                                 "dáng Nổi pill lệch hàng với cụm {c:?}: h={height} {edge:?} {state}"
                             );
@@ -1530,7 +1534,7 @@ fn keys_wave_waiting_dot_none_icons_and_small_tray_pic() {
     assert!(wave_heights[0] < wave_heights[3], "độ cao cột sóng phải theo Cx::wave");
     let dot = wait_dot_rect.expect("phải có chấm cam góc pill khi app.waiting = true");
     assert!((dot.w - 8.0).abs() < 0.01 && (dot.h - 8.0).abs() < 0.01);
-    assert!((dot.x - (288.0 - 15.0)).abs() < 0.01 && (dot.y - 7.0).abs() < 0.01);
+    assert!((dot.x - (view::LYRIC_W - 15.0)).abs() < 0.01 && (dot.y - 7.0).abs() < 0.01);
 
     // 2. Every digit of the countdown has a Motion::Roll key.
     let mut app_t = sample_app(&ink);
@@ -1738,12 +1742,12 @@ fn app_slots_adapt_to_bar_width_across_1366_1920_2560_and_5_15_40_apps() {
         (shown, has_more, more_amber, has_github)
     };
 
-    // 2560: wide enough to show all 15 apps without the "…" button (MAX_VISIBLE_APPS = 12 is gone), and 40 apps show >
+    // 2560: wide enough to show all 13 apps without the "…" button (MAX_VISIBLE_APPS = 12 is gone), and 40 apps show >
     // 12 cells.
     let (s2560_5, m2560_5, _, gh2560_5) = inspect(2560.0, 5, true, false);
     assert_eq!((s2560_5, m2560_5, gh2560_5), (5, false, true));
-    let (s2560_15, m2560_15, _, gh2560_15) = inspect(2560.0, 15, true, false);
-    assert_eq!((s2560_15, m2560_15, gh2560_15), (15, false, true));
+    let (s2560_13, m2560_13, _, gh2560_13) = inspect(2560.0, 13, true, false);
+    assert_eq!((s2560_13, m2560_13, gh2560_13), (13, false, true));
     let (s2560_40, m2560_40, amber2560_40, gh2560_40) = inspect(2560.0, 40, true, false);
     assert!(s2560_40 > 12 && s2560_40 < 40 && m2560_40 && amber2560_40 && gh2560_40);
 

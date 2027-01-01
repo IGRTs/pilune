@@ -296,14 +296,14 @@ fn pill_lyrics_keeps_fixed_width_uses_roll_and_falls_back_to_title() {
     });
     assert!(has_roll, "câu lời trên pill phải dùng Motion::Roll để trượt lên");
 
-    // A very long line (t=12500, pos=16500): the width stays 288 px and does not swell.
+    // A very long line (t=12500, pos=16500): the width stays the same and does not swell.
     app.on(12_500, Msg::Event(Event::Wake));
     let p_long = view::pill(&Cx::new(&app, 0, &ink));
     let l_long = look("pill-lyrics-long", &ink, &p_long, 440.0, 100.0);
     // A long intro only has the name of the song, and the pill fits the name closely.
     assert!((200.0..260.0).contains(&l_title.rect.w), "{}", l_title.rect.w);
-    assert!((l_short.rect.w - 288.0).abs() < 0.01);
-    assert!((l_long.rect.w - 288.0).abs() < 0.01);
+    assert!((l_short.rect.w - view::LYRIC_W).abs() < 0.01);
+    assert!((l_long.rect.w - view::LYRIC_W).abs() < 0.01);
 
     // With room on both sides the pill widens to fit the lines, and stays equally wide for the whole song.
     let roomy = Cx { lyric_room: 416.0, ..Cx::new(&app, 0, &ink) };
@@ -313,11 +313,11 @@ fn pill_lyrics_keeps_fixed_width_uses_roll_and_falls_back_to_title() {
     walk(&wide, &l_wide, &mut |n, l| {
         if let Kind::Text(s, st) = &n.kind {
             assert_eq!(st.lines, 1, "a long line slides, it never wraps");
-            let whole = layout(&ink, &Node::<Action>::new(Kind::Text(s.clone(), *st)), f32::INFINITY, 34.0).rect.w;
+            let whole = layout(&ink, &Node::<Action>::new(Kind::Text(s.clone(), *st)), f32::INFINITY, 40.0).rect.w;
             assert!(whole > l.rect.w, "the sample line must be too long");
             let glide = n.glide.as_deref().expect("a line that does not fit slides");
             assert!(glide.playing && glide.position < glide.length, "{glide:?}");
-            assert!(l.rect.y >= 0.0 && l.rect.y + l.rect.h <= 34.0, "chữ không tràn khỏi pill: {:?}", l.rect);
+            assert!(l.rect.y >= 0.0 && l.rect.y + l.rect.h <= 40.0, "chữ không tràn khỏi pill: {:?}", l.rect);
         }
     });
 

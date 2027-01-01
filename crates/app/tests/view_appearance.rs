@@ -1079,7 +1079,7 @@ fn the_pill_can_sit_on_the_other_edge_from_the_bar() {
     app.on(now, Msg::Event(Event::Lyrics(key, Some(lrc))));
     let (w, h) = (1920.0, 1080.0);
 
-    for (shape, tag, thick) in [(Shape::Floating, "floating", 48.0), (Shape::Notch, "notch", 34.0)] {
+    for (shape, tag, thick) in [(Shape::Floating, "floating", 52.0), (Shape::Notch, "notch", 34.0)] {
         app.config.pill.shape = shape;
         app.open = None;
         // On the same edge as the bar: as before, the pill is in the middle of the bar at the bottom.

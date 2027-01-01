@@ -1289,7 +1289,8 @@ impl Config {
 
     pub fn reserved_at(&self, edge: Edge) -> f32 {
         let h = f32::from(if edge.vertical() { self.bar.width } else { self.bar.height });
-        if self.pill.shape == Shape::Notch { h } else { h + f32::from(self.bar.gap.min(24)) + 4. }
+        // The music pill is 6 px higher than the bar, and keeps 2 px to maximized windows.
+        if self.pill.shape == Shape::Notch { h } else { h + f32::from(self.bar.gap.min(24)) + 8. }
     }
 
     /// The bar is at the bottom edge of the screen.

@@ -1606,15 +1606,15 @@ mod tests {
             .collect();
         let eq = row(bars).gap(2.5).h(Len::Px(14.0));
         row([
-            pic(cover, 22.0, 22.0).radius(7.0),
+            pic(cover, 28.0, 28.0).radius(7.0),
             Node::new(Kind::Text(media.title.clone(), TextStyle::exact(13.0, 600))).grow(),
             eq,
         ])
-        .size(288.0, 34.0)
+        .size(300.0, 40.0)
         .pad(10.0, 0.0, 14.0, 0.0)
         .gap(9.0)
         .fill(Fill::Down(vec![(0.0, theme.top), (210.0, BLACK)]))
-        .radius(17.0)
+        .radius(20.0)
     }
 
     fn non_transparent_pixels(b: &Bitmap) -> usize {
@@ -1627,7 +1627,7 @@ mod tests {
         let node = pill_music_node(&ink);
         let laid = layout(&ink, &node, 440.0, 100.0);
         let bmp = paint(&ink, &node, &laid, 1.0);
-        assert_eq!((bmp.w, bmp.h), (288, 34));
+        assert_eq!((bmp.w, bmp.h), (300, 40));
         let diff = compare_with("pill-music", &bmp, Diff { mean: 4.0, edge: 1.0 })
             .expect("pill-music phải khớp mockup trong ngưỡng sai số");
         assert!(diff.mean <= 4.0 && diff.edge <= 1.0);

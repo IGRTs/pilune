@@ -21,7 +21,7 @@ fn coding_app(ink: &Ink) -> App {
     app
 }
 
-/// The sample picture draws the music pill right before a sung line, wide enough at 288 px.
+/// The sample picture draws the music pill right before a sung line, wide enough at 300 px.
 fn before_a_line(app: &mut App) {
     use pilune_core::lyrics::{media_position, parse_lrc, track_key};
     let m = app.media.as_ref().unwrap();

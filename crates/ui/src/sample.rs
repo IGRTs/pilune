@@ -377,7 +377,7 @@ pub fn compare_with(name: &str, b: &Bitmap, tolerance: Diff) -> Result<Diff, Str
     let is_bar = name.starts_with("bar-");
 
     let (crop_x, crop_y, w_ref, h_ref, rad) = if is_bar {
-        let y0 = if b.h <= 34 && !name.ends_with("-notch") {
+        let y0 = if b.h <= 40 && !name.ends_with("-notch") {
             10u32
         } else {
             0u32
