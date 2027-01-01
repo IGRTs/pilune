@@ -525,6 +525,7 @@ fn changed(n: &N, changes: &[pilune_core::config::page::Field]) -> bool {
         Action::Settings(Do::ToggleBlankMenu(middle)) => changes.contains(&("bar", if *middle { "middle_click" } else { "double_click" })),
         _ => false,
     }) || (n.key == Some(Key::of("background_opacity")) && changes.contains(&("bar", "background_opacity")))
+        || (n.key == Some(Key::of("app_position")) && changes.contains(&("bar", "app_alignment")))
         || (n.key == Some(Key::of("icon_spacing")) && changes.contains(&("bar", "icon_spacing")))
         || (n.key == Some(Key::at("switch-slider", true)) && changes.contains(&("start", "alt_tab_dim")))
         || (n.key == Some(Key::at("switch-slider", false)) && changes.contains(&("start", "alt_tab_size")))
@@ -2469,12 +2470,33 @@ fn bar_position(cx: &Cx) -> N {
 fn app_alignment(cx: &Cx) -> N {
     use pilune_core::config::AppAlignment;
     let name = t!("Vị trí ứng dụng", "App alignment");
-    let option = |label, value, key| (label, cx.app.config.bar.app_alignment == Some(value), choose("bar", "app_alignment", key));
+    let option = |label, value, key| (label, cx.app.app_alignment() == Some(value), choose("bar", "app_alignment", key));
     setting(name, "", segments(cx, name, &[
         option(t!("Đầu", "At start"), AppAlignment::Start, "start"),
         option(t!("Giữa", "Center"), AppAlignment::Center, "center"),
         option(t!("Cuối", "At end"), AppAlignment::End, "end"),
     ]))
+}
+
+fn app_position_slider(cx: &Cx) -> N {
+    use pilune_core::config::AppAlignment;
+    let value = match cx.app.app_alignment() {
+        Some(AppAlignment::Start) => 0,
+        Some(AppAlignment::Center) => 50,
+        Some(AppAlignment::End) => 100,
+        Some(AppAlignment::At(percent)) => percent,
+        None => {
+            let bar = &cx.app.config.bar;
+            if bar.right.iter().chain(&bar.right_edge).any(|id| id == "apps") { 100 } else { 0 }
+        }
+    };
+    let name = t!("Chỉnh vị trí ứng dụng", "Fine-tune app position");
+    let bar = track(name, value, 0, 100, cx.theme().accent)
+        .drag(0, 10., |_, f| act(Do::AppPosition((f * 100.).round() as u8)))
+        .on(Gesture::DragEnd, act(Do::FinishSize))
+        .key(Key::of("app_position"), Motion::Slide);
+    let num = row([text(format!("{value}%"), 12.5, 600).color(MUTED)]).w(Len::Px(46.)).justify(Align::End);
+    setting(name, t!("Đặt ở bất kỳ chỗ trống nào trên thanh", "Anywhere in the free space of the bar"), row([bar, num]).gap(6.).align(Align::Center))
 }
 
 /// Trang Thanh, phần "Kiểu dáng": mọi thứ của thanh trừ tiện ích nằm trên nó.
@@ -2497,7 +2519,7 @@ fn bar_style(cx: &Cx, s: &Settings) -> Vec<N> {
                 if has_axis(true) { rows.push(size_slider(cx, BarSize::Width)); }
                 rows.push(radius_slider(cx));
                 push_spacing(cx, s, &mut rows);
-                rows.extend([app_alignment(cx), opacity_slider(cx)]);
+                rows.extend([app_alignment(cx), app_position_slider(cx), opacity_slider(cx)]);
                 rows.push(toggle(cx, t!("Bo góc cạnh thanh nổi", "Round corners by the floating bar"),
                     t!("Phủ đen hai góc cửa sổ phóng to.", "Mask two maximized window corners in black."),
                     bar.round_window_corners, "bar", "round_window_corners"));

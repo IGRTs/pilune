@@ -3719,3 +3719,5 @@ Dec	Ara
 {month} {d}	{d} {month}
 {month} {d}, {y}	{d} {month} {y}
 {month} {view_y}	{month} {view_y}
+Fine-tune app position	Uygulama konumunu ince ayarla
+Anywhere in the free space of the bar	Çubuktaki boş alanın herhangi bir yerine

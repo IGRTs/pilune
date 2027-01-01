@@ -1846,7 +1846,7 @@ pub(crate) fn side_layout(cx: &Cx) -> (usize, Vec<(Cluster, RectF)>) {
 /// Keep the configured order. The pill and adjacent clusters bound the free interval.
 fn align_apps(cx: &Cx, places: &mut [(Cluster, RectF)], length: f32, pill: f32) {
     use pilune_core::config::AppAlignment;
-    let Some(alignment) = cx.app.config.bar.app_alignment else { return };
+    let Some(alignment) = cx.app.app_alignment() else { return };
     let Some(i) = places.iter().position(|p| p.0 == Cluster::Apps) else { return };
     let vertical = cx.edge.vertical();
     let axis = |r: RectF| if vertical { (r.y, r.h) } else { (r.x, r.w) };
@@ -1870,6 +1870,7 @@ fn align_apps(cx: &Cx, places: &mut [(Cluster, RectF)], length: f32, pill: f32) 
         AppAlignment::Center if cx.apart() => ((length - size) * 0.5).clamp(lo, (hi - size).max(lo)),
         AppAlignment::Center => (lo + hi - size) * 0.5,
         AppAlignment::End => hi - size,
+        AppAlignment::At(percent) => lo + (hi - size - lo) * f32::from(percent) / 100.,
     };
     if vertical { places[i].1.y = at; } else { places[i].1.x = at; }
 }

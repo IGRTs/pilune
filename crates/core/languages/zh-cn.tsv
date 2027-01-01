@@ -3749,3 +3749,5 @@ Dec	12月
 {month} {d}	{month}{d}日
 {month} {d}, {y}	{y}年{month}{d}日
 {month} {view_y}	{view_y}年{month}
+Fine-tune app position	微调应用位置
+Anywhere in the free space of the bar	可放在任务栏上任何空白处

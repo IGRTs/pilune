@@ -485,9 +485,31 @@ pub enum Edge {
     Right,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AppAlignment { Start, Center, End }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AppAlignment {
+    Start,
+    Center,
+    End,
+    /// Percent of the way from the start to the end of the free space.
+    At(u8),
+}
+
+impl<'de> serde::Deserialize<'de> for AppAlignment {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        enum Word { Start, Center, End }
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Given { Word(Word), Percent(i64) }
+        Ok(match Given::deserialize(deserializer)? {
+            Given::Word(Word::Start) => Self::Start,
+            Given::Word(Word::Center) => Self::Center,
+            Given::Word(Word::End) => Self::End,
+            Given::Percent(n) => Self::At(n.clamp(0, 100) as u8),
+        })
+    }
+}
 
 impl Edge {
     pub fn vertical(self) -> bool {
@@ -1828,7 +1850,7 @@ position = \"top\"
 screen_edges = []
 # Side bar width, in px at 100%.
 width = 52
-# Optional alignment in the available space: start, center or end.
+# Optional alignment in the available space: start, center, end, or a percentage from 0 to 100.
 # app_alignment = \"center\"
 # Show the bar on the other screens too.
 other_screens = true
@@ -2882,6 +2904,11 @@ height = 38
         assert_eq!(c.pill_edge(), Edge::Top);
         assert!(c.pill_apart());
         assert_eq!(c.bar.app_alignment, Some(AppAlignment::Center));
+        for (given, at) in [("35", 35), ("-4", 0), ("900", 100)] {
+            let c = parse(&format!("[bar]\napp_alignment = {given}")).unwrap();
+            assert_eq!(c.bar.app_alignment, Some(AppAlignment::At(at)));
+        }
+        assert!(parse("[bar]\napp_alignment = \"middle\"").is_err());
     }
 
     #[test]
