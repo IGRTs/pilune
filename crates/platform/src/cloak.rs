@@ -66,7 +66,7 @@ struct Shell {
 
 impl Shell {
     fn connect() -> Result<IApplicationViewCollection> {
-        // SAFETY: COM was started on this thread by `SHELL`, and the interface comes from the shell itself.
+        // SAFETY: The caller initialized COM on this thread, and the interface comes from the shell itself.
         unsafe {
             let shell: IServiceProvider = CoCreateInstance(&IMMERSIVE_SHELL, None, CLSCTX_ALL)?;
             shell.QueryService(&IApplicationViewCollection::IID)
@@ -120,15 +120,22 @@ pub(crate) fn set(id: WindowId, on: bool) -> Result<()> {
     })
 }
 
-/// Whether Windows' own taskbar and Alt+Tab offer this window. `None` when the shell does not say. Needs COM on this thread.
-pub(crate) fn in_switchers(id: WindowId) -> Option<bool> {
-    let (mut view, mut show) = (None, 0);
-    // SAFETY: Both results can be written to, and the shell checks the window handle.
-    unsafe {
-        Shell::connect().ok()?.view_for_hwnd(id, &raw mut view).ok().ok()?;
-        view?.show_in_switchers(&raw mut show).ok().ok()?;
+/// One lazy connection per enumeration. Drop it on the calling thread before its COM guard.
+#[derive(Default)]
+pub(crate) struct Switchers(std::cell::OnceCell<Option<IApplicationViewCollection>>);
+
+impl Switchers {
+    /// Whether Windows offers this window. Keep suspended apps when the shell cannot answer.
+    pub(crate) fn in_switchers(&self, id: WindowId) -> Option<bool> {
+        let views = self.0.get_or_init(|| Shell::connect().ok()).as_ref()?;
+        let (mut view, mut show) = (None, 0);
+        // SAFETY: Both results can be written to, and the shell checks the window handle.
+        unsafe {
+            views.view_for_hwnd(id, &raw mut view).ok().ok()?;
+            view?.show_in_switchers(&raw mut show).ok().ok()?;
+        }
+        Some(show != 0)
     }
-    Some(show != 0)
 }
 
 /// The shell hides this window, for Pilune or for a virtual desktop. Still true for a moment after Pilune shows it.

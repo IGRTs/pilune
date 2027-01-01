@@ -2633,7 +2633,7 @@ fn helper(h: HWND, style: WINDOW_EX_STYLE) -> bool {
     !real_size(&mut REAL_SIZE.lock().unwrap(), (h.0 as isize, pid), r)
 }
 
-fn inspect_candidate(h: HWND, own: &[WindowId], desktop: HWND, shell: HWND) -> Candidate {
+fn inspect_candidate(h: HWND, st: &EnumAppsState<'_>) -> Candidate {
     // Kiểm tra các điều kiện rẻ nhất trước để tránh gọi IPC sang DWM cho hàng trăm cửa sổ ẩn.
     // SAFETY: Chỉ truy vấn thuộc tính chỉ đọc trên HWND hợp lệ từ EnumWindows.
     unsafe {
@@ -2643,7 +2643,7 @@ fn inspect_candidate(h: HWND, own: &[WindowId], desktop: HWND, shell: HWND) -> C
                 ..Default::default()
             };
         }
-        let is_own = own.contains(&(h.0 as isize));
+        let is_own = st.own.contains(&(h.0 as isize));
         if is_own {
             return Candidate {
                 own: true,
@@ -2662,7 +2662,7 @@ fn inspect_candidate(h: HWND, own: &[WindowId], desktop: HWND, shell: HWND) -> C
                 ..Default::default()
             };
         }
-        let is_shell = h == desktop || h == shell || is_shell_class_name(h);
+        let is_shell = h == st.desktop || h == st.shell || is_shell_class_name(h);
         if is_shell {
             return Candidate {
                 shell: true,
@@ -2688,7 +2688,7 @@ fn inspect_candidate(h: HWND, own: &[WindowId], desktop: HWND, shell: HWND) -> C
             let current = current_desktop(h);
             let titled = current && !read_window_title(h).trim().is_empty();
             // Windows keeps a closed Store app such as Settings asleep, with its frame and title still there.
-            let live = titled && !small && suspended_frame(h) && crate::cloak::in_switchers(h.0 as isize) != Some(false);
+            let live = titled && !small && suspended_frame(h) && st.switchers.in_switchers(h.0 as isize) != Some(false);
             keep_store_window(cloak, small, current, titled, live)
         } else {
             false
@@ -2708,13 +2708,13 @@ fn inspect_candidate(h: HWND, own: &[WindowId], desktop: HWND, shell: HWND) -> C
     }
 }
 
-fn representative_window(h: HWND, app: bool, own: &[WindowId], desktop: HWND, shell: HWND) -> HWND {
+fn representative_window(h: HWND, app: bool, st: &EnumAppsState<'_>) -> HWND {
     // SAFETY: Đọc chuỗi chủ sở hữu và popup gần nhất, giới hạn 64 bước để không lặp vô hạn.
     unsafe {
         let mut root = h;
         for _ in 0..64 {
             // collect_app_window vừa kiểm tra HWND đầu tiên, kể cả trạng thái DWM.
-            let is_app = if root == h { app } else { inspect_candidate(root, own, desktop, shell).app };
+            let is_app = if root == h { app } else { inspect_candidate(root, st).app };
             if is_app { break; }
             let Ok(owner) = GetWindow(root, GW_OWNER) else {
                 break;
@@ -2731,7 +2731,7 @@ fn representative_window(h: HWND, app: bool, own: &[WindowId], desktop: HWND, sh
                 return None;
             }
             popup = next;
-            Some((next, inspect_candidate(next, own, desktop, shell)))
+            Some((next, inspect_candidate(next, st)))
         });
         choose_popup(root, chain.take(64))
     }
@@ -2742,6 +2742,7 @@ struct EnumAppsState<'a> {
     desktop: HWND,
     shell: HWND,
     list: Vec<(HWND, bool)>,
+    switchers: crate::cloak::Switchers,
 }
 
 unsafe extern "system" fn collect_app_window(h: HWND, data: LPARAM) -> BOOL {
@@ -2752,9 +2753,9 @@ unsafe extern "system" fn collect_app_window(h: HWND, data: LPARAM) -> BOOL {
 }
 
 fn collect_candidate(st: &mut EnumAppsState<'_>, h: HWND) {
-    let mut c = inspect_candidate(h, st.own, st.desktop, st.shell);
+    let mut c = inspect_candidate(h, st);
     if !c.hidden && !c.tool && !c.shell && !c.own && c.cloaked == 0 {
-        c.representative = representative_window(h, c.app, st.own, st.desktop, st.shell) == h;
+        c.representative = representative_window(h, c.app, st) == h;
         if c.switchable() {
             st.list.push((h, c.minimized));
         }
@@ -2781,7 +2782,7 @@ fn collect_missing_frames(
 fn store_frames_outside_desktop_band_are_collected_once() {
     let [first, second, third] = [1usize, 2, 3].map(|id| HWND(id as _));
     let mut st = EnumAppsState {
-        own: &[], desktop: HWND::default(), shell: HWND::default(), list: vec![(first, false)],
+        own: &[], desktop: HWND::default(), shell: HWND::default(), list: vec![(first, false)], switchers: Default::default(),
     };
     collect_missing_frames(&mut st, [first, second, third].into_iter(), |st, h| st.list.push((h, true)));
     assert_eq!(st.list, [(first, false), (second, true), (third, true)]);
@@ -2797,6 +2798,7 @@ fn app_window_states(own: &[WindowId]) -> Vec<(HWND, bool)> {
         desktop,
         shell,
         list: Vec::new(),
+        switchers: Default::default(),
     };
     // SAFETY: st sống suốt lời gọi đồng bộ EnumWindows.
     unsafe {
