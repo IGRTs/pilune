@@ -79,6 +79,8 @@ fn serve(tx: mpsc::Sender<usize>) {
             dirty: false,
             emit_armed: false,
             check_ticks: 0,
+            behind_at: None,
+            missed: Missed::default(),
             paused: Arc::new(AtomicBool::new(true)),
             appbar: Default::default(),
             busy: None,

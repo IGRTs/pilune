@@ -45,7 +45,7 @@ use windows::Win32::UI::HiDpi::{
 use windows::Win32::UI::Shell::{KF_FLAG_DEFAULT, SHCreateMemStream, SHGetKnownFolderPath};
 use windows::Win32::UI::WindowsAndMessaging::{
     ChangeWindowMessageFilterEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
-    FindWindowExW, FindWindowW, GetIconInfo, GetMessageW, GetPropW, GetWindowThreadProcessId,
+    EnumWindows, FindWindowExW, FindWindowW, GetIconInfo, GetMessageW, GetPropW, GetWindowThreadProcessId,
     HICON, HWND_BROADCAST, HWND_TOP, HWND_TOPMOST, ICONINFO, ISMEX_NOSEND, InSendMessageEx,
     IsWindow, KillTimer, MSG, MSGFLT_ALLOW, PostMessageW, PostQuitMessage, RegisterClassW,
     RegisterWindowMessageW, RemovePropW, SMTO_ABORTIFHUNG, SMTO_BLOCK, SMTO_ERRORONEXIT,
@@ -61,6 +61,7 @@ use super::click::{
     can_kill_process, focus_pid_window, kill_process_verified, launch_fallback_path,
     process_start_time, send_live_click, should_open_fallback, windows_dir,
 };
+use super::missed::Missed;
 use super::parse::{
     IconKey, Op, format_guid, is_ignored_exe, is_ignored_guid, pack_rect_part, parse_guid,
     parse_icon, parse_rect_query,
@@ -82,6 +83,10 @@ const EMIT_COALESCE_MS: u32 = 30;
 const FALLBACK_DELAY_MS: u32 = 3_000;
 /// 2 seconds after the computer wakes up it checks once, and repairs exactly what it finds.
 const RESUME_DELAY_MS: u32 = 2_000;
+/// How many checks (1 second each) after another window was in front lost icons are still looked for.
+const CONTESTED_TICKS: u32 = 120;
+/// The running processes are listed every 3 checks while another window competes for the icons.
+const SCAN_TICKS: u32 = 3;
 /// Wait for the Windows taskbar for 1 second at most when passing on `WM_COPYDATA` or a synchronous message.
 const FORWARD_TIMEOUT_MS: u32 = 1_000;
 
@@ -879,6 +884,9 @@ struct HostState {
     dirty: bool,
     emit_armed: bool,
     check_ticks: u32,
+    /// The check that last found the window of another program in front.
+    behind_at: Option<u32>,
+    missed: Missed,
     paused: Arc<AtomicBool>,
     appbar: appbar::Cache,
     busy: Option<appbar::Busy>,
@@ -1048,6 +1056,64 @@ fn notify_created(msg: u32) -> windows::core::Result<()> {
     Ok(())
 }
 
+/// Ask only these processes to send their tray icons again. Nobody else notices it.
+fn notify_processes(msg: u32, pids: &HashSet<u32>) {
+    use windows::Win32::UI::WindowsAndMessaging::HWND_MESSAGE;
+    unsafe extern "system" fn each(h: HWND, data: LPARAM) -> BOOL {
+        // SAFETY: The pair lives on the stack of `notify_processes` during the synchronous `EnumWindows`.
+        let (msg, pids) = unsafe { &*(data.0 as *const (u32, &HashSet<u32>)) };
+        if pids.contains(&pid_of(h)) {
+            // SAFETY: A registered message that carries no pointer, sent without waiting.
+            let _ = unsafe { SendNotifyMessageW(h, *msg, WPARAM(0), LPARAM(0)) };
+        }
+        BOOL(1)
+    }
+    let data = (msg, pids);
+    // SAFETY: `data` outlives both loops, and windows that close meanwhile only end the second one early.
+    unsafe {
+        let _ = EnumWindows(Some(each), LPARAM(std::ptr::from_ref(&data) as isize));
+        let mut prev = None;
+        while let Ok(h) = FindWindowExW(Some(HWND_MESSAGE), prev, None, None) {
+            let _ = each(h, LPARAM(std::ptr::from_ref(&data) as isize));
+            prev = Some(h);
+        }
+    }
+}
+
+/// Look for apps that are known to have a tray icon but sent it to the other program in front.
+fn recover_missed(h: HWND) {
+    let found = STATE.with_borrow_mut(|slot| {
+        let st = slot.as_mut()?;
+        let now = st.check_ticks;
+        if now.wrapping_sub(st.behind_at?) > CONTESTED_TICKS {
+            return None;
+        }
+        if now.is_multiple_of(SCAN_TICKS) {
+            let own = std::process::id();
+            let running = crate::process_names::list().ok()?;
+            st.missed.scan(now, running.into_iter().filter(|p| p.pid != 0 && p.pid != own).map(|p| (p.pid, p.name.to_ascii_lowercase())));
+        }
+        let mut due = st.missed.due(now);
+        due.retain(|(_, exe)| !skip_fallback_exe(exe) && !st.store.has_live_exe(exe));
+        if due.is_empty() {
+            return None;
+        }
+        // Windows keeps every app that ever had a tray icon here, also one that was just added for the first time.
+        let with_icon: HashSet<String> = read_notify_icon_settings(false)
+            .into_iter().filter(|e| e.stable_key().is_some()).map(|e| e.exe_name).collect();
+        due.retain(|(_, exe)| with_icon.contains(exe));
+        let pids: HashSet<u32> = due.into_iter().map(|(pid, _)| pid).collect();
+        (!pids.is_empty() && st.created_msg != 0).then_some((st.created_msg, pids))
+    });
+    if let Some((msg, pids)) = found {
+        // The answers come back within moments, and must find this window in front.
+        let _ = bring_front(h);
+        notify_processes(msg, &pids);
+        // SAFETY: A one-time timer on a window that this very thread owns, for apps that cannot hear the request.
+        unsafe { let _ = SetTimer(Some(h), TIMER_FALLBACK, FALLBACK_DELAY_MS, None); }
+    }
+}
+
 fn handle_copydata(h: HWND, w: WPARAM, l: LPARAM) -> LRESULT {
     // SAFETY: Windows keeps the `COPYDATASTRUCT` and the buffer `lpData` valid until the callback returns.
     let (dw_data, bytes) = unsafe {
@@ -1127,7 +1193,7 @@ fn handle_copydata(h: HWND, w: WPARAM, l: LPARAM) -> LRESULT {
                 let Some(st) = slot.as_mut() else {
                     return;
                 };
-                let op = msg.op;
+                let (op, key, hwnd) = (msg.op, msg.key.clone(), msg.hwnd);
                 let first = op == Op::Add && !st.store.contains(&msg.key);
                 let targets_change = st.store.targets_change(&msg);
                 let changed = st.store.apply_icon(msg, bmp, fingerprint, |hw| proc_meta_for_hwnd(hw, &st.win_dir));
@@ -1137,6 +1203,10 @@ fn handle_copydata(h: HWND, w: WPARAM, l: LPARAM) -> LRESULT {
                 }
                 if changed {
                     schedule_emit(h, st);
+                }
+                if op == Op::Modify && !st.store.contains(&key) {
+                    let pid = pid_of(HWND(hwnd as _));
+                    st.missed.suspect(st.check_ticks, pid, || snapshot_exe_for_pid(pid));
                 }
             });
         }
@@ -1401,6 +1471,9 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
                         retarget(h, st);
                     }
                     st.check_ticks = st.check_ticks.wrapping_add(1);
+                    if behind {
+                        st.behind_at = Some(st.check_ticks);
+                    }
                     let check_procs = st.check_ticks.is_multiple_of(5);
                     let dropped = st.store.drop_dead(
                         |v| {
@@ -1414,6 +1487,7 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
                         schedule_emit(h, st);
                     }
                 });
+                recover_missed(h);
             }
             LRESULT(0)
         }
@@ -1732,6 +1806,8 @@ fn run_thread(
                     dirty: false,
                     emit_armed: false,
                     check_ticks: 0,
+                    behind_at: None,
+                    missed: Missed::default(),
                     paused: paused.clone(),
                     appbar: Default::default(),
                     busy: None,
