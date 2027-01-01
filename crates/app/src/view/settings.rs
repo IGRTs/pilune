@@ -2085,7 +2085,7 @@ pub(super) fn language_trigger(label: &str, current: pilune_core::config::Langua
 
 pub(super) fn language_menu_items(cx: &Cx, label: &str, current: pilune_core::config::Language) -> N {
     let accent = cx.theme().accent;
-    let items: Vec<N> = language_options(current)
+    let mut items = language_options(current)
         .into_iter()
         .map(|(name, code, on)| {
             let mut kids = vec![
@@ -2102,9 +2102,14 @@ pub(super) fn language_menu_items(cx: &Cx, label: &str, current: pilune_core::co
                 .bg(if on { WHITE.alpha(0.10) } else { WHITE.alpha(0.0) })
                 .hover(HOVER)
                 .button(format!("{label}: {name}"), choose("appearance", "language", code))
-        })
-        .collect();
-    col(items).gap(2.0)
+        });
+    // Two columns, so the list stays short enough for the page.
+    let mut rows = Vec::new();
+    while let Some(first) = items.next() {
+        let second = items.next().unwrap_or_else(|| row([]));
+        rows.push(row([col([first]).grow(), col([second]).grow()]).gap(4.0));
+    }
+    col(rows).gap(2.0)
 }
 
 fn language_group(cx: &Cx, s: &Settings) -> N {
@@ -6139,6 +6144,9 @@ fn rendered_controls_belong_to_their_reset_page() {
                 let field = (section.as_str(), key.as_str());
                 if field == ("permissions", "admin") {
                     assert_eq!(tab, Tab::Startup);
+                } else if field == ("pill", "notice_icon") {
+                    // The bell is also listed with the other status icons.
+                    assert!(matches!(tab, Tab::Alerts | Tab::Status));
                 } else {
                     assert!(tab.page().fields.contains(&field), "{tab:?} {field:?}");
                 }

@@ -9,13 +9,45 @@ pub fn set_english(on: bool) {
     ACTIVE.store(u8::from(on), Relaxed);
 }
 
-pub fn select(language: crate::config::Language, windows_english: impl FnOnce() -> bool) {
+/// `windows` lists the languages of Windows, such as `pt-BR`, the preferred one first.
+pub fn select(language: crate::config::Language, windows: impl FnOnce() -> Vec<String>) {
     use crate::config::Language;
     match language {
-        Language::Auto => set_english(windows_english()),
+        Language::Auto => ACTIVE.store(of_windows(&windows()), Relaxed),
         Language::Vi => set_english(false),
         Language::En => set_english(true),
         Language::Other(i) => ACTIVE.store(i, Relaxed),
+    }
+}
+
+/// Vietnamese wins wherever it is in the list: many people keep Windows in English and add Vietnamese below it.
+fn of_windows(tags: &[String]) -> u8 {
+    let tags: Vec<String> = tags.iter().map(|t| t.to_ascii_lowercase()).collect();
+    let speaks = |tag: &str, base: &str| tag.strip_prefix(base).is_some_and(|rest| rest.is_empty() || rest.starts_with('-'));
+    if tags.iter().any(|t| speaks(t, "vi")) {
+        return 0;
+    }
+    let extra = |code: &str| LANGUAGES.iter().position(|l| l.0 == code).map(|i| i as u8 + 2);
+    tags.iter().find_map(|tag| {
+        if speaks(tag, "en") {
+            return Some(1);
+        }
+        if speaks(tag, "zh") {
+            let traditional = tag.split('-').any(|part| matches!(part, "hant" | "tw" | "hk" | "mo"));
+            return extra(if traditional { "zh-tw" } else { "zh-cn" });
+        }
+        let base = tag.split('-').next()?;
+        extra(tag).or_else(|| extra(base)).or_else(|| {
+            LANGUAGES.iter().position(|l| l.0.split('-').next() == Some(base)).map(|i| i as u8 + 2)
+        })
+    }).unwrap_or(1)
+}
+
+/// Code of the language in use, such as `vi` or `zh-tw`.
+pub fn code() -> &'static str {
+    match active() {
+        0 => "vi",
+        i => usize::from(i).checked_sub(2).and_then(|i| LANGUAGES.get(i)).map_or("en", |l| l.0),
     }
 }
 
@@ -191,6 +223,26 @@ macro_rules! table {
     };
 }
 pub(crate) use table;
+
+#[test]
+fn auto_follows_the_languages_of_windows() {
+    let pick = |tags: &[&str]| match of_windows(&tags.iter().map(|t| t.to_string()).collect::<Vec<_>>()) {
+        0 => "vi",
+        1 => "en",
+        i => LANGUAGES[usize::from(i) - 2].0,
+    };
+    assert_eq!(pick(&["en-US", "vi-VN"]), "vi");
+    assert_eq!(pick(&["en-GB", "tr-TR"]), "en");
+    assert_eq!(pick(&["tr-TR", "en-US"]), "tr");
+    assert_eq!(pick(&["zh-Hans-CN"]), "zh-cn");
+    assert_eq!(pick(&["xx-XX", "tr"]), "tr");
+    assert_eq!(pick(&["vix"]), "en");
+    assert_eq!(pick(&[]), "en");
+    let has = |code: &str| LANGUAGES.iter().any(|l| l.0 == code);
+    for (tag, code) in [("zh-Hant-TW", "zh-tw"), ("zh-HK", "zh-tw"), ("pt-PT", "pt-br"), ("es-MX", "es")] {
+        if has(code) { assert_eq!(pick(&[tag]), code); }
+    }
+}
 
 #[test]
 fn both_languages_side_by_side() {

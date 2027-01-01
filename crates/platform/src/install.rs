@@ -248,7 +248,7 @@ impl Target {
             .and_then(|s| config::parse(&s).ok())
             .map(|cfg| cfg.appearance.language)
             .unwrap_or_default();
-        pilune_core::lang::select(language, || !crate::system::speaks_vietnamese());
+        pilune_core::lang::select(language, crate::system::languages);
     }
 
     pub fn exe_path(&self) -> PathBuf {

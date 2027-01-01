@@ -1101,7 +1101,7 @@ fn keys_want(config: &Config, hidden: bool) -> Want {
 
 fn apply_language(config: &Config) {
     use pilune_core::lang;
-    lang::select(config.appearance.language, || !pilune_platform::system::speaks_vietnamese());
+    lang::select(config.appearance.language, pilune_platform::system::languages);
 }
 
 fn admin_keys(queue: &Arc<Queue>, c: &Config, hidden: bool, health: &UiHealth) -> Option<pilune_platform::elevation::Client> {
