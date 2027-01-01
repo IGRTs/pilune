@@ -2370,7 +2370,7 @@ pub fn format_size_short(bytes: u64) -> String {
     } else if bytes >= 1_000 && bytes.is_multiple_of(1_000) {
         format!("{} KB", bytes / 1_000)
     } else if bytes >= 1 << 30 {
-        format!("{:.1} GB", bytes as f64 / (1u64 << 30) as f64).replace('.', crate::t!(",", "."))
+        format!("{:.1} GB", bytes as f64 / (1u64 << 30) as f64).replace('.', crate::lang::decimal())
     } else if bytes >= 1 << 20 {
         format!("{:.0} MB", bytes as f64 / (1u64 << 20) as f64)
     } else if bytes >= 1 << 10 {

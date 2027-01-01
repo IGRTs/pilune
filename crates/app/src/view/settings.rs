@@ -367,7 +367,9 @@ fn head(cx: &Cx, s: &Settings, changed: bool) -> N {
         let category = s.tab.page().category;
         let single = category.name() == s.tab.name();
         let crumb = |label: &str, tab, size| {
-            row([text(label, size, 600)]).pad(6., 0., 6., 0.).h(Len::Px(28.)).radius(6.).hover(HOVER).button(label, act(Do::Open(tab)))
+            // One short syllable, such as 바, still needs a target of 28 px.
+            let side = if label.chars().count() == 1 { 8. } else { 6. };
+            row([text(label, size, 600)]).pad(side, 0., side, 0.).h(Len::Px(28.)).radius(6.).hover(HOVER).button(label, act(Do::Open(tab)))
         };
         let arrow = || icon("f-chevron-right", 12.).color(MUTED);
         let mut parts = vec![crumb(category.name(), category.first(), if single { 14. } else { 13. })];
@@ -1421,7 +1423,7 @@ fn fmt_count(n: usize) -> String {
     for (i, ch) in s.chars().enumerate() {
         let rem = s.len() - i;
         if i > 0 && rem.is_multiple_of(3) {
-            out.push(if pilune_core::lang::english() { ',' } else { '.' });
+            out.push_str(pilune_core::lang::thousands());
         }
         out.push(ch);
     }

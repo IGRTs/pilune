@@ -51,6 +51,24 @@ pub fn code() -> &'static str {
     }
 }
 
+/// Whether the language in use writes 1,5 and not 1.5.
+fn comma() -> bool {
+    matches!(code(), "vi" | "tr" | "es" | "pt-br" | "fr" | "de" | "it" | "ru" | "pl" | "id")
+}
+
+pub fn decimal() -> &'static str {
+    if comma() { "," } else { "." }
+}
+
+/// Goes between groups of three digits.
+pub fn thousands() -> &'static str {
+    match code() {
+        "fr" | "ru" | "pl" => "\u{a0}",
+        _ if comma() => ".",
+        _ => ",",
+    }
+}
+
 /// Every language as its code and its own name, in the order of [`active`].
 pub fn all() -> impl Iterator<Item = (&'static str, &'static str)> {
     [("vi", "Tiếng Việt"), ("en", "English")].into_iter().chain(LANGUAGES.iter().copied())
@@ -66,7 +84,7 @@ pub fn active() -> u8 {
     ACTIVE.load(Relaxed)
 }
 
-/// Use English conventions for dates, numbers and non-text values.
+/// Use English conventions for non-text values. Dates are in [`crate::fmt`], numbers in [`decimal`].
 #[inline]
 pub fn english() -> bool {
     active() != 0
@@ -286,6 +304,14 @@ fn switch_language_and_search() {
     assert_eq!(widget::find("clipboard").unwrap().name, "Çļïþƀöáŕđáéíó");
     assert_eq!(fmt::group_thousands("1234567"), "1,234,567");
     assert!(settings::search("Çļïþƀöáŕđáéíó").iter().any(|i| i.id == "clipboard"));
+    let day = Clock { weekday: 5, year: 2026, month: 12, day: 26, ..Default::default() };
+    for (code, date, number) in [
+        ("de", "Sa, 26. Dez.", "1.234.567"), ("fr", "sam. 26 déc.", "1\u{a0}234\u{a0}567"),
+        ("ja", "12月26日（土）", "1,234,567"), ("ko", "12월 26일(토)", "1,234,567"), ("es", "sáb, 26 dic", "1.234.567"),
+    ] {
+        set(code);
+        assert_eq!((fmt::date(&day).as_str(), fmt::group_thousands("1234567").as_str()), (date, number), "{code}");
+    }
     for english in [true, false] {
         set_english(english);
         assert_eq!(widget::find("clipboard").unwrap().name, if english { "Clipboard" } else { "Kho tạm" });

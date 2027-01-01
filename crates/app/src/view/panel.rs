@@ -667,7 +667,7 @@ fn home_today(cx: &Cx) -> Node<Action> {
                     .color(if is_today || is_picked { cx.theme().accent_light } else { MUTED })
                     .h(Len::Px(14.0))
             });
-            let gregorian_label = t!(format!("{}, {d}/{m}", names[i as usize]), format!("{}, {} {d}", names[i as usize], super::month(m)));
+            let gregorian_label = t!(format!("{}, {d}/{m}", names[i as usize]), fmt::with_weekday(names[i as usize], &fmt::month_day(m, d)));
             let day_label = match other {
                 Some(t) if mode.both() => format!("{gregorian_label} / {}", t.short()),
                 Some(t) => format!("{}, {}, {}", names[i as usize], t.short(), t.year),

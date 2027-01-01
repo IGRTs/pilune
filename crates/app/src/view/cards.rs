@@ -103,11 +103,11 @@ fn page_motion(cx: &Cx) -> Motion {
 /// Số thập phân kiểu Việt Nam, bỏ ",0".
 fn decimal(v: f64) -> String {
     let s = format!("{v:.1}");
-    s.strip_suffix(".0").map_or_else(|| s.replace('.', t!(",", ".")), str::to_string)
+    s.strip_suffix(".0").map_or_else(|| s.replace('.', pilune_core::lang::decimal()), str::to_string)
 }
 
 fn gigabytes(bytes: u64) -> String {
-    format!("{:.1}", bytes as f64 / GB).replace('.', t!(",", "."))
+    format!("{:.1}", bytes as f64 / GB).replace('.', pilune_core::lang::decimal())
 }
 
 // ---- Máy tính ----

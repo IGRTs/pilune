@@ -153,7 +153,7 @@ pub(super) fn decimal1(v: f32) -> String {
         return "0".into();
     }
     let s = format!("{v:.1}");
-    s.strip_suffix(".0").map_or_else(|| s.replace('.', t!(",", ".")), str::to_string)
+    s.strip_suffix(".0").map_or_else(|| s.replace('.', pilune_core::lang::decimal()), str::to_string)
 }
 
 pub(super) fn pct1(v: f32) -> String {
@@ -192,7 +192,7 @@ fn ghz_text(mhz: u32) -> String {
     if mhz == 0 {
         return t!("Không rõ", "Unknown").into();
     }
-    format!("{:.2} GHz", f64::from(mhz) / 1000.0).replace('.', t!(",", "."))
+    format!("{:.2} GHz", f64::from(mhz) / 1000.0).replace('.', pilune_core::lang::decimal())
 }
 
 fn uptime_text(secs: u64) -> String {
@@ -515,7 +515,7 @@ fn summary_strip(cx: &Cx, tm: &TaskMgrState, inner_w: f32, tile_h: f32) -> N {
     let net_peak = net_vec.iter().copied().fold(512.0 * 1024.0, f32::max);
 
     let ram_sub = if s.ram_total > 0 {
-        format!("{:.1} GB", s.ram_used as f64 / (1u64 << 30) as f64).replace('.', t!(",", "."))
+        format!("{:.1} GB", s.ram_used as f64 / (1u64 << 30) as f64).replace('.', pilune_core::lang::decimal())
     } else {
         String::new()
     };

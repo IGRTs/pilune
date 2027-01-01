@@ -792,9 +792,9 @@ const GB: f64 = 1_073_741_824.0;
 fn fmt_speed(bps: u64) -> String {
     let b = bps as f64;
     if b >= GB {
-        format!("{:.1} GB/s", b / GB).replace('.', t!(",", "."))
+        format!("{:.1} GB/s", b / GB).replace('.', pilune_core::lang::decimal())
     } else if b >= MB {
-        format!("{:.1} MB/s", b / MB).replace('.', t!(",", "."))
+        format!("{:.1} MB/s", b / MB).replace('.', pilune_core::lang::decimal())
     } else if b >= KB {
         format!("{:.0} KB/s", b / KB)
     } else {

@@ -602,10 +602,12 @@ fn power(cx: &Cx) -> Option<Node<Action>> {
             (PowerMode::Performance, "f-rocket", t!("Hiệu suất", "Performance")),
         ];
         let picked = all.iter().position(|m| m.0 == now).unwrap_or(1);
-        let right = more_max(all[picked].2, ControlPage::Power, if w == HALF { 76.0 } else { 190.0 });
+        let name = t!("Nguồn điện", "Power");
+        let room = w - 2.0 * INNER - text_width(cx, name, 13.0) - 24.0;
+        let right = more_max(all[picked].2, ControlPage::Power, room.min(190.0));
         let options = all.map(|(m, image, name)| (Some(image), name.to_string(), Action::Set(Set::Mode(m))));
         let body = segments("control-mode", w - 2.0 * INNER, 46.0, picked, options.into());
-        tile(vec![head(t!("Nguồn điện", "Power"), right), below(body, 9.0)]).size(w, 99.25)
+        tile(vec![head(name, right), below(body, 9.0)]).size(w, 99.25)
     });
     let battery = (!known.is_empty()).then(|| {
         let title = if cx.app.battery.is_some() { t!("Pin", "Battery") } else { t!("Pin thiết bị", "Devices") };
@@ -706,6 +708,10 @@ fn segments(key: &str, w: f32, h: f32, picked: usize, all: Vec<(Option<&'static 
     .radius(12.0)
 }
 
+fn text_width(cx: &Cx, s: &str, size: f32) -> f32 {
+    pilune_ui::layout(cx.ink, &text::<Action>(s, size, 600), f32::INFINITY, 20.0).rect.w
+}
+
 fn actions(cx: &Cx) -> Node<Action> {
     let sure = cx.app.control.confirm == Some(Sys::ShutDown);
     let all = [
@@ -716,13 +722,16 @@ fn actions(cx: &Cx) -> Node<Action> {
         ("f-sleep", t!("Ngủ", "Sleep"), Sys::Sleep),
         ("f-power", if sure { t!("Tắt máy?", "Shut down?") } else { t!("Tắt máy", "Shut down") }, Sys::ShutDown),
     ];
+    const CELL: f32 = FULL / 6.0;
+    // Long words in some languages need smaller labels. All six stay the same size.
+    let size: f32 = if all.iter().any(|(_, name, _)| text_width(cx, name, 12.0) > CELL - 4.0) { 10.5 } else { 12.0 };
     let cells = all.map(|(image, name, what)| {
         let warn = sure && what == Sys::ShutDown;
         col([
             row([icon(image, 20.0).color(if warn { WARN } else { WHITE })]).justify(Align::Center),
-            row([text(name, if warn { 11.0 } else { 12.0 }, 600).color(if warn { WARN } else { MUTED })]).justify(Align::Center),
+            row([ellipsis(name, if warn { size.min(11.0) } else { size }, 600).max_w(CELL - 4.0).color(if warn { WARN } else { MUTED })]).justify(Align::Center),
         ])
-        .size(FULL / 6.0, 50.0)
+        .size(CELL, 50.0)
         .gap(5.0)
         .pad(0.0, 5.0, 0.0, 5.0)
         .radius(12.0)
@@ -753,7 +762,7 @@ fn field(name: &str, value: &str, extra: Option<Node<Action>>) -> Node<Action> {
 
 fn rate(bytes: u64) -> String {
     let mb = bytes as f64 / 1_048_576.0;
-    if mb >= 0.1 { format!("{mb:.1} MB/s").replace('.', t!(",", ".")) } else { format!("{} KB/s", bytes / 1_024) }
+    if mb >= 0.1 { format!("{mb:.1} MB/s").replace('.', pilune_core::lang::decimal()) } else { format!("{} KB/s", bytes / 1_024) }
 }
 
 fn wifi(cx: &Cx) -> Vec<Node<Action>> {

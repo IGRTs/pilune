@@ -832,11 +832,9 @@ impl WeekStart {
 
     pub fn names(self) -> [&'static str; 7] {
         if crate::lang::english() {
-            return match self {
-                Self::Monday => ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
-                Self::Sunday => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
-                Self::Saturday => ["Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri"],
-            };
+            let mut days = [0, 1, 2, 3, 4, 5, 6].map(crate::fmt::weekday);
+            days.rotate_right(match self { Self::Monday => 0, Self::Sunday => 1, Self::Saturday => 2 });
+            return days;
         }
         match self {
             Self::Monday => ["T2", "T3", "T4", "T5", "T6", "T7", "CN"],

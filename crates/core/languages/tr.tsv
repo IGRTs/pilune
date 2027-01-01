@@ -48,7 +48,6 @@ Widgets on the bar can no longer be dragged by accident	Çubuktaki araçlar art�
 , clean	, temiz
 , {} uncommitted files	, {} işlenmemiş dosya
 , {} unpushed commits	, {} gönderilmemiş commit
-.	,
 0 min	0 dk
 1 device without battery data	Pil verisi olmayan 1 cihaz
 1 hour	1 saat
@@ -3269,7 +3268,6 @@ yields to the active timer	etkin zamanlayıcıya yer verir
 {h}h {m}m	{h} sa {m} dk
 {h}h {m}m left	{h} sa {m} dk kaldı
 {h}h {m}m {dir}	{h} sa {m} dk {dir}
-{i}.{f}	
 {label} in {}	{label} {} içinde
 {left_min}m	{left_min} dk
 {left}% left	%{left} kaldı
@@ -3314,7 +3312,6 @@ yields to the active timer	etkin zamanlayıcıya yer verir
 {running} running	{running} çalışıyor
 {secs}s	{secs} sn
 {short}	
-{sign}{grouped}.{frac}	
 {sm}/{sd}/{sy}	{sd}/{sm}/{sy}
 {sm}/{sd}/{sy} · lunar {1}/{0}	{sd}/{sm}/{sy} · ay takvimi {0}/{1}
 {today} local commits today	bugün {today} yerel commit
@@ -3707,3 +3704,18 @@ Windows also uses four-finger taps. Set them to Nothing there.	Windows da dört 
 Terminal	Terminal
 Notification bell	Bildirim zili
 When off, notifications show on the pill	Kapalıyken bildirimler Pill'de görünür
+Jan	Oca
+Feb	Şub
+Mar	Mar
+Apr	Nis
+May	May
+Jun	Haz
+Jul	Tem
+Aug	Ağu
+Sep	Eyl
+Oct	Eki
+Nov	Kas
+Dec	Ara
+{month} {d}	{d} {month}
+{month} {d}, {y}	{d} {month} {y}
+{month} {view_y}	{month} {view_y}

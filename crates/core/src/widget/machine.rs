@@ -1126,7 +1126,7 @@ fn usage_day_title(day: i64) -> String {
         5 => crate::t!("Thứ Bảy", "Sat"),
         _ => crate::t!("Chủ nhật", "Sun"),
     };
-    crate::t!(format!("{w}, {d} tháng {m}"), format!("{w}, {} {d}", crate::fmt::month(m)))
+    crate::t!(format!("{w}, {d} tháng {m}"), crate::fmt::with_weekday(w, &crate::fmt::month_day(m, d)))
 }
 
 fn find_bar_app_icon(app: &App, name: &str) -> Option<Pic> {
@@ -1267,7 +1267,7 @@ fn quick_actions_face(app: &App) -> Face {
 // ---- Định dạng ----
 
 fn fmt_decimal1(v: f64) -> String {
-    format!("{v:.1}").replace('.', crate::t!(",", "."))
+    format!("{v:.1}").replace('.', crate::lang::decimal())
 }
 
 fn fmt_rate(bps: u64) -> String {
@@ -1338,7 +1338,7 @@ fn fmt_started_at(now: &Clock, boot: Unix) -> String {
         let day = day_number(now.year, now.month, now.day) + day_diff;
         let (_, m, d) = date_of(day);
         let weekday = fmt::weekday(weekday_of(day));
-        crate::t!(format!("{hh:02}:{mm:02} {weekday}, {d}/{m}"), format!("{hh:02}:{mm:02} {weekday}, {} {d}", fmt::month(m)))
+        crate::t!(format!("{hh:02}:{mm:02} {weekday}, {d}/{m}"), format!("{hh:02}:{mm:02} {}", fmt::with_weekday(weekday, &fmt::month_day(m, d))))
     }
 }
 

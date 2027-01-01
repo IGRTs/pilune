@@ -265,9 +265,9 @@ pub fn format_speed(bps: u64) -> String {
     const GB: f64 = 1_073_741_824.0;
     let b = bps as f64;
     if b >= GB {
-        format!("{:.1} GB/s", b / GB).replace('.', crate::t!(",", "."))
+        format!("{:.1} GB/s", b / GB).replace('.', crate::lang::decimal())
     } else if b >= MB {
-        format!("{:.1} MB/s", b / MB).replace('.', crate::t!(",", "."))
+        format!("{:.1} MB/s", b / MB).replace('.', crate::lang::decimal())
     } else if b >= KB {
         format!("{:.0} KB/s", b / KB)
     } else {

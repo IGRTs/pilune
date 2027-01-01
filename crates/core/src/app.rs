@@ -1538,7 +1538,7 @@ impl App {
         let c = self.clock;
         if let Some(other) = self.era_date(true) {
             let day = crate::config::WeekStart::Monday.names()[usize::from(c.weekday % 7)];
-            return format!("{day}, {} {} / {}", crate::fmt::month(c.month), c.day, other.short());
+            return format!("{} / {}", crate::fmt::with_weekday(day, &crate::fmt::month_day(c.month, c.day)), other.short());
         }
         let mut c = c;
         let other = self.era_date(false);
@@ -1556,7 +1556,7 @@ impl App {
             DateStyle::Numeric => crate::tf!("{}/{}", "{1}/{0}", c.day, c.month),
             DateStyle::Text => match other {
                 Some(date) => crate::tf!("{} {}", "{} {}", date.day, date.name()),
-                None => crate::t!(format!("{} thg {}", c.day, c.month), format!("{} {}", crate::fmt::month(c.month), c.day)),
+                None => crate::t!(format!("{} thg {}", c.day, c.month), crate::fmt::month_day(c.month, c.day)),
             },
             DateStyle::Year => crate::tf!("{}/{}/{}", "{1}/{0}/{2}", c.day, c.month, c.year),
         };

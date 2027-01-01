@@ -48,7 +48,6 @@ Widgets on the bar can no longer be dragged by accident	任务栏上的小组件
 , clean	，无变更
 , {} uncommitted files	，{} 个未提交文件
 , {} unpushed commits	，{} 个未推送提交
-.	。
 0 min	0 分钟
 1 device without battery data	1 台设备无电池数据
 1 hour	1 小时
@@ -3269,7 +3268,6 @@ yields to the active timer	让位于当前计时器
 {h}h {m}m	{h}小时 {m}分钟
 {h}h {m}m left	剩余 {h} 小时 {m} 分钟
 {h}h {m}m {dir}	{h} 小时 {m} 分钟 {dir}
-{i}.{f}	{i}.{f}
 {label} in {}	{label} 将于 {} 后
 {left_min}m	{left_min}分钟
 {left}% left	剩余 {left}%
@@ -3314,7 +3312,6 @@ yields to the active timer	让位于当前计时器
 {running} running	{running} 个正在运行
 {secs}s	{secs}秒
 {short}	{short}
-{sign}{grouped}.{frac}	{sign}{grouped}.{frac}
 {sm}/{sd}/{sy}	{sy}/{sm}/{sd}
 {sm}/{sd}/{sy} · lunar {1}/{0}	{sy}/{sm}/{sd} · 农历 {1}/{0}
 {today} local commits today	今日 {today} 次本地提交
@@ -3737,3 +3734,18 @@ Windows also uses four-finger taps. Set them to Nothing there.	Windows 也在使
 Terminal	终端
 Notification bell	通知铃铛
 When off, notifications show on the pill	关闭后，通知显示在胶囊上
+Jan	1月
+Feb	2月
+Mar	3月
+Apr	4月
+May	5月
+Jun	6月
+Jul	7月
+Aug	8月
+Sep	9月
+Oct	10月
+Nov	11月
+Dec	12月
+{month} {d}	{month}{d}日
+{month} {d}, {y}	{y}年{month}{d}日
+{month} {view_y}	{view_y}年{month}
