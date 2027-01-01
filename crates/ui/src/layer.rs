@@ -23,7 +23,7 @@ use pilune_core::config::Edge;
 use crate::node::{Fill, INK, Icon, Key, Kick, Kind, Motion, Node, Shape, TextStyle};
 use crate::paint::{Ink, draw_layer_to_target, draw_text_in};
 use crate::painter::WarpPainter;
-use crate::spring::{Spring, TrackedSpring, TrackedSpring2};
+use crate::spring::{Bob, Spring, TrackedSpring, TrackedSpring2};
 use glide::LiveGlide;
 
 mod glide;
@@ -1117,39 +1117,9 @@ enum LayerBody {
     External(crate::surface::ExternalVisual),
 }
 
-/// One moment of a jumping icon: when, how far away from the edge of the screen in pixels, and its size along the bar
-/// and across.
-struct Pose {
-    at: f32,
-    out: f32,
-    w: f32,
-    h: f32,
-}
-
-struct Act {
-    ms: u64,
-    poses: &'static [Pose],
-}
-
-/// Away from the edge at once and stretched, then back with a small bounce.
-const JUMP: Act = Act {
-    ms: 280,
-    poses: &[
-        Pose { at: 0.14, out: 5.5, w: 0.93, h: 1.07 },
-        Pose { at: 0.62, out: -0.6, w: 1.04, h: 0.97 },
-        Pose { at: 1.0, out: 0.0, w: 1.0, h: 1.0 },
-    ],
-};
-
-/// Towards the edge and squashed, then back.
-const PUSH: Act = Act {
-    ms: 230,
-    poses: &[
-        Pose { at: 0.2, out: -3.5, w: 1.04, h: 0.94 },
-        Pose { at: 0.7, out: 0.5, w: 0.99, h: 1.02 },
-        Pose { at: 1.0, out: 0.0, w: 1.0, h: 1.0 },
-    ],
-};
+/// How far an icon moves into the screen when its window comes up, and towards the edge when the window goes away.
+const LIFT: f32 = 3.0;
+const DIP: f32 = -2.5;
 
 /// The way from this edge into the screen.
 fn inwards(edge: Edge) -> Vector2 {
@@ -1192,7 +1162,11 @@ struct LiveLayer {
     wiggle_seed: Option<u64>,
     /// How far the pointer moves it, in real pixels. Kept apart from the place in the layout, so a slide goes on.
     rise: Vector2,
-    /// A jump of the icon plays until then.
+    /// The way to `rise`, across the bar.
+    lift: TrackedSpring,
+    /// The last trip of the icon when its window came or went, until the pointer moves it again. It plays until
+    /// `pose_until`.
+    bob: Option<Bob>,
     pose_until: Option<Instant>,
     body: LayerBody,
 }
@@ -1249,28 +1223,29 @@ impl LiveLayer {
         }
     }
 
-    /// Play the poses of `act` on the icon, from wherever it is now, and end where the pointer holds it.
-    fn pose(&mut self, comp: &Compositor, act: &Act, edge: Edge, scale: f32, now: Instant) -> windows::core::Result<()> {
-        let to = self.press_track.target;
-        let y = self.zoom_y.unwrap_or(self.size_px.1 * 0.5);
-        self.holder.SetCenterPoint(Vector3 { x: self.zoom_x.unwrap_or(self.size_px.0 * 0.5), y, z: 0.0 })?;
-        let (size, place) = (comp.CreateVector3KeyFrameAnimation()?, comp.CreateScalarKeyFrameAnimation()?);
+    /// Move the icon `by` real pixels into the screen and back, on from the way it is moving now. Its size is left to
+    /// the press of the button.
+    fn bob(&mut self, comp: &Compositor, by: f32, edge: Edge, now: Instant) -> windows::core::Result<()> {
         let (way, side) = (inwards(edge), edge.vertical());
         let (rise, way, prop) = if side { (self.rise.x, way.x, h!("TransformMatrix._41")) } else { (self.rise.y, way.y, h!("TransformMatrix._42")) };
-        let ms = (act.ms as f32 * crate::spring::tune().1).round() as u64;
-        size.SetDuration(ticks_ms(ms))?;
-        place.SetDuration(ticks_ms(ms))?;
-        let ease = comp.CreateCubicBezierEasingFunction(Vector2 { x: 0.3, y: 0. }, Vector2 { x: 0.45, y: 1. })?;
-        for p in act.poses {
-            let (w, h) = if side { (p.h, p.w) } else { (p.w, p.h) };
-            size.InsertKeyFrameWithEasingFunction(p.at, Vector3 { x: to * w, y: to * h, z: 1.0 }, &ease)?;
-            place.InsertKeyFrameWithEasingFunction(p.at, rise + way * p.out * scale, &ease)?;
+        let bob = Bob::new(self.lifted(now), rise, way * by, now);
+        let length = bob.length();
+        let (place, ease) = (comp.CreateScalarKeyFrameAnimation()?, comp.CreateLinearEasingFunction()?);
+        place.SetDuration(ticks_ms(length.as_millis() as u64))?;
+        // Close enough together that the straight lines between them cannot be seen.
+        const STEPS: u32 = 48;
+        for i in 1..=STEPS {
+            place.InsertKeyFrameWithEasingFunction(i as f32 / STEPS as f32, bob.after(length * i / STEPS).0, &ease)?;
         }
-        self.holder.StartAnimation(h!("Scale"), &size)?;
         self.holder.StartAnimation(prop, &place)?;
-        self.press_track.snap(to);
-        self.pose_until = Some(now + Duration::from_millis(ms));
+        self.bob = Some(bob);
+        self.pose_until = Some(now + length);
         Ok(())
+    }
+
+    /// How far it is moved across the bar right now, and how fast.
+    fn lifted(&self, now: Instant) -> (f32, f32) {
+        self.bob.map_or_else(|| self.lift.current(now), |b| b.at(now))
     }
 
     /// Where the scroll thumb belongs when the content is at `y`.
@@ -2217,11 +2192,17 @@ impl LayerSet {
         let to = Vector2 { x: way.x * by * self.scale, y: way.y * by * self.scale };
         let Some(live) = self.layers.get_mut(&key).filter(|l| l.rise != to) else { return };
         let was = std::mem::replace(&mut live.rise, to);
-        for (prop, was, to) in [(h!("TransformMatrix._41"), was.x, to.x), (h!("TransformMatrix._42"), was.y, to.y)] {
+        let now = Instant::now();
+        let from = live.lifted(now);
+        let (goal, side) = (if edge.vertical() { to.x } else { to.y }, edge.vertical());
+        live.bob = None;
+        live.pose_until = None;
+        if reduced_motion { live.lift.snap(goal); } else { live.lift.go(Spring::Press, from, goal, now); }
+        for (prop, was, to, along) in [(h!("TransformMatrix._41"), was.x, to.x, side), (h!("TransformMatrix._42"), was.y, to.y, !side)] {
             if was == to { continue; }
             if reduced_motion {
                 let _ = jump_to(comp, &live.holder, prop, to);
-            } else if let Ok(anim) = Spring::Press.scalar(comp, to, None) {
+            } else if let Ok(anim) = Spring::Press.scalar(comp, to, along.then_some(from.1)) {
                 let _ = live.holder.StartAnimation(prop, &anim);
             }
         }
@@ -2256,7 +2237,7 @@ impl LayerSet {
                 }
             }
             Kick::Hop | Kick::Push => {
-                let _ = live.pose(comp, if how == Kick::Hop { &JUMP } else { &PUSH }, edge, scale, now);
+                let _ = live.bob(comp, if how == Kick::Hop { LIFT } else { DIP } * scale, edge, now);
             }
         }
         true
@@ -2555,6 +2536,8 @@ impl LayerSet {
             size_px: (pw, ph),
             wiggle_seed: None,
             rise: Vector2::zero(),
+            lift: TrackedSpring::settled(0.0),
+            bob: None,
             pose_until: None,
             body,
         })

@@ -234,6 +234,12 @@ impl TrackedSpring {
         self.settled_flag = true;
     }
 
+    /// Go to `target` from this place and speed.
+    pub fn go(&mut self, spring: Spring, (x, v): (f32, f32), target: f32, now: Instant) {
+        (self.x0, self.v0, self.target, self.spring) = (x, v, target, spring);
+        (self.tune, self.started, self.settled_flag) = (tune(), now, false);
+    }
+
     pub fn current(&self, now: Instant) -> (f32, f32) {
         if self.settled_flag {
             return (self.target, 0.0);
@@ -288,6 +294,49 @@ impl TrackedSpring {
         } else {
             Some(self.started + Duration::from_millis(self.spring.max_settle_ms_with(self.tune)))
         }
+    }
+}
+
+/// A short trip away from where a value rests and back, in one soft line. It starts at the place and the speed the
+/// value has, so trips that follow each other quickly run together without a jolt.
+#[derive(Clone, Copy, Debug)]
+pub struct Bob {
+    from: (f32, f32),
+    /// What it is drawn to first, and where it comes to rest.
+    lure: f32,
+    rest: f32,
+    tune: (bool, f32),
+    started: Instant,
+}
+
+impl Bob {
+    const SPRING: Spring = Spring::Close;
+    /// For how long it is drawn away.
+    const LURE: f32 = 0.1;
+    /// The part of the way to the lure that it gets before it turns around.
+    const REACH: f32 = 0.6;
+
+    /// From `from`, a place and a speed, about `by` away from `rest` and back.
+    pub fn new(from: (f32, f32), rest: f32, by: f32, now: Instant) -> Self {
+        Self { from, lure: rest + by / Self::REACH, rest, tune: tune(), started: now }
+    }
+
+    pub fn length(&self) -> Duration {
+        Duration::from_secs_f32(0.5 * self.tune.1)
+    }
+
+    /// The place and the speed at `now`.
+    pub fn at(&self, now: Instant) -> (f32, f32) {
+        self.after(now.saturating_duration_since(self.started))
+    }
+
+    pub fn after(&self, time: Duration) -> (f32, f32) {
+        if time >= self.length() {
+            return (self.rest, 0.0);
+        }
+        let (t, turn) = (time.as_secs_f32(), Self::LURE * self.tune.1);
+        let (x, v) = Self::SPRING.sample_with(self.tune, self.from.0, self.from.1, self.lure, t.min(turn));
+        if t <= turn { (x, v) } else { Self::SPRING.sample_with(self.tune, x, v, self.rest, t - turn) }
     }
 }
 
@@ -504,6 +553,32 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    /// A window that is opened and closed with quick clicks: the icon never leaps, never leaves its short way and comes
+    /// to rest where it was.
+    #[test]
+    fn quick_trips_run_together_without_a_jolt() {
+        set_tune(false, 1.0);
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let one = Bob::new((0.0, 0.0), 0.0, 3.0, start);
+        let top = (0..500).map(|ms| one.at(at(ms)).0).fold(0.0, f32::max);
+        assert!((top - 3.0).abs() < 0.1, "{top}");
+
+        for gap in [30, 60, 90, 150, 300] {
+            let (mut bob, mut last, mut speed) = (one, 0.0, 0.0);
+            for ms in 0..gap * 9 + 600 {
+                if ms > 0 && ms % gap == 0 && ms / gap < 9 {
+                    bob = Bob::new(bob.at(at(ms)), 0.0, if ms / gap % 2 == 1 { -2.5 } else { 3.0 }, at(ms));
+                }
+                let (x, v) = bob.at(at(ms));
+                assert!((x - last).abs() < 0.12 && (v - speed).abs() < 5.0, "{gap} ms apart, at {ms}: {last} -> {x}, {speed} -> {v}");
+                assert!((-3.5..=4.0).contains(&x), "{gap} ms apart, at {ms}: {x}");
+                (last, speed) = (x, v);
+            }
+            assert_eq!((last, speed), (0.0, 0.0));
         }
     }
 }

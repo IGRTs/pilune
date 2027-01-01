@@ -484,9 +484,9 @@ pub struct Node<A> {
 pub enum Kick {
     /// Swells a little and goes back to its size, like an icon that just took in a minimized window.
     Swell,
-    /// Jump up at once, stretched, and fall back: the app opens or comes to the front.
+    /// Rise a little and settle back: the app opens or comes to the front.
     Hop,
-    /// Get pushed down, squashed, and come back up: the window goes away into the icon.
+    /// The same the other way: the window goes away into the icon.
     Push,
 }
 

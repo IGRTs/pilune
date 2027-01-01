@@ -3901,8 +3901,8 @@ impl Shell {
     fn catch_windows(&mut self, shown: &HashSet<WindowId>) {
         let landed = |a: &&pilune_core::data::AppEntry| a.windows.iter().any(|w| w.minimized && shown.contains(&w.id));
         let at = now() + LAND_MS;
-        // An icon that was clicked has moved already.
-        let posed = self.posed.take().filter(|p| p.1 + 1_000 > now()).map(|p| p.0);
+        // An icon that was clicked has moved already. Keep this for the next news too: with quick clicks more comes in.
+        let posed = self.posed.as_ref().filter(|p| p.1 + 1_000 > now()).map(|p| p.0.clone());
         let new: Vec<Hop> =
             self.app.apps.iter().filter(landed).filter(|a| posed.as_ref() != Some(&a.id)).map(|a| Hop { app: a.id.clone(), at, jumps: None, windows: 0 }).collect();
         // A window may open and close again between two hops. The app got the click, so stop here.
