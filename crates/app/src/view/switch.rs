@@ -229,7 +229,7 @@ fn cell_key(id: WindowId) -> Key {
 /// The live picture of a window, over the icon of its app. DWM keeps the last picture of a minimized window.
 /// The icon shows when Windows has no picture, such as for a window that started minimized.
 pub(super) fn shot(cx: &Cx, app: &AppEntry, window: &AppWindow, w: f32, h: f32, dim: f32) -> Node<Action> {
-    let image = cx.app_pic(app, 58.0).unwrap_or_else(|| Node::new(Kind::Space).size(58.0, 58.0));
+    let image = cx.app_pic(app, 58.0).unwrap_or_else(|| icon("f-desktop", 58.0));
     let back = Node::new(Kind::Space).size(w, h).bg(cx.theme().surface.shot).radius(12.0);
     let icon = row([image]).center().size(w, h).key(Key::no_shot(window.id), Motion::Slide).opacity(dim);
     let live = Node::new(Kind::Window(window.id)).size(w, h).radius(12.0).opacity(dim);

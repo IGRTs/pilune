@@ -194,6 +194,23 @@ fn close_button_stays_above_live_preview() {
 }
 
 #[test]
+fn minimized_preview_centers_a_fallback_even_before_the_app_icon_arrives() {
+    let ink = Ink::new().unwrap();
+    let mut app = scene(&ink, 1, 1920, 1080, 1.);
+    app.config.start.alt_tab_style = Previews;
+    for entry in &mut app.apps {
+        entry.icon = None;
+        for window in &mut entry.windows { window.minimized = true; }
+    }
+    let (node, laid) = view(&ink, &app, 1200.);
+    let nodes = all(&node, &laid);
+    let shot = nodes.iter().find(|(n, _)| matches!(n.kind, Kind::Window(_))).unwrap().1;
+    let icon = nodes.iter().find(|(n, r)| matches!(n.kind, Kind::Icon(..)) && r.w == 58.).unwrap().1;
+    assert!((icon.x + icon.w / 2. - shot.x - shot.w / 2.).abs() < 1.);
+    assert!((icon.y + icon.h / 2. - shot.y - shot.h / 2.).abs() < 1.);
+}
+
+#[test]
 fn readable_previews() {
     let ink = Ink::new().unwrap();
     for (count, min) in [(2, 280.0), (5, 280.0), (9, 280.0), (16, 240.0), (40, 195.0)] {
