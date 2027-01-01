@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.1 (unreleased)
+## 0.2.1 (2027-01-01)
 
 - New languages: Spanish, Portuguese (Brazil), French, German, Italian, Polish, Russian, Indonesian, Japanese, Korean and Traditional Chinese. These are first drafts made with AI, so corrections from native speakers are welcome (#9).
 - Dates, month names and decimal commas follow the chosen language, and "Match Windows" looks at every language of Windows.
