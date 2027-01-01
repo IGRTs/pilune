@@ -172,23 +172,19 @@ impl Pin<'_> {
 pub(super) fn adopt(pins: &[Pin], loose: &[(String, String, String)], claims: &mut HashMap<String, String>) -> HashMap<String, String> {
     claims.retain(|pin, id| loose.iter().any(|l| &l.0 == id) && pins.iter().any(|p| p.id == pin && !p.used));
     let mut homes = HashMap::new();
+    // Release claims before assigning plain pins, even when their new owner is first in Z order.
     for (id, exe, folder) in loose {
-        if homes.contains_key(id) {
-            continue;
-        }
-        let same = || pins.iter().filter(|p| p.exe.eq_ignore_ascii_case(exe)).filter_map(|p| Some((p, p.profile()?)));
-        let home = if let Some((own, _)) = same().find(|(_, profile)| profile == folder) {
+        if let Some(pin) = pins.iter().find(|p| p.exe.eq_ignore_ascii_case(exe) && p.profile().as_ref() == Some(folder)) {
             claims.retain(|_, owner| owner != id);
-            Some(own)
-        } else {
-            let plain = || same().filter(|(p, profile)| profile.is_empty() && !p.used).map(|(p, _)| p);
-            let pin = plain().find(|p| claims.get(p.id) == Some(id)).or_else(|| plain().find(|p| !claims.contains_key(p.id)));
-            if let Some(pin) = pin {
-                claims.insert(pin.id.to_owned(), id.clone());
-            }
-            pin
-        };
-        if let Some(pin) = home {
+            homes.insert(id.clone(), pin.id.to_owned());
+        }
+    }
+    for (id, exe, _) in loose {
+        if homes.contains_key(id) { continue; }
+        let plain = || pins.iter().filter(|p| !p.used && p.exe.eq_ignore_ascii_case(exe) && p.profile().as_deref() == Some(""));
+        let pin = plain().find(|p| claims.get(p.id) == Some(id)).or_else(|| plain().find(|p| !claims.contains_key(p.id)));
+        if let Some(pin) = pin {
+            claims.insert(pin.id.to_owned(), id.clone());
             homes.insert(id.clone(), pin.id.to_owned());
         }
     }
@@ -233,7 +229,6 @@ mod adopt_tests {
         // A profile that gets its own pin leaves the plain one to the next profile.
         let mut claims = HashMap::from([("plain".to_owned(), "id profile 1".to_owned())]);
         let pins = [pin("plain", ""), pin("one", "--profile-directory=\"Profile 1\"")];
-        adopt(&pins, &open(&["default", "profile 1"]), &mut claims);
         let homes = adopt(&pins, &open(&["default", "profile 1"]), &mut claims);
         assert_eq!((homes["id profile 1"].as_str(), homes["id default"].as_str()), ("one", "plain"));
         let pins = [pin("one", "--profile-directory=Default")];
