@@ -16,7 +16,7 @@ use windows::Win32::Graphics::Gdi::{
     CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, HGDIOBJ, SelectObject,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, SW_SHOWNOACTIVATE, ShowWindow, ULW_ALPHA, UpdateLayeredWindow, WS_EX_LAYERED,
+    CreateWindowExW, DestroyWindow, IsIconic, SW_SHOWNOACTIVATE, ShowWindow, ULW_ALPHA, UpdateLayeredWindow, WS_EX_LAYERED,
     WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::w;
@@ -236,6 +236,10 @@ impl Thumbs {
             let local = (origin.0 - client.0, origin.1 - client.1);
             // SAFETY: `t.id` còn đăng ký.
             let size = unsafe { DwmQueryThumbnailSourceSize(t.id) }.unwrap_or_default();
+            // A window that started minimized only has its small title strip to show.
+            // SAFETY: Only reads the state of the source window.
+            let strip = size.cy < 48 && unsafe { IsIconic(HWND(s.window as *mut c_void)) }.as_bool();
+            let size = if strip { SIZE::default() } else { size };
             t.area = cover(size, to(s.rect, local), to(s.clip, local));
             let want = (s.opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
             if t.placed.is_none() && self.soft && !still {
