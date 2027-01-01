@@ -2215,6 +2215,7 @@ Resolve	解析
 Resource Monitor	资源监视器
 Response over 4 MB	响应超过 4 MB
 Restart	重启
+Restart [start over]	重新开始
 Restart · {}	重启 · {}
 Restart?	确定要重启？
 Restore	还原
