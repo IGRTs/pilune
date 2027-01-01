@@ -494,6 +494,7 @@ mod tests {
     #[test]
     fn dragging_a_tile_out_keeps_the_panel_open_until_the_drop() {
         let mut app = app();
+        app.config.pill.open_by = config::OpenBy::Hover;
         app.on(0, Msg::Do(0, Action::PillEnter));
         app.on(1_000, Msg::Event(crate::msg::Event::Wake));
         let open = |app: &App| matches!(app.open, Some(Open { place: Place::Panel(Page::Home), .. }));

@@ -1448,13 +1448,15 @@ impl App {
             && now >= at
         {
             self.state.hover_open = None;
-            if self.state.hover_voice.is_some() {
+            if self.config.pill.open_by == OpenBy::Click {
+                // Every pill waits for a click.
+            } else if self.state.hover_voice.is_some() {
                 if self.open.is_none() && self.sorting.is_none() && !self.voice_people().is_empty() {
                     self.set_open(Some(Open { monitor: mon, place: Place::Card(Card::Widget("discord")), held: false }), fx);
                 }
             } else if self.open.is_none() && let Pill::Notice(n) = &self.pill && !n.toast.buttons.is_empty() {
                 self.set_open(Some(Open { monitor: mon, place: Place::Panel(Page::Reply(n.id)), held: false }), fx);
-            } else if self.config.pill.open_by == OpenBy::Hover && !self.pill.is_news() {
+            } else if !self.pill.is_news() {
                 self.set_open(Some(Open { monitor: mon, place: Place::Panel(Page::Home), held: false }), fx);
             }
         }
@@ -2777,7 +2779,7 @@ impl App {
                     return;
                 }
                 if !self.panel_open() && self.pill.is_news() {
-                    self.state.hover_open = (self.open.is_none() && matches!(&self.pill, Pill::Notice(n) if !n.toast.buttons.is_empty()))
+                    self.state.hover_open = (self.config.pill.open_by == OpenBy::Hover && self.open.is_none() && matches!(&self.pill, Pill::Notice(n) if !n.toast.buttons.is_empty()))
                         .then_some((mon, now.saturating_add(HOVER_OPEN_MS)));
                     self.state.pill.pause_active(now);
                     return;
@@ -2805,9 +2807,10 @@ impl App {
                 }
             }
             Action::VoiceEnter => {
+                // The buttons of the item still come out under the pointer. Only its card waits for a click.
                 self.state.hover_voice = Some(mon);
                 self.state.hover_close = None;
-                if self.open.is_none() {
+                if self.config.pill.open_by == OpenBy::Hover && self.open.is_none() {
                     self.state.hover_open = Some((mon, now.saturating_add(HOVER_OPEN_MS)));
                 }
             }
@@ -5975,7 +5978,9 @@ mod tests {
     }
 
     fn mk_app() -> App {
-        let mut app = App::new(Config::default(), Saved::default());
+        let mut cfg = Config::default();
+        cfg.pill.open_by = OpenBy::Hover;
+        let mut app = App::new(cfg, Saved::default());
         app.on(0, Msg::Event(Event::Clock(mk_clock(10_000))));
         app.on(
             0,

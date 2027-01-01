@@ -1347,10 +1347,10 @@ pub enum Shape {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OpenBy {
-    /// The panel opens by itself when the pointer is on the pill.
-    #[default]
+    /// A pill opens by itself when the pointer is on it.
     Hover,
-    /// Opens only with a click.
+    /// Every pill opens only with a click.
+    #[default]
     Click,
 }
 
@@ -2167,8 +2167,8 @@ week_start = \"monday\"
 [pill]
 # \"floating\", or \"notch\" (joined to the screen edge like a MacBook).
 shape = \"floating\"
-# How the main panel opens: \"hover\" or \"click\".
-open_by = \"hover\"
+# How the pills open: \"click\" or \"hover\".
+open_by = \"click\"
 # Show menu buttons at the bottom of the hover panel.
 panel_menu = false
 # Screen edge of the pill: \"bar\" (in the middle of the bar), \"top\" or \"bottom\".

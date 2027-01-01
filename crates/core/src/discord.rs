@@ -409,6 +409,7 @@ mod tests {
     fn voice_app() -> crate::app::App {
         let mut cfg = crate::config::Config::default();
         cfg.discord.enabled = true;
+        cfg.pill.open_by = crate::config::OpenBy::Hover;
         cfg.bar.left.push("discord".into());
         let mut app = crate::app::App::new(cfg, Default::default());
         app.discord.link = Link::Ready { id: "1".into(), account: "a".into() };
@@ -446,6 +447,18 @@ mod tests {
         act(&mut app, 5_400, Action::Voice(Ask::Input(35)));
         assert!(wake(&mut app, 5_600).is_some());
         assert_eq!(wake(&mut app, 6_500), None);
+    }
+
+    #[test]
+    fn the_card_waits_for_a_click_when_the_pills_open_by_click() {
+        let mut app = voice_app();
+        app.config.pill.open_by = crate::config::OpenBy::Click;
+        act(&mut app, 0, Action::VoiceEnter);
+        assert_eq!(wake(&mut app, 5_000), None);
+        assert!(app.voice_open(0), "its buttons still come out");
+        act(&mut app, 5_100, Action::Toggle(CARD));
+        act(&mut app, 5_200, Action::VoiceLeave);
+        assert_eq!(wake(&mut app, 9_000), Some((CARD, true)));
     }
 
     #[test]

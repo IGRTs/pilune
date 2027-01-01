@@ -36,6 +36,7 @@ fn the_panel_has_the_menu_and_asks_before_exiting() {
     let ink = Ink::new().unwrap();
     let mut app = app(&ink);
     app.config.pill.panel_menu = true;
+    app.config.pill.open_by = pilune_core::config::OpenBy::Hover;
     let pages = app.config.pill.pages.clone();
     for with_pages in [true, false] {
         app.config.pill.pages = if with_pages { pages.clone() } else { vec![] };
