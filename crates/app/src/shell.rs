@@ -4089,7 +4089,7 @@ impl Shell {
                 self.aside("project", move || repos::open(&path, how, t3));
             }
             Effect::OpenFile(path) => self.aside("file", move || {
-                desktop::open_file(path.as_ref());
+                if std::path::Path::new(&path).exists() { desktop::open_file(path.as_ref()); }
                 Ok::<_, std::io::Error>(())
             }),
             Effect::OpenWindowsPage(idx) => self.aside("windows", move || catalog::open_windows_page(idx)),
@@ -4443,7 +4443,10 @@ impl Shell {
                     });
                 }
             },
-            Effect::RevealFile(path) => self.aside("shelf", move || shelf::reveal(&path)),
+            Effect::RevealFile(path) => self.aside("shelf", move || {
+                if std::path::Path::new(&path).exists() { shelf::reveal(&path)?; }
+                Ok::<_, std::io::Error>(())
+            }),
             Effect::CancelLyrics => self.src.lyrics.cancel(),
             Effect::FetchLyrics(key) => self.src.lyrics.fetch(key),
             Effect::FetchArtwork(key) => {

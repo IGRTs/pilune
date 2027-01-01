@@ -914,6 +914,18 @@ impl App {
         matches!(self.open, Some(Open { place: Place::Panel(_), .. }))
     }
 
+    pub(crate) fn download_finished(&mut self, now: Ms, done: DownloadDone) {
+        if !self.config.pill.download_notices || done.path.is_empty() { return; }
+        if self.config.clipboard.enabled {
+            let recent = &mut self.coding.recent_downloads;
+            let key = done.path.to_lowercase();
+            recent.retain(|d| d.path.to_lowercase() != key);
+            recent.insert(0, done.clone());
+            recent.truncate(5);
+        }
+        self.state.pill.push(now, News::DownloadDone(done), self.is_focus());
+    }
+
     /// Gộp lượt đang tải từ trình duyệt (Việc 5) và tiện ích Tải xuống để dùng chung một pill.
     fn all_active_downloads(&self) -> Vec<ActiveDownload> {
         let mut out = self.downloads.clone();
@@ -1851,7 +1863,11 @@ impl App {
         if self.config.pill.open_by == OpenBy::Click {
             self.state.hover_open = None;
         }
+        if !self.config.clipboard.enabled || !self.config.pill.download_notices {
+            self.coding.recent_downloads.clear();
+        }
         if !self.config.pill.download_notices {
+            self.state.pill.clear_downloads();
             self.downloads.clear();
             self.state.download_since = None;
         }
@@ -2181,11 +2197,7 @@ impl App {
                     self.downloads = list;
                 }
             }
-            Event::DownloadDone(done) => {
-                if self.config.pill.download_notices {
-                    self.state.pill.push(now, News::DownloadDone(done), self.is_focus());
-                }
-            }
+            Event::DownloadDone(done) => self.download_finished(now, done),
             Event::Mcp(id, data) => crate::settings::mcp_result(self, id, data, fx),
             Event::Discord(update) => {
                 use crate::discord::Update;
@@ -2757,6 +2769,11 @@ impl App {
                 }
             }
             Action::BarShow => (self.state.bar_near, self.bar_up) = (Some(mon), Some(mon)),
+            Action::RevealDownload | Action::DismissDownload => {
+                if !matches!(self.pill, Pill::DownloadDone(_)) || !self.pill_visible_on(mon) { return; }
+                let Some(News::DownloadDone(done)) = self.state.pill.take_active() else { return };
+                if matches!(action, Action::RevealDownload) { fx.push(Effect::RevealFile(done.path)); }
+            }
             Action::PillClick => {
                 self.state.hover_open = None;
                 self.state.hover_close = None;
@@ -2808,7 +2825,11 @@ impl App {
                                 self.set_open(Some(Open { monitor: mon, place, held: true }), fx);
                             }
                             News::DownloadDone(done) => {
-                                fx.push(Effect::RevealFile(done.path));
+                                fx.push(if done.can_open_directly() {
+                                    Effect::OpenFile(done.path)
+                                } else {
+                                    Effect::RevealFile(done.path)
+                                });
                             }
                             News::Meeting(_) => {
                                 self.set_open(Some(Open{monitor:mon,place:Place::Card(Card::Widget("calendar")),held:true}),fx);
@@ -6891,6 +6912,40 @@ mod tests {
         app.on(24_999, Msg::Event(Event::Wake));
         assert!(matches!(&app.pill, Pill::Notice(n) if n.id == 2));
         app.on(25_000, Msg::Event(Event::Wake));
+        assert_eq!(app.pill, Pill::Date);
+    }
+
+    #[test]
+    fn download_actions_and_recent_paths() {
+        let mut app = mk_app();
+        let done = |name: &str| DownloadDone { name: "report.pdf".into(), path: format!(r"C:\Downloads\{name}") };
+        for name in ["file.EXE", "doc.pdf.cmd", "run.ps1", "task.js", "setup.msi", "link.lnk", "site.url", "no-extension"] {
+            let item = done(name);
+            app.on(10, Msg::Event(Event::DownloadDone(item.clone())));
+            let fx = app.on(11, Msg::Do(0, Action::PillClick));
+            assert!(fx.contains(&Effect::RevealFile(item.path)));
+            assert!(!fx.iter().any(|e| matches!(e, Effect::OpenFile(_))));
+        }
+        let item = done("report.PDF");
+        for action in [Action::PillClick, Action::RevealDownload, Action::DismissDownload] {
+            app.on(20, Msg::Event(Event::DownloadDone(item.clone())));
+            let fx = app.on(21, Msg::Do(0, action.clone()));
+            assert_eq!(fx.contains(&Effect::OpenFile(item.path.clone())), action == Action::PillClick);
+            assert_eq!(fx.contains(&Effect::RevealFile(item.path.clone())), action == Action::RevealDownload);
+            assert_eq!(app.pill, Pill::Date);
+        }
+        app.on(30, Msg::Event(Event::DownloadDone(done("LINK.LNK"))));
+        assert_eq!(app.coding.recent_downloads.len(), 5);
+        assert_eq!(app.coding.recent_downloads[0], done("LINK.LNK"));
+        assert_eq!(app.coding.recent_downloads[1], item);
+        assert!(!app.coding.recent_downloads.contains(&done("link.lnk")));
+        app.on(31, Msg::Do(0, Action::ClipClear));
+        assert!(app.coding.recent_downloads.is_empty());
+        let mut cfg = app.config.clone();
+        cfg.pill.download_notices = false;
+        app.on(32, Msg::Event(Event::Config(Box::new(cfg))));
+        app.on(33, Msg::Event(Event::DownloadDone(done("test.pdf"))));
+        assert!(app.coding.recent_downloads.is_empty());
         assert_eq!(app.pill, Pill::Date);
     }
 

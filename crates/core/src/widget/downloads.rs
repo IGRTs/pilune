@@ -3,7 +3,6 @@
 use crate::app::App;
 use crate::data::{ActiveDownload, DownloadDone, Ms};
 use crate::msg::{Action, Effect};
-use crate::pill::News;
 use crate::widget::{Ask as WidgetAsk, Bit, Block, Do as WidgetDo, Face, Field, Tone};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -174,11 +173,7 @@ pub(crate) fn event(app: &mut App, now: Ms, data: Data, _fx: &mut Vec<Effect>) {
             app.widgets.downloads.items = items;
             app.widgets.downloads.hyper_running = hyper_running;
         }
-        Data::Finished(done) => {
-            if app.config.pill.download_notices {
-                app.state.pill.push(now, News::DownloadDone(done), app.is_focus());
-            }
-        }
+        Data::Finished(done) => app.download_finished(now, done),
         Data::Clipboard(link) => {
             // Chỉ điền sẵn khi ô đang trống và không bao giờ tự bắt đầu tải.
             if app.widgets.downloads.draft.trim().is_empty()
@@ -397,6 +392,7 @@ mod tests {
         );
         assert!(!app.widgets.downloads.show_on_bar());
         assert!(matches!(&app.pill, Pill::DownloadDone(d) if d.name == "a.iso"));
+        assert_eq!(app.coding.recent_downloads[0].path, r"C:\Downloads\a.iso");
 
         // Nút Mở và Mở thư mục phát đúng Effect.
         let fx_open = app.on(3_000, Msg::Do(0, Action::Widget(WidgetDo::Downloads(Do::Open("a".into())))));

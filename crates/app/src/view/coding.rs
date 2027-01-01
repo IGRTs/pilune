@@ -24,7 +24,7 @@ pub(super) fn has_ports(cx: &Cx) -> bool {
 }
 
 pub(super) fn has_clips(cx: &Cx) -> bool {
-    cx.app.config.clipboard.enabled && !cx.app.coding.clips.is_empty()
+    cx.app.config.clipboard.enabled && (!cx.app.coding.clips.is_empty() || !cx.app.coding.recent_downloads.is_empty())
 }
 
 pub(super) fn has_code(cx: &Cx) -> bool {
@@ -77,10 +77,12 @@ pub(super) fn tile_ports(cx: &Cx) -> Node<Action> {
 
 pub(super) fn tile_clips(cx: &Cx) -> Node<Action> {
     let clips = &cx.app.coding.clips;
-    let right = (!clips.is_empty()).then(|| tf!("{} mục", "{} items", clips.len()));
+    let downloads = &cx.app.coding.recent_downloads;
+    let count = clips.len() + downloads.len();
+    let right = (count > 0).then(|| tf!("{} mục", "{} items", count));
     let val = match clips.first() {
         Some(c) => tile_val(&c.line, false),
-        None => tile_val(t!("Chưa chép gì", "Nothing copied"), true),
+        None => tile_val(downloads.first().map_or(t!("Chưa chép gì", "Nothing copied"), |d| &d.name), downloads.is_empty()),
     };
     tile_frame("f-clipboard", t!("Kho tạm", "Clipboard"), right, val, t!("Kho tạm", "Clipboard"), Action::Open(Place::Panel(Page::Clips)))
 }
@@ -266,7 +268,8 @@ pub(super) fn clips(cx: &Cx, max_h: f32) -> Node<Action> {
 
     let list = &cx.app.coding.clips;
     let ui = &cx.app.coding.clip_ui;
-    let has_unpinned = ui.filter != Filter::Pinned && list.iter().any(|c| !c.pinned);
+    let recent = &cx.app.coding.recent_downloads;
+    let has_unpinned = ui.filter != Filter::Pinned && (!recent.is_empty() || list.iter().any(|c| !c.pinned));
     let clear = has_unpinned.then(|| {
         row([text(t!("Xoá hết", "Clear all"), 13.5, 500).color(MUTED)])
             .h(Len::Px(28.0))
@@ -278,7 +281,7 @@ pub(super) fn clips(cx: &Cx, max_h: f32) -> Node<Action> {
     });
     let header = sub_header_with(t!("Kho tạm", "Clipboard"), clear);
 
-    if list.is_empty() && ui.undo.is_none() {
+    if list.is_empty() && recent.is_empty() && ui.undo.is_none() {
         return sub_page("clips", header, vec![empty_state(t!("Chưa chép gì", "Nothing copied"))], 2.0, max_h);
     }
 
@@ -292,15 +295,25 @@ pub(super) fn clips(cx: &Cx, max_h: f32) -> Node<Action> {
     let shown = cx.app.coding.shown_clips();
     let now = cx.app.unix();
     let show_nums = ui.query.is_empty();
-    let mut items: Vec<Node<Action>> = if shown.is_empty() {
+    let mut items = Vec::new();
+    if matches!(ui.filter, Filter::All | Filter::Files) && !recent.is_empty() {
+        let query = pilune_core::search::bare(&ui.query);
+        for done in recent {
+            let name = pilune_core::search::bare(&done.name);
+            if query.split_whitespace().all(|word| name.contains(word)) {
+                items.push(download_row(done));
+            }
+        }
+    }
+    if shown.is_empty() && items.is_empty() {
         let msg = if ui.filter == Filter::Pinned {
             t!("Chưa ghim mục nào", "No pinned items")
         } else {
             t!("Không có mục phù hợp", "No matches")
         };
-        vec![empty_state(msg)]
+        items.push(empty_state(msg));
     } else {
-        shown
+        items.extend(shown
             .iter()
             .enumerate()
             .map(|(i, c)| {
@@ -308,8 +321,8 @@ pub(super) fn clips(cx: &Cx, max_h: f32) -> Node<Action> {
                 let num = show_nums.then_some(if i < 9 { (i + 1) as u8 } else { 0 });
                 clip_row(cx, c, now, ui.selected == Some(c.id), num)
             })
-            .collect()
-    };
+        );
+    }
     items.push(vgap(10.0));
     items.push(footer(t!("Enter dán · 1 tới 9 dán nhanh · Ctrl+P ghim · Cách xem trước", "Enter paste · 1–9 quick paste · Ctrl+P pin · Space preview")));
 
@@ -326,6 +339,18 @@ pub(super) fn clips(cx: &Cx, max_h: f32) -> Node<Action> {
     }
 
     col([header, top_block, body]).w(Len::Px(PANEL_W))
+}
+
+fn download_row(done: &pilune_core::data::DownloadDone) -> Node<Action> {
+    let body = col([
+        ellipsis(&done.name, 14., 600).color(WHITE),
+        ellipsis(t!("Đã tải xuống", "Downloaded"), 12., 500).color(MUTED),
+    ]).gap(1.).grow();
+    let open = row([clip_icon("f-document"), body]).gap(9.).h(Len::Px(50.)).grow()
+        .button(&done.name, Action::FileOpen(done.path.clone())).drag_file(&done.path);
+    let reveal = row([icon("f-folder-open", 15.).color(MUTED)]).size(28., 28.).center().radius(8.).hover(WHITE.alpha(0.14))
+        .button(t!("Mở thư mục", "Open folder"), Action::FileReveal(done.path.clone())).tip(t!("Mở thư mục", "Open folder"));
+    row([open, reveal]).gap(6.).pad(10., 0., 10., 0.).radius(10.).hover(WHITE.alpha(0.08))
 }
 
 fn clip_search_bar(cx: &Cx) -> Node<Action> {
