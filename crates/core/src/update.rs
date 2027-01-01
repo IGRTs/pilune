@@ -2,8 +2,8 @@
 
 use crate::{t, tf};
 
-pub const LATEST: &str = "https://api.github.com/repos/JunnDung/pilune/releases/latest";
-const DOWNLOADS: &str = "https://github.com/JunnDung/pilune/releases/download/";
+pub const LATEST: &str = "https://api.github.com/repos/IGRTs/pilune/releases/latest";
+const DOWNLOADS: &str = "https://github.com/IGRTs/pilune/releases/download/";
 const ASSET: &str = "Pilune-Setup.exe";
 /// The installer is about 26 MB. Anything above this means something is wrong.
 const MAX_SIZE: u64 = 200 << 20;

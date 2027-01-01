@@ -524,7 +524,7 @@ mod tests {
         sha.add(bytes).unwrap();
         let body = serde_json::json!({"tag_name": version, "assets": [{
             "name": SETUP, "size": bytes.len(), "digest": format!("sha256:{}", sha.hex().unwrap()),
-            "browser_download_url": format!("https://github.com/JunnDung/pilune/releases/download/v{version}/{SETUP}")
+            "browser_download_url": format!("https://github.com/IGRTs/pilune/releases/download/v{version}/{SETUP}")
         }]});
         serve("200 OK\r\nETag: W/\"abc\"", body.to_string().into_bytes())
     }

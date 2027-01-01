@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.100 (2027-01-01)
+
+The first version of this copy, based on Pilune 0.2.1. Updates now come from this copy's own releases.
+
+- A new look and softer motion after Oriel, with pills, cards and icons that share the same margins and corners.
+- The Wallpaper theme takes its accent color from the wallpaper.
+- Tray icons that another taskbar took come back to Pilune.
+- The music pill has the size it has in Oriel.
+- An icon on the bar moves in one soft line when its window opens or closes, also with quick clicks.
+- Every pill opens with a click. Settings > Pill can bring back opening on hover, for all of them.
+- New BatteryHub widget: a ring for the battery of every wireless device that the BatteryHub app reads, with the icon of the device in the middle.
+- Lyrics on the pill are as tall as the text of the other pills.
+- The wallpaper pill follows a new wallpaper, also when Windows needs a while to prepare the picture.
+- The page buttons of the panel work when a small pill stands beside it, so the lyrics lead back to the first page.
+
 ## 0.2.1 (2027-01-01)
 
 - New languages: Spanish, Portuguese (Brazil), French, German, Italian, Polish, Russian, Indonesian, Japanese, Korean and Traditional Chinese. These are first drafts made with AI, so corrections from native speakers are welcome (#9).
