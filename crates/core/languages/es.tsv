@@ -52,6 +52,7 @@ All	Todo
 Text	Texto
 Code	Código
 Links	Enlaces
+Files	Archivos
 Images	Imágenes
 Pinned	Anclados
 Preview only. Source exceeds 200 KB.	Solo vista previa. El contenido supera los 200 KB.
@@ -252,6 +253,7 @@ Campus library	Biblioteca del campus
 Your book is due on Saturday	Tienes que devolver el libro el sábado
 Update finished	Actualización finalizada
 Settings	Configuración
+Settings [button]	Ajustes
 Photos	Fotos
 Windows Security	Seguridad de Windows
 Clock	Reloj
@@ -382,7 +384,7 @@ Check for updates, copy bug report details and view open source credits	Busca ac
 Bar position	Posición de la barra
 Bar height	Altura de la barra
 Bar background opacity	Opacidad del fondo de la barra
-Auto-hide bar	Ocultar barra automáticamente
+Auto-hide bar	Ocultar la barra
 When an app is fullscreen	Con una aplicación a pantalla completa
 Scroll for volume	Ajustar el volumen con la rueda
 Double-click empty space	Doble clic en un espacio vacío
@@ -740,6 +742,7 @@ Added to calendar	Añadido al calendario
 Over 60 days ago	Hace más de 60 días
 Task added	Tarea añadida
 Folder	Carpeta
+File	Archivo
 Copied {value}	Se ha copiado {value}
 1 hr	1 h
 24 hr	24 h
@@ -934,6 +937,7 @@ plugged in	conectado
 on battery	con batería
 full · plugged in	carga completa · conectado
 Output	Salida
+Output [sound]	Salida
 Power	Potencia
 Current	Corriente
 Wear	Desgaste
@@ -1108,6 +1112,7 @@ Scroll a script below the camera	Desplaza un guion bajo la cámara
 Notes	Notas
 Click a note to copy it	Haz clic en una nota para copiarla
 Clipboard	Portapapeles
+Clipboard [button]	Copias
 Last 30 items	Últimos 30 elementos
 File shelf	Estante de archivos
 Drop files on the pill for later	Suelta archivos en la cápsula para usarlos después
@@ -1667,12 +1672,14 @@ Terminal (admin)	Terminal (administrador)
 Disk management	Administración de discos
 Device manager	Administrador de dispositivos
 Sleep	Suspender
+Sleep [button]	Suspender
 Show all hidden windows	Mostrar todas las ventanas ocultas
 Hibernate	Hibernar
 Sign out	Cerrar sesión
 Sign out?	¿Cerrar sesión?
 Restart?	¿Reiniciar?
 Shut down	Apagar
+Shut down [button]	Apagar
 Shut down?	¿Apagar?
 Bar settings	Configuración de la barra
 Show on bar	Mostrar en la barra
@@ -1841,6 +1848,7 @@ Stay awake	Mantener activo
 Choose how to stay awake	Elige cómo mantener activo el equipo
 Quiet	Silencio
 Night light	Luz nocturna
+Night light [button]	Luz nocturna
 Until agent finishes	Hasta que termine el agente
 Until disabled	Hasta que se desactive
 Laptop only	Solo portátil

@@ -467,7 +467,7 @@ fn top(cx: &Cx) -> Node<Action> {
     };
     let pair = row([
         square(t!("Yên lặng", "Quiet"), "f-alert-off", c.power.quiet, Set::Quiet),
-        square(t!("Ánh đêm", "Night light"), "f-weather-moon", c.power.night, Set::Night),
+        square(t!("Ánh đêm", "Night light", "button"), "f-weather-moon", c.power.night, Set::Night),
     ])
     .gap(GAP);
     row([nets, col([keep, pair]).gap(GAP)]).gap(GAP).align(Align::Start)
@@ -716,11 +716,11 @@ fn actions(cx: &Cx) -> Node<Action> {
     let sure = cx.app.control.confirm == Some(Sys::ShutDown);
     let all = [
         ("f-screenshot", t!("Chụp", "Capture"), Sys::Screenshot),
-        ("f-clipboard", t!("Kho tạm", "Clipboard"), Sys::Clipboard),
-        ("f-settings", t!("Cài đặt", "Settings"), Sys::Settings),
+        ("f-clipboard", t!("Kho tạm", "Clipboard", "button"), Sys::Clipboard),
+        ("f-settings", t!("Cài đặt", "Settings", "button"), Sys::Settings),
         ("f-lock-closed", t!("Khóa", "Lock"), Sys::Lock),
-        ("f-sleep", t!("Ngủ", "Sleep"), Sys::Sleep),
-        ("f-power", if sure { t!("Tắt máy?", "Shut down?") } else { t!("Tắt máy", "Shut down") }, Sys::ShutDown),
+        ("f-sleep", t!("Ngủ", "Sleep", "button"), Sys::Sleep),
+        ("f-power", if sure { t!("Tắt máy?", "Shut down?") } else { t!("Tắt máy", "Shut down", "button") }, Sys::ShutDown),
     ];
     const CELL: f32 = FULL / 6.0;
     // Long words in some languages need smaller labels. All six stay the same size.
@@ -1114,7 +1114,7 @@ fn sound(cx: &Cx) -> Vec<Node<Action>> {
         let rows = s.outputs.iter().map(|o| {
             (device_icon(o.kind), o.name.clone(), o.active, Action::Set(Set::Output(o.id.clone())))
         });
-        out.push(heading(t!("Phát ra", "Output"), 15.0));
+        out.push(heading(t!("Phát ra", "Output", "sound"), 15.0));
         out.push(choices(cx, "control-output", rows.collect()));
     }
     if !s.apps.is_empty() {

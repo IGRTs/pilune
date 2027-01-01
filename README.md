@@ -243,7 +243,7 @@ Launch Pilune again to open Settings or return to the page you were using.
 - Changed settings are marked. Reset one page and undo it, or reset everything with a backup.
 - Export and import a `.pilune` file, without addresses, private paths or secrets.
 - New versions download in the background and install the next time Pilune opens. Turn this off in Settings → System → Updates and about.
-- English, Vietnamese, Spanish, Portuguese (Brazil), French, German, Turkish, Japanese, Korean, Simplified Chinese and Traditional Chinese. Most are first drafts: [corrections are welcome](CONTRIBUTING.md#add-a-language).
+- English, Vietnamese, Spanish, Portuguese (Brazil), French, German, Italian, Polish, Russian, Turkish, Indonesian, Japanese, Korean, Simplified Chinese and Traditional Chinese. Most are first drafts: [corrections are welcome](CONTRIBUTING.md#add-a-language).
 
 ### Extra tools if you code
 

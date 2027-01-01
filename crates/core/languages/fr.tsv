@@ -52,6 +52,7 @@ All	Tout
 Text	Texte
 Code	Code
 Links	Liens
+Files	Fichiers
 Images	Images
 Pinned	Épinglés
 Preview only. Source exceeds 200 KB.	Aperçu uniquement. La source dépasse 200 Ko.
@@ -252,6 +253,7 @@ Campus library	Bibliothèque du campus
 Your book is due on Saturday	Vous devez rendre le livre samedi
 Update finished	Mise à jour terminée
 Settings	Paramètres
+Settings [button]	Paramètres
 Photos	Photos
 Windows Security	Sécurité Windows
 Clock	Horloge
@@ -382,7 +384,7 @@ Check for updates, copy bug report details and view open source credits	Recherch
 Bar position	Position de la barre
 Bar height	Hauteur de la barre
 Bar background opacity	Opacité du fond de la barre
-Auto-hide bar	Masquage auto de la barre
+Auto-hide bar	Masquer la barre
 When an app is fullscreen	En plein écran
 Scroll for volume	Régler le volume à la molette
 Double-click empty space	Double-clic sur un espace vide
@@ -740,6 +742,7 @@ Added to calendar	Ajouté au calendrier
 Over 60 days ago	Il y a plus de 60 jours
 Task added	Tâche ajoutée
 Folder	Dossier
+File	Fichier
 Copied {value}	Copie de {value} effectuée
 1 hr	1 h
 24 hr	24 h
@@ -934,6 +937,7 @@ plugged in	sur secteur
 on battery	sur batterie
 full · plugged in	charge complète · sur secteur
 Output	Sortie
+Output [sound]	Sortie
 Power	Puissance
 Current	Intensité
 Wear	Usure
@@ -1108,6 +1112,7 @@ Scroll a script below the camera	Faites défiler un texte sous la caméra
 Notes	Notes
 Click a note to copy it	Cliquez sur une note pour la copier
 Clipboard	Presse-papiers
+Clipboard [button]	Copies
 Last 30 items	30 derniers éléments
 File shelf	Étagère de fichiers
 Drop files on the pill for later	Déposez des fichiers sur la capsule pour plus tard
@@ -1667,12 +1672,14 @@ Terminal (admin)	Terminal (administrateur)
 Disk management	Gestion des disques
 Device manager	Gestionnaire de périphériques
 Sleep	Mettre en veille
+Sleep [button]	Veille
 Show all hidden windows	Afficher toutes les fenêtres masquées
 Hibernate	Mettre en veille prolongée
 Sign out	Se déconnecter
 Sign out?	Se déconnecter ?
 Restart?	Redémarrer ?
 Shut down	Arrêter
+Shut down [button]	Arrêter
 Shut down?	Arrêter ?
 Bar settings	Paramètres de la barre
 Show on bar	Afficher sur la barre
@@ -1841,6 +1848,7 @@ Stay awake	Garder actif
 Choose how to stay awake	Choisissez comment garder le PC actif
 Quiet	Silencieux
 Night light	Éclairage nocturne
+Night light [button]	Mode nuit
 Until agent finishes	Jusqu’à la fin de l’agent
 Until disabled	Jusqu’à désactivation
 Laptop only	Portable uniquement

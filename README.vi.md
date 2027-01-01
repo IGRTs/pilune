@@ -243,7 +243,7 @@ Mở Pilune lần nữa để vào Cài đặt hoặc quay lại trang đang xem
 - Mục đã đổi có dấu riêng. Đặt lại một trang rồi hoàn tác được, hoặc đặt lại tất cả sau khi sao lưu.
 - Xuất và nhập file `.pilune`, không kèm địa chỉ thư, đường dẫn riêng hay khoá.
 - Có bản mới thì tải ở nền và cài khi Pilune mở lần sau. Tắt được trong Cài đặt → Hệ thống → Cập nhật và giới thiệu.
-- Tiếng Việt, tiếng Anh, Tây Ban Nha, Bồ Đào Nha (Brazil), Pháp, Đức, Thổ Nhĩ Kỳ, Nhật, Hàn, Trung giản thể và Trung phồn thể. Phần lớn là bản dịch đầu: [góp ý sửa câu chữ](CONTRIBUTING.md#add-a-language) đều được hoan nghênh.
+- Tiếng Việt, tiếng Anh, Tây Ban Nha, Bồ Đào Nha (Brazil), Pháp, Đức, Ý, Ba Lan, Nga, Thổ Nhĩ Kỳ, Indonesia, Nhật, Hàn, Trung giản thể và Trung phồn thể. Phần lớn là bản dịch đầu: [góp ý sửa câu chữ](CONTRIBUTING.md#add-a-language) đều được hoan nghênh.
 
 ### Đồ nghề thêm cho người viết code
 

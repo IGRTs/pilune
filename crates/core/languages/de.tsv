@@ -52,6 +52,7 @@ All	Alle
 Text	Text
 Code	Code
 Links	Links
+Files	Dateien
 Images	Bilder
 Pinned	Angeheftet
 Preview only. Source exceeds 200 KB.	Nur Vorschau. Die Quelle ist größer als 200 KB.
@@ -252,6 +253,7 @@ Campus library	Unibibliothek
 Your book is due on Saturday	Gib dein Buch bis Samstag zurück
 Update finished	Update abgeschlossen
 Settings	Einstellungen
+Settings [button]	Optionen
 Photos	Fotos
 Windows Security	Windows-Sicherheit
 Clock	Uhr
@@ -382,7 +384,7 @@ Check for updates, copy bug report details and view open source credits	Suche na
 Bar position	Leistenposition
 Bar height	Leistenhöhe
 Bar background opacity	Deckkraft des Leistenhintergrunds
-Auto-hide bar	Leiste automatisch ausblenden
+Auto-hide bar	Leiste ausblenden
 When an app is fullscreen	Bei Vollbild-Apps
 Scroll for volume	Lautstärke per Mausrad
 Double-click empty space	Doppelklick auf freie Fläche
@@ -740,6 +742,7 @@ Added to calendar	Zum Kalender hinzugefügt
 Over 60 days ago	Vor über 60 Tagen
 Task added	Aufgabe hinzugefügt
 Folder	Ordner
+File	Datei
 Copied {value}	{value} kopiert
 1 hr	1 Std.
 24 hr	24 Std.
@@ -934,6 +937,7 @@ plugged in	Netzbetrieb
 on battery	Akkubetrieb
 full · plugged in	voll · Netzbetrieb
 Output	Ausgabe
+Output [sound]	Ausgabe
 Power	Leistung
 Current	Stromstärke
 Wear	Verschleiß
@@ -1108,6 +1112,7 @@ Scroll a script below the camera	Lass einen Text unter der Kamera durchlaufen
 Notes	Notizen
 Click a note to copy it	Klicke auf eine Notiz, um sie zu kopieren
 Clipboard	Zwischenablage
+Clipboard [button]	Ablage
 Last 30 items	Letzte 30 Elemente
 File shelf	Dateiablage
 Drop files on the pill for later	Lege Dateien für später auf der Kapsel ab
@@ -1667,12 +1672,14 @@ Terminal (admin)	Terminal (Administrator)
 Disk management	Datenträgerverwaltung
 Device manager	Geräte-Manager
 Sleep	Energie sparen
+Sleep [button]	Standby
 Show all hidden windows	Alle ausgeblendeten Fenster anzeigen
 Hibernate	Ruhezustand
 Sign out	Abmelden
 Sign out?	Abmelden?
 Restart?	Neu starten?
 Shut down	Herunterfahren
+Shut down [button]	Abschalten
 Shut down?	Herunterfahren?
 Bar settings	Leisteneinstellungen
 Show on bar	In Leiste anzeigen
@@ -1841,6 +1848,7 @@ Stay awake	Wach bleiben
 Choose how to stay awake	Wähle, wie der PC wach bleibt
 Quiet	Ruhe
 Night light	Nachtmodus
+Night light [button]	Nachtmodus
 Until agent finishes	Bis Agent fertig ist
 Until disabled	Bis zum Ausschalten
 Laptop only	Nur Laptop

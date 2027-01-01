@@ -808,7 +808,7 @@ fn detail_pane(cx: &Cx, picked: usize, f: &Found) -> Node<Action> {
                 key: None,
                 action: Action::FileReveal(f.path.clone()),
             });
-            let kind = if f.kind == FileKind::Folder { t!("Thư mục", "Folder") } else { "File" };
+            let kind = if f.kind == FileKind::Folder { t!("Thư mục", "Folder") } else { t!("File", "File") };
             (detail_icon_box(icon(file_icon(f.kind), 30.0)), f.name.clone(), kind)
         }
         Found::WindowsPage(idx) => {

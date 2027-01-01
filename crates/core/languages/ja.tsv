@@ -52,6 +52,7 @@ All	すべて
 Text	テキスト
 Code	コード
 Links	リンク
+Files	ファイル
 Images	画像
 Pinned	ピン留め済み
 Preview only. Source exceeds 200 KB.	200 KB を超えるためプレビューのみ表示します。
@@ -252,6 +253,7 @@ Campus library	大学図書館
 Your book is due on Saturday	本の返却期限は土曜日です
 Update finished	更新が完了しました
 Settings	設定
+Settings [button]	設定
 Photos	フォト
 Windows Security	Windows セキュリティ
 Clock	クロック
@@ -740,6 +742,7 @@ Added to calendar	カレンダーに追加しました
 Over 60 days ago	60 日以上前
 Task added	タスクを追加しました
 Folder	フォルダー
+File	ファイル
 Copied {value}	{value} をコピーしました
 1 hr	1 時間
 24 hr	24 時間
@@ -934,6 +937,7 @@ plugged in	電源接続中
 on battery	バッテリー駆動中
 full · plugged in	満充電 · 電源接続中
 Output	出力
+Output [sound]	出力
 Power	電力
 Current	現在の容量
 Wear	劣化度
@@ -1108,6 +1112,7 @@ Scroll a script below the camera	カメラの下で原稿をスクロール
 Notes	メモ
 Click a note to copy it	メモをクリックしてコピー
 Clipboard	クリップボード
+Clipboard [button]	履歴
 Last 30 items	直近の 30 件
 File shelf	ファイル シェルフ
 Drop files on the pill for later	後で使うファイルをピルにドロップ
@@ -1667,12 +1672,14 @@ Terminal (admin)	ターミナル（管理者）
 Disk management	ディスクの管理
 Device manager	デバイス マネージャー
 Sleep	スリープ
+Sleep [button]	スリープ
 Show all hidden windows	非表示のウィンドウをすべて表示
 Hibernate	休止状態
 Sign out	サインアウト
 Sign out?	サインアウトしますか？
 Restart?	再起動しますか？
 Shut down	シャットダウン
+Shut down [button]	電源オフ
 Shut down?	シャットダウンしますか？
 Bar settings	バーの設定
 Show on bar	バーに表示
@@ -1841,6 +1848,7 @@ Stay awake	スリープを防止
 Choose how to stay awake	スリープを防止する方法を選択
 Quiet	応答不可
 Night light	夜間モード
+Night light [button]	夜間モード
 Until agent finishes	エージェントの完了まで
 Until disabled	オフにするまで
 Laptop only	ノート PC のみ

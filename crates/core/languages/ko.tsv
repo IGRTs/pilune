@@ -52,6 +52,7 @@ All	전체
 Text	텍스트
 Code	코드
 Links	링크
+Files	파일
 Images	이미지
 Pinned	고정됨
 Preview only. Source exceeds 200 KB.	원본이 200KB를 넘어 미리 보기만 가능해요.
@@ -252,6 +253,7 @@ Campus library	대학 도서관
 Your book is due on Saturday	도서 반납일은 토요일이에요
 Update finished	업데이트 완료
 Settings	설정
+Settings [button]	설정
 Photos	사진
 Windows Security	Windows 보안
 Clock	시계
@@ -740,6 +742,7 @@ Added to calendar	일정에 추가했어요
 Over 60 days ago	60일 넘게 지남
 Task added	작업을 추가했어요
 Folder	폴더
+File	파일
 Copied {value}	복사한 값: {value}
 1 hr	1시간
 24 hr	24시간
@@ -934,6 +937,7 @@ plugged in	전원 연결됨
 on battery	배터리 사용 중
 full · plugged in	완충 · 전원 연결됨
 Output	출력
+Output [sound]	출력
 Power	전력
 Current	현재 용량
 Wear	마모율
@@ -1108,6 +1112,7 @@ Scroll a script below the camera	카메라 아래에서 대본 스크롤
 Notes	메모
 Click a note to copy it	메모를 클릭하여 복사
 Clipboard	클립보드
+Clipboard [button]	클립보드
 Last 30 items	최근 항목 30개
 File shelf	파일 선반
 Drop files on the pill for later	나중에 쓸 파일을 필에 놓아 보관
@@ -1667,12 +1672,14 @@ Terminal (admin)	터미널(관리자)
 Disk management	디스크 관리
 Device manager	장치 관리자
 Sleep	절전
+Sleep [button]	절전
 Show all hidden windows	숨겨진 창 모두 표시
 Hibernate	최대 절전 모드
 Sign out	로그아웃
 Sign out?	로그아웃할까요?
 Restart?	다시 시작할까요?
 Shut down	종료
+Shut down [button]	종료
 Shut down?	시스템을 종료할까요?
 Bar settings	바 설정
 Show on bar	바에 표시
@@ -1841,6 +1848,7 @@ Stay awake	절전 방지
 Choose how to stay awake	절전 방지 방법 선택
 Quiet	방해 금지
 Night light	야간 모드
+Night light [button]	야간 모드
 Until agent finishes	에이전트 작업이 끝날 때까지
 Until disabled	끌 때까지
 Laptop only	노트북만

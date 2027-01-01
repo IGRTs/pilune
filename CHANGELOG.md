@@ -2,7 +2,7 @@
 
 ## 0.2.1 (unreleased)
 
-- New languages: Spanish, Portuguese (Brazil), French, German, Japanese, Korean and Traditional Chinese. These are first drafts made with AI, so corrections from native speakers are welcome (#9).
+- New languages: Spanish, Portuguese (Brazil), French, German, Italian, Polish, Russian, Indonesian, Japanese, Korean and Traditional Chinese. These are first drafts made with AI, so corrections from native speakers are welcome (#9).
 - Dates, month names and decimal commas follow the chosen language, and "Match Windows" looks at every language of Windows.
 - The installer has a language button. Pilune opens in the language you pick there.
 - Click a finished download on the pill to open it, or show it in its folder. Programs, scripts and unknown types are only shown, never started. The last five downloads are also in the Clipboard panel (#127).

@@ -52,6 +52,7 @@ All	全部
 Text	文字
 Code	程式碼
 Links	連結
+Files	檔案
 Images	圖片
 Pinned	已釘選
 Preview only. Source exceeds 200 KB.	原始內容超過 200 KB，僅供預覽。
@@ -252,6 +253,7 @@ Campus library	校園圖書館
 Your book is due on Saturday	借閱的書本週六到期
 Update finished	更新完成
 Settings	設定
+Settings [button]	設定
 Photos	相片
 Windows Security	Windows 安全性
 Clock	時鐘
@@ -740,6 +742,7 @@ Added to calendar	已加入行事曆
 Over 60 days ago	超過 60 天前
 Task added	已新增工作
 Folder	資料夾
+File	檔案
 Copied {value}	已複製 {value}
 1 hr	1 小時
 24 hr	24 小時
@@ -934,6 +937,7 @@ plugged in	已接上電源
 on battery	使用電池
 full · plugged in	已充飽 · 已接上電源
 Output	輸出
+Output [sound]	輸出
 Power	功率
 Current	目前容量
 Wear	損耗率
@@ -1108,6 +1112,7 @@ Scroll a script below the camera	在攝影機下方捲動講稿
 Notes	記事
 Click a note to copy it	按一下記事即可複製
 Clipboard	剪貼簿
+Clipboard [button]	剪貼簿
 Last 30 items	最近 30 個項目
 File shelf	檔案架
 Drop files on the pill for later	把檔案拖到動態膠囊，留待稍後使用
@@ -1667,12 +1672,14 @@ Terminal (admin)	終端機（系統管理員）
 Disk management	磁碟管理
 Device manager	裝置管理員
 Sleep	睡眠
+Sleep [button]	睡眠
 Show all hidden windows	顯示所有隱藏的視窗
 Hibernate	休眠
 Sign out	登出
 Sign out?	要登出嗎？
 Restart?	要重新啟動嗎？
 Shut down	關機
+Shut down [button]	關機
 Shut down?	要關機嗎？
 Bar settings	工具列設定
 Show on bar	顯示在工具列上
@@ -1841,6 +1848,7 @@ Stay awake	保持喚醒
 Choose how to stay awake	選擇保持喚醒的方式
 Quiet	請勿打擾
 Night light	夜間光線
+Night light [button]	夜間光線
 Until agent finishes	直到代理程式完成工作
 Until disabled	直到手動關閉
 Laptop only	僅限筆電

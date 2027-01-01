@@ -52,6 +52,7 @@ All	Tudo
 Text	Texto
 Code	Código
 Links	Links
+Files	Arquivos
 Images	Imagens
 Pinned	Fixados
 Preview only. Source exceeds 200 KB.	Apenas visualização. O conteúdo excede 200 KB.
@@ -252,6 +253,7 @@ Campus library	Biblioteca do campus
 Your book is due on Saturday	Você precisa devolver o livro no sábado
 Update finished	Atualização concluída
 Settings	Configurações
+Settings [button]	Ajustes
 Photos	Fotos
 Windows Security	Segurança do Windows
 Clock	Relógio
@@ -382,7 +384,7 @@ Check for updates, copy bug report details and view open source credits	Procure 
 Bar position	Posição da barra
 Bar height	Altura da barra
 Bar background opacity	Opacidade do fundo da barra
-Auto-hide bar	Ocultar barra automaticamente
+Auto-hide bar	Ocultar a barra
 When an app is fullscreen	Com um app em tela inteira
 Scroll for volume	Ajustar volume com a roda do mouse
 Double-click empty space	Clique duplo em espaço vazio
@@ -740,6 +742,7 @@ Added to calendar	Adicionado ao calendário
 Over 60 days ago	Há mais de 60 dias
 Task added	Tarefa adicionada
 Folder	Pasta
+File	Arquivo
 Copied {value}	{value} copiado
 1 hr	1 h
 24 hr	24 h
@@ -934,6 +937,7 @@ plugged in	na tomada
 on battery	na bateria
 full · plugged in	carga completa · na tomada
 Output	Saída
+Output [sound]	Saída
 Power	Potência
 Current	Corrente
 Wear	Desgaste
@@ -1108,6 +1112,7 @@ Scroll a script below the camera	Role um roteiro abaixo da câmera
 Notes	Notas
 Click a note to copy it	Clique em uma nota para copiá-la
 Clipboard	Área de transferência
+Clipboard [button]	Cópias
 Last 30 items	Últimos 30 itens
 File shelf	Prateleira de arquivos
 Drop files on the pill for later	Solte arquivos na cápsula para usar depois
@@ -1667,12 +1672,14 @@ Terminal (admin)	Terminal (Administrador)
 Disk management	Gerenciamento de Disco
 Device manager	Gerenciador de Dispositivos
 Sleep	Suspender
+Sleep [button]	Suspender
 Show all hidden windows	Mostrar todas as janelas ocultas
 Hibernate	Hibernar
 Sign out	Sair da conta
 Sign out?	Sair da conta?
 Restart?	Reiniciar?
 Shut down	Desligar
+Shut down [button]	Desligar
 Shut down?	Desligar?
 Bar settings	Configurações da barra
 Show on bar	Mostrar na barra
@@ -1841,6 +1848,7 @@ Stay awake	Manter ativo
 Choose how to stay awake	Escolha como manter o PC ativo
 Quiet	Silencioso
 Night light	Luz noturna
+Night light [button]	Luz noturna
 Until agent finishes	Até o agente terminar
 Until disabled	Até desativar
 Laptop only	Só notebook

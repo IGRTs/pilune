@@ -442,7 +442,7 @@ fn clip_kind_label(kind: &ClipKind) -> &'static str {
         ClipKind::Link => t!("Liên kết", "Link"),
         ClipKind::Color(_) => t!("Màu", "Color"),
         ClipKind::Image(_, _) => t!("Ảnh", "Image"),
-        ClipKind::Files(_) => "File",
+        ClipKind::Files(_) => t!("File", "File"),
     }
 }
 
