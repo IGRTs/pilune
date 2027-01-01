@@ -1340,7 +1340,7 @@ On black	黒背景
 Click to copy	クリックしてコピー
 Contrast	コントラスト
 picking	選択中
-Recent	最近使った色
+Recent	最近使った項目
 Hash	ハッシュ
 Unix time	Unix 時間
 Bases	基数変換
@@ -1869,6 +1869,7 @@ View all batteries	すべてのバッテリーを表示
 1 device without battery data	バッテリー情報のないデバイス 1 台
 Capture	キャプチャ
 Lock	ロック
+Lock [button]	ロック
 Turn on Wi-Fi	Wi-Fi をオンにする
 Add or forget Wi-Fi networks	Wi-Fi ネットワークの追加と削除
 Wi-Fi is off	Wi-Fi はオフです

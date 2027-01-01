@@ -1679,7 +1679,7 @@ Sign out	Выйти
 Sign out?	Выйти?
 Restart?	Перезагрузить?
 Shut down	Завершить работу
-Shut down [button]	Выключить
+Shut down [button]	Выкл.
 Shut down?	Завершить работу?
 Bar settings	Настройки панели
 Show on bar	Показать на панели
@@ -1869,6 +1869,7 @@ View all batteries	Все батареи
 1 device without battery data	1 устройство без данных о заряде
 Capture	Снимок
 Lock	Блокировка
+Lock [button]	Блокир.
 Turn on Wi-Fi	Включить Wi-Fi
 Add or forget Wi-Fi networks	Добавить или забыть сети Wi-Fi
 Wi-Fi is off	Wi-Fi выключен

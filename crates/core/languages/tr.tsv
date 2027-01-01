@@ -1458,6 +1458,7 @@ Local port	Yerel port
 Local servers and containers	Yerel sunucular ve konteynerler
 Location: {}	Konum: {}
 Lock	Kilitle
+Lock [button]	Kilitle
 Lock PC	Bilgisayarı kilitle
 Lock screen	Kilit ekranı
 Locked	Kilitli

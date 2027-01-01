@@ -2687,7 +2687,8 @@ fn inspect_candidate(h: HWND, own: &[WindowId], desktop: HWND, shell: HWND) -> C
         let retained = if cloak == DWM_CLOAKED_SHELL && store_frame(h) {
             let current = current_desktop(h);
             let titled = current && !read_window_title(h).trim().is_empty();
-            let live = titled && !small && suspended_frame(h);
+            // Windows keeps a closed Store app such as Settings asleep, with its frame and title still there.
+            let live = titled && !small && suspended_frame(h) && crate::cloak::in_switchers(h.0 as isize) != Some(false);
             keep_store_window(cloak, small, current, titled, live)
         } else {
             false

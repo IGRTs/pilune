@@ -41,6 +41,21 @@ unsafe trait IApplicationView: IUnknown {
     unsafe fn m8(&self);
     unsafe fn m9(&self);
     unsafe fn set_cloak(&self, kind: u32, flag: i32) -> HRESULT;
+    unsafe fn m11(&self);
+    unsafe fn m12(&self);
+    unsafe fn m13(&self);
+    unsafe fn m14(&self);
+    unsafe fn m15(&self);
+    unsafe fn m16(&self);
+    unsafe fn m17(&self);
+    unsafe fn m18(&self);
+    unsafe fn m19(&self);
+    unsafe fn m20(&self);
+    unsafe fn m21(&self);
+    unsafe fn m22(&self);
+    unsafe fn m23(&self);
+    unsafe fn m24(&self);
+    unsafe fn show_in_switchers(&self, show: *mut i32) -> HRESULT;
 }
 
 /// The COM objects stop working when Explorer restarts, so they are made again after a failure.
@@ -103,6 +118,17 @@ pub(crate) fn set(id: WindowId, on: bool) -> Result<()> {
             s.set(id, on)
         })
     })
+}
+
+/// Whether Windows' own taskbar and Alt+Tab offer this window. `None` when the shell does not say. Needs COM on this thread.
+pub(crate) fn in_switchers(id: WindowId) -> Option<bool> {
+    let (mut view, mut show) = (None, 0);
+    // SAFETY: Both results can be written to, and the shell checks the window handle.
+    unsafe {
+        Shell::connect().ok()?.view_for_hwnd(id, &raw mut view).ok().ok()?;
+        view?.show_in_switchers(&raw mut show).ok().ok()?;
+    }
+    Some(show != 0)
 }
 
 /// The shell hides this window, for Pilune or for a virtual desktop. Still true for a moment after Pilune shows it.

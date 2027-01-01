@@ -11,6 +11,8 @@
 - Window previews and Alt+Tab show the last picture of minimized windows instead of only the app icon (#125).
 - Windows of a browser stay on its pinned icon when the browser uses another ID for them. Two open profiles still have an icon each (#121).
 - Window layouts fill the whole screen without gaps (#126).
+- Tiled windows no longer cover each other when there is a way to fit them, and workspaces keep some app icons when there are many. Thanks to hairbui76 (#130).
+- Store apps you have closed, such as Settings, no longer stay on the bar and in Alt+Tab while Windows keeps them asleep.
 - The Windows brightness slider no longer appears together with the one on the pill (#128).
 - The bell on the bar can be turned off with the other status icons (#122).
 - The bar hides reliably after quick changes in and out of fullscreen. Thanks to tbsagdic (#123).

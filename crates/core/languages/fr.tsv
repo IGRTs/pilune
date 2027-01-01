@@ -1869,6 +1869,7 @@ View all batteries	Voir toutes les batteries
 1 device without battery data	1 appareil sans données de batterie
 Capture	Capture
 Lock	Verrouiller
+Lock [button]	Verrouiller
 Turn on Wi-Fi	Activer le Wi-Fi
 Add or forget Wi-Fi networks	Ajouter ou oublier des réseaux Wi-Fi
 Wi-Fi is off	Wi-Fi désactivé
@@ -2246,7 +2247,7 @@ Check and save	Vérifier et enregistrer
 Check and add	Vérifier et ajouter
 Always	Toujours
 Maximized	Agrandie
-Overlap	Chevauchement
+Overlap	Contact
 Floating	Flottante
 Theme	Thème
 Small	Petit

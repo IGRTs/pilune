@@ -718,7 +718,7 @@ fn actions(cx: &Cx) -> Node<Action> {
         ("f-screenshot", t!("Chụp", "Capture"), Sys::Screenshot),
         ("f-clipboard", t!("Kho tạm", "Clipboard", "button"), Sys::Clipboard),
         ("f-settings", t!("Cài đặt", "Settings", "button"), Sys::Settings),
-        ("f-lock-closed", t!("Khóa", "Lock"), Sys::Lock),
+        ("f-lock-closed", t!("Khóa", "Lock", "button"), Sys::Lock),
         ("f-sleep", t!("Ngủ", "Sleep", "button"), Sys::Sleep),
         ("f-power", if sure { t!("Tắt máy?", "Shut down?") } else { t!("Tắt máy", "Shut down", "button") }, Sys::ShutDown),
     ];
