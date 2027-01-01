@@ -862,16 +862,18 @@ fn pill_follows_bar_height_across_states_and_shapes() {
                     } else {
                         assert_eq!(pf.rect.y + pf.rect.h, 1080.0);
                     }
-                    // The main text size in the pill stays 13 at every height of the bar.
+                    // The main text size in the pill stays 13 at every height of the bar. Music has 14.25, so its capitals
+                    // are as tall as the digits of the clock.
+                    let want = if matches!(state, "media" | "lyric") { 14.25 } else { view::BAR_TEXT };
                     let mut saw_size = false;
                     walk_nodes(&pill_node, &mut |n| {
                         if let Kind::Text(_, st) = &n.kind
-                            && (st.size - view::BAR_TEXT).abs() < 0.01
+                            && (st.size - want).abs() < 0.01
                         {
                             saw_size = true;
                         }
                     });
-                    assert!(saw_size, "cỡ chữ 13 phải giữ nguyên ở h={height} {state}");
+                    assert!(saw_size, "cỡ chữ {want} phải giữ nguyên ở h={height} {state}");
                 }
             }
         }

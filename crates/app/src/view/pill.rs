@@ -35,6 +35,9 @@ fn pill_h(cx: &Cx) -> f32 {
 }
 /// With music the floating pill is this much higher than the clusters beside it, away from the edge of the screen.
 const MUSIC_GROWS: f32 = 6.0;
+/// Capitals of this size are 10 px tall, like the digits of the clock. At the size of the other clusters a line of lyrics
+/// looked smaller than they do, all the more on the taller music pill.
+const MUSIC_TEXT: f32 = 14.25;
 const MAX_PILL_W: f32 = 440.0;
 /// The width of the pill with music. It stays the same for every line, and a longer one slides.
 pub const LYRIC_W: f32 = 300.0;
@@ -402,7 +405,7 @@ fn around_lyric(show_wait: bool, h: f32) -> f32 {
 /// Wide enough for most lines of the song, and it stays the same during the song, so the clusters at its sides do not
 /// move with every line.
 fn lyric_pill_w(cx: &Cx, media: &Media, show_wait: bool, h: f32) -> f32 {
-    let need = |s: &str| (layout(cx.ink, &ellipsis(s, BAR_TEXT, 600), f32::INFINITY, h).rect.w + around_lyric(show_wait, h)).ceil();
+    let need = |s: &str| (layout(cx.ink, &ellipsis(s, MUSIC_TEXT, 600), f32::INFINITY, h).rect.w + around_lyric(show_wait, h)).ceil();
     let Some(line) = cx.app.lyric_for_width() else { return need(&media.title).clamp(TITLE_MIN_W, LYRIC_W) };
     let room = if cx.notch() { cx.lyric_room - SHOULDER_SZ * 2.0 } else { cx.lyric_room };
     need(line).min(room).max(LYRIC_W)
@@ -411,7 +414,7 @@ fn lyric_pill_w(cx: &Cx, media: &Media, show_wait: bool, h: f32) -> f32 {
 /// A line longer than its place slides through it while it is sung. Without motion it takes two rows of small text,
 /// so it can still be read whole.
 fn lyric(cx: &Cx, line: &str, room: f32, h: f32) -> Node<Action> {
-    let mut one = ellipsis(line, BAR_TEXT, 600);
+    let mut one = ellipsis(line, MUSIC_TEXT, 600);
     if layout(cx.ink, &one, f32::INFINITY, h).rect.w <= room {
         return one;
     }
@@ -458,7 +461,7 @@ fn pill_media(cx: &Cx, media: &Media, show_wait: bool, w: f32, h: f32) -> Node<A
             .h(Len::Px(h))
             .align(Align::Center)
             .button(t!("Lời bài hát", "Lyrics"), Action::Open(Place::Panel(Page::Lyrics))),
-        None => ellipsis(&media.title, BAR_TEXT, 600),
+        None => ellipsis(&media.title, MUSIC_TEXT, 600),
     };
     let label = label
         .color(WHITE)
