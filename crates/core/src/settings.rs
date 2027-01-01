@@ -2369,6 +2369,11 @@ impl App {
         self.config.appearance.theme = id.clone();
         self.config.appearance.background_top.clear();
         self.config.appearance.background_bottom.clear();
+        if id == WALLPAPER_ID && !self.config.color.accent.is_empty() {
+            // An accent picked for another theme would hide the one of the wallpaper.
+            self.config.color.accent.clear();
+            put(fx, "color", "accent", Value::Text(String::new()));
+        }
         put(fx, "appearance", "theme", Value::Text(id));
         put(fx, "appearance", "background_top", Value::Text(String::new()));
         put(fx, "appearance", "background_bottom", Value::Text(String::new()));
@@ -3557,6 +3562,23 @@ mod tests {
         assert_eq!(app.config.appearance.theme, WALLPAPER_ID);
         assert_eq!(app.themes[0], orig_t0);
         assert!(app.theme_undo.is_none());
+
+        // The wallpaper theme takes its accent from the wallpaper again, other themes keep the picked one.
+        let accent = |v: &str| Msg::Do(0, Action::Settings(Do::Put("color".into(), "accent".into(), Value::Text(v.into()))));
+        app.on(5_100, accent("#8fd98a"));
+        app.on(5_200, Msg::Do(0, Action::Settings(Do::PickTheme("pure_black".into()))));
+        assert_eq!(app.config.color.accent, "#8fd98a");
+        assert_eq!(app.own_accent(0).unwrap().0, Color::rgb(0x8ab4ff));
+        let fx = app.on(5_300, Msg::Do(0, Action::Settings(Do::PickTheme(WALLPAPER_ID.into()))));
+        assert!(fx.contains(&Effect::EditConfig(Edit::Put("color".into(), "accent".into(), Value::Text(String::new())))));
+        assert_eq!(app.themes[0].accent, orig_t0.accent);
+        app.on(5_400, Msg::Do(0, Action::Settings(Do::UndoTheme)));
+        assert_eq!((app.config.appearance.theme.as_str(), app.config.color.accent.as_str()), ("pure_black", "#8fd98a"));
+        app.on(5_500, Msg::Do(0, Action::Settings(Do::PickTheme(WALLPAPER_ID.into()))));
+        app.on(5_600, accent("#8fd98a"));
+        assert_eq!(app.own_accent(0).unwrap().0, orig_t0.accent);
+        app.on(5_700, accent(""));
+        app.theme_undo = None;
 
         // After 10 seconds the undo button goes away by itself.
         app.on(10_000, Msg::Do(0, Action::Settings(Do::PickTheme("vampire".into()))));

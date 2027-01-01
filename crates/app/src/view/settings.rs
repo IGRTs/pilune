@@ -2063,8 +2063,9 @@ fn tweak_group(cx: &Cx, s: &Settings, extra: bool) -> N {
         let ring = if on { ring.bg(WHITE.alpha(0.55)) } else { ring.hover(CHIP) };
         ring.button(name, choose("color", "accent", value))
     };
-    let own = [theme.accent, theme.accent_light];
-    let mut dots = vec![dot(t!("Theo chủ đề", "Use theme"), Fill::Down(vec![(0.0, own[1]), (22.0, own[0])]), now.is_empty(), "")];
+    let (own, own_light) = cx.app.own_accent(cx.monitor).unwrap_or((theme.accent, theme.accent_light));
+    let own_name = if matches!(g.theme.trim(), "" | WALLPAPER_ID) { t!("Theo hình nền", "Wallpaper") } else { t!("Theo chủ đề", "Use theme") };
+    let mut dots = vec![dot(own_name, Fill::Down(vec![(0.0, own_light), (22.0, own)]), now.is_empty(), "")];
     dots.extend(colors.map(|(name, hex)| {
         let col = pilune_core::color::hex(hex).unwrap_or(WHITE);
         dot(name, Fill::Color(col), now == hex, hex)
@@ -2080,7 +2081,7 @@ fn tweak_group(cx: &Cx, s: &Settings, extra: bool) -> N {
             .tip(t!("Lấy màu nhấn trên màn hình", "Pick screen accent")),
     );
     let accent_name = if now.is_empty() {
-        t!("Theo chủ đề", "Use theme").to_string()
+        own_name.to_string()
     } else {
         colors.iter().find(|x| x.1 == now).map_or(now.clone(), |x| x.0.to_string())
     };

@@ -899,6 +899,12 @@ impl App {
         look
     }
 
+    /// The accent and its light tone that this screen has when the user picks none.
+    pub fn own_accent(&self, monitor: usize) -> Option<(crate::color::Color, crate::color::Color)> {
+        let look = crate::look::Look { accent_override: None, ..self.look() };
+        self.raw_theme(monitor).map(|raw| raw.with(&look)).map(|t| (t.accent, t.accent_light))
+    }
+
     pub fn set_windows_light(&mut self, light: bool) {
         if self.windows_light != light {
             self.windows_light = light;
