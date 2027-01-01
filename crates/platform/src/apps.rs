@@ -3296,7 +3296,7 @@ fn link_args(id: &str) -> String {
     unsafe {
         SHCreateItemFromParsingName::<_, _, IShellItem2>(PCWSTR(wide.as_ptr()), None).ok()
             .and_then(|item| item.GetString(&PKEY_Link_Arguments).ok())
-            .and_then(|raw| take_cotask_pwstr(raw))
+            .and_then(take_cotask_pwstr)
             .unwrap_or_default()
     }
 }

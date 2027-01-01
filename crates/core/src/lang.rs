@@ -51,6 +51,16 @@ pub fn code() -> &'static str {
     }
 }
 
+/// Every language as its code and its own name, in the order of [`active`].
+pub fn all() -> impl Iterator<Item = (&'static str, &'static str)> {
+    [("vi", "Tiếng Việt"), ("en", "English")].into_iter().chain(LANGUAGES.iter().copied())
+}
+
+/// Switch to the language with this code from [`all`].
+pub fn set(code: &str) {
+    if let Some(i) = all().position(|l| l.0 == code) { ACTIVE.store(i as u8, Relaxed); }
+}
+
 #[inline]
 pub fn active() -> u8 {
     ACTIVE.load(Relaxed)
