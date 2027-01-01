@@ -1607,7 +1607,7 @@ mod tests {
         let eq = row(bars).gap(2.5).h(Len::Px(14.0));
         row([
             pic(cover, 28.0, 28.0).radius(7.0),
-            Node::new(Kind::Text(media.title.clone(), TextStyle::exact(13.0, 600))).grow(),
+            Node::new(Kind::Text(media.title.clone(), TextStyle::exact(14.25, 600))).grow(),
             eq,
         ])
         .size(300.0, 40.0)
