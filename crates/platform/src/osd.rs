@@ -45,7 +45,7 @@ pub fn cover_brightness() {
             && cover(h)
         {
             // SAFETY: Both calls only read, and an old handle answers false.
-            while unsafe { IsWindow(Some(h)).as_bool() && IsWindowVisible(h).as_bool() } {
+            while covered(h) && unsafe { IsWindow(Some(h)).as_bool() && IsWindowVisible(h).as_bool() } {
                 thread::sleep(CHECK);
             }
             uncover(h);
@@ -120,6 +120,8 @@ fn covered(h: HWND) -> bool {
 }
 
 fn uncover(h: HWND) {
+    // Explorer may have destroyed the slider and Windows may have reused its handle.
+    if !covered(h) { return; }
     // SAFETY: Undoes `cover` on the same window.
     unsafe {
         let _ = SetLayeredWindowAttributes(h, COLORREF(0), 255, LWA_ALPHA);
@@ -158,6 +160,9 @@ mod tests {
             uncover(h);
             assert!(!covered(h));
             assert_eq!(style(h), before);
+            SetWindowLongPtrW(h, GWL_EXSTYLE, (before | WS_EX_LAYERED.0) as isize);
+            uncover(h);
+            assert_eq!(style(h), before | WS_EX_LAYERED.0, "leave unmarked windows alone");
             DestroyWindow(h).unwrap();
         }
     }
