@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use pilune_core::color::{self, Theme};
 use pilune_core::data::{Bitmap, MonitorId, Pic, Rect};
@@ -20,11 +20,17 @@ use windows::core::{PCWSTR, PWSTR};
 use crate::screens::{Screen, ensure_dpi_aware};
 use crate::status::{ComGuard, WallpaperHook, register_wallpaper_hook};
 use crate::wallpaper_engine::Engine;
-use crate::worker::Worker;
+use crate::worker::{self, PollHandle, Worker};
 
 /// The smallest decoded size that is enough for `color::theme` (a grid of 32×18) and `blur` (a blurred background of
 /// 128×256 at most).
 const DECODE_MAX: (u32, u32) = (256, 256);
+
+/// Windows tells about a new wallpaper before it has prepared a large picture, and until then it still answers with the
+/// old one. So it is asked again this long after the message, each time after the one before.
+const AGAIN: [Duration; 2] = [Duration::from_millis(1_200), Duration::from_secs(4)];
+/// 15 beats × 2 seconds, for a change that Windows did not tell about.
+const EVERY_TICKS: u32 = 15;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum WallpaperSource {
@@ -165,9 +171,14 @@ struct Shared {
     worker: Worker,
     decode: fn(&Path, (u32, u32)) -> Option<Pic>,
     blur: fn(&Pic) -> Pic,
+    /// What Windows shows on each display right now.
+    read: fn(&[Screen]) -> Vec<WallpaperSource>,
     emit: Emit,
     dead: AtomicBool,
     pending: AtomicBool,
+    /// A thread is waiting to ask again. With `touched` it does so once more.
+    waiting: AtomicBool,
+    touched: AtomicBool,
     state: Mutex<InnerState>,
 }
 
@@ -187,47 +198,71 @@ impl Shared {
         let s = self.clone();
         self.worker.run(move || {
             s.pending.store(false, Ordering::Release);
-            if s.dead.load(Ordering::Acquire) {
-                return;
-            }
-            let screens = s.state.lock().unwrap().screens.clone();
-            if screens.is_empty() {
-                return;
-            }
-            let sources = query_wallpaper_sources(&screens);
-            let needed = {
-                let mut st = s.state.lock().unwrap();
-                // If the list of displays has just changed while COM was being read, the old round is dropped.
-                if st.screens != screens {
-                    return;
-                }
-                st.tracker.changed_slots(&screens, &sources)
-            };
-            if needed.is_empty() || s.dead.load(Ordering::Acquire) {
-                return;
-            }
-            // Decoding and blurring happen outside the lock, so `Wallpaper::screens()` is never blocked.
-            let updates = compute_needed(&needed, s.decode, s.blur);
-            {
-                let mut st = s.state.lock().unwrap();
-                if st.screens != screens {
-                    return;
-                }
-                st.tracker.commit(&needed);
-            }
-            if s.dead.load(Ordering::Acquire) {
-                return;
-            }
-            for (mon, theme) in updates {
-                (s.emit)(Event::Theme(mon, theme));
-            }
+            s.check();
         });
+    }
+
+    /// The wallpaper was changed: look now, and again once Windows had time to finish.
+    fn changed(self: &Arc<Self>) {
+        self.schedule();
+        self.touched.store(true, Ordering::Release);
+        if self.waiting.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let s = self.clone();
+        worker::aside(move || {
+            while s.touched.swap(false, Ordering::AcqRel) {
+                for wait in AGAIN {
+                    std::thread::sleep(wait);
+                    s.schedule();
+                }
+            }
+            s.waiting.store(false, Ordering::Release);
+        });
+    }
+
+    fn check(&self) {
+        if self.dead.load(Ordering::Acquire) {
+            return;
+        }
+        let screens = self.state.lock().unwrap().screens.clone();
+        if screens.is_empty() {
+            return;
+        }
+        let sources = (self.read)(&screens);
+        let needed = {
+            let mut st = self.state.lock().unwrap();
+            // If the list of displays has just changed while COM was being read, the old round is dropped.
+            if st.screens != screens {
+                return;
+            }
+            st.tracker.changed_slots(&screens, &sources)
+        };
+        if needed.is_empty() || self.dead.load(Ordering::Acquire) {
+            return;
+        }
+        // Decoding and blurring happen outside the lock, so `Wallpaper::screens()` is never blocked.
+        let updates = compute_needed(&needed, self.decode, self.blur);
+        {
+            let mut st = self.state.lock().unwrap();
+            if st.screens != screens {
+                return;
+            }
+            st.tracker.commit(&needed);
+        }
+        if self.dead.load(Ordering::Acquire) {
+            return;
+        }
+        for (mon, theme) in updates {
+            (self.emit)(Event::Theme(mon, theme));
+        }
     }
 }
 
 /// Watch the wallpaper of each display, and send `Event::Theme` when its path or the time of the file changes.
 pub struct Wallpaper {
     shared: Arc<Shared>,
+    _poll: PollHandle,
     _hook: Option<WallpaperHook>,
 }
 
@@ -245,19 +280,24 @@ impl Wallpaper {
             worker: worker.clone(),
             decode,
             blur,
+            read: query_wallpaper_sources,
             emit,
             dead: AtomicBool::new(false),
             pending: AtomicBool::new(false),
+            waiting: AtomicBool::new(false),
+            touched: AtomicBool::new(false),
             state: Mutex::new(InnerState { screens: screens.to_vec(), tracker }),
         });
 
         let for_hook = shared.clone();
         let hook = register_wallpaper_hook(move || {
-            for_hook.schedule();
+            for_hook.changed();
         });
 
-        shared.schedule();
-        Self { shared, _hook: hook }
+        // The first round runs at once.
+        let for_poll = shared.clone();
+        let poll = worker.on_bar(EVERY_TICKS, move || for_poll.check());
+        Self { shared, _poll: poll, _hook: hook }
     }
 
     pub fn screens(&self, s: &[Screen]) {
@@ -482,6 +522,38 @@ mod tests {
             assert!(theme.thumb.is_some());
             assert_eq!(Theme { thumb: None, strip: None, ..theme }, expected);
         }
+    }
+
+    #[test]
+    fn a_picture_that_windows_prepares_slowly_is_found_a_little_later() {
+        use std::sync::atomic::AtomicUsize;
+        static ASKED: AtomicUsize = AtomicUsize::new(0);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let screens = vec![fake_screen(0, r"\\.\DISPLAY1")];
+        let shared = Arc::new(Shared {
+            worker: Worker::start(),
+            decode: fake_decode,
+            blur: fake_blur,
+            // The first two answers are the old picture: the one at the start and the one right after the change.
+            read: |_| {
+                let new = ASKED.fetch_add(1, Ordering::SeqCst) >= 2;
+                vec![WallpaperSource::File(PathBuf::from(if new { r"C:\walls\new.jpg" } else { r"C:\walls\old.jpg" }), None)]
+            },
+            emit: Arc::new(move |_| {
+                let _ = tx.send(());
+            }),
+            dead: AtomicBool::new(false),
+            pending: AtomicBool::new(false),
+            waiting: AtomicBool::new(false),
+            touched: AtomicBool::new(false),
+            state: Mutex::new(InnerState { screens, tracker: WallpaperTracker::default() }),
+        });
+        let wait = Duration::from_secs(10);
+        shared.schedule();
+        rx.recv_timeout(wait).expect("the old picture");
+        shared.changed();
+        rx.recv_timeout(wait).expect("the new picture");
+        shared.dead.store(true, Ordering::Release);
     }
 
     #[test]
