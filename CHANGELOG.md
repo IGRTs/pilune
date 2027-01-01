@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.1 (unreleased)
+
+- Window previews and Alt+Tab show the last picture of minimized windows instead of only the app icon (#125).
+- Windows of a browser stay on its pinned icon when the browser uses another ID for them. Two open profiles still have an icon each (#121).
+- Window layouts fill the whole screen without gaps (#126).
+- The Windows brightness slider no longer appears together with the one on the pill (#128).
+- The bell on the bar can be turned off with the other status icons (#122).
+- The bar hides reliably after quick changes in and out of fullscreen. Thanks to tbsagdic (#123).
+
 ## 0.2.0 (2027-01-01)
 
 - Stage, experimental and off by default: apps you are not using wait as live cards at the side of the screen, and a click brings one to the middle. Turning it off, or Show all hidden windows, brings every window back (#105).

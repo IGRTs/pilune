@@ -2608,8 +2608,16 @@ fn bar_style(cx: &Cx, s: &Settings) -> Vec<N> {
 }
 fn status(cx: &Cx, _s: &Settings) -> Vec<N> {
     let c = &cx.app.config;
-    let status_icons =
-        settings::STATUS_ICONS.into_iter().map(|(id, name)| setting(name, "", onoff(cx, name, c.bar.shows(id), act(Do::StatusIcon(id))))).collect();
+    let bell = toggle(
+        cx,
+        t!("Chuông thông báo", "Notification bell"),
+        t!("Tắt thì thông báo hiện trên pill", "When off, notifications show on the pill"),
+        c.pill.notice_icon,
+        "pill",
+        "notice_icon",
+    );
+    let status_icons = std::iter::once(bell).chain(
+        settings::STATUS_ICONS.into_iter().map(|(id, name)| setting(name, "", onoff(cx, name, c.bar.shows(id), act(Do::StatusIcon(id)))))).collect();
     let mut out = vec![group(t!("Biểu tượng trạng thái", "Status icons"), status_icons)];
 
     let mut rows = Vec::new();
