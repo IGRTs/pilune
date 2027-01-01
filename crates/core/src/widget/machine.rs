@@ -217,6 +217,8 @@ pub struct State {
     pub bt_batteries: Option<Vec<DeviceBattery>>,
     /// Mice and keyboards connected through a USB receiver.
     pub receiver_batteries: Option<Vec<DeviceBattery>>,
+    /// The devices of the BatteryHub app.
+    pub hub: super::battery_hub::Hub,
     pub about: Option<AboutInfo>,
 
     /// The app in front and the moment counted so far for `thoi_gian_may`.
@@ -261,6 +263,7 @@ pub enum Data {
     Battery(BatteryDetail),
     BtBatteries(Vec<DeviceBattery>),
     ReceiverBatteries(Vec<DeviceBattery>),
+    Hub(super::battery_hub::Hub),
     DeviceInfo(String),
     About(AboutInfo),
 }
@@ -313,6 +316,7 @@ pub fn face(app: &App, id: &str) -> Option<Face> {
         "recycle_bin" => Some(bin_face(app)),
         "battery" => Some(battery_face(app)),
         "device_batteries" => Some(device_batteries_face(app)),
+        "battery_hub" => Some(super::battery_hub::face(app)),
         "uptime" => Some(uptime_face(app)),
         "screen_time" => Some(screen_time_face(app)),
         "quick_commands" => Some(quick_actions_face(app)),
@@ -367,6 +371,7 @@ pub(crate) fn event(app: &mut App, _now: Ms, data: Data, fx: &mut Vec<Effect>) {
         Data::ReceiverBatteries(list) => {
             st.receiver_batteries = Some(list);
         }
+        Data::Hub(hub) => st.hub = hub,
         Data::About(info) => {
             st.about = Some(info);
         }
@@ -1049,7 +1054,7 @@ fn device_batteries_face(app: &App) -> Face {
 }
 
 /// The device is charging.
-const CHARGING: Glyph = Glyph::Icon("f-flash");
+pub(super) const CHARGING: Glyph = Glyph::Icon("f-flash");
 
 pub fn device_icon(kind: DeviceKind) -> &'static str {
     match kind {

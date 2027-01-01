@@ -40,7 +40,7 @@ Mọi đoạn động dưới đây là giao diện do chính Pilune vẽ ra. G�
 | **Chăm sóc máy** | [Trình quản lý tác vụ](#trình-quản-lý-tác-vụ) · [Dọn máy](#dọn-máy) |
 | **Theo ý bạn** | [Chủ đề và hình nền](#chủ-đề-và-hình-nền) · [Cài đặt](#cài-đặt) |
 | **Đồ nghề thêm cho người viết code** | [Lập trình](#lập-trình) · [Terminal](#terminal) · [Hỏi AI](#hỏi-ai) |
-| **Tiện ích và plugin** | [Đủ 49 tiện ích](#đủ-49-tiện-ích) · [Đủ 29 plugin](#đủ-29-plugin) |
+| **Tiện ích và plugin** | [Đủ 50 tiện ích](#đủ-50-tiện-ích) · [Đủ 29 plugin](#đủ-29-plugin) |
 | **Phím tắt, riêng tư và khôi phục** | [Phím tắt](#phím-tắt) · [Riêng tư và khôi phục](#riêng-tư-và-khôi-phục) |
 
 ### Dùng hằng ngày
@@ -282,7 +282,7 @@ Mở Pilune lần nữa để vào Cài đặt hoặc quay lại trang đang xem
 
 ### Tiện ích và plugin
 
-#### Đủ 49 tiện ích
+#### Đủ 50 tiện ích
 
 <img src="docs/media/widgets-time.webp" width="100%" alt="Tiện ích thời gian và thời tiết">
 
@@ -297,7 +297,7 @@ Tiện ích đặt được trên thanh, trong pill hoặc cả hai. Bốn mục
 | Nhóm | Tiện ích |
 |---|---|
 | Lập trình | Dự án, Hạn mức AI, GitHub, Cổng dev, Server, Thời gian code, Đồ nghề, Lấy màu, Agent* |
-| Máy | Máy tính, Mạng, Độ trễ, Dọn máy, Ổ đĩa, Thùng rác, Pin, Pin thiết bị, Máy chạy được, Thời gian dùng máy, Nút nhanh |
+| Máy | Máy tính, Mạng, Độ trễ, Dọn máy, Ổ đĩa, Thùng rác, Pin, Pin thiết bị, BatteryHub, Máy chạy được, Thời gian dùng máy, Nút nhanh |
 | Thời gian | Gói đăng ký, Lịch, Giờ thế giới, Hẹn giờ, Tập trung, Bấm giờ, Đếm ngược, Nghỉ mắt, Ngày tháng năm |
 | Thời tiết | Thời tiết, Không khí, Mặt trời, Mặt trăng |
 | Công việc | Hình nền, Ứng dụng, Việc cần làm, Nhắc lời, Ghi chú, Kho tạm, Kệ file, Sắp xếp file, Ảnh chụp, Tải xuống, Đổi đơn vị, Mỗi ngày một câu, Nhạc đang phát*, Thông báo*, Bố cục* |
@@ -363,7 +363,7 @@ Bài hát là thật: *Blinding Lights* của The Weeknd và *Kill Bill* của S
 
 ## Cài đặt
 
-Pilune hỗ trợ chính thức Windows 11 (x64). Tải `Pilune-Setup.exe` ở [Releases](https://github.com/JunnDung/pilune/releases) hoặc [tự dựng](#dựng-từ-mã-nguồn). Bộ cài chỉ cài cho người dùng hiện tại, không cần quyền quản trị, hiện ngay khi bạn đăng nhập Windows và tự cập nhật từ GitHub Releases. Bộ cài chưa có chữ ký số nên SmartScreen có thể cảnh báo. Hãy so mã SHA-256 trên trang phát hành trước khi chạy.
+Pilune hỗ trợ chính thức Windows 11 (x64). Tải `Pilune-Setup.exe` ở [Releases](https://github.com/IGRTs/pilune/releases) hoặc [tự dựng](#dựng-từ-mã-nguồn). Bộ cài chỉ cài cho người dùng hiện tại, không cần quyền quản trị, hiện ngay khi bạn đăng nhập Windows và tự cập nhật từ GitHub Releases. Bộ cài chưa có chữ ký số nên SmartScreen có thể cảnh báo. Hãy so mã SHA-256 trên trang phát hành trước khi chạy.
 
 **Windows 10 22H2 (x64, build 19045) đang được thử nghiệm.** Pilune dùng nền đặc thay cho kính mờ và mở Cài đặt Windows khi bạn chọn Yên lặng hoặc Ánh sáng đêm. Một số trang chỉ có trên Windows 11 được ẩn khỏi tìm kiếm. Chưa xác nhận hoạt động của bộ cài, khay hệ thống và khả năng khôi phục taskbar trên máy Windows 10 thật.
 
@@ -380,7 +380,7 @@ Pilune không gửi dữ liệu đo đạc. [PRIVACY.md](PRIVACY.md) liệt kê 
 Cài Rust stable (MSVC), Visual Studio Build Tools với *Desktop development with C++* và Windows SDK, rồi chạy:
 
 ```powershell
-git clone https://github.com/JunnDung/pilune
+git clone https://github.com/IGRTs/pilune
 cd pilune
 cargo build --locked --release -p pilune -p pilune-clean
 .\target\release\pilune.exe            # mở

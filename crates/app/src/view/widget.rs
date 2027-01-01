@@ -52,6 +52,15 @@ pub(super) fn glyph(cx: &Cx, g: &Glyph, size: f32) -> Node<Action> {
 
 // ---- On the bar ----
 
+/// The ring of a device. It leaves the same gap above and below as the other round things on a pill.
+const GAUGE: f32 = 22.0;
+
+/// The room at both ends of a cluster. A ring there follows the round end of the pill, so it has the same gap all around.
+pub(super) fn margin(cx: &Cx, id: WidgetId, usual: f32) -> f32 {
+    let rings = id == "battery_hub" && cx.app.face(id).is_some_and(|f| !f.chip.is_empty());
+    if rings { ((cx.app.bar_height() - GAUGE) * 0.5).clamp(0.0, usual) } else { usual }
+}
+
 /// The inside of a cluster. `None` when the widget is gone, for example a plugin that was just deleted.
 pub(super) fn cluster(cx: &Cx, id: WidgetId) -> Option<Node<Action>> {
     if id == "discord" {
@@ -65,7 +74,7 @@ pub(super) fn cluster(cx: &Cx, id: WidgetId) -> Option<Node<Action>> {
         && let Some(mark) = super::billing::next_logo(cx, 18.0)
     {
         kids.push(mark);
-    } else if !matches!(face.chip.first(), Some(Bit::Glyph(_) | Bit::New(..))) {
+    } else if !matches!(face.chip.first(), Some(Bit::Glyph(_) | Bit::New(..) | Bit::Gauge { .. })) {
         match (find(id), plugin.and_then(|p| p.icon.as_ref())) {
             (Some(i), _) => kids.push(glyph(cx, &Glyph::Icon(i.icon), 17.0)),
             (_, Some(g)) => kids.push(glyph(cx, g, 17.0)),
@@ -97,6 +106,8 @@ pub(super) fn cluster(cx: &Cx, id: WidgetId) -> Option<Node<Action>> {
             }
             let (symbol, label) = if media.playing { ("f-pause", t!("Tạm dừng", "Pause")) } else { ("f-play", t!("Phát", "Play")) };
             parts.push(row([icon(symbol, 15.)]).size(28., 24.).center().button(label, Action::Media(pilune_core::data::MediaKey::Toggle)));
+        } else if face.chip.iter().any(|b| matches!(b, Bit::Gauge { .. })) {
+            parts = face.chip.iter().enumerate().map(|(i, b)| bit(cx, id, i, b, 11.)).collect();
         } else if face.chip.iter().any(|b| matches!(b, Bit::New(..))) {
             parts[0] = super::with_count(badge(cx, id, 18.), 18., chat::chat_unread_count(cx.app));
         } else if let Some(value) = face.chip.iter().find_map(|bit| match bit {
@@ -174,6 +185,22 @@ fn bit(cx: &Cx, id: WidgetId, i: usize, b: &Bit, size: f32) -> Node<Action> {
         Bit::Bars(v) => row(v.iter().map(|v| bar(theme.accent_light, 4.0, 14.0, *v)).collect::<Vec<_>>()).gap(2.0),
         Bit::Dots(list) => {
             row(list.iter().map(|t| blank(Len::Px(7.0), 7.0).bg(tone(cx, *t)).radius(3.5)).collect::<Vec<_>>()).gap(4.0)
+        }
+        Bit::Gauge { id, icon: image, value, tone: t, dim, tip } => {
+            let (color, mark) = match t {
+                Tone::Plain => (theme.accent_light, WHITE),
+                t => (tone(cx, *t), tone(cx, *t)),
+            };
+            let ring = shape(
+                Shape::Ring { radius: GAUGE * 0.5 - 1.25, width: 2.5, value: value.clamp(0.0, 1.0), color, track: WHITE.alpha(0.18) },
+                Len::Px(GAUGE),
+                Len::Px(GAUGE),
+            )
+            .key(Key::at("chip-gauge", id), Motion::Value);
+            stack([ring, row([icon(image, 12.0).color(mark)]).center().size(GAUGE, GAUGE)])
+                .size(GAUGE, GAUGE)
+                .opacity(if *dim { 0.55 } else { 1.0 })
+                .tip(tip)
         }
     }
 }

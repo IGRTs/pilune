@@ -21,6 +21,7 @@ use crate::fmt;
 use crate::msg::{Action, Card, Effect, Page, Place};
 use crate::settings::Part;
 
+pub mod battery_hub;
 pub mod chat;
 pub mod billing;
 pub mod services;
@@ -83,6 +84,8 @@ pub enum Bit {
     Line(Vec<f32>, Tone),
     Bars(Vec<f32>),
     Dots(Vec<Tone>),
+    /// A ring with an icon in the middle, like the battery of a device. `dim` is for a value that is old or unknown.
+    Gauge { id: String, icon: &'static str, value: f32, tone: Tone, dim: bool, tip: String },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -403,6 +406,7 @@ pub static ALL: crate::lang::Table<Info> = crate::lang::table!(label, [
     info("recycle_bin", label("Thùng rác", "Recycle bin"), Group::Machine, "f-delete", label("Mở và dọn thùng rác", "Open or empty the recycle bin")),
     info("battery", label("Pin", "Battery"), Group::Machine, "f-battery-8", label("Chỉ dùng cho máy có pin", "Requires a system battery")),
     info("device_batteries", label("Pin thiết bị", "Device batteries"), Group::Machine, "k-headphones", label("Tai nghe, chuột và bàn phím không dây", "Wireless headphones, mice and keyboards")),
+    info("battery_hub", "BatteryHub", Group::Machine, "f-mouse", label("Pin chuột, tai nghe và bàn phím từ app BatteryHub", "Mouse, headset and keyboard batteries from the BatteryHub app")),
     info("uptime", label("Máy chạy được", "Uptime"), Group::Machine, "k-history", label("Từ lúc bật máy tới giờ", "Time since startup")),
     info("screen_time", label("Thời gian dùng máy", "Screen time"), Group::Machine, "k-data-line", label("Hôm nay dùng app nào bao lâu", "Time spent in each app today")),
     info("quick_commands", label("Nút nhanh", "Shortcuts"), Group::Machine, "k-lightbulb", label("Chụp màn hình, hiện desktop, bàn phím ảo và các việc hay làm", "Screenshots, desktop, on-screen keyboard and more")),

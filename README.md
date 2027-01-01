@@ -17,7 +17,7 @@
 </div>
 
 > [!IMPORTANT]
-> This is a modified personal copy of [Pilune](https://github.com/JunnDung/pilune), based on version 0.2.1. The look and the motion were reworked after [Oriel](https://tryoriel.app). For the original program, its releases and its support, go to the original repository.
+> This is a modified personal copy of [Pilune](https://github.com/JunnDung/pilune), based on version 0.2.1. Its own installer is in [Releases](https://github.com/IGRTs/pilune/releases), and its versions count from 0.2.100. The look and the motion were reworked after [Oriel](https://tryoriel.app). For the original program, its releases and its support, go to the original repository.
 
 <a href="docs/media/pilune.mp4"><img src="docs/media/pilune.avif" width="100%" alt="A two-minute film of everything Pilune does: the pill, lyrics, replies, Start, Alt+Tab, Control Center, clipboard, screenshots, files, focus, task manager, cleanup, coding tools, 49 widgets, 29 plugins, themes and settings"></a>
 
@@ -43,7 +43,7 @@ Every animation below is Pilune drawing its own interface. Almost everything can
 | **Looking after the PC** | [Task manager](#task-manager) · [Clean up](#clean-up) |
 | **Make it yours** | [Themes and wallpaper](#themes-and-wallpaper) · [Settings](#settings) |
 | **Extra tools if you code** | [Coding](#coding) · [Terminal](#terminal) · [Ask AI](#ask-ai) |
-| **Widgets and plugins** | [All 49 widgets](#all-49-widgets) · [All 29 plugins](#all-29-plugins) |
+| **Widgets and plugins** | [All 50 widgets](#all-50-widgets) · [All 29 plugins](#all-29-plugins) |
 | **Shortcuts, privacy and recovery** | [Shortcuts](#shortcuts) · [Privacy and recovery](#privacy-and-recovery) |
 
 ### Every day
@@ -285,7 +285,7 @@ Launch Pilune again to open Settings or return to the page you were using.
 
 ### Widgets and plugins
 
-#### All 49 widgets
+#### All 50 widgets
 
 <img src="docs/media/widgets-time.webp" width="100%" alt="Time and weather widgets">
 
@@ -300,7 +300,7 @@ Widgets go on the bar, in the pill, or both. The four marked * live only in the 
 | Group | Widgets |
 |---|---|
 | Code | Projects, AI usage, GitHub, Dev ports, Servers, Coding time, Tools, Color picker, Agents* |
-| PC | PC, Network, Latency, Clean up PC, Drives, Recycle bin, Battery, Device batteries, Uptime, Screen time, Shortcuts |
+| PC | PC, Network, Latency, Clean up PC, Drives, Recycle bin, Battery, Device batteries, BatteryHub, Uptime, Screen time, Shortcuts |
 | Time | Subscriptions, Calendar, World clock, Timer, Focus timer, Stopwatch, Countdown, Eye breaks, Time progress |
 | Weather | Weather, Air quality, Sun, Moon |
 | Work | Wallpaper, Apps, To-do, Teleprompter, Notes, Clipboard, File shelf, Sort files, Screenshots, Downloads, Unit converter, Daily quote, Now playing*, Notifications*, Layouts* |
@@ -366,7 +366,7 @@ The songs are real: *Blinding Lights* by The Weeknd and *Kill Bill* by SZA, with
 
 ## Install
 
-Pilune officially supports Windows 11 (x64). Get `Pilune-Setup.exe` from [Releases](https://github.com/JunnDung/pilune/releases), or [build it](#build-from-source). It installs for the current user without administrator rights, starts with Windows as soon as you sign in, and keeps itself up to date from GitHub Releases. The installer is not code-signed yet, so SmartScreen may warn about an unknown publisher. Compare the SHA-256 on the release page first.
+Pilune officially supports Windows 11 (x64). Get `Pilune-Setup.exe` from [Releases](https://github.com/IGRTs/pilune/releases), or [build it](#build-from-source). It installs for the current user without administrator rights, starts with Windows as soon as you sign in, and keeps itself up to date from GitHub Releases. The installer is not code-signed yet, so SmartScreen may warn about an unknown publisher. Compare the SHA-256 on the release page first.
 
 **Windows 10 22H2 (x64, build 19045) compatibility is experimental.** Pilune uses a solid background for frosted glass and opens Windows Settings for Focus assist and Night light. Search omits several Windows 11 settings pages. The installer, system tray and taskbar restoration still need testing on Windows 10.
 
@@ -383,7 +383,7 @@ Pilune sends no telemetry. [PRIVACY.md](PRIVACY.md) lists every connection a fea
 Install stable Rust (MSVC), Visual Studio Build Tools with *Desktop development with C++*, and the Windows SDK. Then:
 
 ```powershell
-git clone https://github.com/JunnDung/pilune
+git clone https://github.com/IGRTs/pilune
 cd pilune
 cargo build --locked --release -p pilune -p pilune-clean
 .\target\release\pilune.exe            # start

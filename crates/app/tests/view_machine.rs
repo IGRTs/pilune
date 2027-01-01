@@ -223,3 +223,31 @@ fn render_all_nine_machine_widgets_cleanly() {
         assert_eq!(laid.rect.w, 380.0);
     }
 }
+
+/// Every device of BatteryHub is a ring on the bar, and nothing stands beside the rings.
+#[test]
+fn battery_hub_shows_a_ring_for_every_device() {
+    use pilune_core::widget::battery_hub::{Hub, parse};
+    let ink = Ink::new().unwrap();
+    let mut app = sample_app(&ink);
+    let show = |app: &App, name: &str| {
+        let cx = Cx::new(app, 0, &ink);
+        look(&format!("machine-battery-hub-{name}"), &ink, &view::card(&cx, &Card::Widget("battery_hub")));
+        look(&format!("machine-chip-battery-hub-{name}"), &ink, &view::cluster(&cx, Cluster::Widget("battery_hub")).bg(pilune_core::color::BLACK)).rect.w
+    };
+    let closed = show(&app, "reading");
+    let list = parse(br#"{"devices": [
+        {"key": "a", "name": "Wireless Headset", "kind": "headset", "via": "2.4 GHz receiver", "percent": 54},
+        {"key": "b", "name": "Wireless Mouse", "kind": "mouse", "via": "USB receiver", "percent": 22},
+        {"key": "c", "name": "Keyboard", "kind": "keyboard", "via": "Bluetooth", "percent": 80, "charging": true},
+        {"key": "d", "name": "Controller", "kind": "controller", "via": "Bluetooth", "percent": 14, "asleep": true},
+        {"key": "e", "name": "Phone", "kind": "phone", "via": "Bluetooth", "percent": 6, "low": true}]}"#).unwrap();
+    let mut width = |n: usize| {
+        app.on(300_000, Msg::Event(Event::Widget(widget::Data::Machine(Data::Hub(Hub::Open(list[..n].to_vec()))))));
+        show(&app, &n.to_string())
+    };
+    let (two, three, five) = (width(2), width(3), width(5));
+    assert_eq!(three - two, 29.0);
+    assert_eq!(five - two, 29.0 * 3.0);
+    assert!(two > closed);
+}

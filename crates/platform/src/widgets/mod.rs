@@ -4,6 +4,7 @@
 mod about;
 pub use about::windows_build;
 mod battery;
+mod battery_hub;
 pub use battery::charge_minutes;
 pub(crate) mod bin;
 pub(crate) mod disks;
@@ -60,6 +61,7 @@ static KINDS: &[Kind] = &[
     Kind { ids: &["battery"], start: battery::start_battery },
     Kind { ids: &["device_batteries"], start: receiver::start },
     Kind { ids: &["device_batteries"], start: crate::control::radio::batteries },
+    Kind { ids: &["battery_hub"], start: battery_hub::start },
     Kind { ids: &["uptime"], start: about::start },
     Kind { ids: &["calendar"], start: calendar::start_calendar },
     Kind { ids: &["world_clock"], start: calendar::start_zones },

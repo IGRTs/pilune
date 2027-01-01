@@ -194,7 +194,7 @@ fn body(cx: &Cx, c: Cluster) -> Node<Action> {
         Cluster::Walls => island(cx, library::walls_cluster(cx), library::wall_margin(cx), 4.0),
         Cluster::Widget("workspaces") => workspaces(cx),
         Cluster::Widget("discord") => super::voice::cluster(cx),
-        Cluster::Widget(id) => island(cx, widget::cluster(cx, id).unwrap_or_else(|| row([])), PAD_X, 7.0),
+        Cluster::Widget(id) => island(cx, widget::cluster(cx, id).unwrap_or_else(|| row([])), widget::margin(cx, id, PAD_X), 7.0),
     }
 }
 

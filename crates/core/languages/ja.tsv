@@ -1069,6 +1069,8 @@ Free space and read/write speeds	空き容量と読み書きの速度
 Open or empty the recycle bin	ごみ箱を開く、または空にする
 Requires a system battery	PC にバッテリーが必要です
 Device batteries	デバイスのバッテリー
+Mouse, headset and keyboard batteries from the BatteryHub app	BatteryHub アプリから読み取ったマウス、ヘッドセット、キーボードのバッテリー
+Open BatteryHub to see device batteries.	BatteryHub を開くとデバイスのバッテリーが表示されます。
 Wireless headphones, mice and keyboards	ワイヤレス ヘッドホン、マウス、キーボード
 Uptime	稼働時間
 Time since startup	起動からの経過時間
