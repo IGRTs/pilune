@@ -25,7 +25,7 @@ use windows::Win32::Graphics::Dwm::{
     DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITORINFO, MONITOR_DEFAULTTONEAREST, MonitorFromWindow};
-use windows::Win32::Storage::EnhancedStorage::{PKEY_AppUserModel_ID, PKEY_Link_TargetParsingPath};
+use windows::Win32::Storage::EnhancedStorage::{PKEY_AppUserModel_ID, PKEY_Link_Arguments, PKEY_Link_TargetParsingPath};
 use windows::Win32::Storage::FileSystem::{
     GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW, WIN32_FIND_DATAW,
 };
@@ -153,6 +153,8 @@ struct MetaEntry {
     tried_window_icon: bool,
     /// File chạy mà mục trong menu Start trỏ tới, chỉ có khi app được nhận dạng bằng AppUserModelID.
     target: Option<String>,
+    /// Arguments of the shortcut, to tell a plain browser pin from one of a profile or web app.
+    args: String,
 }
 
 #[derive(Clone, Debug)]
@@ -188,6 +190,8 @@ struct Inner {
     /// File chạy -> AppUserModelID của app đã ghim. App tự đặt mã lúc chạy thì từ ngoài chỉ thấy file chạy,
     /// nên phải đối chiếu mới biết cửa sổ thuộc về app ghim nào.
     alias: HashMap<String, String>,
+    /// The profile whose windows sit on a plain browser pin.
+    browser_claims: HashMap<String, String>,
     last_apps: Option<Vec<AppEntry>>,
     front_icons: Vec<Option<Pic>>,
     large_icons: HashMap<String, Pic>,
@@ -315,6 +319,7 @@ impl Apps {
             hwnd_cache: HashMap::new(),
             meta: HashMap::new(),
             alias: HashMap::new(),
+            browser_claims: HashMap::new(),
             last_apps: None,
             front_icons: Vec::new(),
             large_icons: HashMap::new(),
@@ -834,10 +839,11 @@ impl Inner {
                 let side = |p: &Pic| p.0.w.max(p.0.h);
                 let large_icon = icon.as_ref().filter(|p| side(p) < LARGE_ICON_PX)
                     .and_then(|small| icon_at(LARGE_ICON_PX).filter(|p| side(p) > side(small)));
-                let target = link.and_then(|l| l.target.clone()).or_else(|| {
-                    let path = Path::new(&id);
-                    if is_shortcut(path) { read_shortcut(path)?.target } else { link_target(&id) }
-                });
+                let own = (link.is_none() && is_shortcut(Path::new(&id))).then(|| read_shortcut(Path::new(&id))).flatten();
+                let (target, args) = link.or(own.as_ref())
+                    .and_then(|l| Some((l.target.clone()?, l.args.clone())))
+                    .or_else(|| link_target(&id).map(|target| (target, link_args(&id))))
+                    .map_or_else(Default::default, |(target, args)| (Some(target), args));
                 resolved.push((
                     id,
                     MetaEntry {
@@ -846,6 +852,7 @@ impl Inner {
                         large_icon,
                         tried_window_icon: hwnd_raw.is_some(),
                         target,
+                        args,
                     },
                 ));
             }
@@ -966,6 +973,7 @@ impl Inner {
                 }
             }
         }
+        self.adopt_browser_windows(&mut raw_windows, &mut meta_requests);
         self.steam_parents.retain(|pid, _| live_pids.contains(pid));
         self.pid_cache.retain(|pid, _| live_pids.contains(pid));
         self.ensure_meta_batch(meta_requests);
@@ -1033,6 +1041,34 @@ impl Inner {
         self.update_fullscreen(&all_own);
         self.sync_docked_fullscreen();
         self.arm_fullscreen_check(0);
+    }
+
+    /// Put the windows of a browser profile without its own pin on the pin of that browser, as the Windows taskbar does.
+    fn adopt_browser_windows(&mut self, windows: &mut [RawWindow], metas: &mut [(String, Option<String>, Option<HWND>)]) {
+        let loose: Vec<_> = windows.iter().filter_map(|w| {
+            let profile = self.hwnd_cache.get(&w.id)?.1.profile.as_ref()?;
+            (profile.fallback_id() == w.app_id && !self.pinned.contains(&w.app_id))
+                .then(|| (w.app_id.clone(), profile.exe().to_owned(), profile.folder()))
+        }).collect();
+        if loose.is_empty() {
+            self.browser_claims.clear();
+            return;
+        }
+        let pins: Vec<_> = self.pinned.iter().filter_map(|id| {
+            let (target, args) = match self.meta.get(id) {
+                Some(MetaState::Ready(m)) => (m.target.as_deref(), m.args.as_str()),
+                _ => (None, ""),
+            };
+            let exe = target.or_else(|| looks_like_path(id).then_some(id.as_str()))?;
+            Some(profiles::Pin { id, exe, args, used: windows.iter().any(|w| &w.app_id == id) })
+        }).collect();
+        let homes = profiles::adopt(&pins, &loose, &mut self.browser_claims);
+        for (w, meta) in windows.iter_mut().zip(metas) {
+            if let Some(id) = homes.get(&w.app_id) {
+                w.app_id.clone_from(id);
+                meta.0.clone_from(id);
+            }
+        }
     }
 
     fn sync_docked_fullscreen(&mut self) {
@@ -2199,6 +2235,7 @@ struct Shortcut {
     path: String,
     aumid: Option<String>,
     target: Option<String>,
+    args: String,
 }
 
 fn shortcut_for<'a>(links: &'a [Shortcut], id: &str) -> Option<&'a Shortcut> {
@@ -2327,9 +2364,11 @@ fn read_shortcut(path: &Path) -> Option<Shortcut> {
         pf.Load(PCWSTR(wide.as_ptr()), STGM_READ).ok()?;
 
         let aumid = link.cast::<IPropertyStore>().ok().and_then(|store| prop_store_aumid(&store));
-        let mut shortcut = Shortcut { path: path_str.to_owned(), aumid, target: None };
         // Shell mở trực tiếp .lnk và đọc icon từ chính file đó, không ghép lại dòng lệnh.
         let mut buf = [0u16; MAX_PATH as usize * 4];
+        // Cut off when too long. Only used to recognize browser shortcuts, never to start anything.
+        let args = link.GetArguments(&mut buf).map(|()| utf16_nul_to_string(&buf)).unwrap_or_default();
+        let mut shortcut = Shortcut { path: path_str.to_owned(), aumid, target: None, args };
         let mut find_data = WIN32_FIND_DATAW::default();
         for flags in [SLGP_RAWPATH.0 as u32, 0] {
             buf[0] = 0;
@@ -3247,6 +3286,17 @@ pub(crate) fn link_target(id: &str) -> Option<String> {
     }
 }
 
+fn link_args(id: &str) -> String {
+    let wide = encode_wide_nul(&format!("shell:AppsFolder\\{id}"));
+    // SAFETY: The string ends with NUL and outlives the call. `take_cotask_pwstr` frees the answer.
+    unsafe {
+        SHCreateItemFromParsingName::<_, _, IShellItem2>(PCWSTR(wide.as_ptr()), None).ok()
+            .and_then(|item| item.GetString(&PKEY_Link_Arguments).ok())
+            .and_then(|raw| take_cotask_pwstr(raw))
+            .unwrap_or_default()
+    }
+}
+
 fn shell_item_display_name(parsing_name: &str) -> Option<String> {
     let wide = encode_wide_nul(parsing_name);
     // SAFETY: COM đã khởi tạo; wide kết thúc bằng NUL; chuỗi trả về được giải phóng bằng CoTaskMemFree.
@@ -3514,7 +3564,7 @@ fn perf_meta() {
     let mut meta = HashMap::new();
     for i in 0..500 {
         meta.insert(i.to_string(), MetaState::Ready(MetaEntry {
-            name: String::new(), icon: None, large_icon: None, tried_window_icon: false, target: None,
+            name: String::new(), icon: None, large_icon: None, tried_window_icon: false, target: None, args: String::new(),
         }));
     }
     meta.insert("pending".into(), MetaState::Pending);
@@ -4722,7 +4772,7 @@ mod profile_tests {
     #[test]
     fn profiles_keep_their_links() {
         let link = |path: &str, id: &str| Shortcut {
-            path: path.into(), aumid: Some(id.into()), target: Some("browser.exe".into())
+            path: path.into(), aumid: Some(id.into()), target: Some("browser.exe".into()), args: String::new()
         };
         let links = vec![link("a.lnk", "profile.a"), link("b.lnk", "profile.b")];
         assert_eq!(shortcut_for(&links,"profile.b").unwrap().path, "b.lnk");

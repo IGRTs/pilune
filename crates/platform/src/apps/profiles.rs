@@ -120,10 +120,126 @@ impl Profile {
         )
     }
 
+    pub(super) fn exe(&self) -> &str {
+        &self.exe
+    }
+
+    /// Name of the profile folder in lower case, such as `profile 1`.
+    pub(super) fn folder(&self) -> String {
+        self.icon.parent().and_then(Path::file_name).map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default()
+    }
+
     fn command(&self, home: &str) -> Option<std::process::Command> {
         let mut cmd = std::process::Command::new(&self.exe);
         cmd.arg(format!("--profile-directory={}", self.directory(home)?));
         Some(cmd)
+    }
+}
+
+/// A pinned app that may be a browser.
+pub(super) struct Pin<'a> {
+    pub id: &'a str,
+    pub exe: &'a str,
+    pub args: &'a str,
+    /// Already has windows of its own.
+    pub used: bool,
+}
+
+impl Pin<'_> {
+    /// The profile folder this pin opens. `Some("")` for a plain browser pin, `None` for a web app or private window.
+    fn profile(&self) -> Option<String> {
+        let args = self.args.to_lowercase();
+        if let Some((_, rest)) = args.split_once("--profile-directory=") {
+            if args.contains("--app") {
+                return None;
+            }
+            let rest = rest.trim_start();
+            let name = match rest.strip_prefix('"') {
+                Some(quoted) => quoted.split('"').next(),
+                // The whole argument may be quoted: "--profile-directory=Profile 1".
+                None if args.contains("\"--profile-directory=") => rest.split('"').next(),
+                None => rest.split_whitespace().next(),
+            };
+            return name.map(str::to_owned);
+        }
+        (!["--app", "--guest", "--incognito", "--inprivate"].iter().any(|flag| args.contains(flag))).then(String::new)
+    }
+}
+
+/// Which pin each loose profile belongs to. `loose` holds the id, program and folder of profiles without a pin of their own.
+/// A pin for that very profile comes first. A plain pin takes one profile and keeps it while it is open, so two open profiles
+/// still have an icon each.
+pub(super) fn adopt(pins: &[Pin], loose: &[(String, String, String)], claims: &mut HashMap<String, String>) -> HashMap<String, String> {
+    claims.retain(|pin, id| loose.iter().any(|l| &l.0 == id) && pins.iter().any(|p| p.id == pin && !p.used));
+    let mut homes = HashMap::new();
+    for (id, exe, folder) in loose {
+        if homes.contains_key(id) {
+            continue;
+        }
+        let same = || pins.iter().filter(|p| p.exe.eq_ignore_ascii_case(exe)).filter_map(|p| Some((p, p.profile()?)));
+        let home = same().find(|(_, profile)| profile == folder).map(|(p, _)| p).or_else(|| {
+            let (plain, _) = same().find(|(_, profile)| profile.is_empty())?;
+            let free = !plain.used && claims.get(plain.id).is_none_or(|owner| owner == id);
+            free.then(|| {
+                claims.insert(plain.id.to_owned(), id.clone());
+                plain
+            })
+        });
+        if let Some(pin) = home {
+            homes.insert(id.clone(), pin.id.to_owned());
+        }
+    }
+    homes
+}
+
+#[cfg(test)]
+mod adopt_tests {
+    use super::*;
+
+    const EXE: &str = r"c:\brave\brave.exe";
+
+    fn pin<'a>(id: &'a str, args: &'a str) -> Pin<'a> {
+        Pin { id, exe: r"C:\Brave\brave.exe", args, used: false }
+    }
+    fn open(list: &[&str]) -> Vec<(String, String, String)> {
+        list.iter().map(|f| (format!("id {f}"), EXE.into(), (*f).into())).collect()
+    }
+
+    #[test]
+    fn one_open_profile_sits_on_the_plain_pin_and_a_second_keeps_its_own_icon() {
+        let mut claims = HashMap::new();
+        let pins = [pin("Brave.lnk", "")];
+        let homes = adopt(&pins, &open(&["profile 1", "profile 1"]), &mut claims);
+        assert_eq!(homes["id profile 1"], "Brave.lnk");
+        // The newer window is in front, but the pin keeps the profile it has.
+        let homes = adopt(&pins, &open(&["default", "profile 1"]), &mut claims);
+        assert_eq!(homes["id profile 1"], "Brave.lnk");
+        assert!(!homes.contains_key("id default"));
+        let homes = adopt(&pins, &open(&["default"]), &mut claims);
+        assert_eq!(homes["id default"], "Brave.lnk");
+    }
+
+    #[test]
+    fn a_pin_of_the_profile_comes_first() {
+        let mut claims = HashMap::new();
+        for args in ["--profile-directory=\"Profile 1\"", "\"--profile-directory=Profile 1\"", "--x --profile-directory=\"Profile 1\" --y"] {
+            let pins = [pin("plain", ""), pin("one", args)];
+            let homes = adopt(&pins, &open(&["profile 1", "default"]), &mut claims);
+            assert_eq!((homes["id profile 1"].as_str(), homes["id default"].as_str()), ("one", "plain"), "{args}");
+        }
+        let pins = [pin("one", "--profile-directory=Default")];
+        assert!(adopt(&pins, &open(&["profile 1"]), &mut claims).is_empty());
+    }
+
+    #[test]
+    fn web_apps_other_programs_and_used_pins_take_nothing() {
+        let mut claims = HashMap::new();
+        for args in ["--app=https://example.com", "--profile-directory=Default --app-id=abc", "--incognito"] {
+            assert!(adopt(&[pin("app", args)], &open(&["default"]), &mut claims).is_empty(), "{args}");
+        }
+        assert!(adopt(&[Pin { exe: r"c:\chrome\chrome.exe", ..pin("chrome", "") }], &open(&["default"]), &mut claims).is_empty());
+        assert!(adopt(&[Pin { used: true, ..pin("Brave", "") }], &open(&["profile 1"]), &mut claims).is_empty());
+        assert!(claims.is_empty());
     }
 }
 
