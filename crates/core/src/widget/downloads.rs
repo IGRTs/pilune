@@ -36,6 +36,10 @@ pub struct Item {
 }
 
 impl Item {
+    pub fn can_open(&self) -> bool {
+        self.status == ItemStatus::Done && self.path.as_deref().is_some_and(DownloadDone::can_open_path)
+    }
+
     pub fn is_active(&self) -> bool {
         matches!(self.status, ItemStatus::Starting | ItemStatus::Running)
     }
@@ -207,15 +211,11 @@ pub(crate) fn act(app: &mut App, _now: Ms, what: Do, fx: &mut Vec<Effect>) {
             fx.push(Effect::Widget(WidgetAsk::Downloads(Ask::Cancel(id))));
         }
         Do::Open(id) => {
-            if let Some(path) = app
-                .widgets
-                .downloads
-                .items
-                .iter()
-                .find(|i| i.id == id)
-                .and_then(|i| i.path.clone())
+            if let Some(item) = app.widgets.downloads.items.iter().find(|i| i.id == id)
+                && item.can_open()
+                && let Some(path) = &item.path
             {
-                fx.push(Effect::OpenFile(path));
+                fx.push(Effect::OpenFile(path.clone()));
             }
         }
         Do::OpenFolder(id) => {
@@ -395,9 +395,14 @@ mod tests {
         assert_eq!(app.coding.recent_downloads[0].path, r"C:\Downloads\a.iso");
 
         // Nút Mở và Mở thư mục phát đúng Effect.
-        let fx_open = app.on(3_000, Msg::Do(0, Action::Widget(WidgetDo::Downloads(Do::Open("a".into())))));
-        assert!(fx_open.contains(&Effect::OpenFile(r"C:\Downloads\a.iso".into())));
+        let open = || Msg::Do(0, Action::Widget(WidgetDo::Downloads(Do::Open("a".into()))));
+        for ext in ["exe", "cmd", "ps1", "lnk", "iso", "unknown"] {
+            app.widgets.downloads.items[0].path = Some(format!(r"C:\Downloads\a.{ext}"));
+            assert!(!app.on(3_000, open()).iter().any(|e| matches!(e, Effect::OpenFile(_))));
+        }
+        app.widgets.downloads.items[0].path = Some(r"C:\Downloads\a.pdf".into());
+        assert!(app.on(3_000, open()).contains(&Effect::OpenFile(r"C:\Downloads\a.pdf".into())));
         let fx_dir = app.on(3_100, Msg::Do(0, Action::Widget(WidgetDo::Downloads(Do::OpenFolder("a".into())))));
-        assert!(fx_dir.contains(&Effect::RevealFile(r"C:\Downloads\a.iso".into())));
+        assert!(fx_dir.contains(&Effect::RevealFile(r"C:\Downloads\a.pdf".into())));
     }
 }

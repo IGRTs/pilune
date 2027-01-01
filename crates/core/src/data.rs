@@ -1128,9 +1128,13 @@ impl DownloadDone {
     /// Only open known document and media formats directly. Scripts, installers,
     /// links and unfamiliar associations need a separate decision in Explorer.
     pub fn can_open_directly(&self) -> bool {
-        let path = std::path::Path::new(&self.path);
+        Self::can_open_path(&self.path)
+    }
+
+    pub fn can_open_path(raw: &str) -> bool {
+        let path = std::path::Path::new(raw);
         let ext = path.extension().and_then(|s| s.to_str()).unwrap_or_default().to_ascii_lowercase();
-        path.is_absolute() && !self.path.contains('\0')
+        path.is_absolute() && !raw.contains('\0')
             && path.file_name().is_some_and(|name| !name.to_string_lossy().contains(':'))
             && matches!(ext.as_str(),
             "pdf" | "txt" | "csv" | "docx" | "xlsx" | "pptx" | "odt" | "ods" | "odp"
