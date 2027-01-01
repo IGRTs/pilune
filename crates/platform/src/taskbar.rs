@@ -2255,7 +2255,9 @@ fn guard_inner(bar_args: &[&str]) -> Result<u8, String> {
 
 /// Mở chính exe hiện tại với `bar_args`, trông chừng và luôn trả taskbar khi tiến trình con kết thúc.
 pub fn guard(bar_args: &[&str]) -> ExitCode {
-    match guard_inner(bar_args) {
+    let done = guard_inner(bar_args);
+    crate::osd::restore();
+    match done {
         Ok(code) => ExitCode::from(code),
         Err(_) => {
             let _ = writeln!(io::stderr(), "ok=0");

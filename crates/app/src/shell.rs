@@ -1836,7 +1836,13 @@ impl Shell {
         let drawer_hover_stop = crate::drawer_shell::hover_timer_off(&msg);
         let power_keys = self.app.control.power_keys;
         let start_was_open = matches!(self.app.open, Some(Open { place: Place::Start, .. }));
+        let brightness = matches!(&msg, Msg::Event(Event::Brightness(Some(_))));
         effects.extend(self.app.on(now(), msg));
+        if brightness && self.opt.take_over && !self.opt.check
+            && matches!(self.app.pill, Pill::Brightness(_)) && !apps::known_exclusive()
+        {
+            pilune_platform::osd::cover_brightness();
+        }
         if power_keys != self.app.control.power_keys {
             // The old keyboard index may point to a power command in the new menu.
             self.pop.focus_buttons(None, false);
