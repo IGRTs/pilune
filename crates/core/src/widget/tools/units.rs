@@ -412,11 +412,12 @@ fn split_number_unit(s: &str) -> Option<(f64, &str)> {
         _ => (false, s),
     };
     let rest = rest.trim_start();
-    let end = rest.find(|c: char| !c.is_ascii_digit() && c != '.' && c != ',').unwrap_or(rest.len());
+    let grouped = crate::lang::thousands() == "\u{a0}";
+    let end = rest.find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | ',') || grouped && c == '\u{a0}')).unwrap_or(rest.len());
     if end == 0 {
         return None;
     }
-    let mut num = parse_vn_number(&rest[..end])?;
+    let mut num = parse_vn_number(rest[..end].trim_end())?;
     if !num.is_finite() {
         return None;
     }
