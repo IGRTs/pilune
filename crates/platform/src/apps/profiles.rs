@@ -149,10 +149,10 @@ impl Pin<'_> {
     /// The profile folder this pin opens. `Some("")` for a plain browser pin, `None` for a web app or private window.
     fn profile(&self) -> Option<String> {
         let args = self.args.to_lowercase();
+        if ["--app", "--guest", "--incognito", "--inprivate"].iter().any(|flag| args.contains(flag)) {
+            return None;
+        }
         if let Some((_, rest)) = args.split_once("--profile-directory=") {
-            if args.contains("--app") {
-                return None;
-            }
             let rest = rest.trim_start();
             let name = match rest.strip_prefix('"') {
                 Some(quoted) => quoted.split('"').next(),
@@ -162,7 +162,7 @@ impl Pin<'_> {
             };
             return name.map(str::to_owned);
         }
-        (!["--app", "--guest", "--incognito", "--inprivate"].iter().any(|flag| args.contains(flag))).then(String::new)
+        Some(String::new())
     }
 }
 
@@ -177,14 +177,17 @@ pub(super) fn adopt(pins: &[Pin], loose: &[(String, String, String)], claims: &m
             continue;
         }
         let same = || pins.iter().filter(|p| p.exe.eq_ignore_ascii_case(exe)).filter_map(|p| Some((p, p.profile()?)));
-        let home = same().find(|(_, profile)| profile == folder).map(|(p, _)| p).or_else(|| {
-            let (plain, _) = same().find(|(_, profile)| profile.is_empty())?;
-            let free = !plain.used && claims.get(plain.id).is_none_or(|owner| owner == id);
-            free.then(|| {
-                claims.insert(plain.id.to_owned(), id.clone());
-                plain
-            })
-        });
+        let home = if let Some((own, _)) = same().find(|(_, profile)| profile == folder) {
+            claims.retain(|_, owner| owner != id);
+            Some(own)
+        } else {
+            let plain = || same().filter(|(p, profile)| profile.is_empty() && !p.used).map(|(p, _)| p);
+            let pin = plain().find(|p| claims.get(p.id) == Some(id)).or_else(|| plain().find(|p| !claims.contains_key(p.id)));
+            if let Some(pin) = pin {
+                claims.insert(pin.id.to_owned(), id.clone());
+            }
+            pin
+        };
         if let Some(pin) = home {
             homes.insert(id.clone(), pin.id.to_owned());
         }
@@ -227,6 +230,12 @@ mod adopt_tests {
             let homes = adopt(&pins, &open(&["profile 1", "default"]), &mut claims);
             assert_eq!((homes["id profile 1"].as_str(), homes["id default"].as_str()), ("one", "plain"), "{args}");
         }
+        // A profile that gets its own pin leaves the plain one to the next profile.
+        let mut claims = HashMap::from([("plain".to_owned(), "id profile 1".to_owned())]);
+        let pins = [pin("plain", ""), pin("one", "--profile-directory=\"Profile 1\"")];
+        adopt(&pins, &open(&["default", "profile 1"]), &mut claims);
+        let homes = adopt(&pins, &open(&["default", "profile 1"]), &mut claims);
+        assert_eq!((homes["id profile 1"].as_str(), homes["id default"].as_str()), ("one", "plain"));
         let pins = [pin("one", "--profile-directory=Default")];
         assert!(adopt(&pins, &open(&["profile 1"]), &mut claims).is_empty());
     }
@@ -234,7 +243,7 @@ mod adopt_tests {
     #[test]
     fn web_apps_other_programs_and_used_pins_take_nothing() {
         let mut claims = HashMap::new();
-        for args in ["--app=https://example.com", "--profile-directory=Default --app-id=abc", "--incognito"] {
+        for args in ["--app=https://example.com", "--profile-directory=Default --app-id=abc", "--incognito", "--profile-directory=Default --incognito", "--profile-directory=Default --inprivate"] {
             assert!(adopt(&[pin("app", args)], &open(&["default"]), &mut claims).is_empty(), "{args}");
         }
         assert!(adopt(&[Pin { exe: r"c:\chrome\chrome.exe", ..pin("chrome", "") }], &open(&["default"]), &mut claims).is_empty());

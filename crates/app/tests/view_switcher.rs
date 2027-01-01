@@ -75,7 +75,8 @@ fn one_caption_per_window_and_a_quiet_search_hint() {
         assert!(texts.iter().any(|t| t == label), "{texts:?}");
     }
     let live = all(&node, &laid).into_iter().filter(|(n, _)| matches!(n.kind, Kind::Window(_))).count();
-    assert_eq!(live, 4);
+    // The minimized window shows its last picture too.
+    assert_eq!(live, 5);
     let bmp = paint(&ink, &node, &laid, 1.0);
     assert_eq!(bmp.w, laid.rect.w.ceil() as u32);
 }

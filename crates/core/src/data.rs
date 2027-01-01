@@ -1127,7 +1127,7 @@ pub struct DownloadDone {
 impl DownloadDone {
     /// Only open known document and media formats directly. Scripts, installers,
     /// links and unfamiliar associations need a separate decision in Explorer.
-    pub(crate) fn can_open_directly(&self) -> bool {
+    pub fn can_open_directly(&self) -> bool {
         let path = std::path::Path::new(&self.path);
         let ext = path.extension().and_then(|s| s.to_str()).unwrap_or_default().to_ascii_lowercase();
         path.is_absolute() && !self.path.contains('\0')

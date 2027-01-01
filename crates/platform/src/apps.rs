@@ -192,6 +192,8 @@ struct Inner {
     alias: HashMap<String, String>,
     /// The profile whose windows sit on a plain browser pin.
     browser_claims: HashMap<String, String>,
+    /// Apps hidden from the bar. A hidden profile never moves onto a visible pin.
+    hidden: Vec<String>,
     last_apps: Option<Vec<AppEntry>>,
     front_icons: Vec<Option<Pic>>,
     large_icons: HashMap<String, Pic>,
@@ -320,6 +322,7 @@ impl Apps {
             meta: HashMap::new(),
             alias: HashMap::new(),
             browser_claims: HashMap::new(),
+            hidden: vec![],
             last_apps: None,
             front_icons: Vec::new(),
             large_icons: HashMap::new(),
@@ -428,6 +431,7 @@ impl Apps {
             }
             st.profile_options = Some((pins, config.dock.browser_profiles));
             st.profiles_dirty = true;
+            st.hidden.clone_from(&config.apps.hidden);
         }
         self.pinned(&ids);
     }
@@ -1047,7 +1051,7 @@ impl Inner {
     fn adopt_browser_windows(&mut self, windows: &mut [RawWindow], metas: &mut [(String, Option<String>, Option<HWND>)]) {
         let loose: Vec<_> = windows.iter().filter_map(|w| {
             let profile = self.hwnd_cache.get(&w.id)?.1.profile.as_ref()?;
-            (profile.fallback_id() == w.app_id && !self.pinned.contains(&w.app_id))
+            (profile.fallback_id() == w.app_id && !self.pinned.contains(&w.app_id) && !self.hidden.contains(&w.app_id))
                 .then(|| (w.app_id.clone(), profile.exe().to_owned(), profile.folder()))
         }).collect();
         if loose.is_empty() {

@@ -7,18 +7,21 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{COLORREF, HWND, RECT};
+use windows::Win32::Foundation::{COLORREF, HANDLE, HWND, RECT};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowExW, GWL_EXSTYLE, GetLayeredWindowAttributes, GetShellWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsWindow,
-    IsWindowVisible, LWA_ALPHA, SetLayeredWindowAttributes, SetWindowLongPtrW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    FindWindowExW, GWL_EXSTYLE, GetPropW, GetShellWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsWindow,
+    IsWindowVisible, LWA_ALPHA, RemovePropW, SetLayeredWindowAttributes, SetPropW, SetWindowLongPtrW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
-use windows::core::w;
+use windows::core::{PCWSTR, w};
 
 /// Explorer shows its slider about a millisecond before the brightness event, but a busy PC can be later.
 const APPEAR: Duration = Duration::from_millis(120);
 /// The slider leaves after about 2.5 s. Each key press keeps it longer.
 const CHECK: Duration = Duration::from_millis(150);
+
+/// Set on a window while Pilune covers it, so that no other transparent window of Explorer is ever touched.
+const MARK: PCWSTR = w!("PiluneCovered");
 
 static BUSY: AtomicBool = AtomicBool::new(false);
 
@@ -97,11 +100,14 @@ fn cover(h: HWND) -> bool {
     if old & WS_EX_LAYERED.0 != 0 {
         return false;
     }
-    // SAFETY: Changes one style bit of a window of this user. Windows refuses when it may not.
+    // SAFETY: Marks and changes one style bit of a window of this user. Windows refuses when it may not.
     unsafe {
+        if SetPropW(h, MARK, Some(HANDLE(1 as _))).is_err() {
+            return false;
+        }
         SetWindowLongPtrW(h, GWL_EXSTYLE, (old | WS_EX_LAYERED.0) as isize);
         if SetLayeredWindowAttributes(h, COLORREF(0), 0, LWA_ALPHA).is_err() {
-            SetWindowLongPtrW(h, GWL_EXSTYLE, old as isize);
+            uncover(h);
             return false;
         }
     }
@@ -109,12 +115,8 @@ fn cover(h: HWND) -> bool {
 }
 
 fn covered(h: HWND) -> bool {
-    let (mut alpha, mut flags) = (255, Default::default());
-    // SAFETY: Both values can be written. Fails for a window without the layered style.
-    style(h) & WS_EX_LAYERED.0 != 0
-        && unsafe { GetLayeredWindowAttributes(h, None, Some(&mut alpha), Some(&mut flags)) }.is_ok()
-        && flags == LWA_ALPHA
-        && alpha == 0
+    // SAFETY: Only reads the mark.
+    !unsafe { GetPropW(h, MARK) }.is_invalid()
 }
 
 fn uncover(h: HWND) {
@@ -122,6 +124,7 @@ fn uncover(h: HWND) {
     unsafe {
         let _ = SetLayeredWindowAttributes(h, COLORREF(0), 255, LWA_ALPHA);
         SetWindowLongPtrW(h, GWL_EXSTYLE, (style(h) & !WS_EX_LAYERED.0) as isize);
+        let _ = RemovePropW(h, MARK);
     }
 }
 

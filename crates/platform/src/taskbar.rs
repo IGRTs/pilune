@@ -2218,6 +2218,8 @@ fn guard_inner(bar_args: &[&str]) -> Result<u8, String> {
         };
         let status = child.wait().map_err(|e| format!("wait: {e}"))?;
         let restored = restore_with_stats(&path, false);
+        // Before a restart, which would leave an already transparent window alone.
+        crate::osd::restore();
         let engine = used.is_some_and(|event| {
             // SAFETY: The event is owned until the nonblocking wait completes.
             unsafe { WaitForSingleObject(event.0.raw(), 0) == WAIT_OBJECT_0 }
@@ -2255,9 +2257,7 @@ fn guard_inner(bar_args: &[&str]) -> Result<u8, String> {
 
 /// Mở chính exe hiện tại với `bar_args`, trông chừng và luôn trả taskbar khi tiến trình con kết thúc.
 pub fn guard(bar_args: &[&str]) -> ExitCode {
-    let done = guard_inner(bar_args);
-    crate::osd::restore();
-    match done {
+    match guard_inner(bar_args) {
         Ok(code) => ExitCode::from(code),
         Err(_) => {
             let _ = writeln!(io::stderr(), "ok=0");

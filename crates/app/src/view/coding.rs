@@ -347,7 +347,7 @@ fn download_row(done: &pilune_core::data::DownloadDone) -> Node<Action> {
         ellipsis(t!("Đã tải xuống", "Downloaded"), 12., 500).color(MUTED),
     ]).gap(1.).grow();
     let open = row([clip_icon("f-document"), body]).gap(9.).h(Len::Px(50.)).grow()
-        .button(&done.name, Action::FileOpen(done.path.clone())).drag_file(&done.path);
+        .button(&done.name, if done.can_open_directly() { Action::FileOpen(done.path.clone()) } else { Action::FileReveal(done.path.clone()) }).drag_file(&done.path);
     let reveal = row([icon("f-folder-open", 15.).color(MUTED)]).size(28., 28.).center().radius(8.).hover(WHITE.alpha(0.14))
         .button(t!("Mở thư mục", "Open folder"), Action::FileReveal(done.path.clone())).tip(t!("Mở thư mục", "Open folder"));
     row([open, reveal]).gap(6.).pad(10., 0., 10., 0.).radius(10.).hover(WHITE.alpha(0.08))

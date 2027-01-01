@@ -512,6 +512,8 @@ pub(crate) struct State {
     clean_done_until: Option<Ms>,
     last_clean_ms: Option<Ms>,
     app_kill_until: Ms,
+    /// The windows the user was asked about.
+    app_kill_windows: Vec<WindowId>,
     app_menu_poll: Option<Ms>,
     recent_notices: Vec<RecentNotice>,
     pill_unseen: Vec<(u32, Unix)>,
@@ -697,6 +699,7 @@ impl App {
                 clean_done_until: None,
                 last_clean_ms: None,
                 app_kill_until: 0,
+                app_kill_windows: vec![],
                 app_menu_poll: None,
                 recent_notices: Vec::new(),
                 pill_unseen: Vec::new(),
@@ -3164,6 +3167,7 @@ impl App {
                     fx.push(Effect::ForceKillApp(id, wins));
                 } else {
                     self.app_kill_confirm = Some(id);
+                    self.state.app_kill_windows = wins;
                     self.state.app_kill_until = now.saturating_add(APP_KILL_CONFIRM_MS);
                 }
             }
@@ -4161,7 +4165,8 @@ impl App {
         }
         self.sync_open_group(fx);
         if let Some(id) = &self.app_kill_confirm
-            && self.app_window_ids(id).is_empty()
+            // Another browser profile can take over the pin. Never end windows the user was not asked about.
+            && !self.app_window_ids(id).iter().any(|w| self.state.app_kill_windows.contains(w))
         {
             self.app_kill_confirm = None;
         }
@@ -7813,6 +7818,15 @@ mod tests {
         // Hết 3 giây -> huỷ xác nhận.
         app.on(5_100, Msg::Event(Event::Wake));
         assert_eq!(app.app_kill_confirm, None);
+
+        // Another browser profile took over the icon between the two clicks.
+        app.on(5_110, Msg::Do(0, Action::AppKill("vscode".into())));
+        let before = app.state.raw_apps.clone();
+        let mut after = before.clone();
+        for a in &mut after { for w in &mut a.windows { w.id += 1_000; } }
+        app.on(5_120, Msg::Event(Event::Apps(after)));
+        assert_eq!(app.app_kill_confirm, None);
+        app.on(5_130, Msg::Event(Event::Apps(before)));
 
         // Bấm 2 lần trong 3 giây -> gửi ForceKillApp và đóng menu.
         app.on(5_200, Msg::Do(0, Action::AppKill("vscode".into())));
