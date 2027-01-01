@@ -1,10 +1,11 @@
-//! Nguồn thùng rác: hỏi 30 giây một lần bằng `SHQueryRecycleBinW`, mở và dọn theo đúng danh sách đã chụp.
+//! The source for the Recycle Bin: asks every 30 seconds with `SHQueryRecycleBinW`, opens it, and empties exactly the
+//! list that was captured.
 
 use pilune_core::t;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-// Sau khi dọn, lần đọc thành công tiếp theo phải cập nhật cả khi số mục không đổi.
+// After emptying it, the next successful reading has to be sent even when the number of items is the same.
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
 use pilune_core::msg::{Emit, Event};
@@ -23,7 +24,7 @@ use windows::core::{PCWSTR, w};
 use super::{Ctx, Source};
 use crate::worker::{self, PollHandle, Worker};
 
-/// 15 nhịp × 2 giây = 30 giây.
+/// 15 beats × 2 seconds = 30 seconds.
 const EVERY_TICKS: u32 = 15;
 
 
@@ -63,7 +64,7 @@ pub(super) fn start(ctx: &Ctx) -> Box<dyn Source> {
 
 pub(super) fn open() {
     worker::aside(|| {
-        // SAFETY: Chuỗi tĩnh UTF-16 kết thúc NUL hợp lệ suốt lời gọi mở thư mục Thùng rác.
+        // SAFETY: Fixed UTF-16 strings that end with NUL are valid through the call that opens the Recycle Bin.
         unsafe {
             ShellExecuteW(
                 None,
@@ -99,10 +100,10 @@ pub(super) fn empty(expected: Arc<Vec<Vec<u8>>>, worker: &Worker, emit: Emit) {
     });
 }
 
-/// Liệt kê toàn bộ mục hiện có trong Thùng rác kèm PIDL thô làm danh tính từng mục.
-/// Yêu cầu luồng gọi đã khởi tạo COM STA.
+/// List every item in the Recycle Bin with its raw PIDL as its identity.
+/// The calling thread has to have set up COM as STA.
 fn enumerate_bin_items(drive: Option<&str>) -> Option<Vec<(Vec<u8>, IShellItem)>> {
-    // SAFETY: COM STA đã khởi tạo trên luồng hiện tại; mở FOLDERID_RecycleBinFolder chỉ đọc.
+    // SAFETY: COM is set up as STA on the current thread, and FOLDERID_RecycleBinFolder is only opened for reading.
     let enumerator: IEnumShellItems = unsafe {
         let folder: IShellItem =
             SHGetKnownFolderItem(&FOLDERID_RecycleBinFolder, KF_FLAG_DEFAULT, None).ok()?;
@@ -113,7 +114,7 @@ fn enumerate_bin_items(drive: Option<&str>) -> Option<Vec<(Vec<u8>, IShellItem)>
     let mut batch: [Option<IShellItem>; 32] = std::array::from_fn(|_| None);
     loop {
         let mut fetched = 0u32;
-        // SAFETY: `enumerator` hợp lệ trên luồng COM hiện tại; mỗi phần tử trong `batch` được lấy ra sạch.
+        // SAFETY: `enumerator` is valid on the current COM thread, and every item is taken out of `batch`.
         unsafe { enumerator.Next(&mut batch, Some(&mut fetched)) }.ok()?;
         if fetched == 0 {
             break;
@@ -122,7 +123,8 @@ fn enumerate_bin_items(drive: Option<&str>) -> Option<Vec<(Vec<u8>, IShellItem)>
             let Some(item) = slot.take() else {
                 continue;
             };
-            // SAFETY: `item` hợp lệ; PIDL do Shell cấp phát được sao chép xong giải phóng ngay bằng `ILFree`.
+            // SAFETY: `item` is valid, and the PIDL that the Shell allocated is copied and then freed at once with
+            // `ILFree`.
             let bytes = unsafe {
                 let pidl = SHGetIDListFromObject(&item).ok()?;
                 if pidl.is_null() {
@@ -166,7 +168,7 @@ pub(crate) fn same_bin<'a>(before: &[Vec<u8>], now: impl Iterator<Item = &'a Vec
     now.eq(before)
 }
 
-/// So sánh danh sách mục trong Thùng rác với bản chụp lúc quét; chỉ xoá đúng các mục đã khớp.
+/// Compare the items in the Recycle Bin with the snapshot of the scan, and only delete those that match.
 pub(crate) fn clean_bin_matching(expected: &[Vec<u8>]) -> BinCleanOutcome {
     clean_drive(expected, None)
 }
@@ -182,7 +184,8 @@ pub(crate) fn clean_drive(expected: &[Vec<u8>], drive: Option<&str>) -> BinClean
     if !same_bin(expected, entries.iter().map(|(key, _)| key)) {
         return BinCleanOutcome::Changed;
     }
-    // SAFETY: COM STA đã khởi tạo; chỉ xếp đúng các `IShellItem` khớp bản chụp để xoá vĩnh viễn khỏi Thùng rác.
+    // SAFETY: COM is set up as STA, and only the `IShellItem`s that match the snapshot are queued to be deleted from
+    // the Recycle Bin for good.
     unsafe {
         let Ok(op): windows::core::Result<IFileOperation> =
             CoCreateInstance(&FileOperation, None, CLSCTX_INPROC_SERVER)
@@ -218,7 +221,7 @@ pub(crate) fn drive_bin(drive: Option<&str>) -> Option<BinInfo> {
     let root = drive.map(|d| windows::core::HSTRING::from(format!("{d}\\")));
     let path = root.as_ref().map_or(PCWSTR::null(), |p| PCWSTR(p.as_ptr()));
     let mut info = SHQUERYRBINFO { cbSize: size_of::<SHQUERYRBINFO>() as u32, ..Default::default() };
-    // SAFETY: `cbSize` khớp cấu trúc `SHQUERYRBINFO`; `PCWSTR::null()` hỏi tổng mọi ổ.
+    // SAFETY: `cbSize` matches the struct `SHQUERYRBINFO`, and `PCWSTR::null()` asks for all drives together.
     unsafe { SHQueryRecycleBinW(path, &mut info) }.ok()?;
     Some(BinInfo { snapshot: Default::default(), items: info.i64NumItems.max(0) as u64, bytes: info.i64Size.max(0) as u64 })
 }

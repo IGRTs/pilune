@@ -1,4 +1,4 @@
-//! Mỗi lần ghép có một số riêng. Đóng trang thu hồi cả yêu cầu lẫn mã đang nhập.
+//! Each pairing has a number of its own. Closing the page revokes both the request and the code being typed.
 use crate::app::App;
 use crate::data::{BtDevice, Ms, Secret};
 use crate::msg::{ControlPage, Effect, Set};

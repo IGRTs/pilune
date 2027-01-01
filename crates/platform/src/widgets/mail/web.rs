@@ -1,4 +1,4 @@
-//! Hai API chỉ đọc. Không theo chuyển hướng khi gửi mã truy cập.
+//! Both APIs are only read. Redirects are not followed while an access token is sent.
 use super::*;
 use crate::{http, oauth};
 use pilune_core::config::MailConfig;
@@ -88,7 +88,7 @@ fn inbox(
     let unknown = t!("(Không rõ người gửi)", "(Unknown sender)");
     let empty = t!("(Không tiêu đề)", "(No subject)");
     let (unread, total) = if host == GOOGLE {
-        // resultSizeEstimate của messages.list chỉ là ước tính.
+        // The resultSizeEstimate of messages.list is only an estimate.
         let folder = read("/labels/INBOX?fields=messagesUnread,messagesTotal")?;
         let unread = count(&folder["messagesUnread"])?;
         if unread > 0 {
@@ -123,7 +123,7 @@ fn inbox(
         let folder = read("/mailFolders/inbox?$select=unreadItemCount,totalItemCount")?;
         let unread = count(&folder["unreadItemCount"])?;
         if unread > 0 {
-            // Graph yêu cầu đặt trường sắp xếp ở đầu bộ lọc.
+            // Graph needs the field to sort by at the start of the filter.
             let list = read(
                 "/mailFolders/inbox/messages?$select=from,subject,receivedDateTime&$top=8&$filter=receivedDateTime%20ge%201970-01-01T00:00:00Z%20and%20isRead%20eq%20false&$orderby=receivedDateTime%20desc",
             )?;

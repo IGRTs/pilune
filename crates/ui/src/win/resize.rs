@@ -50,7 +50,7 @@ impl Drag {
 
     pub fn size(self, at: (f32, f32)) -> (f32, f32) {
         let span = |n: f32, d: f32, centered, min: f32, max: f32| (n + d * if centered { 2. } else { 1. }).max(min).min(max);
-        (span(self.rect.w, self.direction.0 * (at.0 - self.origin.0), !self.edge.vertical(), 520., self.limit.0),
+        (span(self.rect.w, self.direction.0 * (at.0 - self.origin.0), !self.edge.vertical(), 476., self.limit.0),
          span(self.rect.h, self.direction.1 * (at.1 - self.origin.1), self.edge.vertical(), 300., self.limit.1))
     }
 

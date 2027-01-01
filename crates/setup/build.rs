@@ -1,5 +1,5 @@
-//! Nhúng icon, thông tin phiên bản từ `crates/app/pilune.res`, manifest `asInvoker`, và bật cờ
-//! `pilune_bundle` khi có đủ hai biến môi trường `PILUNE_EXE` và `PILUNE_CLEAN_EXE`.
+//! Embeds the icon and the version information from `crates/app/pilune.res` and the manifest `asInvoker`, and turns on
+//! `pilune_bundle` when both environment variables `PILUNE_EXE` and `PILUNE_CLEAN_EXE` are there.
 
 use std::path::Path;
 

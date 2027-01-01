@@ -1,8 +1,8 @@
-//! Control Center và các trang con.
+//! Control Center and its inner pages.
 
 use pilune_core::{t, tf};
 use pilune_core::color::{BLACK, Color, MUTED, OK, TILE, WARN, WHITE};
-use pilune_core::control::{Awake, Hotspot};
+use pilune_core::control::Awake;
 use pilune_core::data::{BtDevice, DeviceKind, Display, Layout, Net, PowerMode, Secret, Wifi, WifiAbout, WifiIssue, WifiNet};
 use pilune_core::fmt;
 use pilune_core::msg::{Action, Card, ControlPage, Nav, Place, Set, Sys};
@@ -17,24 +17,24 @@ use super::{Cx, ellipsis, single_line, small_button, speaker_icon, wifi_icon};
 const W: f32 = 380.0;
 const PAD: f32 = 12.0;
 const GAP: f32 = 10.0;
-/// Hai cột của trang chính.
+/// The two columns of the main page.
 const HALF: f32 = 173.0;
 const FULL: f32 = W - 2.0 * PAD;
-/// Lề trong của một ô.
+/// The inner margin of a tile.
 const INNER: f32 = 13.0;
 const CARD_TOP: f32 = 52.0;
 const EDGE: f32 = 14.0;
-/// Icon nằm trên phần trắng của thanh trượt.
 /// Icon on the filled part of a thick slider.
 pub(crate) const ON_WHITE: Color = Color::rgb(0x3a3a3c);
 const SHADE: Color = WHITE.alpha(0.15);
 const HOVER: Color = WHITE.alpha(0.07);
 
-/// Rộng 380, bo 30. Nền và góc bo đặt ở nút gốc như các thẻ khác.
+/// 380 wide with a radius of 30. The background and the corners are on the root node, as for other cards.
 pub fn control(cx: &Cx, page: ControlPage) -> Node<Action> {
     let kids = match page {
         ControlPage::Main => main(cx),
-        ControlPage::Hotspot => hotspot(cx),
+        // The quick card has no hotspot section.
+        ControlPage::Hotspot => main(cx),
         ControlPage::Wifi => wifi(cx),
         ControlPage::Bluetooth => bluetooth(cx),
         ControlPage::Batteries => batteries_page(cx),
@@ -58,10 +58,10 @@ pub fn control(cx: &Cx, page: ControlPage) -> Node<Action> {
         .w(Len::Px(W))
         .pad(PAD, PAD, right, PAD)
         .fill(Fill::Down(vec![(0.0, cx.theme().top), (190.0, cx.theme().surface.bottom)]))
-        .radius(30.0)
+        .radius(super::PANEL_RAD)
 }
 
-// ---- Mảnh dùng chung ----
+// ---- Shared pieces ----
 
 fn blank(w: f32, h: f32) -> Node<Action> {
     Node::new(Kind::Space).size(w, h)
@@ -71,7 +71,7 @@ fn go(page: ControlPage) -> Action {
     Action::Open(Place::Card(Card::Control(page)))
 }
 
-/// Tên của ô, dòng thấp hơn chữ thường để hai dòng vừa 34 px.
+/// The name of a tile, with a line lower than normal text so two lines fit into 34 px.
 fn tight(s: &str) -> Node<Action> {
     Node::new(Kind::Text(single_line(s), TextStyle { line: 1.2, ..TextStyle::new(14.0, 600) }))
 }
@@ -80,7 +80,7 @@ fn tile(kids: Vec<Node<Action>>) -> Node<Action> {
     col(kids).pad(INNER, 12.0, INNER, 12.0).bg(TILE).radius(18.0)
 }
 
-/// Tiêu đề của ô. `more` là chữ bên phải và trang nó mở.
+/// The title of a tile. `more` is the text on the right and the page it opens.
 fn head(name: &str, right: Node<Action>) -> Node<Action> {
     row([text(name, 13.0, 600).color(MUTED), space(), right]).h(Len::Px(16.25)).pad(0.0, 0.0, 0.0, 0.0)
 }
@@ -90,7 +90,7 @@ fn more(label: &str, page: ControlPage) -> Node<Action> {
 }
 
 fn more_max(label: &str, page: ControlPage, max_w: f32) -> Node<Action> {
-    // Vùng bấm rộng hơn chữ, nhưng chữ vẫn thẳng lề với ô.
+    // The click area is wider than the text, but the text stays in line with the tile.
     row([ellipsis(label, 13.0, 600).max_w(max_w), icon("f-chevron-right", 13.0).color(MUTED)])
         .h(Len::Px(32.25))
         .gap(3.0)
@@ -98,7 +98,7 @@ fn more_max(label: &str, page: ControlPage, max_w: f32) -> Node<Action> {
         .button(label, go(page))
 }
 
-/// Nút tròn bật tắt. Màu nhấn nở ra từ giữa.
+/// A round button to turn something on or off. The accent color grows from the middle.
 fn round(cx: &Cx, key: Key, image: &'static str, on: bool) -> Node<Action> {
     let d = if on { 34.0 } else { 0.0 };
     let glow = Node::new(Kind::Space).size(d, d).bg(cx.theme().accent).radius(17.0).key(key, Motion::Stretch);
@@ -119,7 +119,7 @@ fn round_button(cx: &Cx, name: &str, image: &'static str, on: bool, action: Acti
 }
 
 fn switch(cx: &Cx, name: &str, on: bool, action: Action) -> Node<Action> {
-    // Vùng bấm cao 28 px, công tắc vẽ 25 px.
+    // The click area is 28 px high, and the switch is drawn 25 px high.
     row([super::cards::switch(cx, name, on)]).center().size(42.0, 28.0).radius(14.0).button(name, action).control(pilune_ui::node::Control::Toggle(on))
 }
 
@@ -136,7 +136,8 @@ fn percent(v: f32) -> u8 {
 }
 
 impl Slider {
-    /// Thanh dày có icon. Các phần động là lớp màu trơn riêng, nên kéo không phải vẽ lại gì.
+    /// A thick slider with an icon. The moving parts are plain color layers of their own, so dragging does not draw
+    /// anything again.
     fn thick(mut self, cx: &Cx, image: Node<Action>) -> Node<Action> {
         if cx.theme().surface.light {
             // Reserve the icon's own space so the thumb never crosses it.
@@ -189,7 +190,7 @@ trait Named {
 }
 
 impl Named for Node<Action> {
-    /// Tên cho công cụ hỗ trợ, không hiện khi rê chuột.
+    /// A name for assistive tools, not shown under the pointer.
     fn tip_name(mut self, name: String) -> Self {
         self.label = Some(name);
         self
@@ -214,14 +215,14 @@ fn below(n: Node<Action>, top: f32) -> Node<Action> {
 }
 
 fn heading(s: &str, top: f32) -> Node<Action> {
-    row([text(s, 13.0, 600).color(MUTED)]).pad(4.0, top, 4.0, 6.0)
+    row([text(s, 13.0, 600).color(MUTED)]).pad(INNER, top, INNER, 6.0)
 }
 
 fn note(s: &str) -> Node<Action> {
-    row([text(s, 13.0, 500).color(MUTED)]).pad(4.0, 6.0, 4.0, 6.0)
+    row([text(s, 13.0, 500).color(MUTED)]).pad(INNER, 6.0, INNER, 6.0)
 }
 
-/// Danh sách chỉ chọn được một dòng. Nền của dòng đang chọn trượt theo.
+/// A list where only one row can be chosen. The background of the chosen row slides along.
 fn choices(cx: &Cx, key: &str, rows: Vec<(&'static str, String, bool, Action)>) -> Node<Action> {
     let picked = rows.iter().position(|r| r.2);
     let mark = picked.map(|i| {
@@ -241,7 +242,7 @@ fn choices(cx: &Cx, key: &str, rows: Vec<(&'static str, String, bool, Action)>) 
 }
 
 fn line(kids: Vec<Node<Action>>) -> Node<Action> {
-    row(kids).h(Len::Px(38.0)).gap(12.0).pad(10.0, 0.0, 10.0, 0.0).radius(12.0).hover(HOVER)
+    row(kids).h(Len::Px(38.0)).gap(12.0).pad(INNER, 0.0, INNER, 0.0).radius(12.0).hover(HOVER)
 }
 
 use pilune_core::widget::machine::{DeviceBattery, device_batteries, device_icon};
@@ -254,7 +255,7 @@ fn screen_name(monitor: usize) -> String {
     }
 }
 
-// ---- Trang chính ----
+// ---- The main page ----
 
 fn main(cx: &Cx) -> Vec<Node<Action>> {
     let mut rows = vec![top(cx)];
@@ -272,38 +273,11 @@ fn main(cx: &Cx) -> Vec<Node<Action>> {
     out
 }
 
-fn hotspot_status(state: Hotspot) -> String {
-    match state {
-        Hotspot::Loading => t!("Đang kiểm tra…", "Checking…"),
-        Hotspot::Starting => t!("Đang bật…", "Starting…"),
-        Hotspot::Stopping => t!("Đang tắt…", "Stopping…"),
-        Hotspot::Off => t!("Đang tắt", "Off"),
-        Hotspot::On(None) => t!("Đang bật", "On"),
-        Hotspot::On(Some(n)) => return tf!("Bật · {n} thiết bị", "On · {n} connected"),
-        Hotspot::Blocked => t!("Windows chặn quyền", "Windows denied access"),
-        Hotspot::Policy => t!("Bị giới hạn bởi chính sách", "Blocked by policy"),
-        Hotspot::Offline => t!("Cần kết nối mạng", "No connection"),
-        Hotspot::Hardware => t!("Không hỗ trợ", "Unsupported"),
-        Hotspot::Unavailable => t!("Không khả dụng", "Unavailable"),
-    }.into()
-}
-
 fn sharing(cx: &Cx) -> Option<Node<Action>> {
     let c = &cx.app.control;
     let s = &c.sharing;
-    let name = t!("Điểm phát", "Hotspot");
-    let toggle = match s.hotspot {
-        Hotspot::On(_) => Action::Set(Set::Hotspot(false)),
-        Hotspot::Off => Action::Set(Set::Hotspot(true)),
-        Hotspot::Starting | Hotspot::Stopping | Hotspot::Loading => go(ControlPage::Hotspot),
-        _ => Action::Sys(Sys::SettingsHotspot),
-    };
-    let tile = |n: Node<Action>| col([n]).pad(12., 8., 12., 8.).bg(TILE).radius(18.).grow();
+    let tile = |n: Node<Action>| col([n]).pad(INNER, 8., INNER, 8.).bg(TILE).radius(18.).grow();
     let mut items = vec![];
-    if !matches!(s.hotspot, Hotspot::Loading | Hotspot::Hardware) {
-        items.push(tile(radio(cx, name, &hotspot_status(s.hotspot), "f-router",
-            matches!(s.hotspot, Hotspot::On(_)), toggle, Some(ControlPage::Hotspot))));
-    }
     if let Some(on) = c.radios.mobile {
         let name = t!("Di động", "Mobile data");
         let mut parts = vec![];
@@ -322,31 +296,6 @@ fn sharing(cx: &Cx) -> Option<Node<Action>> {
         items.push(tile(row));
     }
     (!items.is_empty()).then(|| row(items).gap(GAP))
-}
-
-fn hotspot(cx: &Cx) -> Vec<Node<Action>> {
-    let c = &cx.app.control;
-    let s = &c.sharing;
-    let name = t!("Điểm phát sóng di động", "Mobile hotspot");
-    let toggle = matches!(s.hotspot, Hotspot::Off | Hotspot::On(_)).then(|| {
-        let on = matches!(s.hotspot, Hotspot::On(_));
-        switch(cx, name, on, Action::Set(Set::Hotspot(!on)))
-    });
-    let mut out = vec![back(name, toggle), below(note(&hotspot_status(s.hotspot)), 8.)];
-    if let Some(ssid) = &s.name {
-        out.push(heading(t!("Tên mạng", "Network name"), 8.));
-        out.push(tile(vec![ellipsis(ssid, 14., 600)]));
-        let reveal = c.hotspot_key.is_none();
-        let label = if reveal { t!("Hiện", "Show") } else { t!("Ẩn", "Hide") };
-        let mut fields = vec![row([tight(t!("Mật khẩu", "Password")).grow(),
-            small_button(label, Action::Set(Set::HotspotKey(c.key_request)))])];
-        if let Some(secret) = &c.hotspot_key {
-            fields.push(below(Node::new(Kind::Text(secret.0.clone(), TextStyle { lines: 4, ..TextStyle::new(14., 500) })), 6.));
-        }
-        out.push(below(tile(fields), 10.));
-    }
-    out.push(below(small_button(t!("Mở cài đặt điểm phát", "Open hotspot settings"), Action::Sys(Sys::SettingsHotspot)), 14.));
-    out
 }
 
 fn subtitle(s: &str) -> Node<Action> {
@@ -382,7 +331,7 @@ fn radio(cx: &Cx, name: &str, sub: &str, image: &'static str, on: bool, set: Act
 fn top(cx: &Cx) -> Node<Action> {
     let c = &cx.app.control;
     let mut nets = Vec::new();
-    // Windows có thể báo kết nối trước khi đọc được công tắc Wi-Fi.
+    // Windows can report a connection before the Wi-Fi switch could be read.
     let connected_without_radio = c.radios.wifi.is_none() && matches!(cx.app.net, Net::Wifi(_));
     if connected_without_radio {
         nets.push(radio(cx, "Wi-Fi", t!("Đã kết nối", "Connected"), wifi_icon(cx.app.net), true,
@@ -612,7 +561,7 @@ fn power(cx: &Cx) -> Option<Node<Action>> {
     let battery = (!known.is_empty()).then(|| {
         let title = if cx.app.battery.is_some() { t!("Pin", "Battery") } else { t!("Pin thiết bị", "Devices") };
         let limit = if w == HALF { 3 } else { 6 };
-        // Không đủ chỗ thì thiết bị sắp hết pin đứng trước, chỉ sau pin của máy.
+        // Without enough space, the devices that are almost empty come first, right after the battery of the PC.
         if known.len() > limit {
             known.sort_by_key(|d| (d.id != "system", d.charging || !d.is_low()));
         }
@@ -674,10 +623,10 @@ fn battery_ring(cx: &Cx, d: &DeviceBattery) -> Node<Action> {
     .tip(format!("{} · {}", d.name, battery_status(d)))
 }
 
-/// Nhiều nút hơn thì xuống hàng.
+/// More buttons wrap to the next row.
 const PER_ROW: usize = 4;
 
-/// Các nút cạnh nhau, chỉ chọn một. Nút không có icon thì hiện tên.
+/// Buttons side by side, only one of them chosen. A button without an icon shows its name.
 fn segments(key: &str, w: f32, h: f32, picked: usize, all: Vec<(Option<&'static str>, String, Action)>) -> Node<Action> {
     let rows = all.len().div_ceil(PER_ROW) as f32;
     let n = all.len().min(PER_ROW) as f32;
@@ -742,9 +691,9 @@ fn actions(cx: &Cx) -> Node<Action> {
     row(Vec::from(cells)).pad(0.0, 4.0, 0.0, 2.0)
 }
 
-// ---- Trang Wi-Fi ----
+// ---- The page Wi-Fi ----
 
-/// Một dòng thiết bị hoặc mạng: icon tròn, tên, dòng phụ, nút.
+/// A row for a device or network: a round icon, a name, a second line, a button.
 fn entry(cx: &Cx, image: &'static str, on: bool, name: &str, sub: Node<Action>, button: Node<Action>) -> Node<Action> {
     row([
         round(cx, Key::at("control-entry", name), image, on),
@@ -900,7 +849,7 @@ fn mask(prefix: u8) -> String {
     std::net::Ipv4Addr::from(bits).to_string()
 }
 
-/// Địa chỉ dài, bấm cả dòng để chép. Không vừa thì xuống dòng chứ không cắt.
+/// A long address. A click on the whole row copies it. When it does not fit it wraps and is not cut.
 fn address(name: &'static str, said: &'static str, value: String) -> Node<Action> {
     let label = text(name, 14.0, 500).color(MUTED);
     let copy = icon("f-copy", 14.0).color(MUTED);
@@ -937,7 +886,7 @@ fn network(cx: &Cx, n: &WifiNet) -> Node<Action> {
     col(kids).bg(TILE).radius(12.0)
 }
 
-/// Ô mật khẩu, nút mắt để xem chữ đang gõ, và nút Nối.
+/// The password box, an eye button to see what is typed, and the Connect button.
 fn password(cx: &Cx, j: &Joining) -> Node<Action> {
     let field = Node::new(Kind::Input {
         hint: t!("Mật khẩu Wi-Fi", "Wi-Fi password").into(),
@@ -973,7 +922,7 @@ fn password(cx: &Cx, j: &Joining) -> Node<Action> {
     row([field, join]).gap(8.0).pad(10.0, 0.0, 10.0, 10.0)
 }
 
-// ---- Trang Bluetooth ----
+// ---- The page Bluetooth ----
 
 use pilune_core::bluetooth::{Do as Bt, Failure, Pending, Prompt, Step};
 
@@ -1095,14 +1044,14 @@ fn pairing(p: &Pending, serial: u64) -> Node<Action> {
     tile(kids).gap(12.0)
 }
 
-// ---- Trang âm thanh ----
+// ---- The page Sound ----
 
 fn sound(cx: &Cx) -> Vec<Node<Action>> {
     let vol = cx.app.volume;
     let shown = if vol.muted { 0 } else { vol.level };
     let line = row([
-        main_volume(cx, 320.0),
-        row([text(shown.to_string(), 13.0, 500).color(MUTED)]).justify(Align::End).w(Len::Px(24.0)),
+        main_volume(cx, 316.0),
+        row([text(shown.to_string(), 13.0, 500).color(MUTED)]).justify(Align::End).w(Len::Px(28.0)),
     ])
     .gap(12.0);
     let mut out = vec![back(t!("Âm thanh", "Sound"), None), below(line, 14.0)];
@@ -1128,7 +1077,7 @@ fn sound(cx: &Cx) -> Vec<Node<Action>> {
         let slider = Slider {
             name: tf!("Âm lượng {}", "{} volume", a.name),
             value: if a.muted { 0 } else { a.level },
-            w: 150.0,
+            w: 136.0,
             slot: a.id,
             make: |slot, v| Action::Set(Set::AppVolume(slot, percent(v))),
         };
@@ -1140,12 +1089,12 @@ fn sound(cx: &Cx) -> Vec<Node<Action>> {
         let slider = Slider {
             name: t!("Độ nhạy micro", "Mic sensitivity").into(),
             value: m.level,
-            w: 150.0,
+            w: 136.0,
             slot: 0,
             make: |_, v| Action::Set(Set::MicVolume(percent(v))),
         };
         out.push(heading(t!("Micro", "Mic"), 15.0));
-        out.push(mix(button, 7.0, &m.name, slider).pad(1.0, 0.0, 6.0, 0.0));
+        out.push(mix(button, 7.0, &m.name, slider).pad(4.0, 0.0, INNER, 0.0));
     }
     out
 }
@@ -1155,14 +1104,14 @@ fn mix(image: Node<Action>, gap: f32, name: &str, slider: Slider) -> Node<Action
     row([
         row([image, ellipsis(name, 14.0, 600).w(Len::Px(112.0))]).gap(gap).grow(),
         slider.thin(),
-        row([text(value, 14.0, 600)]).justify(Align::End).w(Len::Px(24.0)),
+        row([text(value, 14.0, 600)]).justify(Align::End).w(Len::Px(28.0)),
     ])
     .h(Len::Px(38.0))
     .gap(11.0)
-    .pad(10.0, 0.0, 6.0, 0.0)
+    .pad(INNER, 0.0, INNER, 0.0)
 }
 
-// ---- Trang màn hình ----
+// ---- The page Display ----
 
 fn display(cx: &Cx) -> Vec<Node<Action>> {
     let mut out = vec![back(t!("Màn hình", "Display"), None)];
@@ -1174,8 +1123,8 @@ fn display(cx: &Cx) -> Vec<Node<Action>> {
         let all = [Layout::Internal, Layout::Clone, Layout::Extend, Layout::External];
         let picked = all.iter().position(|l| *l == now).unwrap_or(2);
         let accent = cx.theme().accent;
-        let mark = blank(83.0, 66.0).bg(accent).radius(15.0).key(Key::of("control-layout"), Motion::Stretch);
-        let back = all.map(|_| blank(83.0, 66.0).bg(TILE).radius(15.0));
+        let mark = blank(81.5, 66.0).bg(accent).radius(18.0).key(Key::of("control-layout"), Motion::Stretch);
+        let back = all.map(|_| blank(81.5, 66.0).bg(TILE).radius(18.0));
         let cells = all.iter().enumerate().map(|(i, l)| {
             let (image, name) = layout_name(*l, d.laptop);
             let on = i == picked;
@@ -1183,16 +1132,16 @@ fn display(cx: &Cx) -> Vec<Node<Action>> {
                 row([icon(image, 20.0).color(if on { BLACK } else { WHITE })]).justify(Align::Center),
                 row([text(name, 12.0, 600).color(if on { BLACK } else { MUTED })]).justify(Align::Center),
             ])
-            .size(83.0, 66.0)
+            .size(81.5, 66.0)
             .gap(6.0)
             .justify(Align::Center)
-            .radius(15.0)
+            .radius(18.0)
             .button(name, Action::Set(Set::Layout(*l)))
         });
         let four = stack([
-            row(Vec::from(back)).gap(8.0),
-            row([mark]).pad(picked as f32 * 91.0, 0.0, 0.0, 0.0),
-            row(cells.collect::<Vec<_>>()).gap(8.0),
+            row(Vec::from(back)).gap(GAP),
+            row([mark]).pad(picked as f32 * (81.5 + GAP), 0.0, 0.0, 0.0),
+            row(cells.collect::<Vec<_>>()).gap(GAP),
         ]);
         out.push(below(four, 14.0));
     }
@@ -1218,7 +1167,7 @@ fn screen(cx: &Cx, s: &Display) -> Node<Action> {
         let key = format!("control-rate/{}", s.monitor);
         kids.push(below(segments(&key, inner, 34.0, picked, all.collect()), GAP));
     }
-    // Tần số vẫn như cũ nghĩa là Windows chưa đổi, hoặc không đổi được.
+    // The same rate as before means that Windows has not changed it yet, or cannot.
     if let Some(r) = cx.app.control.rate_checks.iter().find(|r| r.monitor == s.monitor && r.old != s.hz) {
         let left = r.until.saturating_sub(cx.app.now).div_ceil(1_000);
         let ask = text(tf!("Giữ {} Hz? Trở lại sau {left} giây", "Keep {} Hz? Revert in {left}s", s.hz), 13.0, 500).grow();
@@ -1228,7 +1177,7 @@ fn screen(cx: &Cx, s: &Display) -> Node<Action> {
     tile(kids)
 }
 
-// ---- Trang nguồn ----
+// ---- The power page ----
 
 fn power_page(cx: &Cx) -> Vec<Node<Action>> {
     let c = &cx.app.control;
@@ -1269,7 +1218,7 @@ fn power_page(cx: &Cx) -> Vec<Node<Action>> {
     out
 }
 
-// ---- Trang giữ máy thức ----
+// ---- The page to keep the PC awake ----
 
 fn awake(cx: &Cx) -> Vec<Node<Action>> {
     let now = cx.app.control.awake;

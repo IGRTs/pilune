@@ -1,9 +1,9 @@
-//! Ảnh kiểm tra và kiểm chứng bố cục cho Đợt 6 Việc 10 (tiện ích Tải xuống `downloads`):
-//! - thẻ có ba lượt ở ba trạng thái (đang tải, tạm dừng có nhãn hyperdownload, đã xong)
-//! - thẻ trống (có sẵn gợi ý liên kết từ clipboard trong ô gõ)
-//! - cụm trên thanh (icon và phần trăm khi có lượt tải; tự ẩn khi không có lượt tải).
+//! Pictures to look at and layout checks for round 6, task 10 (the widget Downloads, `downloads`):
+//! - a card with three downloads in three states (downloading, paused with the hyperdownload label, done)
+//! - an empty card (with the link from the clipboard suggested in the text field)
+//! - the group on the bar (icon and percentage while downloading, hidden when there is none).
 //!
-//! Đặt biến môi trường `PILUNE_OUT` là một thư mục thì ảnh PNG được ghi vào đó để soi bằng mắt.
+//! When the environment variable `PILUNE_OUT` is a folder, the PNG pictures are written there to be looked at.
 
 use pilune::view::{self, Cluster, Cx};
 use pilune_core::app::App;
@@ -98,7 +98,7 @@ fn downloads_card_three_states_empty_and_bar_cluster_render_cleanly() {
     let ink = Ink::new().unwrap();
     let id = intern("downloads");
 
-    // 1. Thẻ trống (chưa có lượt tải) và thanh tự ẩn cụm `downloads`.
+    // 1. An empty card (no downloads yet), and the bar hides the group `downloads` by itself.
     let mut empty_app = base_app(&ink);
     empty_app.config.bar.right.push("downloads".into());
     empty_app.widgets.downloads.draft = "https://releases.ubuntu.com/24.04/ubuntu.iso".into();
@@ -111,13 +111,14 @@ fn downloads_card_three_states_empty_and_bar_cluster_render_cleanly() {
     assert!(empty_txt.contains("Chưa có lượt tải nào"), "{empty_txt}");
     assert!(empty_txt.contains("https://releases.ubuntu.com/24.04/ubuntu.iso"), "{empty_txt}");
 
-    let bar_empty = view::bar(&cx_empty, 1920.0, 220.0);
+    let bar_empty = view::bar(&cx_empty, 1920.0, view::Span::even(220.0));
     assert!(
         !bar_empty.iter().any(|(c, _)| *c == Cluster::Widget(id)),
         "không có lượt tải thì cụm downloads phải ẩn trên thanh"
     );
 
-    // 2. Thẻ có ba lượt ở ba trạng thái (đang tải, tạm dừng qua hyperdownload, đã xong) và cụm trên thanh.
+    // 2. A card with three downloads in three states (downloading, paused through hyperdownload, done) and the group on
+    //    the bar.
     let mut app = base_app(&ink);
     app.config.bar.right.push("downloads".into());
     app.widgets.downloads.hyper_running = true;
@@ -167,6 +168,7 @@ fn downloads_card_three_states_empty_and_bar_cluster_render_cleanly() {
     let card = view::card(&cx, &Card::Widget(id));
     let laid_card = look("downloads-three-states", &ink, &card, 500.0, 1200.0);
     assert_eq!(laid_card.rect.w, 380.0);
+    assert_eq!(clear_of_the_scrollbar(&card, &laid_card, 380.0), 1);
     let txt = collect_text(&card);
     assert!(txt.contains("ubuntu-24.04.1-desktop-amd64.iso"), "{txt}");
     assert!(txt.contains("hyperdownload"), "{txt}");
@@ -174,8 +176,8 @@ fn downloads_card_three_states_empty_and_bar_cluster_render_cleanly() {
     assert!(txt.contains("Đã xong"), "{txt}");
     assert!(txt.contains("còn 28 giây"), "{txt}");
 
-    // Cụm trên thanh hiện icon và phần trăm tổng (620+350)/(1024+1024) = 47%.
-    let bar_active = view::bar(&cx, 1920.0, 220.0);
+    // The group on the bar shows the icon and the total percentage (620+350)/(1024+1024) = 47%.
+    let bar_active = view::bar(&cx, 1920.0, view::Span::even(220.0));
     assert!(
         bar_active.iter().any(|(c, _)| *c == Cluster::Widget(id)),
         "có lượt tải thì cụm downloads phải hiện trên thanh"
@@ -185,4 +187,18 @@ fn downloads_card_three_states_empty_and_bar_cluster_render_cleanly() {
     assert!(laid_cluster.rect.w > 50.0 && laid_cluster.rect.h == 34.0);
     let cluster_txt = collect_text(&cluster);
     assert!(cluster_txt.replace(' ', "").contains("47%"), "{cluster_txt}");
+}
+
+/// The scrollbar lies at the right edge of what scrolls. That has to be the edge of the card, and the content its margin away.
+fn clear_of_the_scrollbar(n: &Node<Action>, l: &Laid, card: f32) -> usize {
+    let mut found = 0;
+    if n.scroll {
+        assert!((l.rect.x + l.rect.w - card).abs() < 0.01, "{:?}", l.rect);
+        for kid in &l.kids { assert!(kid.rect.x + kid.rect.w <= card - 15.0 + 0.01, "{:?}", kid.rect); }
+        found = 1;
+    }
+    if let Kind::Row(k) | Kind::Col(k) | Kind::Stack(k) = &n.kind {
+        found += k.iter().zip(&l.kids).map(|(n, l)| clear_of_the_scrollbar(n, l, card)).sum::<usize>();
+    }
+    found
 }

@@ -113,7 +113,7 @@ impl Screen {
         self.parser.advance(&mut self.term, seq);
         self.events(replies);
     }
-    // Chỉ chuyển chuỗi đầy đủ cho VTE, bỏ cả phần đuôi khi vượt hạn mức.
+    // Only complete sequences are passed to VTE, and the rest of one over the limit is dropped too.
     pub fn feed(&mut self, mut data: &[u8]) -> String {
         let mut replies = String::new();
         while !data.is_empty() {

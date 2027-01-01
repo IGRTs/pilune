@@ -1,4 +1,5 @@
-//! Chỉ tạo luồng khi gửi. Luồng điều phối giữ Job để dừng được cả khi stdout đang chờ.
+//! A thread is only made when something is sent. The managing thread holds the job, so it can stop even while stdout is
+//! waiting.
 mod setup;
 
 use pilune_core::t;
@@ -215,7 +216,7 @@ pub fn start(c: ChatConfig, req: Request, emit: Emit) -> Run {
             if total > 65536 {
                 return Err(long());
             }
-            // Codex exec có thể chỉ xuất một item.completed cho toàn bộ tin.
+            // Codex exec may give out only one item.completed for the whole message.
             if c.provider == Provider::Codex && pending.len() > 100 {
                 let chunk = (pending.chars().count() / 16).max(64);
                 let mut rest = pending.as_str();

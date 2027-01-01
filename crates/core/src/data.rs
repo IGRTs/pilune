@@ -1,31 +1,32 @@
-//! Kiểu dữ liệu dùng chung giữa nguồn, logic và giao diện.
+//! The data types shared by the sources, the logic and the interface.
 
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-/// Mốc tăng dần tính bằng mili giây (`GetTickCount64`). Chỉ dùng để tính khoảng thời gian.
+/// A rising time in milliseconds (`GetTickCount64`). Only for measuring how long something takes.
 pub type Ms = u64;
 
-/// Vì sao Windows chưa cho hiện kính mờ.
+/// Why Windows does not allow frosted glass now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GlassBlock {
     Unsupported,
-    /// "Transparency effects" trong Cài đặt của Windows đang tắt.
+    /// "Transparency effects" is off in the Settings of Windows.
     Transparency,
-    /// Đang bật tiết kiệm pin.
+    /// The battery saver is on.
     Saver,
-    /// Đang điều khiển máy qua Remote Desktop.
+    /// The PC is controlled through Remote Desktop.
     Remote,
 }
-/// Giây Unix.
+/// Unix seconds.
 pub type Unix = i64;
-/// Vị trí màn hình trong danh sách hiện tại. 0 là màn chính.
+/// The place of a screen in the current list. 0 is the main one.
 pub type MonitorId = usize;
-/// `HWND` ở dạng số.
+/// An `HWND` as a number.
 pub type WindowId = isize;
 
-/// Ảnh BGRA nhân sẵn alpha. Hai `Pic` bằng nhau khi cùng trỏ tới một ảnh, nên so sánh không tốn gì.
+/// A BGRA picture with premultiplied alpha. Two `Pic`s are equal when they point to the same picture, so comparing
+/// costs nothing.
 #[derive(Clone)]
 pub struct Pic(pub Arc<Bitmap>);
 
@@ -36,7 +37,7 @@ pub struct Bitmap {
 }
 
 impl Bitmap {
-    /// Thu nhỏ cho cạnh dài nhất không quá `side`, lấy trung bình các pixel. Nhỏ sẵn thì chỉ chép lại.
+    /// Make it smaller until its longest side is at most `side`, averaging the pixels. A small one is only copied.
     pub fn shrunk(&self, side: u32) -> Pic {
         let long = self.w.max(self.h);
         if long <= side || self.px.len() < self.w as usize * self.h as usize * 4 {
@@ -78,14 +79,14 @@ impl std::fmt::Debug for Pic {
     }
 }
 
-/// Giờ địa phương.
+/// Local time.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Clock {
     pub unix: Unix,
     pub year: i32,
     pub month: u8,
     pub day: u8,
-    /// 0 là thứ hai, 6 là chủ nhật.
+    /// 0 is Monday, 6 is Sunday.
     pub weekday: u8,
     pub hour: u8,
     pub minute: u8,
@@ -101,22 +102,22 @@ pub struct Rect {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct MonitorInfo {
-    /// Pixel thật.
+    /// Real pixels.
     pub rect: Rect,
-    /// 1.0 là 100%.
+    /// 1.0 is 100%.
     pub scale: f32,
     pub hz: u32,
 }
 
-// ---- Ứng dụng ----
+// ---- Apps ----
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct AppEntry {
-    /// AppUserModelID. App không có thì dùng đường dẫn exe viết thường.
+    /// The AppUserModelID. An app without one uses the path of its executable in lower case.
     pub id: String,
     pub name: String,
     pub icon: Option<Pic>,
-    /// Cửa sổ dùng gần nhất đứng trước. App đã ghim mà chưa mở thì trống.
+    /// The window used last comes first. Empty for a pinned app that is not open.
     pub windows: Vec<AppWindow>,
 }
 
@@ -139,15 +140,15 @@ pub struct AppWindow {
     pub minimized: bool,
     pub active: bool,
     pub attention: bool,
-    /// Lần dùng gần nhất, số lớn là mới. Chỉ để so các cửa sổ với nhau.
+    /// When it was used last, a larger number is newer. Only for comparing windows with each other.
     pub used: u64,
 }
 
-// ---- Trạng thái ở góc phải ----
+// ---- The state in the right corner ----
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Net {
-    /// Số vạch sóng, 1 tới 4.
+    /// The signal bars, 1 to 4.
     Wifi(u8),
     Ethernet,
     Airplane,
@@ -157,7 +158,7 @@ pub enum Net {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Volume {
-    /// 0 tới 100.
+    /// 0 to 100.
     pub level: u8,
     pub muted: bool,
 }
@@ -168,39 +169,39 @@ pub struct Battery {
     pub charging: bool,
 }
 
-/// Tên các app đang dùng micro và camera.
+/// The names of the apps that use the microphone and the camera.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Privacy {
     pub mic: Vec<String>,
     pub camera: Vec<String>,
 }
 
-// ---- Khay hệ thống ----
+// ---- System tray ----
 
 pub type TrayId = u64;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct TrayIcon {
-    /// Chỉ có nghĩa trong lần chạy này.
+    /// Only has a meaning during this run.
     pub id: TrayId,
-    /// Giữ nguyên qua các lần chạy, để nhớ ghim và thứ tự: `tên-exe:uid` hoặc GUID.
+    /// Stays the same between runs, to remember pins and order: `exe-name:uid` or a GUID.
     pub key: String,
-    /// Tên ứng dụng sở hữu icon, dùng cho menu `Shift` + chuột phải.
+    /// The name of the app that owns the icon, for the `Shift` + right click menu.
     pub app: String,
     pub tip: String,
     pub icon: Option<Pic>,
-    /// Có hiện dòng "Tắt hẳn" hay không (`false` với tiến trình trong thư mục Windows).
+    /// Whether "Quit completely" is shown (`false` for a process in the Windows folder).
     pub can_kill: bool,
 }
 
 impl TrayIcon {
-    /// Icon với GUID không có tên file trong khoá, nên xem cả tên ứng dụng.
+    /// An icon with a GUID has no file name in its key, so the name of the app is looked at too.
     pub fn is_vietnamese_ime(&self) -> bool {
         is_vietnamese_ime(&self.key) || is_vietnamese_ime(&self.app.to_lowercase())
     }
 }
 
-/// Tên file chạy hoặc tên ứng dụng, chữ thường, có phải của một bộ gõ tiếng Việt.
+/// Whether an executable or app name, in lower case, belongs to a Vietnamese input method.
 pub fn is_vietnamese_ime(name: &str) -> bool {
     ["unikey", "evkey", "openkey", "gotiengviet", "vietkey", "labankey", "winvnkey"].iter().any(|n| name.starts_with(n))
 }
@@ -217,31 +218,31 @@ pub enum TrayClick {
     HoverOut,
 }
 
-// ---- Nhạc ----
+// ---- Music ----
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Media {
     pub title: String,
     pub artist: String,
     pub album: String,
-    /// Bản nhỏ cho pill và ô nhạc.
+    /// A small version for the pill and the music tile.
     pub cover: Option<Pic>,
-    /// Bản nét để phủ cả bảng.
+    /// A sharp version that fills the whole panel.
     pub backdrop: Option<Pic>,
     pub playing: bool,
-    /// Vị trí tại thời điểm `at`. Đang phát thì vị trí hiện tại là `position + (now - at)`.
+    /// The position at the time `at`. While it plays, the current position is `position + (now - at)`.
     pub position: Ms,
     /// A future anchor holds a confirmed stationary timeline until extrapolation resumes.
     pub at: Ms,
-    /// 0 là không biết.
+    /// 0 means unknown.
     pub length: Ms,
     /// Playback speed in thousandths.
     pub rate_milli: u32,
     pub can_prev: bool,
     pub can_next: bool,
-    /// App nhạc cho nhảy tới chỗ khác trong bài.
+    /// The music app allows jumping to another place in the track.
     pub can_seek: bool,
-    /// Video chứ không phải bài hát.
+    /// A video and not a song.
     pub video: bool,
 }
 
@@ -252,7 +253,7 @@ pub enum MediaKey {
     Next,
 }
 
-// ---- Agent và hạn mức ----
+// ---- Agents and quotas ----
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Tool {
@@ -266,7 +267,7 @@ pub enum Tool {
 }
 
 impl Tool {
-    /// Tên trong file cấu hình.
+    /// The name in the configuration file.
     pub fn key(self) -> &'static str {
         match self {
             Tool::Claude => "claude",
@@ -282,9 +283,9 @@ impl Tool {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AgentState {
-    /// Chờ duyệt một lệnh.
+    /// Waiting for a command to be approved.
     WaitingCommand,
-    /// Chờ trả lời câu hỏi.
+    /// Waiting for the answer to a question.
     WaitingInput,
     Running,
     Done,
@@ -297,12 +298,12 @@ pub struct Agent {
     pub title: String,
     pub project: String,
     pub tool: Tool,
-    /// Tên hiện ra, lấy theo model, ví dụ "Astra".
+    /// The name to show, taken from the model, for example "Astra".
     pub name: String,
     pub state: AgentState,
-    /// Lúc vào trạng thái hiện tại.
+    /// When it went into the current state.
     pub since: Unix,
-    /// Do agent khác tạo ra.
+    /// Created by another agent.
     pub child: bool,
 }
 
@@ -310,14 +311,14 @@ pub struct Agent {
 pub enum QuotaKind {
     FiveHours,
     Week,
-    /// Antigravity tính Claude và GPT vào một hạn mức riêng, tách khỏi Gemini.
+    /// Antigravity counts Claude and GPT in a quota of their own, apart from Gemini.
     ClaudeGptFiveHours,
     ClaudeGptWeek,
     Other(String),
 }
 
 impl QuotaKind {
-    /// Cùng khoảng này nhưng thuộc nhóm Claude và GPT của Antigravity.
+    /// The same period, but for the Claude and GPT group of Antigravity.
     pub(crate) fn claude_gpt(self) -> Self {
         match self {
             Self::FiveHours => Self::ClaudeGptFiveHours,
@@ -330,7 +331,7 @@ impl QuotaKind {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuotaWindow {
     pub kind: QuotaKind,
-    /// Phần trăm đã dùng.
+    /// The percentage that is used.
     pub used: u8,
     pub resets_at: Option<Unix>,
 }
@@ -339,9 +340,9 @@ pub struct QuotaWindow {
 pub enum QuotaState {
     Ok,
     NotSignedIn,
-    /// Công cụ trả lời không như mong đợi. Giữ số của lần trước.
+    /// The tool did not answer as expected. The numbers from the last time stay.
     Unreadable,
-    /// Số cũ, chưa hỏi lại được, ví dụ T3 Code đang tắt. Hiện mờ.
+    /// Old numbers that could not be asked for again, for example while T3 Code is closed. Shown dimmed.
     Stale,
 }
 
@@ -354,7 +355,7 @@ pub enum QuotaSource {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Quota {
     pub tool: Tool,
-    /// Phân biệt các tài khoản của cùng một công cụ. Trống khi chỉ có một.
+    /// Tells the accounts of one tool apart. Empty when there is only one.
     pub account: String,
     pub plan: Option<String>,
     pub windows: Vec<QuotaWindow>,
@@ -363,14 +364,14 @@ pub struct Quota {
     pub read_at: Unix,
 }
 
-// ---- Máy tính ----
+// ---- Computer ----
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Ram {
     /// Byte.
     pub total: u64,
     pub used: u64,
-    /// Danh sách chờ: Windows lấy lại được bất cứ lúc nào.
+    /// The standby list: Windows can take it back at any time.
     pub cached: u64,
     pub free: u64,
 }
@@ -381,11 +382,11 @@ impl Ram {
     }
 }
 
-/// Một lần đọc, 2 giây một lần.
+/// One reading, every 2 seconds.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Sample {
     pub cpu: u8,
-    /// GPU bận nhất. `None` là máy không báo.
+    /// The busiest GPU. `None` when the PC does not tell.
     pub gpu: Option<u8>,
     pub ram: Ram,
 }
@@ -407,24 +408,24 @@ pub struct TopApp {
 pub struct Gpu {
     pub name: String,
     pub monitors: Vec<MonitorId>,
-    /// `None` là đang ngủ.
+    /// `None` means it is asleep.
     pub percent: Option<u8>,
     pub mem_used: u64,
     pub mem_total: u64,
     pub temp: Option<u8>,
 }
 
-/// Phần chi tiết, chỉ đọc khi thẻ Máy tính đang mở.
+/// The details, read only while the Computer card is open.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Detail {
     Cpu { cores: Vec<u8>, mhz: u32, temp: Option<u8>, top: Vec<TopApp> },
     Gpu { gpus: Vec<Gpu>, top: Vec<TopApp> },
     Ram { top: Vec<TopApp> },
-    /// Dung lượng từng vùng đo được, theo thứ tự của [`Zone::ALL`].
+    /// The measured size of each region, in the order of [`Zone::ALL`].
     Clean { sizes: [Option<u64>; 8] },
 }
 
-/// Tám vùng dọn RAM, theo đúng thứ tự dọn.
+/// The eight regions to free, in the order they are freed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Zone {
     AppMemory = 1,
@@ -448,11 +449,11 @@ impl Zone {
         Zone::Registry,
         Zone::Combine,
     ];
-    /// Chỉ vùng đầu tiên không cần quyền quản trị.
+    /// Only the first region needs no administrator rights.
     pub fn needs_admin(self) -> bool {
         self != Zone::AppMemory
     }
-    /// Hai vùng có thể làm máy khựng.
+    /// The two regions that can make the PC stutter.
     pub fn may_stutter(self) -> bool {
         matches!(self, Zone::Modified | Zone::Standby)
     }
@@ -461,15 +462,15 @@ impl Zone {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Cleaned {
     pub at: Unix,
-    /// Byte lấy lại ngay lúc đó. Có thể âm.
+    /// The bytes gained right away. Can be negative.
     pub freed: i64,
-    /// Byte còn lấy lại được sau 60 giây.
+    /// The bytes that are still gained after 60 seconds.
     pub freed_after: Option<i64>,
 }
 
-// ---- Thông báo ----
+// ---- Notifications ----
 
-/// Thời gian gộp thông báo trùng từ Phone Link (10 phút).
+/// How long duplicate notifications from Phone Link are merged (10 minutes).
 pub const PHONE_LINK_DEDUP_SECS: Unix = 10 * 60;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -528,7 +529,7 @@ pub struct Notice {
     pub at: Unix,
 }
 
-/// Có phải thông báo phát ra từ Phone Link (Liên kết Điện thoại) của Windows hay không.
+/// Whether a notification comes from the Phone Link app of Windows.
 pub fn is_phone_link(app_id: &str, app: &str) -> bool {
     let id = app_id.to_lowercase();
     let name = app.trim().to_lowercase();
@@ -539,18 +540,23 @@ pub fn is_phone_link(app_id: &str, app: &str) -> bool {
         || name == "liên kết điện thoại"
 }
 
-/// Bỏ khoảng trắng thừa (nhiều dấu cách, xuống dòng, đầu cuối) để so nội dung thông báo.
+/// Remove extra whitespace (several spaces, line breaks, both ends) to compare the text of notifications.
 pub fn normalize_notice_text(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 impl Notice {
+    /// Notifications with the same one lie in one stack.
+    pub fn stack(&self) -> &str {
+        if self.app_id.is_empty() { &self.app } else { &self.app_id }
+    }
+
     pub fn is_phone_link(&self) -> bool {
         is_phone_link(&self.app_id, &self.app)
     }
 
-    /// Hai tin bị coi là trùng qua Phone Link: tiêu đề và nội dung trùng sau khi bỏ khoảng trắng thừa,
-    /// trong vòng 10 phút, và ít nhất một bên là Phone Link.
+    /// Two notifications count as duplicates through Phone Link when title and text are the same without extra
+    /// whitespace, within 10 minutes, and at least one comes from Phone Link.
     pub fn phone_link_duplicate(&self, other: &Notice) -> bool {
         if !self.is_phone_link() && !other.is_phone_link() {
             return false;
@@ -567,7 +573,7 @@ impl Notice {
     }
 }
 
-/// Khử các tin trùng qua Phone Link trong danh sách, luôn ưu tiên giữ bản của app trên máy.
+/// Remove Phone Link duplicates from the list, always keeping the one of the app on this PC.
 pub fn dedup_phone_link_notices(list: Vec<Notice>) -> Vec<Notice> {
     let mut kept: Vec<Notice> = Vec::with_capacity(list.len());
     for notice in list {
@@ -584,30 +590,32 @@ pub fn dedup_phone_link_notices(list: Vec<Notice>) -> Vec<Notice> {
 
 // ---- Start ----
 
-/// Một app cài trên máy. Icon nằm riêng ở `Start::icons`, vì có hàng trăm app mà chỉ vài cái đang hiện.
+/// An app installed on this PC. Icons are apart in `Start::icons`, because there are hundreds of apps and only a few
+/// are shown.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Installed {
-    /// Cùng cách đặt với [`AppEntry::id`].
+    /// Made the same way as [`AppEntry::id`].
     pub id: String,
     pub name: String,
-    /// Tên file exe không có đuôi, để tìm được cả `code` lẫn `wt`. Trống khi không biết.
+    /// The name of the executable without its extension, so both `code` and `wt` can be found. Empty when unknown.
     pub exe: String,
-    /// Lúc cài. `None` là đã có sẵn khi Pilune chạy lần đầu.
+    /// When it was installed. `None` means it was already there when Pilune first ran.
     pub since: Option<Unix>,
-    /// App chạy thẳng không có trong Start của Windows, như UniKey. Chỉ hiện khi tìm, không nằm trong lưới A–Z.
+    /// A portable app that is not in the Start of Windows, like UniKey. It is shown only in a search, not in the A–Z
+    /// grid.
     #[serde(default)]
     pub loose: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Repo {
-    /// Đường dẫn đầy đủ của thư mục gốc.
+    /// The full path of the root folder.
     pub path: String,
     pub name: String,
     pub branch: String,
-    /// Số file chưa commit.
+    /// The number of files that are not committed.
     pub dirty: u32,
-    /// Số commit chưa đẩy.
+    /// The number of commits that are not pushed.
     pub ahead: u32,
     pub used: Unix,
 }
@@ -625,7 +633,7 @@ pub enum FileKind {
 pub struct FileHit {
     pub path: String,
     pub name: String,
-    /// Tên thư mục chứa nó, hoặc tên dự án.
+    /// The name of the folder it is in, or of the project.
     pub folder: String,
     pub kind: FileKind,
     pub used: Option<Unix>,
@@ -633,7 +641,7 @@ pub struct FileHit {
 
 // ---- Control Center ----
 
-/// Mật khẩu. `Debug` không in nội dung, để không lọt vào nhật ký hay lời báo lỗi.
+/// A password. `Debug` does not print it, so it does not get into a log or an error message.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct Secret(pub String);
 
@@ -643,7 +651,7 @@ impl std::fmt::Debug for Secret {
     }
 }
 
-/// `None` là máy không có loại sóng này.
+/// `None` when the PC does not have this kind of radio.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Radios {
     pub wifi: Option<bool>,
@@ -663,58 +671,59 @@ pub enum WifiIssue {
 pub struct Wifi {
     pub issue: Option<WifiIssue>,
     pub adapter: Option<u128>,
-    /// Mạng đang nối. Windows không cho đọc tên khi quyền vị trí bị tắt, lúc đó là `None`.
+    /// The connected network. Windows does not give its name when location access is off, and then it is `None`.
     pub name: Option<String>,
-    /// `false` khi Wi-Fi đang bật mà chưa nối mạng nào. Lúc đó chỉ có `others`.
+    /// `false` when Wi-Fi is on but not connected. Then there is only `others`.
     pub connected: bool,
-    /// `None` khi Windows không cho biết.
+    /// `None` when Windows does not tell.
     pub locked: Option<bool>,
     pub ip: Option<String>,
-    /// Byte mỗi giây, chỉ đọc khi trang Wi-Fi mở.
+    /// Bytes per second, read only while the Wi-Fi page is open.
     pub down: u64,
     pub up: u64,
-    /// Mạng khác quanh đây, sóng mạnh đứng trước.
+    /// The other networks nearby, the strongest first.
     pub others: Vec<WifiNet>,
-    /// Chỉ đọc khi trang Wi-Fi mở.
+    /// Read only while the Wi-Fi page is open.
     pub about: Option<Box<WifiAbout>>,
 }
 
-/// Chi tiết của mạng đang nối. Trống, 0 hoặc `None` là Windows không cho biết, giao diện ẩn dòng đó.
+/// The details of the connected network. Empty, 0 or `None` means Windows does not tell, and the interface hides that
+/// row.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WifiAbout {
     /// WPA2, WPA3…
     pub security: &'static str,
     /// Wi-Fi 6, Wi-Fi 7…
     pub standard: &'static str,
-    /// Tần số giữa của kênh, tính bằng MHz.
+    /// The center frequency of the channel, in MHz.
     pub mhz: Option<u32>,
-    /// Tốc độ nối với bộ phát, Mb/s.
+    /// The speed of the connection to the access point, in Mb/s.
     pub rx: u32,
     pub tx: u32,
-    /// Phần trăm.
+    /// Percent.
     pub quality: u8,
     pub dbm: Option<i32>,
-    /// Địa chỉ MAC của bộ phát và của máy này.
+    /// The MAC addresses of the access point and of this PC.
     pub bssid: String,
     pub mac: String,
-    /// Số bit của phần mạng trong địa chỉ IPv4.
+    /// The number of bits of the network part of the IPv4 address.
     pub prefix: Option<u8>,
     pub ipv6: Option<String>,
     pub gateway: Option<String>,
     pub dns: Vec<String>,
-    /// Mạng có mật khẩu và Windows đang lưu nó.
+    /// The network has a password and Windows keeps it.
     pub saved: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WifiNet {
     pub name: String,
-    /// 1 tới 4.
+    /// 1 to 4.
     pub bars: u8,
     pub locked: bool,
-    /// Windows đã lưu mật khẩu.
+    /// Windows keeps the password.
     pub known: bool,
-    /// Đăng nhập bằng tài khoản hoặc kiểu khoá quá cũ, phải qua Cài đặt của Windows.
+    /// It needs an account, or its kind of security is too old, so it has to go through the Settings of Windows.
     pub account: bool,
 }
 
@@ -738,7 +747,7 @@ pub struct BtDevice {
     pub name: String,
     pub kind: DeviceKind,
     pub connected: bool,
-    /// Phần trăm. `None` là thiết bị không báo.
+    /// Percent. `None` when the device does not tell.
     pub battery: Option<u8>,
 }
 
@@ -757,10 +766,10 @@ pub struct Output {
     pub active: bool,
 }
 
-/// Mọi phiên phát của cùng một app gộp làm một.
+/// All sound sessions of one app are merged into one.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AppSound {
-    /// Chỉ có nghĩa trong lần chạy này.
+    /// Only has a meaning during this run.
     pub id: u64,
     pub name: String,
     pub icon: Option<Pic>,
@@ -786,12 +795,12 @@ pub enum Layout {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Displays {
     pub list: Vec<Display>,
-    /// `None` khi chỉ có một màn hình.
+    /// `None` when there is only one screen.
     pub layout: Option<Layout>,
-    /// Máy có màn hình liền, nên có lựa chọn [`Layout::Internal`].
+    /// The PC has a built-in screen, so there is the choice [`Layout::Internal`].
     pub laptop: bool,
     pub internal: Option<MonitorId>,
-    /// Nền tối cho ứng dụng.
+    /// Dark mode for apps.
     pub dark: bool,
 }
 
@@ -801,9 +810,9 @@ pub struct Display {
     pub w: u32,
     pub h: u32,
     pub hz: u32,
-    /// Các tần số quét chọn được ở độ phân giải này, từ thấp tới cao.
+    /// The refresh rates to choose from at this resolution, from low to high.
     pub rates: Vec<u32>,
-    /// 0 tới 100. `None` là màn hình không nhận lệnh.
+    /// 0 to 100. `None` when the screen takes no commands.
     pub brightness: Option<u8>,
 }
 
@@ -817,23 +826,23 @@ pub enum PowerMode {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Power {
     pub mode: Option<PowerMode>,
-    /// Số phút pin còn dùng được, theo Windows ước tính.
+    /// The minutes of battery left, as Windows estimates it.
     pub left: Option<u32>,
-    /// `None` là không điều khiển được: nút mở trang cài đặt của Windows.
+    /// `None` when it cannot be controlled: the button opens the settings page of Windows.
     pub quiet: Option<bool>,
     pub night: Option<bool>,
 }
 
-/// Một kế hoạch nguồn của Windows (`PowerEnumerate`).
+/// A power plan of Windows (`PowerEnumerate`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PowerPlan {
-    /// GUID chuẩn 36 ký tự viết thường.
+    /// A standard GUID of 36 characters in lower case.
     pub id: String,
     pub name: String,
     pub active: bool,
 }
 
-// ---- Việc của người dùng, lưu trong state.json ----
+// ---- What the user does, kept in state.json ----
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TimerKind {
@@ -845,7 +854,7 @@ pub enum TimerKind {
 pub struct Timer {
     pub kind: TimerKind,
     pub ends_at: Unix,
-    /// Giây.
+    /// Seconds.
     pub total: u32,
 }
 
@@ -862,19 +871,19 @@ pub enum TodoPin {
     Task(u32),
 }
 
-// ---- Đợt 3: việc coding và hình nền ----
+// ---- Round 3: coding and wallpapers ----
 
-/// Dự án đang làm: repo có file đổi gần nhất.
+/// The current project: the repo whose file changed last.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Project {
     pub repo: Repo,
-    /// File chưa commit, file đổi gần nhất đứng trước, tối đa 6. Trống khi thẻ Git chưa mở lần nào.
+    /// Files that are not committed, the last changed first, 6 at most. Empty while the Git card was never opened.
     pub changes: Vec<Change>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Change {
-    /// Đường dẫn tính từ thư mục gốc, dấu `/`.
+    /// The path from the root folder, with `/`.
     pub path: String,
     pub added: u32,
     pub removed: u32,
@@ -882,18 +891,18 @@ pub struct Change {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ci {
-    /// Repo không có kiểm tra tự động.
+    /// The repo has no automatic checks.
     None,
     Running,
     Passed,
-    /// Số kiểm tra bị lỗi.
+    /// The number of failed checks.
     Failed(u32),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pull {
     pub url: String,
-    /// Tên repo, không kèm chủ.
+    /// The name of the repo, without its owner.
     pub repo: String,
     pub number: u32,
     pub title: String,
@@ -905,9 +914,9 @@ pub struct Pull {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GitHubState {
     Ok,
-    /// `gh` chưa đăng nhập.
+    /// `gh` is not signed in.
     LoggedOut,
-    /// Không đọc được, đang giữ số cũ.
+    /// It could not be read, and the old numbers are kept.
     Unreadable,
 }
 
@@ -915,13 +924,14 @@ pub enum GitHubState {
 pub struct GitHub {
     pub state: GitHubState,
     pub read_at: Unix,
-    /// PR đang chờ người dùng xem.
+    /// The pull requests that wait for the user's review.
     pub reviews: Vec<Pull>,
-    /// PR đang mở của người dùng, mới nhất trước.
+    /// The open pull requests of the user, newest first.
     pub mine: Vec<Pull>,
-    /// Số đóng góp từng ngày theo GitHub, cũ nhất trước, phần tử cuối là hôm nay. Để hiện thì dùng `Coding::days`.
+    /// The contributions of each day from GitHub, oldest first, with today as the last item. Use `Coding::days` to show
+    /// them.
     pub days: Vec<u32>,
-    /// Ngày lịch cuối cùng của dữ liệu, độc lập với thời điểm đọc API.
+    /// The last calendar day in the data, whenever the API was read.
     pub last_day: Option<i64>,
 }
 
@@ -929,7 +939,7 @@ pub struct GitHub {
 pub struct LocalCommits {
     pub days: Vec<u32>,
     pub last_day: Option<i64>,
-    /// Hai kho nhiều commit nhất mỗi ngày. Chỉ lưu tên, không lưu đường dẫn.
+    /// The two repos with the most commits of each day. Only names are kept, not paths.
     pub top: std::collections::BTreeMap<i64, Vec<(String, u32)>>,
 }
 
@@ -937,14 +947,14 @@ pub struct LocalCommits {
 pub struct Port {
     pub port: u16,
     pub pid: u32,
-    /// Khoá logo trong bộ icon, ví dụ `i-vite`. `None` thì hiện icon của app.
+    /// The key of a logo in the icon set, for example `i-vite`. `None` shows the icon of the app.
     pub logo: Option<&'static str>,
     pub icon: Option<Pic>,
-    /// Ví dụ "Vite".
+    /// For example "Vite".
     pub name: String,
-    /// Tên dự án, hoặc "Docker".
+    /// The name of the project, or "Docker".
     pub place: String,
-    /// Trả lời HTTP nên mở được bằng trình duyệt.
+    /// It answers HTTP, so a browser can open it.
     pub web: bool,
 }
 
@@ -953,76 +963,77 @@ pub struct Container {
     pub id: String,
     pub name: String,
     pub image: String,
-    /// Lúc bắt đầu chạy, `None` là đã dừng.
+    /// When it started. `None` means it stopped.
     pub since: Option<Unix>,
     pub ports: Vec<u16>,
 }
 
-/// Một địa chỉ đang theo dõi.
+/// An address that is watched.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Site {
     pub name: String,
     pub url: String,
-    /// Tên miền, để hiện.
+    /// The domain, to be shown.
     pub host: String,
-    /// 16 lần hỏi gần nhất, mới nhất ở cuối: số mili giây, `None` là không trả lời.
+    /// The last 16 checks, the newest at the end: milliseconds, or `None` when there was no answer.
     pub history: Vec<Option<u32>>,
-    /// Lần đầu không trả lời, chỉ có khi đã hỏng từ hai lần liền.
+    /// The first time without an answer. Only set after two failures in a row.
     pub down: Option<Unix>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ClipKind {
     Text,
-    /// Một dòng lệnh, ví dụ `npm run dev`.
+    /// A command line, for example `npm run dev`.
     Command,
-    /// Mã nguồn có dấu hiệu chắc chắn. Không đoán ngôn ngữ.
+    /// Source code with a sure sign. The language is not guessed.
     Code,
     Json,
     Link,
     Color(crate::color::Color),
-    /// Rộng, cao.
+    /// Width, height.
     Image(u32, u32),
     Files(u32),
 }
 
-/// Một mục trong kho tạm. Nội dung đầy đủ nằm ở `platform`, đây chỉ là phần để hiện.
+/// An item of the Clipboard. The full content is in `platform`, and this is only what is shown.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Clip {
     pub id: u32,
     pub kind: ClipKind,
-    /// Một dòng, tối đa 200 ký tự.
+    /// One line, 200 characters at most.
     pub line: String,
     pub thumb: Option<Pic>,
     pub at: Unix,
-    /// Đã ghim: giữ lại sau khi tắt app, không đổi chỗ khi có mục mới.
+    /// Pinned: stays after the app is closed, and does not move when new items come.
     pub pinned: bool,
 }
 
-/// Nội dung đầy đủ để xem trước một mục kho tạm.
+/// The full content for the preview of a Clipboard item.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ClipBody {
-    /// Tối đa 200 KB. `cut` là bản gốc dài hơn, khi đó không biến đổi.
+    /// 200 KB at most. `cut` means the original is longer, and then it is not transformed.
     Text { text: String, cut: bool },
     Image(Pic),
-    /// Danh sách đường dẫn, mỗi dòng một file.
+    /// A list of paths, one file per line.
     Files(String),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum WallTab {
-    #[default]
     Art,
     Nature,
     Minimal,
+    /// The local gallery. It is the first one shown.
+    #[default]
     Mine,
 }
 
-/// Nhóm ảnh đang xem.
+/// The group of pictures being looked at.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WallAsk {
     pub tab: WallTab,
-    /// Trang trong Cài đặt rộng hơn thẻ nên lấy nhiều ảnh hơn.
+    /// The page in Settings is wider than the card, so it loads more pictures.
     pub big: bool,
 }
 
@@ -1035,9 +1046,9 @@ impl From<WallTab> for WallAsk {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Wall {
     pub id: String,
-    /// Tên tranh, hoặc tên file.
+    /// The name of the painting, or of the file.
     pub title: String,
-    /// "Claude Monet, 1882", hoặc kích thước ảnh.
+    /// "Claude Monet, 1882", or the size of the picture.
     pub by: String,
     pub thumb: Option<Pic>,
 }
@@ -1046,9 +1057,9 @@ pub struct Wall {
 pub enum WallsState {
     Loading,
     Ok,
-    /// Không có mạng và chưa có ảnh nào lưu sẵn.
+    /// There is no network and no picture was saved yet.
     Offline,
-    /// Thư mục "Của tôi" không có ảnh nào.
+    /// The "Mine" folder has no pictures.
     Empty,
 }
 
@@ -1057,67 +1068,67 @@ pub struct Walls {
     pub ask: WallAsk,
     pub state: WallsState,
     pub list: Vec<Wall>,
-    /// Ảnh đang dùng ở từng màn hình, theo `Wall::id`.
+    /// The picture each screen uses, by `Wall::id`.
     pub current: Vec<Option<String>>,
-    /// Ảnh đang tải để đặt.
+    /// The picture that is being downloaded to be set.
     pub busy: Option<String>,
-    /// Có ảnh cũ để trả lại.
+    /// There is an old picture to go back to.
     pub undo: bool,
 }
 
-/// Token Claude hôm nay.
+/// Claude tokens of today.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Tokens {
-    /// Gửi vào và nhận về, gồm cả phần ghi vào bộ đệm.
+    /// Sent and received, with what is written to the cache.
     pub used: u64,
     pub cached: u64,
-    /// Đầu ngày của nơi đếm. T3 Code tính ngày theo UTC.
+    /// The start of the day where it is counted. T3 Code counts days in UTC.
     pub from: Unix,
 }
 
-/// Một công cụ có thể gắn để báo trạng thái agent.
+/// A tool that can be connected to tell the state of its agents.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Hooked {
     pub tool: Tool,
     pub on: bool,
 }
 
-// ---- Việc 6: kệ file và tai nghe ----
+// ---- Task 6: file shelf and headphones ----
 
-/// Một file hoặc thư mục đang cất trên Kệ file.
+/// A file or folder on the File shelf.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ShelfItem {
     pub path: String,
     pub name: String,
-    /// Tên thư mục chứa file, để hiện.
+    /// The name of the folder it is in, to be shown.
     pub folder: String,
-    /// Dung lượng theo byte. `None` là thư mục hoặc không đọc được.
+    /// The size in bytes. `None` for a folder, or when it cannot be read.
     pub size: Option<u64>,
     pub exists: bool,
     pub icon: Option<Pic>,
 }
 
-/// Tai nghe hoặc loa Bluetooth vừa kết nối.
+/// Bluetooth headphones or a speaker that just connected.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Headset {
     pub name: String,
     pub kind: DeviceKind,
-    /// Phần trăm pin. `None` là thiết bị không báo.
+    /// The battery in percent. `None` when the device does not tell.
     pub battery: Option<u8>,
 }
 
-/// Một file đang được trình duyệt tải về trong thư mục Tải về.
+/// A file that a browser is downloading into the Downloads folder.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActiveDownload {
-    /// Tên file đã bỏ đuôi tạm (`.crdownload`, `.part`).
+    /// The file name without its temporary extension (`.crdownload`, `.part`).
     pub name: String,
-    /// Dung lượng đã tải (byte).
+    /// The bytes downloaded so far.
     pub bytes: u64,
-    /// Tốc độ tải hiện tại (byte/giây).
+    /// The current speed (bytes per second).
     pub speed: u64,
 }
 
-/// Một file vừa tải xong trong thư mục Tải về.
+/// A file that was just downloaded into the Downloads folder.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DownloadDone {
     pub name: String,
@@ -1144,16 +1155,23 @@ impl DownloadDone {
     }
 }
 
-/// Thời gian code trong một ngày. Chỉ có tên app và số giây.
+/// The coding time of one day. Only app names and seconds.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CodeDay {
-    /// Số ngày từ 1/1/1970 theo giờ địa phương.
+    /// The days since 1970-01-01 in local time.
     pub day: i64,
-    /// Nhiều nhất đứng trước.
+    /// The most used first.
     pub apps: Vec<(String, u32)>,
 }
 
-/// Nội dung `%LOCALAPPDATA%\Pilune\state.json`. Không lưu thông báo, tiêu đề cửa sổ hay tiêu đề thread.
+impl Saved {
+    /// The size of Start on this screen, in shares of the screen. One without its own takes that of another.
+    pub fn start_size(&self, screen: &str) -> Option<(u16, u16)> {
+        self.start_sizes.get(screen).or_else(|| self.start_sizes.values().next()).copied()
+    }
+}
+
+/// The content of `%LOCALAPPDATA%\Pilune\state.json`. No notifications, window titles or thread titles are kept.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Saved {
@@ -1171,21 +1189,21 @@ pub struct Saved {
     pub todos: Vec<Todo>,
     pub quotas: Vec<Quota>,
     pub cleaned: Option<Cleaned>,
-    /// App và dự án hay mở, để xếp kết quả tìm. Không lưu từ khoá đã gõ.
+    /// The apps and projects that are opened often, to sort search results. What was typed is not kept.
     pub uses: Vec<Use>,
-    /// Tám ngày gần nhất, cũ nhất trước.
+    /// The last eight days, oldest first.
     pub code: Vec<CodeDay>,
     pub layouts: Vec<crate::layout::Layout>,
     pub widgets: crate::widget::Kept,
-    /// Thông báo đến từ mốc này trở về trước là đã đọc.
+    /// Notifications up to this time have been read.
     pub notices_read: Unix,
-    /// Các tin vẫn mới hơn `notices_read` nhưng người dùng đã đánh dấu đọc riêng.
+    /// Notifications newer than `notices_read` that the user marked as read one by one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notices_read_ids: Vec<u32>,
     /// Messages that were there when the user visited their app. Its icon no longer counts them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dock_seen: Vec<(u32, Unix)>,
-    /// Vị trí lần mở gần nhất của cửa sổ Trình quản lý tác vụ (pixel màn hình).
+    /// Where the Task Manager window was last open (pixels on the screen).
     pub taskmgr_pos: Option<(i32, i32)>,
     /// Last normal Settings rectangle in physical screen pixels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1193,11 +1211,12 @@ pub struct Saved {
 }
 
 impl Saved {
-    /// Áp thay đổi từ khi mở kho lỗi lên bản vừa đọc lại. Giữ ID đang dùng trên giao diện.
+    /// Apply what changed since the store failed to open to the copy that was just read. The ids used by the interface
+    /// stay.
     pub fn recover(&mut self, mut old: Self) {
         if self.recovered { return; }
         if self.focus.is_none() { self.focus=old.focus.take(); }
-        // ID cấp từ kho rỗng có thể trùng với ID cũ.
+        // An id given out from an empty store can be the same as an old one.
         macro_rules! merge_ids {
             ($new:expr, $old:expr) => {{
                 let mut ids: std::collections::HashSet<_> = $new.iter().chain(&$old).map(|x| x.id).collect();
@@ -1283,7 +1302,7 @@ impl Saved {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Use {
-    /// Mã băm của `Installed::id` hoặc `Repo::path`: file này không được chứa đường dẫn của người dùng.
+    /// A hash of `Installed::id` or `Repo::path`: this file must not contain paths of the user.
     pub id: String,
     pub count: u32,
     pub last: Unix,
@@ -1339,7 +1358,7 @@ mod tests {
 
     #[test]
     fn shrinks_by_averaging_and_keeps_the_shape() {
-        // Bốn cột: hai cột đen, hai cột trắng.
+        // Four columns: two black, two white.
         let row: Vec<u8> = [0, 0, 255, 255].iter().flat_map(|&v| [v, v, v, 255]).collect();
         let b = Bitmap { w: 4, h: 2, px: row.repeat(2) };
         let parts = |p: Pic| (p.0.w, p.0.h, p.0.px.clone());

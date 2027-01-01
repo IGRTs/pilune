@@ -34,14 +34,14 @@ impl Category {
         match self {
             Self::Overview => crate::t!("Tổng quan", "Overview"),
             Self::Bar => crate::t!("Thanh", "Bar"),
-            Self::Panel => crate::t!("Pill và bảng chính", "Pill and panel"),
+            Self::Panel => crate::t!("Pill", "Pill"),
             Self::Appearance => crate::t!("Giao diện", "Appearance"),
-            Self::Notifications => crate::t!("Thông báo và tập trung", "Notifications and focus"),
-            Self::Windows => crate::t!("Start, cửa sổ và phím", "Start, windows and keys"),
-            Self::Time => crate::t!("Lịch, giờ và thư", "Time, mail and weather"),
-            Self::Files => crate::t!("Tệp và dọn máy", "Files and cleanup"),
-            Self::Ai => crate::t!("AI và lập trình", "AI and coding"),
-            Self::Plugins => crate::t!("Plugin và dịch vụ", "Plugins and services"),
+            Self::Notifications => crate::t!("Thông báo", "Notifications"),
+            Self::Windows => crate::t!("Windows", "Windows"),
+            Self::Time => crate::t!("Thời gian", "Time"),
+            Self::Files => crate::t!("Tệp", "Files"),
+            Self::Ai => crate::t!("AI", "AI"),
+            Self::Plugins => crate::t!("Plugin", "Plugins"),
             Self::System => crate::t!("Hệ thống", "System"),
         }
     }
@@ -137,7 +137,7 @@ impl Tab {
             about: || crate::t!("Chọn cạnh màn hình, chỉnh cỡ, tự ẩn và thao tác chuột", "Choose a screen edge, size, auto-hide and mouse actions"),
             parent: None, related: &[181, 177, 58],
             @fields
-            bar { app_alignment, auto_hide, background_opacity, desktop_corner, direct_status, double_click, fullscreen, gap, height, locked, middle_click, position, radius, reveal_delay, round_window_corners, shadow, side_gap, slide, wheel, width }
+            bar { app_alignment, auto_hide, backdrop, backdrop_blur, backdrop_color, backdrop_opacity, backdrop_saturation, background_opacity, desktop_corner, direct_status, double_click, fullscreen, gap, height, locked, middle_click, position, radius, reveal_delay, round_window_corners, shadow, side_gap, slide, wheel, width }
         },
         Apps {
             category: Category::Bar, area: Area::Bar, icon: "k-apps-list",
@@ -221,7 +221,7 @@ impl Tab {
             about: || crate::t!("Đổi cỡ chữ, độ đậm chữ và tốc độ hiệu ứng chuyển động", "Adjust text and UI size, font weight and animation feel"),
             parent: None, related: &[175, 2, 14],
             @fields
-            appearance { font_weight, motion, motion_speed, size }
+            appearance { font, font_weight, letter_edges, motion, motion_speed, size }
         },
         Walls {
             category: Category::Appearance, area: Area::Desktop, icon: "k-paint-brush",
@@ -366,7 +366,7 @@ impl Tab {
         },
         Developer {
             category: Category::Ai, area: Area::Bar, icon: "k-bot-sparkle",
-            name: || crate::t!("GitHub, server và lệnh dev", "GitHub, servers and dev tools"),
+            name: || crate::t!("GitHub và lệnh dev", "GitHub and dev tools"),
             about: || crate::t!("Kết nối GitHub, theo dõi địa chỉ server, thêm lệnh nhanh và cổng dev", "Connect GitHub, monitor server URLs, add quick commands and dev ports"),
             parent: None, related: &[88, 81, 172],
             @fields
@@ -377,7 +377,7 @@ impl Tab {
         },
         Plugins {
             category: Category::Plugins, area: Area::Bar, icon: "k-puzzle-piece",
-            name: || crate::t!("Plugin và dịch vụ", "Plugins and services"),
+            name: || crate::t!("Plugin", "Plugins"),
             about: || crate::t!("Gắn thêm dịch vụ web, bán hàng, tiền số và công cụ riêng lên thanh hoặc bảng", "Connect web, store, finance and custom plugins to the bar or panel"),
             parent: None, related: &[24, 44],
             @fields

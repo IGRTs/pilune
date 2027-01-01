@@ -304,14 +304,7 @@ Check the sign-in name.	Sprawdź nazwę logowania.
 Enter a password.	Podaj hasło.
 Overview	Przegląd
 Bar	Pasek
-Pill and panel	Kapsułka i panel
 Appearance	Wygląd
-Notifications and focus	Powiadomienia i skupienie
-Start, windows and keys	Start, okna i klawisze
-Time, mail and weather	Czas, poczta i pogoda
-Files and cleanup	Pliki i czyszczenie
-AI and coding	AI i programowanie
-Plugins and services	Wtyczki i usługi
 System	System
 Quick access to common settings, screen map and recent changes	Szybki dostęp do częstych ustawień, mapa ekranów i ostatnie zmiany
 Position and hiding	Położenie i ukrywanie
@@ -366,7 +359,6 @@ AI usage and agents	Zużycie AI i agenci
 Choose AI quota sources and get notified when coding agents finish	Wybierz źródła limitów AI i otrzymuj powiadomienia, gdy agenci skończą
 Ask AI	Zapytaj AI
 Enable quick Ask AI chat, set its shortcut and pick a provider	Włącz szybki czat z AI, ustaw skrót i wybierz dostawcę
-GitHub, servers and dev tools	GitHub, serwery i narzędzia
 Connect GitHub, monitor server URLs, add quick commands and dev ports	Połącz GitHub, monitoruj serwery, dodawaj szybkie polecenia i porty
 Connect web, store, finance and custom plugins to the bar or panel	Podłącz wtyczki stron, sklepów, finansów i własne do paska lub panelu
 Language	Język
@@ -1114,7 +1106,6 @@ Click a note to copy it	Kliknij notatkę, aby ją skopiować
 Clipboard	Schowek
 Clipboard [button]	Schowek
 Last 30 items	Ostatnie 30 elementów
-File shelf	Półka plików
 Drop files on the pill for later	Upuść pliki na kapsułkę na później
 Move files into folders by rule	Przenoś pliki do folderów według reguł
 Capture, draw, extract text and see recent shots	Zrzuty, rysowanie, odczyt tekstu i ostatnie obrazy
@@ -1823,22 +1814,12 @@ Delete {} worktrees?	Usunąć worktree: {}?
 Edited {} · {size}	Zmieniono {} · {size}
 Main	Główny
 Second [display]	Drugi
-Starting…	Włączanie…
-Stopping…	Wyłączanie…
-Windows denied access	System Windows odmówił dostępu
-Blocked by policy	Zablokowane przez zasady
-No connection	Brak połączenia
-Unsupported	Nieobsługiwane
 Unavailable	Niedostępne
-Hotspot	Hotspot
 Mobile data	Dane komórkowe
 Restricted	Ograniczone
 Mobile hotspot	Mobilny hotspot
-Network name	Nazwa sieci
-Show	Pokaż
 Hide	Ukryj
 Password	Hasło
-Open hotspot settings	Otwórz ustawienia hotspotu
 Connected	Połączono
 View status	Pokaż stan
 No devices	Brak urządzeń
@@ -1945,7 +1926,6 @@ Power plans	Plany zasilania
 More power settings	Więcej ustawień zasilania
 1 hour	1 godzina
 Stops auto-sleep. You can still choose Sleep.	Zatrzymuje automatyczne usypianie. Nadal możesz wybrać Uśpij.
-On · {n} connected	Wł. · połączone: {n}
 Open {name}	Otwórz {name}
 {} devices	Urządzenia: {}
 Until {}	Do {}
@@ -1995,7 +1975,6 @@ No commits	Brak commitów
 Art	Sztuka
 Nature	Natura
 Minimal	Minimalne
-Mine	Moje
 Offline with no saved images	Offline i brak zapisanych obrazów
 No images in folder	Brak obrazów w folderze
 No images	Brak obrazów
@@ -2044,7 +2023,6 @@ Loading weather…	Wczytywanie pogody…
 Open calendar	Otwórz kalendarz
 No events	Brak wydarzeń
 See calendar	Zobacz kalendarz
-Add: dentist at 15:00, or a task	Dodaj: dentysta o 15:00 albo zadanie
 Seek	Przewiń
 Choose what to show here	Wybierz, co tu pokazywać
 No tiles yet	Brak kafelków
@@ -2056,7 +2034,6 @@ No agents yet	Brak agentów
 Claude and GPT · 5h	Claude i GPT · 5 h
 Claude and GPT · week	Claude i GPT · tydzień
 Signed out	Wylogowano
-Set a timer	Ustaw minutnik
 Start a session	Rozpocznij sesję
 Focus	Skupienie
 No tasks yet	Brak zadań
@@ -2484,7 +2461,6 @@ Windows Pictures	Obrazy Windows
 Float away from edge	Oddzielona od krawędzi
 Attach like a MacBook	Przyklejona jak w MacBooku
 appears during playback	pojawia się podczas odtwarzania
-appears after setting a location in Calendar and weather	pojawi się po ustawieniu miejsca w Kalendarzu i pogodzie
 appears when tools report agent status	pojawia się, gdy narzędzia podają stan agentów
 appears for active repos	pojawia się dla aktywnych repozytoriów
 appears when usage is available	pojawia się, gdy dostępne jest zużycie
@@ -2920,7 +2896,6 @@ Initials	Inicjały
 Folder {}, {} apps	Folder {}, aplikacje: {}
 , {} uncommitted files	, niezatwierdzone pliki: {}
 , {} unpushed commits	, niewypchnięte commity: {}
-Jump to {}	Przejdź do litery {}
 Project, {}	Projekt, {}
 {n} min timer	Minutnik na {n} min
 Focus for {n} min	Skupienie na {n} min
@@ -2931,7 +2906,6 @@ Minimized	Zminimalizowane
 No matching windows	Brak pasujących okien
 Type to find a window	Pisz, aby znaleźć okno
 next	następne
-jump to	przejdź do
 close	zamknij
 {} · {}	{} · {}
 Just recorded	Właśnie zapisano
@@ -3761,3 +3735,52 @@ Windows backup	Kopia zapasowa systemu Windows
 Your info	Twoje informacje
 Fine-tune app position	Dokładne położenie aplikacji
 Anywhere in the free space of the bar	W dowolnym wolnym miejscu paska
+AI	AI
+Pill	Kapsułka
+Plugins	Wtyczki
+Windows	Windows
+GitHub and dev tools	GitHub i narzędzia
+Local	Lokalne
+Stash	Półka plików
+Start one	Uruchom
+jump	przejdź
+Add to today: Dentist 3pm, or a thing to do	Dodaj na dziś: dentysta o 15:00 albo zadanie
+beside the clock on the home page once a location is set	obok zegara na stronie głównej po ustawieniu miejsca
+Find a font	Znajdź czcionkę
+No fonts found	Nie znaleziono czcionek
+Not installed in Windows. Using Figtree	Brak w systemie Windows. Używana jest Figtree
+A strip along the whole screen edge	Pasek wzdłuż całej krawędzi ekranu
+Background behind the pills	Tło za kapsułkami
+Buttons come out under the pointer	Przyciski pojawiają się pod kursorem
+Change folder	Zmień folder
+Choose another folder	Wybierz inny folder
+Choose the wallpaper folder	Wybierz folder z tapetami
+Classic	Klasyczny
+Compact	Kompaktowy
+Everyone in the channel and the time	Wszyscy na kanale i czas
+From the theme, or a code like #101418	Z motywu albo kod, np. #101418
+Hide network from bar	Ukryj sieć na pasku
+Hide sound from bar	Ukryj dźwięk na pasku
+How much the image behind is blurred	Jak mocno rozmyty jest obraz w tle
+How strong the color is	Jak mocny jest kolor
+Letter edges	Krawędzie liter
+Logo, time and both switches	Logo, czas i oba przełączniki
+Look on the bar	Wygląd na pasku
+Name and wave of whoever speaks	Imię i fala osoby mówiącej
+Network and sound	Sieć i dźwięk
+Nothing planned today.	Na dziś nic nie zaplanowano.
+Nothing to do	Nic do zrobienia
+Room	Pokój
+Saturation	Nasycenie
+Sharp	Ostre
+Show less	Pokaż mniej
+Show {more} more	Pokaż jeszcze {more}
+Soft	Miękkie
+Soft uses greys only, Sharp uses ClearType	Miękkie używa tylko szarości, Ostre używa ClearType
+Speaker	Mówca
+Style	Styl
+The colors behind it, 100% leaves them as they are	Kolory w tle, 100% zostawia je bez zmian
+The logo turns into whoever speaks	Logo zmienia się w osobę mówiącą
+Wave	Fala
+cancel	anuluj
+{app} · minimized	{app} · zminimalizowane

@@ -1,5 +1,7 @@
-//! Ảnh trực tiếp của cửa sổ khác. Windows vẽ ảnh đè lên mọi thứ trong cửa sổ chứa nó và không bo góc được,
-//! nên bốn góc của mỗi ảnh được che bằng một cửa sổ phụ nằm ngay trên, vẽ đúng màu nền ở đó.
+//! Live pictures of other windows. Windows draws the picture over everything in the window that holds it and cannot
+//! round its corners,
+//! so the four corners of each picture are covered by a helper window right above, painted in the exact background
+//! colour there.
 
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -17,7 +19,7 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, IsIconic, SW_SHOWNOACTIVATE, ShowWindow, ULW_ALPHA, UpdateLayeredWindow, WS_EX_LAYERED,
+    CreateWindowExW, DestroyWindow, GW_HWNDPREV, GetWindow, IsIconic, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos, ShowWindow, ULW_ALPHA, UpdateLayeredWindow, WS_EX_LAYERED,
     WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::w;
@@ -26,24 +28,39 @@ use crate::hit::rect_intersect;
 use crate::layout::{Laid, RectF};
 use crate::node::{Fill, Key, Kind, Node};
 
-/// Độ mờ đổi trong 180 ms.
-pub(crate) const FADE_STEPS: u8 = 6;
-pub(crate) const FADE_STEP_MS: u32 = 30;
+/// The opacity changes over 180 ms.
+pub(crate) const FADE_STEPS: u8 = 12;
+pub(crate) const FADE_STEP_MS: u32 = 15;
 
-/// Chỗ đặt một ảnh, theo pixel logic của khung.
+/// Where a picture goes, in logical pixels of the frame.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Slot {
     pub window: WindowId,
     pub rect: RectF,
-    /// Phần còn thấy sau khi cuộn.
+    /// The part still visible after scrolling.
     pub clip: RectF,
     pub opacity: f32,
     pub radius: f32,
-    /// Màu nền quanh bốn góc: trên trái, trên phải, dưới phải, dưới trái.
+    /// The background colour around the four corners: top left, top right, bottom right, bottom left.
     pub corners: [Color; 4],
+    /// A frame that is still opening ends above its foot.
+    pub short: bool,
 }
 
-/// Mọi [`Kind::Window`] trong cây, kèm phần còn thấy. `fill` là nền của khung, `offset` là góc của khung.
+impl Slot {
+    /// Keep only what lies above `edge`. `false` when nothing is left.
+    pub fn cut(&mut self, edge: f32) -> bool {
+        let h = edge - self.clip.y;
+        if h < self.clip.h {
+            self.clip.h = h;
+            self.short = true;
+        }
+        h > 0.0
+    }
+}
+
+/// Every [`Kind::Window`] in the tree, with its visible part. `fill` is the background of the frame, `offset` is the
+/// corner of the frame.
 pub(crate) fn slots<A>(
     node: &Node<A>,
     laid: &Laid,
@@ -77,7 +94,7 @@ fn collect<A>(
     match &n.kind {
         Kind::Window(window) => {
             if let Some(clip) = rect_intersect(rect, clip) {
-                out.push(Slot { window: *window, rect, clip, opacity, radius: n.radius, corners: [BLACK; 4] });
+                out.push(Slot { window: *window, rect, clip, opacity, radius: n.radius, corners: [BLACK; 4], short: false });
             }
         }
         Kind::Row(kids) | Kind::Col(kids) | Kind::Stack(kids) => {
@@ -95,12 +112,13 @@ fn collect<A>(
     }
 }
 
-/// Màu của nền khung ở độ cao `y`.
+/// The colour of the frame background at height `y`.
 fn color_at(fill: &Fill, y: f32, h: f32) -> Color {
     let (stops, at) = match fill {
         Fill::Color(c) => return *c,
         Fill::Down(stops) => (stops, y),
         Fill::Fade(stops) => (stops, y / h.max(1.0)),
+        Fill::Across(stops) => return stops.first().map_or(BLACK, |s| s.1),
         Fill::Pic(_) | Fill::Mica(..) => return BLACK,
         Fill::Glass(inner) => return color_at(inner, y, h),
     };
@@ -116,8 +134,9 @@ fn color_at(fill: &Fill, y: f32, h: f32) -> Color {
     Color { r: mix(a.r, b.r), g: mix(a.g, b.g), b: mix(a.b, b.b), a: 1.0 }
 }
 
-/// Vùng hiện trên cửa sổ chứa và vùng tương ứng của cửa sổ nguồn: phủ kín `slot`, thừa thì cắt đều hai bên,
-/// rồi chỉ giữ phần nằm trong `clip`.
+/// The area shown on the host window and the matching area of the source window: covers `slot` fully, cuts what is left
+/// over evenly on both sides,
+/// and then only keeps the part inside `clip`.
 fn cover(src: SIZE, slot: RECT, clip: RECT) -> Option<(RECT, RECT)> {
     let (w, h) = ((slot.right - slot.left) as f64, (slot.bottom - slot.top) as f64);
     let (sw, sh) = (f64::from(src.cx), f64::from(src.cy));
@@ -148,7 +167,7 @@ fn title_strip(height: i32, dpi: u32) -> bool {
 struct Thumb {
     window: WindowId,
     id: isize,
-    /// Độ mờ đang hiện, độ mờ muốn tới, và số nấc còn lại.
+    /// The opacity shown now, the one wanted, and the steps left.
     opacity: (u8, u8, u8),
     placed: Option<(RECT, RECT, u8)>,
     area: Option<(RECT, RECT)>,
@@ -156,7 +175,7 @@ struct Thumb {
 
 impl Thumb {
     fn new(host: HWND, window: WindowId) -> Option<Self> {
-        // SAFETY: `host` là cửa sổ cấp cao của luồng này, DWM tự kiểm tra cửa sổ nguồn.
+        // SAFETY: `host` is a top-level window of this thread, DWM checks the source window itself.
         let id = unsafe { DwmRegisterThumbnail(host, HWND(window as *mut c_void)) }.ok()?;
         Some(Self { window, id, opacity: (0, 0, 0), placed: None, area: None })
     }
@@ -175,7 +194,7 @@ impl Thumb {
             fVisible: next.is_some().into(),
             ..Default::default()
         };
-        // SAFETY: `id` còn đăng ký tới khi `Drop`, `props` sống hết lời gọi.
+        // SAFETY: `id` stays registered until `Drop`, `props` outlives the call.
         if unsafe { DwmUpdateThumbnailProperties(self.id, &props) }.is_ok() {
             self.placed = next;
         }
@@ -184,7 +203,7 @@ impl Thumb {
 
 impl Drop for Thumb {
     fn drop(&mut self) {
-        // SAFETY: `id` do `DwmRegisterThumbnail` trả về và chỉ huỷ ở đây.
+        // SAFETY: `id` was returned by `DwmRegisterThumbnail` and is only released here.
         _ = unsafe { DwmUnregisterThumbnail(self.id) };
     }
 }
@@ -193,12 +212,12 @@ impl Drop for Thumb {
 pub(crate) struct Thumbs {
     list: Vec<Thumb>,
     corners: Option<Corners>,
-    /// Ảnh mới thì hiện dần thay vì hiện ngay.
+    /// A new picture fades in instead of showing at once.
     pub soft: bool,
 }
 
 impl Thumbs {
-    /// Ảnh của cửa sổ này có đang hiện không.
+    /// Whether the picture of this window is showing.
     pub fn shows(&self, window: WindowId) -> bool {
         self.list.iter().any(|t| t.window == window && t.placed.is_some())
     }
@@ -207,8 +226,9 @@ impl Thumbs {
         self.list.is_empty()
     }
 
-    /// Đặt ảnh vào đúng chỗ. `origin` là gốc toạ độ của khung tính trên màn hình, `client` là góc vùng vẽ của `host`.
-    /// Trả `true` khi độ mờ còn phải đổi dần. `still` là Windows đang tắt hiệu ứng động.
+    /// Puts the pictures in place. `origin` is the origin of the frame on the screen, `client` is the corner of the
+    /// client area of `host`.
+    /// Returns `true` while the opacity still has to change. `still` means Windows has animations turned off.
     pub fn sync(
         &mut self,
         host: HWND,
@@ -223,7 +243,7 @@ impl Thumbs {
         for s in slots {
             let at = match self.list.iter().position(|t| t.window == s.window) {
                 Some(i) => i,
-                // Cửa sổ vừa đóng, hoặc Windows không cho lấy ảnh.
+                // The window just closed, or Windows does not allow its picture.
                 None => match Thumb::new(host, s.window) {
                     Some(t) => {
                         self.list.push(t);
@@ -240,7 +260,7 @@ impl Thumbs {
                 bottom: ((r.y + r.h) * scale).round() as i32 + o.1,
             };
             let local = (origin.0 - client.0, origin.1 - client.1);
-            // SAFETY: `t.id` còn đăng ký.
+            // SAFETY: `t.id` is still registered.
             let Ok(size) = (unsafe { DwmQueryThumbnailSourceSize(t.id) }) else {
                 // The registration may have died with its source. Never hide the icon behind stale placement.
                 self.list.swap_remove(at);
@@ -265,9 +285,11 @@ impl Thumbs {
             }
             t.apply();
             if t.placed.is_some() {
+                // The lower corners come once the frame is past them, so this is not drawn again at every step.
+                let clip = if s.short { RectF { h: s.clip.h.min(s.rect.h * 0.5), ..s.clip } } else { s.clip };
                 patches.push(Patch {
                     rect: to(s.rect, origin),
-                    clip: to(s.clip, origin),
+                    clip: to(clip, origin),
                     radius: s.radius * scale,
                     colors: s.corners,
                 });
@@ -276,7 +298,7 @@ impl Thumbs {
         if patches.is_empty() {
             self.corners = None;
         } else if self.corners.as_ref().is_none_or(|c| c.patches != patches) {
-            // Đổi kích thước cửa sổ phụ thì chỉ cần vẽ lại, không phải tạo lại.
+            // Resizing the helper window only needs a redraw, not a new window.
             let corners = self.corners.take().or_else(|| Corners::new(host));
             self.corners = corners.map(|mut c| {
                 c.draw(patches);
@@ -286,7 +308,7 @@ impl Thumbs {
         self.fading()
     }
 
-    /// Một nấc đổi độ mờ. Trả `true` khi còn nấc nữa.
+    /// One step of the opacity change. Returns `true` while there are steps left.
     pub fn step(&mut self) -> bool {
         for t in &mut self.list {
             let (now, to, left) = t.opacity;
@@ -319,7 +341,7 @@ impl Thumbs {
     }
 }
 
-/// Bốn góc của một ảnh, theo toạ độ màn hình.
+/// The four corners of a picture, in screen coordinates.
 #[derive(Clone, Debug, PartialEq)]
 struct Patch {
     rect: RECT,
@@ -396,7 +418,8 @@ fn floating_corner_pixels_and_cost() {
     }
 }
 
-/// Cửa sổ trong suốt chỉ có các miếng góc, luôn nằm trên cửa sổ chứa ảnh vì được nó sở hữu.
+/// A transparent window with only the corner pieces, always above the window that holds the picture because it is owned
+/// by it.
 struct Corners {
     hwnd: HWND,
     patches: Vec<Patch>,
@@ -405,10 +428,18 @@ struct Corners {
 impl Corners {
     fn new(host: HWND) -> Option<Self> {
         let style = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST;
-        // SAFETY: Lớp STATIC có sẵn của Windows, `host` thuộc luồng này.
+        // SAFETY: The built-in STATIC class of Windows, `host` belongs to this thread.
         let hwnd =
             unsafe { CreateWindowExW(style, w!("STATIC"), w!(""), WS_POPUP, 0, 0, 1, 1, Some(host), None, None, None) };
-        Some(Self { hwnd: hwnd.ok()?, patches: vec![] })
+        let hwnd = hwnd.ok()?;
+        // Right above the host, and so under a window that is drawn over it.
+        // SAFETY: Only the order of windows of this thread changes.
+        unsafe {
+            if let Ok(next) = GetWindow(host, GW_HWNDPREV) && next != hwnd {
+                _ = SetWindowPos(hwnd, Some(next), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
+            }
+        }
+        Some(Self { hwnd, patches: vec![] })
     }
 
     fn draw(&mut self, patches: Vec<Patch>) {
@@ -435,7 +466,8 @@ impl Corners {
             ..Default::default()
         };
         let mut bits = std::ptr::null_mut::<c_void>();
-        // SAFETY: `bits` nhận vùng nhớ w×h pixel 32 bit, sống tới `DeleteObject`. Mọi đối tượng GDI được trả lại.
+        // SAFETY: `bits` receives memory for w×h 32-bit pixels that lives until `DeleteObject`. Every GDI object is
+        // given back.
         unsafe {
             let dc = CreateCompatibleDC(None);
             if let Ok(bitmap) = CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut bits, None, 0) {
@@ -474,12 +506,13 @@ impl Corners {
 
 impl Drop for Corners {
     fn drop(&mut self) {
-        // SAFETY: Cửa sổ do chính luồng này tạo. Nếu cửa sổ chứa đã bị huỷ thì Windows đã huỷ theo, gọi lại vô hại.
+        // SAFETY: The window was created by this very thread. If the host window is gone Windows destroyed it too, and
+        // calling again does no harm.
         _ = unsafe { DestroyWindow(self.hwnd) };
     }
 }
 
-/// Tô phần nằm ngoài cung tròn ở bốn góc, mép mượt theo độ phủ của từng pixel.
+/// Fills the part outside the arc at the four corners, with a smooth edge from the coverage of each pixel.
 fn paint_patch(px: &mut [[u8; 4]], (left, top, w): (i32, i32, i32), p: &Patch) {
     let n = p.radius.ceil() as i32;
     let centers = [
@@ -525,12 +558,12 @@ mod tests {
     #[test]
     fn cover_crop_keeps_the_middle() {
         let slot = rect(10, 20, 246, 150);
-        // Nguồn rộng hơn: cắt đều hai bên. Nguồn cao hơn: cắt đều trên dưới.
+        // A wider source: cut evenly on both sides. A taller source: cut evenly at the top and bottom.
         let (dest, src) = cover(SIZE { cx: 1600, cy: 900 }, slot, slot).unwrap();
         assert_eq!((dest, src), (slot, rect(62, 0, 1476, 900)));
         let (_, src) = cover(SIZE { cx: 900, cy: 1600 }, slot, slot).unwrap();
         assert_eq!(src, rect(0, 526, 900, 548));
-        // Cuộn khuất nửa trên thì nguồn cũng mất nửa trên.
+        // When scrolling hides the top half, the source loses its top half too.
         let (dest, src) = cover(SIZE { cx: 1640, cy: 1000 }, slot, rect(0, 95, 900, 900)).unwrap();
         assert_eq!((dest, src), (rect(10, 95, 246, 75), rect(0, 500, 1640, 500)));
         assert!(cover(SIZE { cx: 1640, cy: 1000 }, slot, rect(0, 400, 900, 900)).is_none());
@@ -548,7 +581,7 @@ mod tests {
         let got = slots(&node, &laid, (5.0, 7.0), &HashMap::from([(Key::of("list"), 60.0)]), &fill);
         let seen: Vec<_> = got.iter().map(|s| (s.window, s.rect.y, s.clip.y, s.clip.h, s.opacity)).collect();
         assert_eq!(seen, [(1, -43.0, 17.0, 20.0, 1.0), (2, 37.0, 37.0, 80.0, 0.5), (3, 117.0, 117.0, 20.0, 1.0)]);
-        // Góc trên của ảnh thứ hai ở độ cao 30 + 3,6 trong khung.
+        // The top corner of the second picture is at height 30 + 3.6 in the frame.
         assert_eq!(got[1].corners[0].r, 66);
         assert_eq!(got[2].corners[2], BLACK);
     }
@@ -564,7 +597,7 @@ mod tests {
         }
         assert_eq!(px[15 * 40 + 20], [0; 4]);
         assert_eq!(px[20], [0; 4]);
-        // Mép cung có pixel phủ một phần.
+        // The edge of the arc has partly covered pixels.
         assert!(px.iter().any(|p| p[3] > 0 && p[3] < 255));
     }
 }

@@ -1,5 +1,6 @@
-//! Khoá API và địa chỉ lịch riêng, cất trong Credential Manager của Windows. Chỉ tài khoản Windows này đọc được, và
-//! không bao giờ nằm trong file cấu hình hay log.
+//! API keys and private calendar addresses, kept in the Windows Credential Manager. Only this Windows account can read
+//! them, and
+//! they are never in the configuration file or a log.
 
 use windows::Win32::Foundation::ERROR_NOT_FOUND;
 use windows::Win32::Security::Credentials::{
@@ -12,11 +13,11 @@ fn target(owner: &str, key: &str) -> HSTRING {
     format!("Pilune/{owner}/{key}").into()
 }
 
-/// Cất `value`. Trống là xoá.
+/// Keep `value`. An empty one deletes it.
 pub fn set(owner: &str, key: &str, value: &str) -> windows::core::Result<()> {
     let name = target(owner, key);
     if value.is_empty() {
-        // SAFETY: `name` kết thúc bằng NUL và sống qua lời gọi.
+        // SAFETY: `name` ends with NUL and lives through the call.
         return match unsafe { CredDeleteW(&name, CRED_TYPE_GENERIC, None) } {
             Err(e) if e.code() == ERROR_NOT_FOUND.to_hresult() => Ok(()),
             other => other,
@@ -31,14 +32,14 @@ pub fn set(owner: &str, key: &str, value: &str) -> windows::core::Result<()> {
         Persist: CRED_PERSIST_LOCAL_MACHINE,
         ..Default::default()
     };
-    // SAFETY: Mọi con trỏ trong `cred` còn sống tới khi hàm trả về, Windows chỉ đọc.
+    // SAFETY: Every pointer in `cred` lives until the function returns, and Windows only reads.
     unsafe { CredWriteW(&cred, 0) }
 }
 
 pub fn get(owner: &str, key: &str) -> Option<String> {
     let name = target(owner, key);
     let mut found = std::ptr::null_mut();
-    // SAFETY: Windows cấp vùng nhớ cho `found`, chép ra xong thì trả bằng CredFree.
+    // SAFETY: Windows allocates the memory for `found`, which is given back with CredFree after copying.
     unsafe {
         CredReadW(&name, CRED_TYPE_GENERIC, None, &mut found).ok()?;
         let cred = &*found;
@@ -53,8 +54,9 @@ pub fn get(owner: &str, key: &str) -> Option<String> {
     }
 }
 
-/// Nhiều luồng cùng ghi và xoá thì Credential Manager có lúc trả về thiếu mục, nên test nào chạm vào nó phải giữ khoá này.
-/// Chỉ các khoá generic của Pilune, không đọc nội dung.
+/// When several threads write and delete at once, Credential Manager sometimes returns a list with entries missing, so
+/// every test that touches it has to hold this lock.
+/// Only Pilune's generic keys, without reading their content.
 pub fn clear_pilune() -> windows::core::Result<()> {
     clear_prefix("Pilune/")
 }
@@ -64,7 +66,7 @@ fn clear_prefix(prefix: &str) -> windows::core::Result<()> {
     let filter = HSTRING::from(format!("{prefix}*"));
     let mut count = 0;
     let mut list = std::ptr::null_mut();
-    // SAFETY: Windows cấp mảng count phần tử và chuỗi tên đến khi CredFree.
+    // SAFETY: Windows allocates an array of count items and the names, which last until CredFree.
     unsafe {
         if let Err(e) = CredEnumerateW(&filter, None, &mut count, &mut list) {
             return if e.code() == ERROR_NOT_FOUND.to_hresult() {

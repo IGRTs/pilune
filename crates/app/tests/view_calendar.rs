@@ -1,6 +1,7 @@
-//! Dựng ảnh mọi tiện ích nhóm ngày giờ, lịch và pill nhắc lịch để soi bằng mắt và kiểm tra số đo.
+//! Draws every widget for date, time and calendar and the calendar reminder pill, to look at them and check the
+//! measures.
 //!
-//! Đặt biến môi trường `PILUNE_OUT` là một thư mục thì ảnh PNG được ghi vào đó.
+//! When the environment variable `PILUNE_OUT` is a folder, the PNG pictures are written there.
 
 use pilune::view::{self, Cluster, Cx};
 use pilune_core::app::{App, Pill};
@@ -14,7 +15,7 @@ use pilune_core::widget::{Data, Do, intern};
 use pilune_ui::node::{Kind, Node};
 use pilune_ui::{Ink, Laid, layout, paint, sample_pic, save_png};
 
-/// 14:05, thứ 6, 25/12/2026 (17/11 âm), giờ Việt Nam.
+/// 14:05, Friday, 25/12/2026 (17/11 lunar), in Vietnam.
 const NOW: i64 = 1_798_182_300;
 
 fn base_app(ink: &Ink) -> App {
@@ -96,7 +97,7 @@ fn populated_app(ink: &Ink) -> App {
     ];
     app.on(10, Msg::Event(Event::Widget(Data::Time(time::Data::Calendar { events, failed: false }))));
 
-    // Giờ thế giới: Hà Nội +420, SF -480, London 0, Tokyo +540, New York -300.
+    // World clock: Hà Nội +420, SF -480, London 0, Tokyo +540, New York -300.
     app.on(
         20,
         Msg::Event(Event::Widget(Data::Time(time::Data::ZoneOffsets {
@@ -111,23 +112,24 @@ fn populated_app(ink: &Ink) -> App {
     );
     app.on(25, Msg::Do(0, Action::Widget(Do::Time(time::Do::PickCity(1)))));
 
-    // Nghỉ mắt: chu kỳ 50 phút, bắt đầu lúc t=1_000, tới t=961_000 đã qua 16 phút (còn 34 phút).
+    // Eye breaks: a cycle of 50 minutes that started at t=1_000, with 16 minutes gone by at t=961_000 (34 minutes
+    // left).
     app.config.bar.right.push("breaks".into());
     app.on(1_000, Msg::Do(0, Action::Widget(Do::Time(time::Do::BreakEvery(50)))));
 
-    // Bấm giờ đang chạy 12:37,6 với 3 vòng (bắt đầu lúc t=203_400, hiện tại t=961_000).
+    // A stopwatch running at 12:37.6 with 3 laps (started at t=203_400, and now is t=961_000).
     let start_sw = 961_000 - 757_600;
     app.on(start_sw, Msg::Do(0, Action::Widget(Do::Time(time::Do::StopwatchStart))));
     app.on(start_sw + 251_600, Msg::Do(0, Action::Widget(Do::Time(time::Do::StopwatchLap))));
     app.on(start_sw + 498_100, Msg::Do(0, Action::Widget(Do::Time(time::Do::StopwatchLap))));
     app.on(start_sw + 612_400, Msg::Do(0, Action::Widget(Do::Time(time::Do::StopwatchLap))));
 
-    // Đếm ngược: 3 mốc (có cả âm lịch và dương lịch).
+    // Countdown: 3 dates (both lunar and solar).
     app.on(961_000, Msg::Do(0, Action::Widget(Do::Time(time::Do::CountdownAdd("Tết 1/1 âm".into())))));
     app.on(961_000, Msg::Do(0, Action::Widget(Do::Time(time::Do::CountdownAdd("Bảo vệ đồ án 15/6".into())))));
     app.on(961_000, Msg::Do(0, Action::Widget(Do::Time(time::Do::CountdownAdd("Nghỉ lễ 30/4".into())))));
 
-    // Đặt đồng hồ ở đúng 14:05 tại mốc t=961_000 để lịch và pill khớp 12 phút nữa.
+    // Sets the clock to exactly 14:05 at t=961_000, so the calendar and the pill match "in 12 minutes".
     app.on(
         961_000,
         Msg::Event(Event::Clock(Clock {
@@ -198,14 +200,14 @@ fn privacy_and_history(){
 fn time_and_calendar_widgets_draw_cleanly() {
     let ink = Ink::new().unwrap();
 
-    // Lịch chưa nối nguồn nào: hiện nút mở Cài đặt và cụm "25/12 · 17/11 âm".
+    // The calendar without a source: a button opens Settings, and the group shows "25/12 · 17/11 âm".
     let empty = base_app(&ink);
     let cx_empty = Cx::new(&empty, 0, &ink);
     let laid_empty = look("card-calendar-empty", &ink, &view::card(&cx_empty, &Card::Widget(intern("calendar"))));
     assert_eq!(laid_empty.rect.w, 380.0);
     look("chip-calendar-empty", &ink, &view::cluster(&cx_empty, Cluster::Widget(intern("calendar"))));
 
-    // Đủ dữ liệu mẫu cho cả 6 tiện ích + pill nhắc lịch.
+    // All the sample data for the 6 widgets + the calendar reminder pill.
     let mut app = populated_app(&ink);
     let cx = Cx::new(&app, 0, &ink);
     look("resize",&ink,&view::panel(&cx,pilune_core::msg::Page::Image));
@@ -218,7 +220,7 @@ fn time_and_calendar_widgets_draw_cleanly() {
         assert!(chip_laid.rect.w > 40.0, "cụm {id} quá hẹp: {}", chip_laid.rect.w);
     }
 
-    // Pill nhắc lịch (dáng nổi và dáng notch).
+    // The calendar reminder pill (floating and notch).
     assert!(matches!(app.pill, Pill::Calendar(_)), "pill phải hiện nhắc lịch: {:?}", app.pill);
     let p_float = look("pill-calendar-floating", &ink, &view::pill(&cx));
     assert!(p_float.rect.w <= 440.0, "pill nổi vượt 440 px: {}", p_float.rect.w);
@@ -228,7 +230,7 @@ fn time_and_calendar_widgets_draw_cleanly() {
     let p_notch = look("pill-calendar-notch", &ink, &view::pill(&cx_notch));
     assert!(p_notch.rect.w <= 440.0, "pill notch vượt 440 px: {}", p_notch.rect.w);
 
-    // Tên sự kiện rất dài vẫn giữ được phần "12 phút nữa" trong giới hạn 440 px.
+    // A very long event name still keeps the part "in 12 minutes" within 440 px.
     app.config.pill.shape = Shape::Floating;
     app.pill = Pill::Calendar(pilune_core::app::CalendarPill {
         title: "Họp tổng kết dự án quý 4 với toàn bộ nhóm sản phẩm và thiết kế".into(),

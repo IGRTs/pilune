@@ -5,12 +5,12 @@ use crate::data::{AppWindow, MonitorId, WindowId};
 use crate::msg::{Effect, Hot};
 use crate::search::bare;
 
-/// Đang giữ Alt để chọn cửa sổ.
+/// Alt is being held to pick a window.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Switch {
     pub monitor: MonitorId,
     pub show_at: crate::data::Ms,
-    /// Đã lọc theo `filter`. Dùng gần nhất đứng trước. Tên và icon tra trong `App::apps`.
+    /// Already filtered by `filter`. Most recently used first. Names and icons are looked up in `App::apps`.
     pub windows: Vec<WindowId>,
     pub picked: usize,
     pub hover: Option<WindowId>,
@@ -41,7 +41,7 @@ impl App {
         (!self.config.start.alt_tab_this_screen || w.monitor == monitor) && !(self.switch_stays() && away())
     }
 
-    /// Mọi cửa sổ khớp bộ lọc, dùng gần nhất đứng trước.
+    /// Every window that matches the filter, most recently used first.
     fn switch_windows(&self, monitor: MonitorId, filter: &str) -> Vec<WindowId> {
         let filter = bare(filter);
         let skip = self.drawer.skip_windows();
@@ -125,15 +125,15 @@ impl App {
         }
         let had_panel = self.open.is_some() && windows.len() == 1;
         self.set_open(None, fx);
-        // Cửa sổ đầu là cái đang dùng, nên chọn cái kế. Đang ở desktop thì cái đầu mới là cái cần tới.
+        // The first window is the one in use, so select the next. On the desktop the first one is the one wanted.
         let using = self.apps.iter().flat_map(|a| &a.windows).any(|w| {
             w.id == windows[0] && (w.active || (had_panel && !w.minimized))
         });
         // Without it a quick press in a workspace with one window would minimize that window.
         let desktop = !self.switch_stays();
         let picked = if back && windows.len() > 1 { windows.len() - 1 } else { usize::from(using && (desktop || windows.len() > 1)) };
-        // Khi có game, cho cú bấm nhanh đi thẳng tới đích dù độ trễ thường đặt bằng 0.
-        // Con trỏ có thể ở màn hình khác với cửa sổ đang nhận phím.
+        // With a game running, a quick press goes straight to its target even if the usual delay is set to 0.
+        // The pointer may be on another screen than the window that gets the keys.
         let minimum = if self.fullscreen.contains(&true) { 100 } else { 0 };
         let show_at = self.now.saturating_add(self.config.start.alt_tab_delay.clamp(minimum, 2000));
         self.switch = Some(Switch { hover: None, monitor, windows, picked, filter: String::new(), show_at, desktop });
@@ -165,15 +165,16 @@ impl App {
         fx.push(Effect::Activate(id));
     }
 
-    /// Danh sách cửa sổ vừa đổi trong lúc đang chọn: bỏ cửa sổ đã đóng, không xếp lại và không thêm cửa sổ mới,
-    /// để các ô không nhảy chỗ dưới tay người dùng.
+    /// The list of windows changed while choosing: closed windows are dropped, nothing is sorted again and no new
+    /// windows are added,
+    /// so the tiles do not jump under the user's hand.
     pub(crate) fn switch_sync(&mut self) {
         let Some(monitor) = self.switch.as_ref().map(|s| s.monitor) else { return };
         let shown: Vec<WindowId> =
             self.apps.iter().flat_map(|a| &a.windows).filter(|w| self.switch_shows(monitor, w)).map(|w| w.id).collect();
         let Some(s) = &mut self.switch else { return };
         let alive = |id: &WindowId| shown.contains(id);
-        // Còn lại một cửa sổ thì mới có ô Màn hình nền: người dùng không chọn nó nên đừng nhảy sang.
+        // The Desktop tile only exists when one window is left: the user did not choose it, so do not jump to it.
         let on_desktop = s.picked >= s.windows.len();
         let gone_before = s.windows.iter().take(s.picked).filter(|id| !alive(id)).count();
         s.windows.retain(alive);
@@ -212,7 +213,7 @@ mod tests {
             .collect()
     }
 
-    /// Bốn cửa sổ, dùng gần nhất trước: 1, 3, 4, 2.
+    /// Four windows, most recently used first: 1, 3, 4, 2.
     fn app() -> App {
         let mut app = App::new(Config::default(), Saved::default());
         app.on(0, Msg::Event(Event::Apps(entries(&[(1, 90), (2, 10), (3, 80), (4, 70)]))));
@@ -323,7 +324,7 @@ mod tests {
             assert_eq!(app.switch.as_ref().unwrap().picked, 2);
             assert!(!key(&mut app, Hot::Cancel).iter().any(|e| matches!(e, Effect::Activate(_))));
             assert_eq!(app.switch, None);
-            // Thả Alt sau khi đã huỷ thì không chuyển đi đâu.
+            // Releasing Alt after cancelling switches to nothing.
             assert!(!key(&mut app, Hot::Commit).iter().any(|e| matches!(e, Effect::Activate(_))));
             key(&mut app, NEXT);
             assert!(app.on(50, Msg::Do(0, Action::SwitchClick(4))).contains(&Effect::Activate(4)));
@@ -361,11 +362,11 @@ mod tests {
         key(&mut app, NEXT);
         key(&mut app, NEXT);
         assert_eq!(app.switch.as_ref().unwrap().picked, 2);
-        // Cửa sổ phía trước đóng: vẫn chọn đúng cửa sổ 4, và cửa sổ mới mở không chen vào.
+        // A window before it closes: window 4 is still the one selected, and a newly opened window does not push in.
         app.on(60, Msg::Event(Event::Apps(entries(&[(1, 90), (2, 10), (4, 70), (9, 95)]))));
         let s = app.switch.clone().unwrap();
         assert_eq!((s.windows, s.picked), (vec![1, 4, 2], 1));
-        // Đóng chính cửa sổ đang chọn: chọn cái ngay sau nó.
+        // The selected window itself closes: the one right after it is selected.
         assert!(key(&mut app, Hot::Close).contains(&Effect::CloseWindow(4)));
         app.on(70, Msg::Event(Event::Apps(entries(&[(1, 90), (2, 10)]))));
         let s = app.switch.clone().unwrap();
@@ -374,7 +375,8 @@ mod tests {
         assert_eq!(app.switch, None);
     }
 
-    /// Đóng bớt cho tới khi còn một cửa sổ: vẫn chọn cửa sổ đó, không nhảy sang ô Màn hình nền rồi thu nhỏ nó.
+    /// Closing until one window is left: that window stays selected, without jumping to the Desktop tile and minimising
+    /// it.
     #[test]
     fn closing_down_to_one_window_keeps_that_window_picked() {
         let mut app = App::new(Config::default(), Saved::default());

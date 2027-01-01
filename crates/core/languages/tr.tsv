@@ -87,7 +87,7 @@ AA fail	AA kaldı
 AA large	AA büyük
 AA pass	AA geçti
 ABM_NEW failed	ABM_NEW başarısız
-AI and coding	AI ve kodlama
+AI	AI
 AI provider	AI sağlayıcısı
 AI usage	AI kullanımı
 AI usage and agents	AI kullanımı ve ajanlar
@@ -135,7 +135,7 @@ Add {name} to bar	Çubuğa ekle: {name}
 Add {name} to pill	Pill'e ekle: {name}
 Add {}	{} ekle
 Add, remove and arrange widget clusters on the bar	Çubuktaki bileşen gruplarını ekle, kaldır ve düzenle
-Add: dentist at 15:00, or a task	Ekle: 15:00 dişçi veya bir görev
+Add to today: Dentist 3pm, or a thing to do	Ekle: 15:00 dişçi veya bir görev
 Added to calendar	Takvime eklendi
 Adding to Start	Başlat'a ekleniyor
 Adjust app icon size, hover zoom, window grouping and previews	Uygulama simge boyutunu, büyüteci, pencere gruplamayı ve önizlemeleri ayarla
@@ -1037,10 +1037,10 @@ File not moved	Dosya taşınmadı
 File path changed since preview	Dosya yolu önizlemeden sonra değişti
 File replaced since preview	Dosya önizlemeden sonra değiştirildi
 File replaced target folder	Hedef klasörün yerini bir dosya aldı
-File shelf	Dosya rafı
+Stash	Dosya rafı
 File shelf save failed. Retrying	Dosya rafı kaydedilemedi. Yeniden deneniyor
 File type	Dosya türü
-Files and cleanup	Dosya ve temizlik
+Files	Dosyalar
 Files ignored by .gitignore will also be deleted.	.gitignore tarafından yok sayılan dosyalar da silinir.
 Files unchecked	Dosyalar denetlenmedi
 Fill in “{}”	“{}” alanını doldur
@@ -1135,7 +1135,7 @@ GitHub integration	GitHub bağlantısı
 GitHub rate limit. Try again at {time}	GitHub istek sınırı. {time} saatinde tekrar dene
 GitHub returned HTTP {status}	GitHub HTTP {status} döndürdü
 GitHub returned HTTP {}	GitHub HTTP {} döndürdü
-GitHub, servers and dev tools	GitHub, sunucu ve araçlar
+GitHub and dev tools	GitHub ve geliştirici araçları
 Glass and borders	Cam ve kenarlıklar
 Glass blur	Cam bulanıklığı
 Glass color intensity	Cam renk yoğunluğu
@@ -1361,7 +1361,6 @@ Join network	Ağa katıl
 Join {}	{} ağına katıl
 Journal error. Stopped	Günlük hatası. Durduruldu
 Journal error. Stopped to preserve undo: {e}	Günlük hatası. Geri almayı korumak için durduruldu: {e}
-Jump to {}	{} harfine git
 Just copied	Az önce kopyalandı
 Just finished	Az önce bitti
 Just recorded	Az önce kaydedildi
@@ -1431,7 +1430,6 @@ Link or junction in target path	Hedef yolda bağlantı veya kavşak var
 Link or reparse point	Bağlantı veya yeniden ayrıştırma noktası
 Link speed	Bağlantı hızı
 Links	Bağlantılar
-Files	Dosyalar
 Liquid glass	Sıvı cam
 List	Liste
 Listening	Dinliyor
@@ -1542,7 +1540,7 @@ Milliliter	Mililitre
 Millimeter	Milimetre
 Millisecond	Milisaniye
 Milliseconds	Milisaniye
-Mine	Benimkiler
+Local	Bu bilgisayar
 Minidumps	Mini dökümler
 Minify	Küçült
 Minify JSON	JSON küçült
@@ -1792,7 +1790,6 @@ Nothing to clean	Temizlenecek bir şey yok
 Nothing to undo	Geri alınacak bir şey yok
 Notifications	Bildirimler
 Notifications (Win+N)	Bildirimler (Win+N)
-Notifications and focus	Bildirimler ve odak
 Notifications on the pill only	Bildirimleri yalnızca Pill'de göster
 Notifications, sign-in codes, clipboard, mail subjects and Tools input stay in RAM. Windows Credential Manager stores API keys, calendar URLs and mail app passwords.	Bildirimler, giriş kodları, pano, posta konuları ve Araçlar girdileri RAM'de kalır. Windows Kimlik Bilgisi Yöneticisi API anahtarlarını, takvim URL'lerini ve posta uygulama parolalarını saklar.
 Now	Şimdi
@@ -1977,7 +1974,7 @@ Pick {name} on screen	Ekrandan {name} seç
 Pictures	Resimler
 Pill / Notch shape	Pill / Notch şekli
 Pill alert duration	Pill uyarı süresi
-Pill and panel	Pill ve panel
+Pill	Pill
 Pill on opposite edge	Karşı kenardaki Pill
 Pill position	Pill konumu
 Pilune backs up the config and adds one line. Turn off to remove it	Pilune yapılandırmayı yedekler ve bir satır ekler. Kaldırmak için kapat
@@ -2022,7 +2019,7 @@ Plugin list	Eklenti listesi
 Plugin placement	Eklenti konumu
 Plugin removed	Eklenti kaldırıldı
 Plugin settings	Eklenti ayarları
-Plugins and services	Eklentiler ve servisler
+Plugins	Eklentiler
 Plugins folder	Eklenti klasörü
 Pointer display	İmleç ekranı
 Poland	Polonya
@@ -2359,7 +2356,7 @@ Session expired. Sign in again	Oturum süresi doldu. Tekrar oturum aç
 Session expired. Sign in again.	Oturum süresi doldu. Tekrar oturum aç.
 Set	Batım
 Set a local picture or pick from the wallpaper gallery per display	Her ekran için bilgisayardan bir görsel veya duvar kağıdı galerisinden seçim yap
-Set a timer	Zamanlayıcı kur
+Start one	Zamanlayıcı kur
 Set default	Varsayılan yap
 Set location	Konum belirle
 Set up the server manually	Sunucuyu elle ayarla
@@ -2518,7 +2515,7 @@ Start and search	Başlat ve arama
 Start now	Şimdi başlat
 Start with Windows	Windows ile başlat
 Start with Windows, hide or restore Windows taskbar, admin rights and exit	Windows ile başlat, Windows görev çubuğunu gizle veya geri getir, yönetici izinleri ve çıkış
-Start, windows and keys	Başlat, pencere ve tuşlar
+Windows	Windows
 Started at	Başlangıç
 Startup	Başlangıç
 Startup and Windows	Başlangıç ve Windows
@@ -2649,7 +2646,6 @@ Time since startup	Açılıştan beri geçen süre
 Time spent coding today	Bugün kod yazarak geçirilen süre
 Time spent in each app today	Bugün her uygulamada geçirilen süre
 Time wait	Zaman aşımı beklemesi
-Time, mail and weather	Saat, posta ve hava
 Timed out waiting for Pilune to stop	Pilune'nin durması beklenirken zaman aşımı
 Timed out waiting for the taskbar guard	Görev çubuğu koruyucusu beklenirken zaman aşımı
 Timed out. Check your connection and retry	Zaman aşımına uğradı. Bağlantını kontrol edip tekrar dene
@@ -3017,7 +3013,7 @@ app menu	uygulama menüsü
 app window card	uygulama pencere kartı
 appears after coding this week	bu hafta kod yazdıktan sonra görünür
 appears after copying	kopyalama yaptıktan sonra görünür
-appears after setting a location in Calendar and weather	Takvim ve hava durumunda konum seçince görünür
+beside the clock on the home page once a location is set	konum ayarlanınca ana sayfada saatin yanında
 appears during playback	müzik çalarken görünür
 appears for active repos	etkin depolar için görünür
 appears for files on the shelf	rafta dosya olduğunda görünür
@@ -3102,7 +3098,7 @@ is	eşittir
 is not	eşit değildir
 items · {}	öğe · {}
 itunes.apple.com and music.apple.com get artist, album and song on album change	itunes.apple.com ve music.apple.com albüm değiştiğinde sanatçı, albüm ve şarkıyı alır
-jump to	atla
+jump	atla
 just now	az önce
 just started	az önce başladı
 key page must use a fixed HTTPS URL	anahtar sayfası sabit bir HTTPS URL kullanmalı
@@ -3499,19 +3495,8 @@ Take out of folder	Klasörden çıkar
 Create or add to folder	Klasör oluştur veya klasöre ekle
 Hibernate	Hazırda beklet
 Sign out?	Oturum kapatılsın mı?
-Starting…	Açılıyor…
-Stopping…	Kapanıyor…
-On · {n} connected	Açık · {n} bağlı cihaz
-Windows denied access	Windows erişime izin vermedi
-Blocked by policy	İlke tarafından engellendi
-No connection	Bağlantı yok
-Unsupported	Desteklenmiyor
-Hotspot	Etkin nokta
 Mobile data	Mobil veri
 Restricted	Kısıtlı
-Network name	Ağ adı
-Show	Göster
-Open hotspot settings	Etkin nokta ayarlarını aç
 Return to desktop	Masaüstüne döndür
 Docked in pill	Pill'de tutuluyor
 Has open windows	Açık pencereleri var
@@ -3761,3 +3746,41 @@ Copy selected	Seçileni kopyala
 Open link	Bağlantıyı aç
 Exit (Esc)	Çık (Esc)
 Ctrl+P move  ·  Del take out  ·  Shift+Enter rename	Ctrl+P taşı  ·  Del çıkar  ·  Shift+Enter yeniden adlandır
+Find a font	Yazı tipi bul
+No fonts found	Yazı tipi bulunamadı
+Not installed in Windows. Using Figtree	Windows’ta yüklü değil. Figtree kullanılıyor
+A strip along the whole screen edge	Tüm ekran kenarı boyunca bir şerit
+Background behind the pills	Pill'lerin arkasındaki arka plan
+Buttons come out under the pointer	Düğmeler işaretçinin altında belirir
+Change folder	Klasörü değiştir
+Choose another folder	Başka bir klasör seç
+Choose the wallpaper folder	Duvar kâğıdı klasörünü seç
+Classic	Klasik
+Compact	Kompakt
+Everyone in the channel and the time	Kanaldaki herkes ve süre
+From the theme, or a code like #101418	Temadan veya #101418 gibi bir kod
+Hide network from bar	Ağı çubuktan gizle
+Hide sound from bar	Sesi çubuktan gizle
+How much the image behind is blurred	Arkadaki görüntünün ne kadar bulanık olduğu
+How strong the color is	Rengin ne kadar güçlü olduğu
+Letter edges	Harf kenarları
+Logo, time and both switches	Logo, süre ve iki düğme
+Look on the bar	Çubuktaki görünüm
+Name and wave of whoever speaks	Konuşanın adı ve ses dalgası
+Network and sound	Ağ ve ses
+Nothing planned today.	Bugün için plan yok.
+Nothing to do	Yapılacak bir şey yok
+Room	Oda
+Saturation	Doygunluk
+Sharp	Keskin
+Show less	Daha az göster
+Show {more} more	{more} tane daha göster
+Soft	Yumuşak
+Soft uses greys only, Sharp uses ClearType	Yumuşak yalnızca gri tonları, Keskin ise ClearType kullanır
+Speaker	Konuşan
+Style	Stil
+The colors behind it, 100% leaves them as they are	Arkadaki renkler, %100 olduğu gibi bırakır
+The logo turns into whoever speaks	Logo, konuşan kişiye dönüşür
+Wave	Dalga
+cancel	iptal
+{app} · minimized	{app} · simge durumunda

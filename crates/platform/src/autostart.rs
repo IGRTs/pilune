@@ -1,8 +1,10 @@
-//! Bật và tắt khởi động cùng Windows cho người dùng hiện tại.
+//! Turns starting with Windows on and off for the current user.
 //!
-//! Dùng tác vụ chạy lúc đăng nhập. Windows 11 giữ các mục trong khoá Run tới khi máy rảnh, đo được 105 giây sau khi
-//! Explorer lên, còn tác vụ thì chạy ngay. Tác vụ của chính mình không cần quyền quản trị. Máy nào không cho tạo tác vụ
-//! thì vẫn dùng khoá Run.
+//! Uses a task that runs at sign-in. Windows 11 holds the entries of the Run key back until the computer is idle, 105
+//! seconds after
+//! Explorer started when measured, while a task runs at once. A task of one's own needs no administrator rights. Where
+//! no task can be made,
+//! the Run key is still used.
 
 use std::env;
 use std::io;
@@ -28,7 +30,7 @@ struct RegKey(HKEY);
 
 impl Drop for RegKey {
     fn drop(&mut self) {
-        // SAFETY: Handle registry được mở hoặc tạo hợp lệ trong mô-đun này.
+        // SAFETY: The registry handle was opened or made in this module and is valid.
         unsafe {
             let _ = RegCloseKey(self.0);
         }
@@ -50,7 +52,7 @@ fn encode_wide_nul(s: &str) -> Vec<u8> {
         .collect()
 }
 
-/// Tên tác vụ, mỗi tài khoản một cái. Không đọc được tài khoản thì trả về rỗng, tức là chỉ dùng khoá Run.
+/// The name of the task, one per account. When the account cannot be read it is empty, so only the Run key is used.
 pub(crate) fn task_name() -> String {
     crate::hooks::pipe::user().map(|sid| format!("Pilune Startup {sid}")).unwrap_or_default()
 }
@@ -66,7 +68,7 @@ pub(crate) fn enabled_in(run_key: &str, task: &str) -> bool {
 fn task_on(name: &str) -> bool {
     !name.is_empty()
         && crate::clean::com(|| {
-            // SAFETY: Chỉ tra tác vụ theo tên trong apartment hiện tại.
+            // SAFETY: Only looks up a task by name in the current apartment.
             unsafe { crate::clean::scheduler()?.1.GetTask(&BSTR::from(name))?.Enabled() }
         })
         .is_ok_and(|on| on.as_bool())
@@ -76,7 +78,7 @@ fn add_task(name: &str, exe: &Path) -> windows::core::Result<()> {
     let sid = crate::hooks::pipe::user()?;
     let path = exe.to_str().ok_or(E_INVALIDARG)?;
     crate::clean::com(|| {
-        // SAFETY: Các giao diện COM sống trong apartment hiện tại, chuỗi sống suốt từng lời gọi.
+        // SAFETY: The COM interfaces live in the current apartment, and the strings live through each call.
         unsafe {
             let (service, folder) = crate::clean::scheduler()?;
             let task = service.NewTask(0)?;
@@ -90,7 +92,7 @@ fn add_task(name: &str, exe: &Path) -> windows::core::Result<()> {
             settings.SetStopIfGoingOnBatteries(VARIANT_FALSE)?;
             settings.SetExecutionTimeLimit(&BSTR::from("PT0S"))?;
             settings.SetAllowHardTerminate(VARIANT_TRUE)?;
-            // Mặc định là 7, Windows hạ cả CPU lẫn ổ đĩa của tiến trình.
+            // The default is 7, where Windows lowers both the CPU and the disk of the process.
             settings.SetPriority(4)?;
             let action: IExecAction = task.Actions()?.Create(TASK_ACTION_EXEC)?.cast()?;
             action.SetPath(&BSTR::from(format!("\"{path}\"")))?;
@@ -110,7 +112,7 @@ fn remove_task(name: &str) -> io::Result<()> {
         return Ok(());
     }
     let done = crate::clean::com(|| {
-        // SAFETY: Chỉ xoá tác vụ có đúng tên này.
+        // SAFETY: Only deletes the task with this very name.
         unsafe { crate::clean::scheduler()?.1.DeleteTask(&BSTR::from(name), 0) }
     });
     match done {
@@ -119,7 +121,7 @@ fn remove_task(name: &str) -> io::Result<()> {
     }
 }
 
-/// Đặt hoặc bỏ cả hai chỗ, để không bao giờ chạy hai lần.
+/// Set or clear both places, so it never runs twice.
 pub(crate) fn set_in(run_key: &str, task: &str, exe: &Path, on: bool) -> io::Result<()> {
     if on && !task.is_empty() && add_task(task, exe).is_ok() {
         return set_at(run_key, exe, false);
@@ -130,7 +132,7 @@ pub(crate) fn set_in(run_key: &str, task: &str, exe: &Path, on: bool) -> io::Res
     set_at(run_key, exe, on)
 }
 
-/// Bản cũ đăng ký trong khoá Run thì chuyển sang tác vụ. Mục mà người dùng đã tắt trong Windows thì để yên.
+/// An older version in the Run key moves to a task. An entry that the user turned off in Windows is left alone.
 pub fn upgrade() -> io::Result<()> {
     let task = task_name();
     if !enabled_at(RUN_KEY) || task.is_empty() || task_on(&task) || blocked_by_windows() {
@@ -139,11 +141,11 @@ pub fn upgrade() -> io::Result<()> {
     set(true)
 }
 
-/// Người dùng tắt mục này trong Task Manager hoặc Cài đặt Windows: byte đầu là số lẻ.
+/// The user turned this entry off in Task Manager or Windows Settings: the first byte is odd.
 fn blocked_by_windows() -> bool {
     let mut data = [0u8; 12];
     let mut size = data.len() as u32;
-    // SAFETY: Bộ đệm và độ dài khớp nhau, Windows không ghi quá.
+    // SAFETY: The buffer and its length match, and Windows does not write further.
     let err = unsafe {
         RegGetValueW(HKEY_CURRENT_USER, APPROVED_KEY, VALUE_NAME, RRF_RT_REG_BINARY, None, Some(data.as_mut_ptr().cast()), Some(&mut size))
     };
@@ -153,7 +155,7 @@ fn blocked_by_windows() -> bool {
 pub(crate) fn enabled_at(subkey: &str) -> bool {
     let subkey = HSTRING::from(subkey);
     let mut size = 0u32;
-    // SAFETY: Truy vấn kích thước giá trị REG_SZ tại khoá Run đã chỉ định.
+    // SAFETY: Asks for the size of the REG_SZ value in the given Run key.
     let err = unsafe {
         RegGetValueW(
             HKEY_CURRENT_USER,
@@ -170,7 +172,7 @@ pub(crate) fn enabled_at(subkey: &str) -> bool {
     }
     let mut buf = vec![0u16; (size as usize).div_ceil(2)];
     let mut bytes = (buf.len() * 2) as u32;
-    // SAFETY: buf có đúng kích thước bytes đã báo cho RegGetValueW.
+    // SAFETY: buf has exactly the size in bytes that was told to RegGetValueW.
     let err = unsafe {
         RegGetValueW(
             HKEY_CURRENT_USER,
@@ -204,7 +206,7 @@ pub(crate) fn set_at(subkey: &str, exe: &Path, on: bool) -> io::Result<()> {
     if on {
         let data = encode_wide_nul(&command_for(exe));
         let mut raw = HKEY::default();
-        // SAFETY: Mở hoặc tạo khoá Run trong HKCU với quyền ghi giá trị.
+        // SAFETY: Opens or makes the Run key in HKCU with the right to write values.
         let err = unsafe {
             RegCreateKeyExW(
                 HKEY_CURRENT_USER,
@@ -222,7 +224,7 @@ pub(crate) fn set_at(subkey: &str, exe: &Path, on: bool) -> io::Result<()> {
             return Err(win32_err(err));
         }
         let key = RegKey(raw);
-        // SAFETY: key hợp lệ và data là chuỗi UTF-16LE kết thúc bằng NUL.
+        // SAFETY: key is valid, and data is a UTF-16LE string that ends with NUL.
         let err = unsafe { RegSetValueExW(key.0, VALUE_NAME, None, REG_SZ, Some(&data)) };
         if err != ERROR_SUCCESS {
             return Err(win32_err(err));
@@ -230,7 +232,7 @@ pub(crate) fn set_at(subkey: &str, exe: &Path, on: bool) -> io::Result<()> {
         Ok(())
     } else {
         let mut raw = HKEY::default();
-        // SAFETY: Mở khoá Run trong HKCU để xoá giá trị Pilune nếu có.
+        // SAFETY: Opens the Run key in HKCU to delete the Pilune value if there is one.
         let err =
             unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, &subkey, None, KEY_SET_VALUE, &mut raw) };
         if err == ERROR_FILE_NOT_FOUND {
@@ -240,7 +242,7 @@ pub(crate) fn set_at(subkey: &str, exe: &Path, on: bool) -> io::Result<()> {
             return Err(win32_err(err));
         }
         let key = RegKey(raw);
-        // SAFETY: key hợp lệ, xoá giá trị Pilune nếu tồn tại.
+        // SAFETY: key is valid, and the Pilune value is deleted if it exists.
         let err = unsafe { RegDeleteValueW(key.0, VALUE_NAME) };
         if err == ERROR_SUCCESS || err == ERROR_FILE_NOT_FOUND {
             Ok(())
@@ -266,7 +268,8 @@ mod tests {
         assert_eq!(command_for(plain), r#""C:\Pilune\pilune.exe" --guard"#);
     }
 
-    /// Tác vụ thử có tên riêng và trỏ vào file không tồn tại, bài thử xoá ngay khi xong.
+    /// The task of the test has its own name and points to a file that does not exist, and the test deletes it right
+    /// after.
     #[test]
     fn signs_in_through_a_task_and_leaves_nothing_behind() {
         let id = std::process::id();
@@ -274,15 +277,15 @@ mod tests {
         let exe = Path::new(r"C:\khong co\pilune.exe");
         set_at(&run, exe, true).unwrap();
         set_in(&run, &task, exe, true).unwrap();
-        // Đọc lại đúng những gì quyết định việc chạy ngay: không chờ, không hạ ưu tiên, không dừng khi chạy pin.
+        // Read back exactly what decides whether it runs at once: no waiting, no lower priority, no stop on battery.
         let xml = crate::clean::com(|| {
-            // SAFETY: Chỉ đọc tác vụ vừa tạo.
+            // SAFETY: Only reads the task that was just made.
             unsafe { crate::clean::scheduler()?.1.GetTask(&BSTR::from(task.as_str()))?.Xml() }
         });
         let (on, still_in_run) = (task_on(&task), enabled_at(&run));
         set_in(&run, &task, exe, false).unwrap();
         let after = enabled_in(&run, &task);
-        // SAFETY: Khoá thử của riêng bài này.
+        // SAFETY: The test key of this very test.
         unsafe { let _ = windows::Win32::System::Registry::RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(run)); }
         assert!(on && !still_in_run && !after);
         let xml = String::from_utf16_lossy(&xml.unwrap());

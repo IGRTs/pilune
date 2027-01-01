@@ -1,57 +1,63 @@
-//! Cây mô tả giao diện. Dữ liệu thuần, không gọi Windows. Mọi số đo là pixel ở tỉ lệ 100%.
+//! The tree that describes the interface. Plain data that does not call Windows. Every measure is in pixels at 100%
+//! scale.
 //!
-//! Hai lần dựng liên tiếp được so với nhau. Nút có [`Node::key`] nằm trên một lớp hình riêng: đổi chỗ hay đổi cỡ
-//! thì lớp đó trượt tới bằng lò xo, đổi nội dung thì chỉ lớp đó được vẽ lại. Nút không có khoá vẽ chung vào lớp
-//! của nút cha gần nhất có khoá.
+//! Two builds in a row are compared with each other. A node with a [`Node::key`] is on a visual layer of its own: when
+//! it changes its place or size, that layer slides there with a spring, and when its content changes, only that layer
+//! is drawn again. A node without a key is drawn into the layer of its nearest parent that has one.
 
-// So hai hàm bị coi là khác nhau thì chỉ thừa một lần dựng lại vùng bấm, không sai hình.
+// When two equal functions count as different, the click areas are only built once more than needed, and the picture is
+// not wrong.
 #![allow(unpredictable_function_pointer_comparisons)]
 
 use pilune_core::color::{Color, MUTED, WHITE};
 use pilune_core::data::{Pic, WindowId};
 use pilune_core::msg::{Nav, Sorted, TrayNav};
 
-/// Tên icon, trùng tên class trong `docs/mockup/assets/icons.css`:
-/// `f-…` là icon đặc một màu và `m-…` là logo một màu, tô theo [`Node::color`]. `k-…` là icon màu, `i-…` là logo.
-/// Icon của app khác không nằm ở đây: luôn lấy từ chính app rồi hiện bằng [`Kind::Pic`], không vẽ lại.
+/// The name of an icon, the same as its class in `docs/mockup/assets/icons.css`: `f-…` is a filled icon in one color
+/// and `m-…` a logo in one color, both painted with [`Node::color`]. `k-…` is a colored icon, `i-…` a logo. Icons of
+/// other apps are not here: they are always taken from the app itself, shown with [`Kind::Pic`], and not drawn again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Icon(pub &'static str);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Len {
-    /// Vừa nội dung.
+    /// As large as its content.
     #[default]
     Fit,
     Px(f32),
-    /// Chia phần còn trống theo tỉ lệ.
+    /// A share of the space that is left.
     Fill(f32),
 }
 
-/// Chỗ đứng của con: theo chiều chính khi dùng cho `justify`, theo chiều kia khi dùng cho `align`.
+/// Where the children are: along the main direction for `justify`, along the other one for `align`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Align {
     #[default]
     Start,
     Center,
     End,
-    /// Chỉ cho `justify`: đẩy con đầu và con cuối ra hai mép.
+    /// Only for `justify`: push the first and the last child to the two edges.
     Between,
-    /// Chỉ cho `align`: giãn hết chiều kia.
+    /// Only for `align`: stretch over the whole other direction.
     Stretch,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Fill {
     Color(Color),
-    /// Chuyển màu từ trên xuống. Mốc tính bằng pixel từ mép trên, nên khung cao lên thì màu không bị kéo giãn.
+    /// A gradient from top to bottom. The stops are in pixels from the top edge, so a taller frame does not stretch the
+    /// colors.
     Down(Vec<(f32, Color)>),
-    /// Chuyển màu từ trên xuống, mốc là tỉ lệ chiều cao từ 0 tới 1.
+    /// A gradient from top to bottom, with stops as a share of the height from 0 to 1.
     Fade(Vec<(f32, Color)>),
-    /// Ảnh phủ kín, giữ tỉ lệ. Thừa hai bên thì cắt đều, thừa chiều cao thì cắt phía dưới.
+    /// From left to right. The stops are parts of the width, from 0 to 1.
+    Across(Vec<(f32, Color)>),
+    /// A picture that covers everything and keeps its proportions. What is too wide is cut evenly on both sides, what
+    /// is too tall is cut at the bottom.
     Pic(Pic),
     /// Screen-aligned wallpaper, with the monitor bounds relative to the frame in DIPs.
     Mica(Pic, [f32; 4]),
-    /// Nền kính mờ phía sau khung (`HostBackdropBrush` + Gaussian Blur), phủ lớp màu bán trong suốt bên trên.
+    /// Frosted glass behind the frame (`HostBackdropBrush` + Gaussian Blur), with a translucent color over it.
     Glass(Box<Fill>),
 }
 
@@ -69,37 +75,37 @@ pub enum Gesture {
     Leave,
 }
 
-/// Lớp đổi chỗ, đổi cỡ hay đổi nội dung thì chuyển động thế nào. Lò xo lấy ở mục 4.5 của bản thiết kế.
+/// How a layer moves when its place, size or content changes. The springs are in section 4.5 of the design.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Motion {
-    /// Đổi chỗ bằng lò xo Trượt. Đổi nội dung thì thay ngay tại chỗ.
+    /// Changes its place with the Slide spring. New content replaces the old one in place.
     #[default]
     Slide,
-    /// Short selection glide. Repeated keystrokes snap to the latest target.
-    Selection,
-    /// Nền chọn: mép đi trước dùng lò xo Trượt, mép đi sau dùng lò xo Đuổi, nên nền giãn rồi co. Màu đổi dần.
+    /// The background of a selection: the front edge uses the Slide spring and the back edge the Chase spring, so it
+    /// stretches and then shrinks. Its color fades.
     Stretch,
-    /// Chữ số: đổi nội dung thì số cũ trượt lên, số mới trượt vào.
+    /// Digits: when the content changes, the old number slides up and the new one slides in.
     Roll,
-    /// Vòng và thanh số liệu: giá trị đổi bằng lò xo Đuổi.
+    /// Rings and bars of numbers: the value changes with the Chase spring.
     Value,
-    /// Trang con: trang mới (khoá mới) vào từ bên phải. Trang đang xem đổi nội dung thì đứng yên.
+    /// A subpage: a new page (with a new key) enters from the right. When the page being looked at changes its content,
+    /// it stays still.
     PageForward,
-    /// Trang con: trang mới vào từ bên trái.
+    /// A subpage: the new page enters from the left.
     PageBack,
-    /// Đổi ngay, không chuyển động. Dùng cho thanh đang kéo và sóng nhạc.
+    /// Changes at once, without motion. For a bar that is being dragged, and for the music wave.
     Jump,
-    /// Dòng lời, độ trễ trượt tính bằng mili giây.
+    /// A lyric line, with the delay before it slides in milliseconds.
     Lyric(u16),
-    /// Thanh tiến độ chạy tuyến tính đến cuối, còn bao nhiêu mili giây (0 khi dừng).
+    /// A progress bar that runs evenly to its end, with the milliseconds that are left (0 while stopped).
     Progress(u32),
-    /// Bìa tĩnh trôi theo nhạc. Giữ nguyên khung khi dừng hoặc video đang phủ lên.
+    /// A still cover that drifts with the music. It keeps its picture while stopped or while a video covers it.
     Cover { playing: bool },
-    /// Lớp cuối của nền chung đứng yên phía dưới nội dung lật trang.
+    /// The last layer of a shared background, which stays still under content that turns pages.
     PageBackdrop,
     /// A full-height background that follows the viewport during page turns.
     PageShell,
-    /// Chấm nhạc dạo sáng dần sau khoảng chờ, đơn vị mili giây.
+    /// The dots of a musical break that light up after a delay, in milliseconds.
     Interlude { delay: u32, duration: u32 },
 }
 
@@ -108,10 +114,11 @@ pub struct Key(pub u64);
 
 impl Key {
     pub fn of(name: &str) -> Self {
-        // FNV-1a, để khoá không đổi giữa các lần dựng.
+        // FNV-1a, so a key does not change between builds.
         Self(name.bytes().fold(0xcbf29ce484222325, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3)))
     }
-    /// Nút mang khoá này chỉ hiện khi Windows không cho ảnh của cửa sổ đó. Đặt nó ngay dưới [`Kind::Window`].
+    /// A node with this key is shown only when Windows gives no picture of that window. Put it right under
+    /// [`Kind::Window`].
     pub fn no_shot(window: WindowId) -> Self {
         Self::at("no-shot", window)
     }
@@ -127,6 +134,8 @@ pub enum Font {
     Math,
     Code,
     Italic,
+    /// Letters other than those of the app, for a name that shows its own font.
+    Of(crate::text::Face),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -134,17 +143,37 @@ pub struct TextStyle {
     pub font: Font,
     pub size: f32,
     pub weight: u32,
-    /// Giãn chữ, pixel.
+    /// The space between letters, in pixels.
     pub spacing: f32,
-    /// Chiều cao dòng, nhân với cỡ chữ. Mockup dùng 1,25.
+    /// The height of a line, times the font size. The mockup uses 1.25.
     pub line: f32,
     /// Maximum line count. Zero wraps without a line limit.
     pub lines: u32,
     pub strikethrough: bool,
 }
 
+/// The nearest size of the type scale: 12, 14, 16, 18 and so on. The lowercase letters of Figtree are half as tall as
+/// the size, so only an even size ends them on a whole pixel, and any other one looks blurred. Tiny badges and big
+/// display text keep their own size.
+pub const fn crisp(size: f32) -> f32 {
+    match size {
+        ..11.0 | 24.0.. => size,
+        ..=13.0 => 12.0,
+        ..=15.0 => 14.0,
+        ..=17.0 => 16.0,
+        ..=19.0 => 18.0,
+        ..=21.0 => 20.0,
+        _ => 22.0,
+    }
+}
+
 impl TextStyle {
     pub const fn new(size: f32, weight: u32) -> Self {
+        Self::exact(crisp(size), weight)
+    }
+
+    /// Keeps `size` as it is instead of moving it to the type scale.
+    pub const fn exact(size: f32, weight: u32) -> Self {
         Self {
             font: Font::Normal,
             size,
@@ -157,22 +186,29 @@ impl TextStyle {
     }
 }
 
-/// Hình vẽ tay, toạ độ tính trong khung của nút. `Accent` không có ở đây: người gọi truyền màu thật.
+/// Shapes drawn by hand, with coordinates inside the frame of the node. `Accent` is not here: the caller gives the real
+/// color.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Shape {
     Terminal(std::sync::Arc<crate::grid::Row>),
-    /// Vòng số liệu: tâm giữa nút, bắt đầu từ đỉnh, theo chiều kim đồng hồ. `value` từ 0 tới 1.
+    /// A ring with a value: centered in the node, starts at the top, clockwise. `value` is from 0 to 1.
     Ring { radius: f32, width: f32, value: f32, color: Color, track: Color },
-    /// Thanh số liệu nằm ngang phủ kín nút, hai đầu tròn.
+    /// A horizontal bar with a value that fills the node, with round ends.
     Bar { value: f32, color: Color, track: Color },
-    /// Đường biểu đồ. Giá trị từ 0 tới 1, từ trái sang phải. `area` là màu tô phía dưới.
+    /// The line of a chart. The values are from 0 to 1, from left to right. `area` is the color under it.
     Line { points: Vec<f32>, width: f32, color: Color, area: Option<Color> },
-    /// Viền chạy quanh nút, vẽ `value` phần chu vi, bắt đầu từ giữa cạnh trên. Hai đầu tròn như pill, trừ khi nút có
-    /// [`Node::radius`].
+    /// An outline that runs around the node and draws a `value` share of it, starting from the middle of the top edge.
+    /// Both ends are round like a pill, unless the node has a [`Node::radius`].
     Edge { width: f32, value: f32, color: Color },
+    /// A line along the whole edge of a frame, for a node as large as the frame. It runs on past the edge and the
+    /// frame cuts it off, so its outer side is smoothed once. [`Shape::Edge`] there is smoothed twice, by itself and by
+    /// the frame, which leaves steps on the curves.
+    Rim { width: f32, color: Color },
+    /// The foot of a card that lies behind the one above it: only the lowest part of a rounded rectangle.
+    Peek { radius: f32, color: Color },
 }
 
-// Nội dung văn bản và ô nhập có thể là mã ghép đôi hoặc mật khẩu.
+// The text and the content of a box can be a pairing code or a password.
 impl<A> std::fmt::Debug for Live<A> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Live").field("turn", &self.turn).finish_non_exhaustive()
@@ -194,44 +230,47 @@ impl<A> std::fmt::Debug for Kind<A> {
 pub enum Kind<A> {
     Row(Vec<Node<A>>),
     Col(Vec<Node<A>>),
-    /// Các con chồng lên nhau, con sau nằm trên.
+    /// The children lie over each other, the later ones on top.
     Stack(Vec<Node<A>>),
     Text(String, TextStyle),
     Icon(Icon, f32),
     Pic(Pic),
     Shape(Shape),
-    /// Ô gõ một dòng. `make` tạo hành động khi nhấn Enter.
-    /// `secret` là ô khoá bí mật: chữ hiện thành dấu chấm.
+    /// A text box with one line. `make` makes the action for Enter. `secret` is a box for a secret key: its text is
+    /// shown as dots.
     Input { hint: String, style: TextStyle, make: fn(String) -> A, live: Option<Live<A>>, secret: bool },
-    /// Ảnh trực tiếp của một cửa sổ, phủ kín nút và cắt phần thừa. Windows vẽ ảnh đè lên mọi thứ trong cùng cửa sổ,
-    /// nên không đặt gì lên trên nút này. Độ mờ lấy theo [`Node::opacity`], góc bo theo [`Node::radius`].
+    /// A live picture of a window that covers the node, with the rest cut off. Windows draws it over everything in the
+    /// same window, so nothing can be put on top of this node. Its opacity comes from [`Node::opacity`] and its corners
+    /// from [`Node::radius`].
     Window(WindowId),
-    /// Mặt vẽ `CompositionSurfaceBrush` từ ngoài (ví dụ bìa album động), hỗ trợ bo góc, làm mờ GPU và mờ dần.
+    /// A `CompositionSurfaceBrush` surface from outside (for example an animated album cover), with round corners, GPU
+    /// blur and fading.
     Surface(crate::surface::Surface),
     Space,
 }
 
-/// Ô gõ báo từng thay đổi, và nhận nội dung từ bên ngoài.
+/// A text box that tells every change and takes its content from outside.
 #[derive(Clone, PartialEq)]
 pub struct Live<A> {
-    /// Nội dung bên ngoài đang biết. Ô chỉ lấy nó khi `turn` đổi, còn lại chữ trong ô là do người dùng gõ: tay gõ nhanh hơn
-    /// vòng cập nhật nên hai bên lệch nhau là chuyện thường.
+    /// The content that is known outside. The box takes it only when `turn` changes, and otherwise its text is what the
+    /// user typed: typing is faster than the update loop, so it is normal that the two differ.
     pub value: String,
     pub turn: u32,
     pub typed: fn(String) -> A,
-    /// Mũi tên lên xuống, Enter. Mũi tên trái phải chỉ gửi khi ô trống. Trả `None` thì ô tự xử lý như thường.
+    /// Up and down arrows and Enter. The left and right arrows are sent only while the box is empty. With `None` the
+    /// box handles the key itself as usual.
     pub nav: fn(Nav) -> Option<A>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Wheel<A> {
-    /// Kéo dọc theo từng dòng, nhường con lăn cho thao tác lật trang.
+    /// Dragged up and down line by line, leaving the wheel for turning pages.
     Pan(fn(i32) -> A),
     Plain(fn(i32) -> A),
     Named(String, fn(String, i32) -> A),
 }
 
-/// Đồng hồ và mốc ký tự của lớp chữ. Thay đổi chúng không làm bẩn mặt vẽ.
+/// The clock and the character marks of a text layer. Changing them does not make the drawing surface dirty.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sweep {
     pub position: u64,
@@ -239,8 +278,28 @@ pub struct Sweep {
     pub marks: Vec<(u64, usize)>,
 }
 
+/// The foot of a frame hangs down around what grows out of it, as a drop does.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Swell {
+    /// It is the top that rises, as the frame stands at the bottom of the screen.
+    pub up: bool,
+    /// Where along the frame, from its start, and how far out there. Ordered by place.
+    pub foot: Vec<(f32, f32)>,
+}
+
+/// A line of text wider than its place, which slides through it while it is sung. The ends fade and blur away.
+/// Its clock does not dirty the surface.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Glide {
+    /// Milliseconds since the line began, and how long it lasts.
+    pub position: u64,
+    pub length: u64,
+    pub playing: bool,
+}
+
 impl Sweep {
-    /// Từng chữ trên hàng của nó, để nảy và sáng riêng. Mốc cuối câu không có chữ nên không sinh đoạn.
+    /// Each letter on its line, to jump and light up by itself. The mark at the end of a sentence has no letters, so it
+    /// makes no part.
     pub(crate) fn words(&self, s: &str, style: TextStyle, width: f32) -> Vec<SweepWord> {
         let Ok(layout) = crate::text::shape(s, style, width + 0.02) else { return Vec::new() };
         let height = style.line * style.size;
@@ -249,7 +308,7 @@ impl Sweep {
             (x, ((y / height).round() as u32).min(layout.lines.saturating_sub(1)))
         };
         let count = s.chars().count();
-        // Câu quá nhiều mốc thì gộp, để số lớp không theo dữ liệu từ mạng.
+        // A sentence with too many marks is merged, so the number of layers does not follow data from the network.
         let step = self.marks.len().div_ceil(MAX_WORDS).max(1);
         let marks: Vec<_> = self.marks.iter().copied().step_by(step)
             .chain(self.marks.last().copied().filter(|_| step > 1)).collect();
@@ -260,11 +319,12 @@ impl Sweep {
             }
             let (x, row) = place(at);
             let next = marks.get(i + 1);
-            // Có nguồn chỉ ghi mốc bắt đầu từ cuối.
+            // Some sources give only when the last word starts.
             let end = next.map_or(start + 400, |n| n.0).max(start + 1);
             let (to, last) = next.filter(|n| n.1 < count).map(|n| place(n.1))
                 .unwrap_or((width, layout.lines.saturating_sub(1)));
-            // Một từ dài hoặc nhóm mốc có thể phủ nhiều hàng. Chia cùng khoảng hát cho các hàng đó.
+            // A long word or a group of marks can cover several lines. The same singing time is shared among those
+            // lines.
             let first = if i == 0 { 0 } else { row };
             let last = last.max(first);
             let pieces = u64::from(last - first) + u64::from(to > 0. || last == first);
@@ -283,7 +343,8 @@ impl Sweep {
         out
     }
 
-    /// Đổi vị trí ký tự sang toạ độ từng hàng bằng chính bố cục DirectWrite dùng để vẽ.
+    /// Turn character positions into coordinates on each line, with the same DirectWrite layout that is used for
+    /// drawing.
     pub(crate) fn rows(&self, s: &str, style: TextStyle, width: f32) -> Vec<SweepRow> {
         let Ok(layout) = crate::text::shape(s, style, width + 0.02) else { return Vec::new() };
         let height = style.line * style.size;
@@ -292,7 +353,7 @@ impl Sweep {
         }).collect();
         for &(ms, index) in &self.marks {
             let (x, y) = crate::text::caret_xy(s, style, width + 0.02, index);
-            // Đầu nét chữ có thể chênh vài pixel so với mép trên của hàng.
+            // The first stroke of a letter can be a few pixels off from the top edge of its line.
             let at = ((y / height).round() as usize).min(rows.len().saturating_sub(1));
             for (i, row) in rows.iter_mut().enumerate() {
                 let to = if at < i { 0. } else if at > i { width } else { x };
@@ -302,7 +363,8 @@ impl Sweep {
         for row in &mut rows {
             let i = row.points.partition_point(|&(t, _)| t <= self.position);
             if i == row.points.len() && i > 0 {
-                // Có nguồn chỉ ghi mốc bắt đầu từ cuối. Tới đó bật trọn từ, không đoán thời lượng.
+                // Some sources give only when the last word starts. Then the whole word lights up, without guessing how
+                // long it lasts.
                 row.x = width;
             } else if i != 0 {
                 let (t, x) = row.points[i-1];
@@ -340,106 +402,154 @@ pub struct Node<A> {
     pub h: Len,
     pub max_w: Option<f32>,
     pub max_h: Option<f32>,
-    /// Trái, trên, phải, dưới.
+    /// Left, top, right, bottom.
     pub pad: [f32; 4],
     pub gap: f32,
     pub justify: Align,
     pub align: Align,
     pub fill: Option<Fill>,
-    /// Nền khi rê chuột, phủ lên `fill`.
+    /// The background under the pointer, laid over `fill`.
     pub hover: Option<Color>,
+    /// Light of this colour that comes in from the edges while the pointer is over the button.
+    pub glow: Option<Color>,
     pub hover_width: Option<f32>,
     /// Top and bottom hit slop to exclude from hover paint and tooltip anchors.
     pub feedback_inset: [f32; 2],
     pub radius: f32,
-    /// Màu chữ và màu icon một màu. Con không đặt thì lấy của cha.
+    /// The color of text and of icons in one color. A child without one takes that of its parent.
     pub color: Option<Color>,
     pub opacity: f32,
     pub outline: bool,
     pub key: Option<Key>,
     pub motion: Motion,
-    /// Cuộn dọc khi nội dung cao hơn khung. Nút phải có `key` để nhớ vị trí cuộn.
+    /// Scrolls up and down when the content is taller than the frame. The node needs a `key` to remember how far it
+    /// scrolled.
     pub scroll: bool,
     /// Animate wheel steps using the compositor scroll spring.
     pub spring_wheel: bool,
-    /// Chỉ cho nút `scroll`: cuộn tới một con.
+    /// Only for a `scroll` node: scroll to a child.
     pub reveal: Option<Reveal>,
-    /// Lún xuống còn tỉ lệ này khi nhấn.
+    /// Only for a `scroll` node: the app decides where it stands.
+    pub place: Option<Place<A>>,
+    /// Shrinks to this scale while pressed.
     pub press: f32,
+    /// For an icon with a layer of its own: it goes up by this while the pointer is on the button that holds it.
+    pub rise: f32,
+    /// Dragged sideways far enough, the node flies out and this happens. It needs a key.
+    pub swipe: Option<A>,
     pub on: Vec<(Gesture, A)>,
-    /// Nhấn giữ trái (hoặc chạm) đủ lâu mà không kéo quá ngưỡng.
+    /// Held with the left button (or a touch) for long enough without being dragged too far.
     pub hold: Option<A>,
-    /// Lắc nhẹ quanh giữa lớp; giá trị là hạt giống để lệch pha.
+    /// Shakes a little around the center of the layer. The value is a seed, so they do not all move together.
     pub wiggle: Option<u64>,
-    /// Lăn chuột, nhận số nấc.
+    /// The wheel, with its number of steps.
     pub wheel: Option<Wheel<A>>,
     pub drag: Option<Drag<A>>,
-    /// Kéo nút đi chỗ khác, thả ở đâu thì nút có cùng nhóm nhận: xem [`Drop`].
+    /// The node can be dragged elsewhere, and a node of the same group takes it where it is dropped: see [`Drop`].
     pub carry: Option<u64>,
     pub accept: Option<Drop<A>>,
-    /// Món trong một hàng kéo đổi chỗ được, xem [`Sort`].
+    /// An item in a row that can be dragged to another place, see [`Sort`].
     pub sort: Option<Sort<A>>,
-    /// Lớp phủ như menu: mọi thứ bên trong nhận chuột trước phần nằm dưới, dù phần đó sâu hơn trong cây.
+    /// A layer on top, like a menu: everything in it gets the mouse before what lies under it, even when that is deeper
+    /// in the tree.
     pub over: bool,
-    /// Kéo nút này ra ngoài để thả file vào ứng dụng khác (`DoDragDrop`, `CF_HDROP`).
+    /// Drag this node out to drop files into another app (`DoDragDrop`, `CF_HDROP`).
     pub drag_file: Option<pilune_core::shelf::DragFiles>,
-    /// Phóng to cả lớp của nút này, như icon trên Dock. Cần có khoá.
+    /// Enlarge the whole layer of this node, like an icon on the Dock. It needs a key.
     pub zoom: Option<Zoom>,
     pub sweep: Option<Box<Sweep>>,
-    /// Đặt ở nút gốc của khung: báo chỗ của chuột theo chiều ngang mỗi khi nó đi trên một nút bấm trong khung,
-    /// và báo `None` một lần khi nó rời đi.
+    pub glide: Option<Box<Glide>>,
+    /// Set on the root node of a frame: tells where the pointer is along the width each time it moves over a button in
+    /// the frame, and `None` once when it leaves.
     pub follow: Option<Follow<A>>,
     /// Pointer and entry progress bits that drove this layout. None lets it settle.
     pub pointer_x: Option<(i32, u32)>,
-    /// Đặt ở nút gốc của khung không có ô gõ: nhận phím mũi tên, Enter, `Shift+F10` hoặc phím Menu.
+    /// On the root of a frame: how its foot bulges out, see [`Swell`].
+    pub swell: Option<Box<Swell>>,
+    /// Set on the root node of a frame without a text box: takes the arrow keys, Enter, `Shift+F10` and the Menu key.
     pub on_nav: Option<fn(TrayNav) -> Option<A>>,
-    /// Đặt ở nút gốc của khung không có ô gõ: nhận phím điều hướng mở rộng (như Dấu cách, Ctrl+P, Del trong xem trước).
+    /// Set on the root node of a frame without a text box: takes more keys to move around (like Space, Ctrl+P and Del
+    /// in a preview).
     pub on_keys: Option<fn(Nav) -> Option<A>>,
-    /// Tên đọc cho công cụ hỗ trợ. Rê chuột 0,4 giây thì hiện tên này khi `tip` bật.
+    /// The name for assistive tools. With `tip` on it is shown after the pointer rests for 0.4 seconds.
     pub label: Option<String>,
     pub control: Control,
     pub tip: bool,
-    /// Chú giải tức thời chỉ nhận đúng vùng vẽ, dùng cho ô dữ liệu nhỏ sát nhau.
+    /// An instant tooltip takes only the area that is drawn, for small data cells close to each other.
     pub instant_tip: bool,
 }
 
-/// Cách hích một lớp, xem `Win::kick`.
+/// How a layer is nudged, see `Win::kick`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kick {
-    /// Phồng nhẹ rồi về cỡ cũ, như icon vừa đón cửa sổ thu về.
+    /// Swells a little and goes back to its size, like an icon that just took in a minimized window.
     Swell,
-    /// Nhảy khỏi mép màn hình một nhịp, như icon của app đang mở. `down` khi thanh ở trên.
-    Hop { down: bool },
+    /// Jump up at once, stretched, and fall back: the app opens or comes to the front.
+    Hop,
+    /// Get pushed down, squashed, and come back up: the window goes away into the icon.
+    Push,
 }
 
-/// Hành động ứng với chỗ của chuột, xem [`Node::follow`].
+/// The action for the place of the pointer, see [`Node::follow`].
 pub type Follow<A> = fn(Option<f32>) -> A;
 
-/// Lớp phóng to `by` lần quanh điểm giữa hàng `y` của nút, chỗ của nó trong bố cục không đổi. Có giá trị này thì lớp
-/// được vẽ sẵn ở cỡ lớn, nên đổi `by` không phải vẽ lại và phóng to vẫn nét.
+/// The layer grows `by` times around the middle of the line `y` of the node, while its place in the layout stays. With
+/// this value the layer is drawn at the large size from the start, so changing `by` does not draw it again and it stays
+/// sharp when enlarged.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Zoom {
     pub by: f32,
     pub y: f32,
 }
 
-/// Cuộn tới con có khoá `key` mỗi khi `turn` đổi. `turn` đứng yên thì người dùng cuộn đi đâu cũng được.
+/// Scroll to the child with the key `key` each time `turn` changes. While `turn` stays, the user can scroll anywhere.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Reveal {
     pub follow_end: bool,
     pub key: Key,
     pub turn: u32,
-    /// Đưa con lên sát mép trên. Không thì chỉ cuộn vừa đủ để thấy trọn con đó, đang thấy trọn thì đứng yên.
+    /// Bring the child up to the top edge. Otherwise it scrolls just enough to see the whole child, and stays still
+    /// when it is already seen.
     pub top: bool,
 }
 
-/// Kéo ngang trong nút, hoặc bấm vào một chỗ trong nút.
+/// What the user did to a scroll node whose place the app keeps.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Scrolled {
+    /// By so many pixels, with a glide or not. It cannot go further than `max`.
+    By { px: f32, glide: bool, max: f32 },
+    /// The thumb was dragged to this place.
+    To(f32),
+}
+
+impl Scrolled {
+    /// In the pixels of an app whose node was shrunk by `k`.
+    pub(crate) fn unscaled(self, k: f32) -> Self {
+        match self {
+            Self::By { px, glide, max } => Self::By { px, glide, max: max / k },
+            Self::To(px) => Self::To(px / k),
+        }
+    }
+}
+
+/// Where a scroll node stands, for a list of which only the rows in view are built.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Place<A> {
+    pub at: f32,
+    /// How large a pixel of the app is, when the node was shrunk.
+    pub scale: f32,
+    /// Glide there from where it was.
+    pub glide: bool,
+    pub make: fn(Scrolled) -> A,
+}
+
+/// A horizontal drag in the node, or a click at a place in it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Drag<A> {
-    /// Nhận `slot` và vị trí từ 0 tới 1.
+    /// Gets `slot` and the place from 0 to 1.
     pub make: fn(u64, f32) -> A,
     pub slot: u64,
-    /// Khoảng cách từ mỗi đầu nút tới vị trí 0 và 1, bằng bán kính núm kéo.
+    /// How far 0 and 1 are from the ends of the node, which is the radius of the knob.
     pub inset: f32,
     pub vertical: bool,
 }
@@ -449,35 +559,36 @@ impl<A> Drag<A> {
         if self.vertical { self.at(y, h) } else { self.at(x, w) }
     }
 
-    /// Hành động khi chuột ở `x`, tính từ mép trái của nút rộng `w`.
+    /// The action when the pointer is at `x`, counted from the left edge of a node that is `w` wide.
     pub fn at(&self, x: f32, w: f32) -> A {
         (self.make)(self.slot, ((x - self.inset) / (w - 2.0 * self.inset).max(1.0)).clamp(0.0, 1.0))
     }
 }
 
-/// Nút nhận thứ đang được kéo. `make` nhận giá trị `carry` của nút bị kéo.
+/// A node that takes what is being dragged. `make` gets the `carry` value of the dragged node.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Drop<A> {
     pub make: fn(u64, u64) -> A,
-    /// Tham số thứ hai của `make`, để biết thả vào đâu.
+    /// The second parameter of `make`, to know where it was dropped.
     pub slot: u64,
 }
 
-/// Món trong một hàng ngang mà người dùng kéo để đổi chỗ. Trong lúc kéo, `make` được báo mỗi khi món tới gần một món khác,
-/// nên bên ngoài xếp lại hàng ngay và các món kia dạt ra. Nút gốc của khung thì cả khung đi theo chuột, nút khác thì là
-/// bóng của nó.
+/// An item in a horizontal row that the user drags to another place. During the drag `make` is told each time it comes
+/// near another item, so the row is arranged again at once from outside and the others move aside. For the root node of
+/// a frame the whole frame follows the pointer, for other nodes it is their shadow.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sort<A> {
     pub id: u64,
-    /// Món đang kéo chỉ nhường chỗ với các món cùng nhóm (nhóm cụm và nhóm app tách riêng).
+    /// A dragged item only changes places with items of the same group (clusters and apps are apart).
     pub group: u64,
-    /// `None` là món đứng yên, chỉ làm mốc cho món khác.
+    /// `None` is an item that stays still and is only a mark for the others.
     pub make: Option<fn(u64, Sorted) -> A>,
-    /// Kéo lên phần giữa của món khác thì báo [`Sorted::Over`] thay vì đổi chỗ ngay.
+    /// Dragged over the middle of another item, tell [`Sorted::Over`] instead of changing places at once.
     pub nest: bool,
-    /// Khoảng cách rời khỏi hàng để báo [`Sorted::Away`]; `0` dùng mặc định.
+    /// How far from the row [`Sorted::Away`] is told. `0` uses the default.
     pub away: f32,
-    /// Chỉ kéo đi được, không làm mốc cho món khác (như mục trong kho kéo vào pill).
+    /// It can only be dragged away and is no mark for the others (like an item of the store that is dragged into the
+    /// pill).
     pub source: bool,
 }
 
@@ -503,6 +614,7 @@ impl<A> Node<A> {
             align: Align::Start,
             fill: None,
             hover: None,
+            glow: None,
             hover_width: None,
             feedback_inset: [0.; 2],
             radius: 0.0,
@@ -514,7 +626,10 @@ impl<A> Node<A> {
             scroll: false,
             spring_wheel: false,
             reveal: None,
+            place: None,
             press: 1.0,
+            rise: 0.0,
+            swipe: None,
             on: vec![],
             hold: None,
             wiggle: None,
@@ -527,8 +642,10 @@ impl<A> Node<A> {
             drag_file: None,
             zoom: None,
             sweep: None,
+            glide: None,
             follow: None,
             pointer_x: None,
+            swell: None,
             on_nav: None,
             on_keys: None,
             label: None,
@@ -548,7 +665,7 @@ impl<A> Node<A> {
         self.h = v;
         self
     }
-    /// Chiếm hết phần còn trống theo chiều ngang.
+    /// Takes all the width that is left.
     pub fn grow(self) -> Self {
         self.w(Len::Fill(1.0))
     }
@@ -560,7 +677,7 @@ impl<A> Node<A> {
         self.max_h = Some(v);
         self
     }
-    /// Trái, trên, phải, dưới.
+    /// Left, top, right, bottom.
     pub fn pad(mut self, l: f32, t: f32, r: f32, b: f32) -> Self {
         self.pad = [l, t, r, b];
         self
@@ -577,7 +694,7 @@ impl<A> Node<A> {
         self.align = v;
         self
     }
-    /// Con nằm giữa cả hai chiều.
+    /// Children are centered both ways.
     pub fn center(self) -> Self {
         self.justify(Align::Center).align(Align::Center)
     }
@@ -590,6 +707,13 @@ impl<A> Node<A> {
     }
     pub fn hover(mut self, c: Color) -> Self {
         self.hover = Some(c);
+        self
+    }
+    /// While the pointer is over it, the button is lit from its edges inwards in this colour and the ones next to it.
+    /// The light flows to the side of the pointer, and the middle stays dark so that the content is easy to read.
+    pub fn glow(mut self, c: Color) -> Self {
+        self.glow = Some(c);
+        self.hover.get_or_insert(c.alpha(0.0));
         self
     }
     pub fn radius(mut self, v: f32) -> Self {
@@ -618,7 +742,7 @@ impl<A> Node<A> {
         self
     }
 
-    /// Nút bấm: nhận cú bấm trái, có tên, lún nhẹ khi nhấn.
+    /// A button: takes a left click, has a name, and sinks a little when pressed.
     pub fn button(mut self, label: impl Into<String>, a: A) -> Self {
         self.label = Some(label.into());
         self.press = 0.96;
@@ -628,9 +752,13 @@ impl<A> Node<A> {
         self.on.push((g, a));
         self
     }
-    /// Nhấn giữ ~500 ms, không kéo quá ngưỡng, rồi thả không gửi thêm [`Gesture::Click`].
+    /// Held for ~500 ms without being dragged too far. Letting go does not send a [`Gesture::Click`] too.
     pub fn on_hold(mut self, a: A) -> Self {
         self.hold = Some(a);
+        self
+    }
+    pub fn swipe(mut self, a: A) -> Self {
+        self.swipe = Some(a);
         self
     }
     pub fn wiggle(mut self, seed: u64) -> Self {
@@ -656,6 +784,12 @@ impl<A> Node<A> {
             top,
             follow_end: false,
         });
+        self
+    }
+    /// Scrolls, and the app keeps the place.
+    pub fn scroll_at(mut self, at: f32, glide: bool, make: fn(Scrolled) -> A) -> Self {
+        self.scroll = true;
+        self.place = Some(Place { at, scale: 1.0, glide, make });
         self
     }
     pub fn drag_y(mut self, slot: u64, inset: f32, make: fn(u64, f32) -> A) -> Self {
@@ -704,7 +838,7 @@ impl<A> Node<A> {
         self.accept = Some(Drop { make, slot });
         self
     }
-    /// Kéo nút này ra ngoài cửa sổ để thả file vào ứng dụng khác (`DoDragDrop`, `CF_HDROP`).
+    /// Drag this node out of the window to drop files into another app (`DoDragDrop`, `CF_HDROP`).
     pub fn drag_file(self, path: impl Into<String>) -> Self {
         self.drag_files(pilune_core::shelf::DragFiles { path: path.into(), group: None })
     }
@@ -742,7 +876,22 @@ impl<A> Node<A> {
         self
     }
 
-    /// Nhân mọi số đo pixel của cả cây với `k` để thu nhỏ hoặc phóng đều.
+    /// Put every text back on the type scale after [`Self::shrink`], and never under 12.
+    pub fn crisp_text(mut self) -> Self {
+        fn visit<A>(n: &mut Node<A>) {
+            match &mut n.kind {
+                Kind::Text(_, style) | Kind::Input { style, .. } if style.size > 9.5 => {
+                    style.size = if style.size < 24.0 { crisp(style.size.max(12.0)) } else { (style.size * 0.5).round() * 2.0 };
+                }
+                Kind::Row(kids) | Kind::Col(kids) | Kind::Stack(kids) => kids.iter_mut().for_each(visit),
+                _ => {}
+            }
+        }
+        visit(&mut self);
+        self
+    }
+
+    /// Multiply every pixel measure of the whole tree by `k`, to make it evenly smaller or larger.
     pub fn shrink(self, k: f32) -> Self {
         let Self {
             kind,
@@ -756,6 +905,7 @@ impl<A> Node<A> {
             align,
             fill,
             hover,
+            glow,
             hover_width,
             feedback_inset,
             radius,
@@ -767,7 +917,10 @@ impl<A> Node<A> {
             scroll,
             spring_wheel,
             reveal,
+            place,
             press,
+            rise,
+            swipe,
             on,
             hold,
             wiggle,
@@ -780,8 +933,10 @@ impl<A> Node<A> {
             drag_file,
             zoom,
             sweep,
+            glide,
             follow,
             pointer_x,
+            swell,
             on_nav,
             on_keys,
             label,
@@ -819,6 +974,7 @@ impl<A> Node<A> {
             align,
             fill: fill.map(|f| scale_fill(f, k)),
             hover,
+            glow,
             hover_width,
             feedback_inset: feedback_inset.map(|v| v * k),
             radius: radius * k,
@@ -830,7 +986,10 @@ impl<A> Node<A> {
             scroll,
             spring_wheel,
             reveal,
+            place: place.map(|p| Place { scale: p.scale * k, ..p }),
             press,
+            rise: rise * k,
+            swipe,
             on,
             hold,
             wiggle,
@@ -844,9 +1003,11 @@ impl<A> Node<A> {
             }),
             drag_file,
             sweep,
+            glide,
             zoom: zoom.map(|Zoom { by, y }| Zoom { by, y: y * k }),
             follow,
             pointer_x,
+            swell,
             on_nav,
             on_keys,
             label,
@@ -856,7 +1017,8 @@ impl<A> Node<A> {
         }
     }
 
-    /// Bỏ hết cử chỉ, kéo, thả, cuộn, khoá, nhãn và nền rê chuột của cả cây; biến ô gõ thành chữ gợi ý mờ.
+    /// Remove every gesture, drag, drop, scroll, key, label and hover background of the whole tree, and turn text boxes
+    /// into dim placeholder text.
     pub fn inert(self) -> Self {
         let Self {
             kind,
@@ -870,6 +1032,7 @@ impl<A> Node<A> {
             align,
             fill,
             hover: _,
+            glow: _,
             hover_width: _,
             feedback_inset: _,
             radius,
@@ -881,7 +1044,10 @@ impl<A> Node<A> {
             scroll: _,
             spring_wheel: _,
             reveal: _,
+            place: _,
             press: _,
+            rise: _,
+            swipe: _,
             on: _,
             hold: _,
             wiggle: _,
@@ -894,8 +1060,10 @@ impl<A> Node<A> {
             drag_file: _,
             zoom: _,
             sweep: _,
+            glide: _,
             follow: _,
             pointer_x: _,
+            swell: _,
             on_nav: _,
             on_keys: _,
             label: _,
@@ -928,6 +1096,7 @@ impl<A> Node<A> {
             align,
             fill,
             hover: None,
+            glow: None,
             hover_width: None,
             feedback_inset: [0.; 2],
             radius,
@@ -939,7 +1108,10 @@ impl<A> Node<A> {
             scroll: false,
             spring_wheel: false,
             reveal: None,
+            place: None,
             press: 1.0,
+            rise: 0.0,
+            swipe: None,
             on: vec![],
             hold: None,
             wiggle: None,
@@ -952,8 +1124,10 @@ impl<A> Node<A> {
             drag_file: None,
             zoom: None,
             sweep: None,
+            glide: None,
             follow: None,
             pointer_x: None,
+            swell: None,
             on_nav: None,
             on_keys: None,
             label: None,
@@ -981,6 +1155,7 @@ fn scale_fill(fill: Fill, k: f32) -> Fill {
         Fill::Color(c) => Fill::Color(c),
         Fill::Down(stops) => Fill::Down(stops.into_iter().map(|(y, c)| (y * k, c)).collect()),
         Fill::Fade(stops) => Fill::Fade(stops),
+        Fill::Across(stops) => Fill::Across(stops),
         Fill::Pic(p) => Fill::Pic(p),
         Fill::Mica(p, bounds) => Fill::Mica(p, bounds.map(|v| v * k)),
         Fill::Glass(inner) => Fill::Glass(Box::new(scale_fill(*inner, k))),
@@ -994,8 +1169,10 @@ fn scale_shape(shape: Shape, k: f32) -> Shape {
             Shape::Ring { radius: radius * k, width: width * k, value, color, track }
         }
         Shape::Bar { value, color, track } => Shape::Bar { value, color, track },
+        Shape::Peek { radius, color } => Shape::Peek { radius: radius * k, color },
         Shape::Line { points, width, color, area } => Shape::Line { points, width: width * k, color, area },
         Shape::Edge { width, value, color } => Shape::Edge { width: width * k, value, color },
+        Shape::Rim { width, color } => Shape::Rim { width: width * k, color },
     }
 }
 
@@ -1011,7 +1188,7 @@ pub fn stack<A>(c: impl Into<Vec<Node<A>>>) -> Node<A> {
 pub fn text<A>(s: impl Into<String>, size: f32, weight: u32) -> Node<A> {
     Node::new(Kind::Text(s.into(), TextStyle::new(size, weight)))
 }
-/// `size` là cạnh của ô chứa icon.
+/// `size` is the side of the box that holds the icon.
 pub fn icon<A>(name: &'static str, size: f32) -> Node<A> {
     Node::new(Kind::Icon(Icon(name), size)).size(size, size)
 }
@@ -1028,7 +1205,7 @@ pub fn space<A>() -> Node<A> {
     Node::new(Kind::Space).grow()
 }
 
-/// Màu mặc định của chữ khi không nút nào đặt màu.
+/// The default text color, when no node sets one.
 pub const INK: Color = WHITE;
 
 #[cfg(test)]

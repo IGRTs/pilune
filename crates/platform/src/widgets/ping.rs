@@ -1,4 +1,4 @@
-//! Nguồn đo độ trễ tới 1.1.1.1 bằng `IcmpSendEcho`, 20 giây một lần, không cần quyền quản trị.
+//! The source for the latency to 1.1.1.1 with `IcmpSendEcho`, every 20 seconds, without administrator rights.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,7 +16,7 @@ use crate::worker::PollHandle;
 
 const TARGET: [u8; 4] = [1, 1, 1, 1];
 const TIMEOUT_MS: u32 = 1_500;
-/// 10 nhịp × 2 giây = 20 giây.
+/// 10 beats × 2 seconds = 20 seconds.
 const EVERY_TICKS: u32 = 10;
 
 struct PingSource {
@@ -71,7 +71,7 @@ struct IcmpHandle(HANDLE);
 
 impl Drop for IcmpHandle {
     fn drop(&mut self) {
-        // SAFETY: Handle do `IcmpCreateFile` cấp, chỉ đóng một lần tại `Drop`.
+        // SAFETY: The handle came from `IcmpCreateFile` and is closed only once in `Drop`.
         unsafe {
             let _ = IcmpCloseHandle(self.0);
         }
@@ -79,13 +79,13 @@ impl Drop for IcmpHandle {
 }
 
 fn ping_once(addr: [u8; 4], timeout_ms: u32) -> Option<u32> {
-    // SAFETY: `IcmpCreateFile` không cần quyền quản trị và trả về handle hợp lệ khi `Ok`.
+    // SAFETY: `IcmpCreateFile` needs no administrator rights and returns a valid handle with `Ok`.
     let handle = IcmpHandle(unsafe { IcmpCreateFile() }.ok()?);
     let payload = [b'p'; 32];
-    // Căn hàng 8 byte cho `ICMP_ECHO_REPLY` + 32 byte dữ liệu + 8 byte phần mở rộng lỗi.
+    // Aligned to 8 bytes for `ICMP_ECHO_REPLY` + 32 bytes of data + 8 bytes for the extra error part.
     let mut reply = [0u64; 16];
     let dest = u32::from_ne_bytes(addr);
-    // SAFETY: `payload` và `reply` có độ dài khớp tham số, sống suốt lời gọi đồng bộ.
+    // SAFETY: `payload` and `reply` have the lengths that are passed, and live through the synchronous call.
     let count = unsafe {
         IcmpSendEcho(
             handle.0,
@@ -101,7 +101,8 @@ fn ping_once(addr: [u8; 4], timeout_ms: u32) -> Option<u32> {
     if count == 0 {
         return None;
     }
-    // SAFETY: `reply` căn hàng `u64` và đủ lớn cho `ICMP_ECHO_REPLY`, Windows đã ghi ít nhất một bản ghi.
+    // SAFETY: `reply` is aligned to `u64` and large enough for `ICMP_ECHO_REPLY`, and Windows has written at least one
+    // record.
     let echo = unsafe { &*(reply.as_ptr().cast::<ICMP_ECHO_REPLY>()) };
     (echo.Status == IP_SUCCESS).then_some(echo.RoundTripTime)
 }

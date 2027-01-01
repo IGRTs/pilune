@@ -200,7 +200,7 @@ fn question(id: u64, q: &Question, theme: &Theme, r: RectF) -> Node<Cmd> {
                 .size(136., 32.)
                 .bg(theme.accent_light)
                 .color(BLACK)
-                .hover(theme.accent)
+                .hover(WHITE.alpha(0.15))
                 .radius(7.)
                 .button(yes, Cmd::Answer(id, true)),
         ])
@@ -508,7 +508,7 @@ pub(super) mod tests {
             System::{ProcessStatus::*, Threading::*},
         };
         fn usage() -> (usize, u64) {
-            // SAFETY: Đọc số liệu chính tiến trình thử, đủ kích thước vùng nhận.
+            // SAFETY: Reads the numbers of the test process itself into a buffer that is large enough.
             unsafe {
                 let mut m = PROCESS_MEMORY_COUNTERS::default();
                 let p = GetCurrentProcess();

@@ -87,7 +87,11 @@ fn adjacent_status_indicators_keep_separate_hover_plates_and_actions() {
                 let laid = layout(&ink, &frame.content, frame.rect.w, frame.rect.h);
                 let tree = hit::build(&frame.content, &laid, (frame.rect.x, frame.rect.y), &Default::default());
                 let mut plates = Vec::new();
-                for id in STATUS_PARTS {
+                // On a horizontal bar the network and the sound share one button.
+                let parts: Vec<_> = if edge.vertical() { STATUS_PARTS.to_vec() } else {
+                    STATUS_PARTS.into_iter().filter(|p| *p != "sound").map(|p| if p == "wifi" { "net_sound" } else { p }).collect()
+                };
+                for id in parts {
                     let target = status_part(&tree, id);
                     let (x, y) = center(target.rect);
                     let clicked = hit::at(&tree, x, y).expect("pointer is on the status indicator");
@@ -115,6 +119,33 @@ fn adjacent_status_indicators_keep_separate_hover_plates_and_actions() {
     }
 }
 
+/// The lights of the apps in the tray are the same circles as the one of the arrow, and stand as close as other icons.
+#[test]
+fn tray_lights_are_circles_side_by_side() {
+    let ink = Ink::new().unwrap();
+    for height in [32, 34, 42] {
+        let mut app = status_app(Edge::Top, 1.0, 1080, "deep-tide");
+        app.config.bar.height = height;
+        app.tray_pinned = (1..=3).map(|id| TrayIcon {
+            id, key: id.to_string(), app: "Sample".into(), tip: format!("Sample {id}"), icon: None, can_kill: false,
+        }).collect();
+        app.tray_hidden = app.tray_pinned.clone();
+        let frame = status_frame(&app, &ink);
+        let laid = layout(&ink, &frame.content, frame.rect.w, frame.rect.h);
+        let tree = hit::build(&frame.content, &laid, (frame.rect.x, frame.rect.y), &Default::default());
+        let pins: Vec<_> = tree.targets.iter().filter(|t| matches!(t.gesture(Gesture::Click), Some(Action::TrayClick(..)))).collect();
+        assert_eq!(pins.len(), 3);
+        let arrow = tree.targets.iter().find(|t| t.key == Some(pilune::view::ARROW)).expect("arrow");
+        for t in pins.iter().copied().chain([arrow]) {
+            let light = t.hover_rect();
+            assert!((light.w - light.h).abs() < 0.01 && (t.radius - light.w * 0.5).abs() < 0.01, "{height}: {light:?}, {}", t.radius);
+            assert_eq!(light.h, arrow.hover_rect().h);
+            assert!(contains(frame.rect, light));
+        }
+        for two in pins.windows(2) { assert_eq!(two[1].rect.x - two[0].rect.x, 28.0); }
+    }
+}
+
 #[test]
 fn clock_parts_have_their_own_plates_and_status_icons_can_open_their_page() {
     use pilune_core::msg::{Card, ControlPage};
@@ -128,14 +159,18 @@ fn clock_parts_have_their_own_plates_and_status_icons_can_open_their_page() {
         let laid = layout(&ink, &frame.content, frame.rect.w, frame.rect.h);
         let tree = hit::build(&frame.content, &laid, (frame.rect.x, frame.rect.y), &Default::default());
         let mut right = frame.rect.x;
-        for (id, page) in [
-            ("wifi", Card::Control(ControlPage::Wifi)),
-            ("sound", Card::Control(ControlPage::Sound)),
+        // Opening the same menu, the network and the sound are one button.
+        let first: &[_] = if direct {
+            &[("wifi", Card::Control(ControlPage::Wifi)), ("sound", Card::Control(ControlPage::Sound))]
+        } else {
+            &[("net_sound", Card::Control(ControlPage::Main))]
+        };
+        for (id, page) in first.iter().cloned().chain([
             ("battery_percent", Card::Control(ControlPage::Batteries)),
             ("battery", Card::Control(ControlPage::Batteries)),
             ("date", Card::Widget("calendar")),
             ("time", Card::Widget("calendar")),
-        ] {
+        ]) {
             let target = status_part(&tree, id);
             let plate = target.hover_rect();
             assert!(target.hover.is_some() && plate.x >= right - 0.1 && contains(frame.rect, plate), "{id}: {plate:?} after {right}");
@@ -325,5 +360,37 @@ fn render_status_feedback() {
         let scene = stack([body, row([light]).pad(r.x, r.y, 0., 0.)]).size(f.rect.w, f.rect.h);
         let laid = layout(&ink, &scene, f.rect.w, f.rect.h);
         save_png(&paint(&ink, &scene, &laid, 2.), &dir.join(format!("{mode:?}-{material:?}.png"))).unwrap();
+    }
+}
+
+#[test]
+fn a_pinned_icon_dropped_on_the_arrow_goes_back_to_the_hidden_ones() {
+    let ink = Ink::new().unwrap();
+    for edge in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right] {
+        let mut app = pilune_core::sample::app(&|n| pilune_ui::sample_pic(&ink, n));
+        app.config.bar.position = edge;
+        app.tray_pinned = (1..=3).map(|id| TrayIcon {
+            id, key: id.to_string(), app: id.to_string(), tip: id.to_string(), icon: None, can_kill: true,
+        }).collect();
+        let (bar, _) = pilune::frames::bar(&Cx::new(&app, 0, &ink), 1920.0);
+        let drop = |x: f32, y: f32| bar.iter().find_map(|f| {
+            let laid = layout(&ink, &f.content, f.rect.w, f.rect.h);
+            let tree = hit::build(&f.content, &laid, (f.rect.x, f.rect.y), &Default::default());
+            let to = hit::at_accept(&tree, x, y)?.accept.clone()?;
+            Some((to.make)(2, to.slot))
+        });
+        let place = |key| bar.iter().find_map(|f| {
+            let laid = layout(&ink, &f.content, f.rect.w, f.rect.h);
+            let tree = hit::build(&f.content, &laid, (f.rect.x, f.rect.y), &Default::default());
+            tree.targets.iter().find(|t| t.key == Some(key)).map(|t| t.rect)
+        }).unwrap();
+        let arrow = place(pilune::view::ARROW);
+        for at in [0.1, 0.5, 0.9] {
+            let back = drop(arrow.x + arrow.w * at, arrow.y + arrow.h * 0.5);
+            assert_eq!(back, Some(Action::TrayDrop { id: 2, pinned: false, before: None }), "{edge:?} {at}");
+        }
+        let first = place(pilune::view::tray_key(1));
+        let moved = drop(first.x + first.w * 0.5, first.y + first.h * 0.5);
+        assert_eq!(moved, Some(Action::TrayDrop { id: 2, pinned: true, before: Some(1) }), "{edge:?}");
     }
 }

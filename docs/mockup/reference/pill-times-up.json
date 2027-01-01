@@ -1,8 +1,1 @@
-{"width":168,"height":34,"parts":[
-{"class":"pill shrink","x":0,"y":0,"w":168,"h":34,"gradient":"linear-gradient(rgb(45, 28, 18), rgb(0, 0, 0) 210px)","radius":"17px"},
-{"class":"v","x":-0.2,"y":0,"w":168.41,"h":34},
-{"class":"s","x":-0.2,"y":0,"w":168.41,"h":34},
-{"class":"m f-timer","x":13.8,"y":9,"w":16,"h":16,"color":"rgb(255, 162, 46)"},
-{"class":"span","x":38.8,"y":7.94,"w":73.97,"h":18.13,"text":"Hết giờ hẹn","size":14.5,"weight":600,"color":"rgb(255, 255, 255)"},
-{"class":"go","x":121.77,"y":5,"w":41.44,"h":24,"text":"Tắt","size":13,"weight":650,"color":"rgb(0, 0, 0)","background":"rgb(221, 159, 126)","radius":"12px"}
-]}
+{"height":34,"parts":[{"class":"pill shrink","gradient":"linear-gradient(rgb(45, 28, 18), rgb(0, 0, 0) 210px)","h":34,"radius":"17px","w":168,"x":0,"y":0},{"class":"v","h":34,"w":168.41,"x":-0.2,"y":0},{"class":"s","h":34,"w":168.41,"x":-0.2,"y":0},{"class":"m f-timer","color":"rgb(255, 162, 46)","h":16,"w":16,"x":13.8,"y":9},{"class":"span","color":"rgb(255, 255, 255)","h":18.13,"size":14.5,"text":"Hết giờ hẹn","w":73.97,"weight":600,"x":38.8,"y":7.94},{"background":"rgb(221, 159, 126)","class":"go","color":"rgb(0, 0, 0)","h":24,"radius":"12px","size":13,"text":"Tắt","w":41.44,"weight":650,"x":121.77,"y":5}],"width":164}

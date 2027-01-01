@@ -1,4 +1,4 @@
-//! Trình thêm hòm thư. Giữ bản nhập khi kiểm tra thất bại, bỏ khi rời trang.
+//! Adds a mailbox. Keeps what was typed when the check fails, and drops it when leaving the page.
 use super::{Ask, Effect, Settings};
 use crate::config::MailConfig;
 use crate::data::Secret;

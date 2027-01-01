@@ -1,8 +1,10 @@
-//! Thu nhỏ và đưa cửa sổ lên trước theo cú bấm, trên một luồng riêng.
+//! Minimizes windows and brings them to the front after a click, on a thread of its own.
 //!
-//! Mỗi cửa sổ mỗi lúc chỉ có một lệnh đang chờ app làm. Bấm dồn dập thì chỉ giữ ý muốn cuối cùng: app chậm không bị nghẽn
-//! vì hàng chục lệnh, và không lệnh phục hồi nào tới muộn lúc cửa sổ đã phóng to rồi biến nó thành cửa sổ thường.
-//! Chờ cửa sổ hết thu nhỏ rồi mới xin lên trước.
+//! Each window only has one command at a time that waits for its app. After many quick clicks only the last wish is
+//! kept: a slow app is not clogged
+//! by dozens of commands, and no restore command comes late, when the window is maximized already, and turns it into a
+//! normal one.
+//! It waits until the window is no longer minimized before asking for the front.
 
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -16,21 +18,22 @@ use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_MOUSE, SendInput};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-/// Sau một lệnh, trong chừng này còn phải hỏi app đã làm xong chưa rồi mới gửi lệnh kế.
+/// After a command, for this long the app has to be asked whether it is done before the next one is sent.
 const RECENT: Duration = Duration::from_millis(1_500);
-/// App chậm tới đâu cũng chỉ chờ chừng này cho một ý muốn.
+/// However slow an app is, one wish only waits for this long.
 const PATIENCE: Duration = Duration::from_millis(1_500);
-/// Mỗi lần hỏi app chờ tối đa chừng này, để cú bấm vào app khác không phải đợi.
+/// Each question to an app waits for this long at most, so a click on another app does not have to wait.
 const ASK_MS: u32 = 40;
 const STEP: Duration = Duration::from_millis(8);
-/// Windows từ chối phục hồi (app chạy quyền quản trị) hoặc app không làm sau chừng này thì chuyển kiểu Alt+Tab.
+/// When Windows refuses to restore (an app with administrator rights) or the app does nothing for this long, it changes
+/// to the way of Alt+Tab.
 const REFUSED: Duration = Duration::from_millis(600);
 
 struct Wish {
     window: WindowId,
     show: bool,
     since: Instant,
-    /// Lúc gửi lệnh phục hồi cho chính ý muốn này.
+    /// When the restore command for this very wish was sent.
     sent: Option<Instant>,
 }
 
@@ -42,7 +45,7 @@ struct Queue {
 
 type Shared = Arc<(Mutex<Queue>, Condvar)>;
 
-/// Người dùng muốn cửa sổ này lên trước (`show`) hay thu nhỏ. Không chờ app.
+/// The user wants this window in front (`show`) or minimized. Does not wait for the app.
 pub fn ask(window: WindowId, show: bool) {
     static WISHES: OnceLock<Shared> = OnceLock::new();
     let shared = WISHES.get_or_init(Shared::default);
@@ -66,8 +69,8 @@ fn run(shared: &Shared, bring: fn(HWND)) {
     loop {
         let mut wish = {
             let all = shared.0.lock().unwrap_or_else(|e| e.into_inner());
-            // Sau RECENT không còn lệnh nào cần đối chiếu. Hạ cờ ngay dưới
-            // khoá hàng đợi để cú bấm tới cùng lúc luôn có luồng xử lý.
+            // After RECENT there is no command left to compare. The flag is cleared right under
+            // the lock of the queue, so a click at the same moment always has a thread to handle it.
             let (mut all, _) = shared.1.wait_timeout_while(all, RECENT, |q| q.pending.is_empty())
                 .unwrap_or_else(|e| e.into_inner());
             if all.pending.is_empty() {
@@ -79,7 +82,7 @@ fn run(shared: &Shared, bring: fn(HWND)) {
         told.retain(|_, at| at.elapsed() < RECENT);
         if !step(&mut wish, &mut told, bring) {
             let mut all = shared.0.lock().unwrap_or_else(|e| e.into_inner());
-            // Có cú bấm mới cho cửa sổ này thì bỏ ý cũ.
+            // There is a new click for this window, so the old wish is dropped.
             if all.pending.iter().all(|w| w.window != wish.window) {
                 all.pending.push(wish);
             }
@@ -91,10 +94,11 @@ fn minimize(started: bool, fallback: impl FnOnce() -> bool) -> bool {
     started || fallback()
 }
 
-/// Làm một bước cho ý muốn này, không bước nào chờ quá `ASK_MS`. `true` là xong hoặc thôi.
+/// Take one step for this wish, where no step waits longer than `ASK_MS`. `true` means it is done or given up.
 fn step(wish: &mut Wish, told: &mut HashMap<WindowId, Instant>, bring: fn(HWND)) -> bool {
     let hwnd = HWND(wish.window as *mut c_void);
-    // SAFETY: Chỉ đọc trạng thái và gửi lệnh không chờ tới cửa sổ, Windows bỏ qua nếu nó đã đóng.
+    // SAFETY: Only reads the state and sends commands to the window without waiting, which Windows ignores when it is
+    // closed.
     unsafe {
         if hwnd.0.is_null() || !IsWindow(Some(hwnd)).as_bool() {
             return true;
@@ -107,7 +111,7 @@ fn step(wish: &mut Wish, told: &mut HashMap<WindowId, Instant>, bring: fn(HWND))
             if !small && minimize(ShowWindowAsync(hwnd, SW_MINIMIZE).as_bool(), || {
                 PostMessageW(Some(hwnd), WM_SYSCOMMAND, WPARAM(SC_MINIMIZE as usize), LPARAM(0)).is_ok()
             }) {
-                // Chỉ chờ lệnh mà Windows đã nhận. UIPI có thể từ chối cả hai cách.
+                // Only wait for a command that Windows has accepted. UIPI may refuse both ways.
                 told.insert(wish.window, Instant::now());
             }
             return true;
@@ -134,17 +138,18 @@ fn step(wish: &mut Wish, told: &mut HashMap<WindowId, Instant>, bring: fn(HWND))
     true
 }
 
-/// App đã làm hết việc trong hàng đợi của nó chưa. App treo hẳn, hoặc không cho hỏi, thì coi như xong để khỏi chờ vô ích.
+/// Whether the app has done everything in its queue. An app that hangs, or that cannot be asked, counts as done, so
+/// nobody waits for nothing.
 fn idle(hwnd: HWND) -> bool {
     let asked = Instant::now();
-    // SAFETY: `WM_NULL` không làm gì, chờ có hạn và bỏ ngay nếu app treo.
+    // SAFETY: `WM_NULL` does nothing, has a time limit, and is given up at once when the app hangs.
     let answered = unsafe { SendMessageTimeoutW(hwnd, WM_NULL, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, ASK_MS, None) };
     answered.0 != 0 || asked.elapsed() < Duration::from_millis(u64::from(ASK_MS) / 2)
 }
 
-/// Đưa cửa sổ đang hiện lên trước. Hộp thoại đang mở của app thì lên thay cho cửa sổ chính bị khoá.
+/// Bring a visible window to the front. An open dialog of the app comes up instead of the blocked main window.
 fn bring(hwnd: HWND) {
-    // SAFETY: Chỉ thao tác trên HWND còn hợp lệ bằng các API có tài liệu của user32.
+    // SAFETY: Only works on an HWND that is still valid, through documented user32 functions.
     unsafe {
         let disabled = (GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_DISABLED.0) != 0;
         let popup = GetLastActivePopup(hwnd);
@@ -152,8 +157,9 @@ fn bring(hwnd: HWND) {
         if GetForegroundWindow() == target {
             return;
         }
-        // Một tin chuột rỗng để Pilune là bên gửi nhập liệu gần nhất, nếu không thì người dùng vừa rê chuột sang app khác là
-        // Windows thu lại quyền đưa cửa sổ lên trước.
+        // An empty mouse message makes Pilune the last one to send input. Without it, as soon as the user moves the
+        // mouse to another app,
+        // Windows takes back the right to bring windows to the front.
         let nudge = INPUT { r#type: INPUT_MOUSE, ..Default::default() };
         SendInput(&[nudge], size_of::<INPUT>() as i32);
         if !SetForegroundWindow(target).as_bool() && !IsIconic(target).as_bool() {
@@ -198,25 +204,26 @@ mod tests {
             RESIZED.fetch_add(1, Ordering::Relaxed);
             thread::sleep(Duration::from_millis(SLOW.get()));
         }
-        // SAFETY: Tin còn lại do Windows xử lý.
+        // SAFETY: Windows handles the other messages.
         unsafe { DefWindowProcW(h, m, wp, l) }
     }
 
     #[derive(Clone, Copy)]
     struct Desk(HDESK);
-    // SAFETY: Handle desktop dùng được từ mọi luồng của tiến trình.
+    // SAFETY: The desktop handle can be used on any thread of the process.
     unsafe impl Send for Desk {}
 
     fn state(w: WindowId) -> (bool, bool) {
         let h = HWND(w as *mut c_void);
-        // SAFETY: Chỉ đọc trạng thái cửa sổ của test.
+        // SAFETY: Only reads the state of the test window.
         unsafe { (IsIconic(h).as_bool(), IsZoomed(h).as_bool()) }
     }
 
-    /// Cửa sổ phóng to của một app chậm, trên desktop riêng để không ai thấy và không cướp quyền gõ của ai.
+    /// The maximized window of a slow app, on a desktop of its own, so nobody sees it and it takes the keyboard from
+    /// nobody.
     #[test]
     fn a_burst_of_clicks_ends_where_the_user_wants_and_stays_maximized() {
-        // SAFETY: Desktop riêng của test, tự mất khi tiến trình thoát.
+        // SAFETY: The test's own desktop, which goes away when the process ends.
         let desk = Desk(unsafe {
             CreateDesktopW(w!("PiluneThuCuaSo"), PCWSTR::null(), None, DESKTOP_CONTROL_FLAGS(0), GENERIC_ALL.0, None).unwrap()
         });
@@ -224,7 +231,8 @@ mod tests {
         thread::spawn(move || {
             let desk = desk;
             SLOW.set(70);
-            // SAFETY: Luồng mới chưa có cửa sổ nào nên đổi desktop được, cửa sổ và vòng tin đều của luồng này.
+            // SAFETY: The new thread has no window yet, so it can change its desktop, and the window and the message
+            // loop belong to this thread.
             unsafe {
                 SetThreadDesktop(desk.0).unwrap();
                 let class = WNDCLASSW { lpfnWndProc: Some(slow_proc), lpszClassName: w!("Pilune.Slow"), ..Default::default() };
@@ -246,7 +254,7 @@ mod tests {
         let own = shared.clone();
         thread::spawn(move || {
             let desk = desk;
-            // SAFETY: Như trên, luồng chưa có cửa sổ nào.
+            // SAFETY: As above, the thread has no window yet.
             unsafe { SetThreadDesktop(desk.0).unwrap() };
             run(&own, |_| {});
         });
@@ -259,7 +267,7 @@ mod tests {
             while state(window) != want && Instant::now() < end {
                 thread::sleep(Duration::from_millis(10));
             }
-            // Không được có lệnh nào tới muộn làm đổi trạng thái đã đúng.
+            // No command may come late and change a state that is right already.
             thread::sleep(Duration::from_millis(400));
             assert_eq!(state(window), want);
         };
@@ -268,7 +276,7 @@ mod tests {
             let from = state(window).0;
             for i in 0..clicks {
                 put(&shared, window, if i % 2 == 0 { from } else { !from });
-                // Bấm dồn khi cửa sổ còn đang xử lý lần thu/phóng đầu tiên.
+                // Quick clicks while the window still handles the first minimize or restore.
                 if i == 0 {
                     let end = Instant::now() + Duration::from_secs(10);
                     while RESIZED.load(Ordering::Relaxed) == 0 {
@@ -281,7 +289,7 @@ mod tests {
             settle((small, !small));
             assert!(RESIZED.load(Ordering::Relaxed) < clicks, "app chậm không phải làm hết từng cú bấm");
         }
-        // Cú bấm cuối để cửa sổ hiện ra thì nó phải phóng to như cũ.
+        // When the last click shows the window, it has to be maximized as before.
         put(&shared, window, true);
         settle((false, true));
     }

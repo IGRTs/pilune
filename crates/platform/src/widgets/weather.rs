@@ -1,4 +1,4 @@
-//! Nguồn Open-Meteo dùng chung cho thời tiết, không khí và mặt trời.
+//! The Open-Meteo source, shared by weather, air and sun.
 
 use pilune_core::{t, tf};
 use std::fs;
@@ -62,7 +62,8 @@ impl Drop for BusyGuard {
     }
 }
 
-/// Lịch thử lại khi mọi yêu cầu đều hỏng: 1, 2, 4, 8… phút (tối đa bằng khoảng thường), thành công thì về khoảng thường.
+/// The delays when every request fails: 1, 2, 4, 8… minutes (never more than the usual interval), and after a success
+/// the usual interval again.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Retry {
     normal: Unix,
@@ -300,7 +301,7 @@ fn fetch_weather(cfg: &WeatherConfig, prev: Option<WeatherReport>) -> (Option<We
     combine_weather(cfg, prev, fc_res, air_res)
 }
 
-/// Số đo không khí cũ còn được giữ bao lâu khi chỉ nguồn này lỗi.
+/// How long old air readings are kept when only this source fails.
 const AIR_KEEP: Unix = 3 * 3600;
 
 fn combine_weather(
@@ -333,14 +334,14 @@ fn combine_weather(
                 read_at: now,
                 stale: false,
                 forecast: Some(fc),
-                // Số cũ chỉ còn dùng được trong vài giờ, không đóng dấu mới cho nó mãi.
+                // Old numbers can only be used for a few hours, and do not get a new time again and again.
                 air: prev.and_then(|p| p.air).filter(|a| a.hourly.first().is_some_and(|h| now - h.0 < AIR_KEEP)),
             }),
             None,
             true,
         ),
         (Err(_), Ok(air)) => match prev {
-            // Dự báo vẫn là bản cũ nên giữ giờ đọc cũ và thử lại sớm.
+            // The forecast is still the old one, so it keeps its old time and is tried again soon.
             Some(old) if old.forecast.is_some() => {
                 (Some(WeatherReport { air: Some(air), stale: true, ..old }), None, false)
             }
@@ -817,7 +818,7 @@ mod tests {
             t += delay;
         }
 
-        // Thành công: quay lại khoảng thường và lần lỗi sau bắt đầu lại từ 60s.
+        // Success: back to the usual interval, and the next failure starts from 60s again.
         r.ok(t);
         assert!(!r.due(t + 899));
         assert!(r.due(t + 900));

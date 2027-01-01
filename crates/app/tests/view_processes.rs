@@ -1,6 +1,6 @@
-//! Kiểm tra giao diện và dựng ảnh cho trang Tiến trình trong thẻ Máy tính và công tắc nằm im trong Cài đặt.
+//! Checks and draws the page Processes in the Computer card and the switch to keep still in Settings.
 //!
-//! Đặt biến môi trường `PILUNE_OUT` là một thư mục thì ảnh PNG được ghi vào đó để soi bằng mắt.
+//! When the environment variable `PILUNE_OUT` is a folder, the PNG pictures are written there to be looked at.
 
 use pilune::view::{self, Cx};
 use pilune_core::app::App;
@@ -16,7 +16,7 @@ const MB: u64 = 1 << 20;
 fn sample_procs(ink: &Ink) -> Vec<RawProc> {
     let p = |name: &str| Some(sample_pic(ink, name));
     vec![
-        // Ứng dụng có cửa sổ + tiến trình con cùng app.
+        // An app with a window + child processes of the same app.
         RawProc {
             pid: 4120,
             ppid: 1000,
@@ -107,7 +107,7 @@ fn sample_procs(ink: &Ink) -> Vec<RawProc> {
             critical: false,
             eco: false,
         },
-        // Chạy nền (có chiếc lá tiết kiệm).
+        // Runs in the background (with the leaf for saving power).
         RawProc {
             pid: 6200,
             ppid: 1000,
@@ -256,11 +256,12 @@ fn check_and_save(name: &str, ink: &Ink, node: &Node<Action>, max_w: f32) -> Lai
 fn procs_tab_renders_groups_detail_file_lock_and_machine_tiles_cleanly() {
     let ink = Ink::new().unwrap();
 
-    // 1. Ba nhóm Ứng dụng, Chạy nền, Windows + gộp con + chiếc lá tiết kiệm.
+    // 1. The three groups Apps, Background and Windows + joined children + the leaf for saving power.
     let mut app = setup_app(&ink);
     let node_groups = view::card(&Cx::new(&app, 0, &ink), &Card::Machine(Tab::Procs));
     let laid_groups = check_and_save("process-group", &ink, &node_groups, 600.0);
     assert_eq!(laid_groups.rect.w, 380.0);
+    assert_eq!(clear_of_the_scrollbar(&node_groups, &laid_groups, 380.0), 1);
     let txt = texts(&node_groups).join("|");
     for want in [
         "Tiến trình",
@@ -274,7 +275,7 @@ fn procs_tab_renders_groups_detail_file_lock_and_machine_tiles_cleanly() {
         assert!(txt.contains(want), "thiếu `{want}`: {txt}");
     }
 
-    // 2. Mở chi tiết một dòng (VS Code) và bung tiến trình con.
+    // 2. Open the details of a row (VS Code) and unfold its child processes.
     let vscode_key = ProcKey { pid: 4120, start: 10_000 };
     app.on(1_200, Msg::Do(0, Action::Procs(Do::Select(Some(vscode_key)))));
     app.on(1_250, Msg::Do(0, Action::Procs(Do::ToggleExpand(vscode_key))));
@@ -294,14 +295,14 @@ fn procs_tab_renders_groups_detail_file_lock_and_machine_tiles_cleanly() {
         assert!(txt_detail.contains(want), "thiếu `{want}` trong chi tiết: {txt_detail}");
     }
 
-    // Kiểm tra tiến trình hệ thống quan trọng (dwm.exe) KHÔNG có nút Kết thúc.
+    // Checks that an important system process (dwm.exe) has NO End button.
     let dwm_key = ProcKey { pid: 880, start: 500 };
     app.on(1_300, Msg::Do(0, Action::Procs(Do::Select(Some(dwm_key)))));
     let node_dwm = view::card(&Cx::new(&app, 0, &ink), &Card::Machine(Tab::Procs));
     let txt_dwm = texts(&node_dwm).join("|");
     assert!(txt_dwm.contains("880") && !txt_dwm.contains("Kết thúc"), "dwm không được có nút Kết thúc: {txt_dwm}");
 
-    // 3. Kết quả tìm "File đang bị giữ".
+    // 3. The results for "File in use".
     app.on(
         1_400,
         Msg::Do(0, Action::Procs(Do::Drop(vec![r"C:\Users\ban\Documents\bao-cao.docx".into()]))),
@@ -317,6 +318,7 @@ fn procs_tab_renders_groups_detail_file_lock_and_machine_tiles_cleanly() {
     let node_lock = view::card(&Cx::new(&app, 0, &ink), &Card::Machine(Tab::Procs));
     let laid_lock = check_and_save("process-file-locks", &ink, &node_lock, 600.0);
     assert_eq!(laid_lock.rect.w, 380.0);
+    assert_eq!(clear_of_the_scrollbar(&node_lock, &laid_lock, 380.0), 1);
     let txt_lock = texts(&node_lock).join("|");
     for want in [
         "File đang bị giữ",
@@ -328,7 +330,7 @@ fn procs_tab_renders_groups_detail_file_lock_and_machine_tiles_cleanly() {
         assert!(txt_lock.contains(want), "thiếu `{want}` trong File đang bị giữ: {txt_lock}");
     }
 
-    // 4. Các tab CPU / RAM với 4 ô tab mới (đặt cạnh để soi bố cục không bị chèn chữ).
+    // 4. The CPU / RAM tabs with 4 new tab cells (side by side, to see that no text is squeezed).
     let mut app_cpu = sample::app(&|name| sample_pic(&ink, name));
     let node_cpu = view::card(&Cx::new(&app_cpu, 0, &ink), &Card::Machine(Tab::Cpu));
     let laid_cpu = check_and_save("card-pc-cpu-4tab", &ink, &node_cpu, 600.0);
@@ -339,7 +341,7 @@ fn procs_tab_renders_groups_detail_file_lock_and_machine_tiles_cleanly() {
     let laid_ram = check_and_save("card-pc-ram-4tab", &ink, &node_ram, 600.0);
     assert_eq!(laid_ram.rect.w, 380.0);
 
-    // 5. Trang Dọn RAM trong Cài đặt có công tắc "Cho phần Windows đã thay nằm im".
+    // 5. The page Clean RAM in Settings has the switch "Keep the parts of Windows that were replaced still".
     let s = Settings { tab: SetTab::Startup, advanced: true, ..Settings::default() };
     let f = pilune::frames::settings(&Cx::new(&app_cpu, 0, &ink), &s);
     let node_set = f.content.fill(f.fill);
@@ -347,4 +349,18 @@ fn procs_tab_renders_groups_detail_file_lock_and_machine_tiles_cleanly() {
     assert_eq!((laid_set.rect.w, laid_set.rect.h), view::settings::SIZE);
     let txt_set = texts(&node_set).join("|");
     assert!(txt_set.contains("Cho phần Windows đã thay nằm im"), "thiếu công tắc nằm im: {txt_set}");
+}
+
+/// The scrollbar lies at the right edge of what scrolls. That has to be the edge of the card, and the content its margin away.
+fn clear_of_the_scrollbar(n: &Node<Action>, l: &Laid, card: f32) -> usize {
+    let mut found = 0;
+    if n.scroll {
+        assert!((l.rect.x + l.rect.w - card).abs() < 0.01, "{:?}", l.rect);
+        for kid in &l.kids { assert!(kid.rect.x + kid.rect.w <= card - 15.0 + 0.01, "{:?}", kid.rect); }
+        found = 1;
+    }
+    if let Kind::Row(k) | Kind::Col(k) | Kind::Stack(k) = &n.kind {
+        found += k.iter().zip(&l.kids).map(|(n, l)| clear_of_the_scrollbar(n, l, card)).sum::<usize>();
+    }
+    found
 }

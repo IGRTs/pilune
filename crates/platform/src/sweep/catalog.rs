@@ -90,10 +90,10 @@ fn is_plain_dir(p: &Path) -> bool {
     fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() && m.file_attributes() & 1024 == 0)
 }
 pub(super) fn process_running_conservative(procs: Option<&[(u32, String)]>, exe: &str) -> bool {
-    // Lỗi liệt kê tiến trình thì coi như app đang chạy để tránh xoá kho đang mở.
+    // When listing the processes fails the app counts as running, so a cache in use is not deleted.
     procs.is_none_or(|list| list.iter().any(|(_, n)| n.eq_ignore_ascii_case(exe)))
 }
-/// Chỉ các thư mục cache thuần của nhân Chromium; tuyệt đối không gồm Service Worker/CacheStorage.
+/// Only the pure cache folders of Chromium, and never Service Worker/CacheStorage.
 pub(super) fn chromium_cache_dirs(p: &Path) -> Vec<PathBuf> {
     [
         "Cache",
@@ -109,7 +109,8 @@ pub(super) fn chromium_cache_dirs(p: &Path) -> Vec<PathBuf> {
 fn numbered(name: &str, prefixes: &[&str]) -> bool {
     prefixes.iter().any(|p| name.strip_prefix(p).is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())))
 }
-/// Chỉ trả về các thư mục con thuộc đúng công cụ bên trong `real`, bỏ qua thư mục lạ dùng chung gốc.
+/// Only returns the subfolders within `real` that belong to this very tool, and leaves out unknown folders with the
+/// same root.
 pub(super) fn tool_dirs(name: &str, real: &Path) -> Vec<PathBuf> {
     let exact = |names: &[&str]| -> Vec<PathBuf> {
         names
@@ -128,7 +129,7 @@ pub(super) fn tool_dirs(name: &str, real: &Path) -> Vec<PathBuf> {
             children(&d).filter(|p| p.file_name().unwrap_or_default().to_string_lossy().starts_with("npm-")
                 && is_plain_dir(&p.join("node_modules"))).collect::<Vec<_>>()
         }).collect(),
-        // Bun dùng tên gói tuỳ ý, không có thư mục con cố định để dọn an toàn.
+        // Bun uses any package name, so there is no fixed subfolder that is safe to clean.
         "pip" if is_plain_dir(&real.join("http-v2")) => exact(&["http-v2", "http", "wheels"]),
         "uv" if real.join("CACHEDIR.TAG").is_file() => children(real).filter(|d| {
             numbered(&d.file_name().unwrap_or_default().to_string_lossy(),
@@ -255,7 +256,7 @@ pub fn list(cfg: &Config, repos: Vec<String>, current: Option<&str>, c: &Cancel,
                 Kind::Project(p, _) => format!("repo:{}", p.display()),
                 _ => name.into(),
             };
-            // Giữ nguyên id và tên thư mục dự án khi đổi ngôn ngữ.
+            // The ids and folder names of the projects stay the same when the language changes.
             let name = match (group, name) {
                 (0, "File tạm của bạn") => t!("File tạm của bạn", "Your temp files"),
                 (0, "Ảnh thu nhỏ") => t!("Ảnh thu nhỏ", "Thumbnails"),
@@ -451,7 +452,8 @@ pub fn list(cfg: &Config, repos: Vec<String>, current: Option<&str>, c: &Cancel,
     }
     let cache = t!("An toàn · App tạo lại", "Safe · App rebuilds");
     let mut offline_targets: Vec<(PathBuf, &'static str)> = vec![];
-    // Chỉ các thư mục cache thuần của nhân Chromium. Cookie, phiên đăng nhập, Local Storage và CacheStorage không nằm ở mục chọn sẵn.
+    // Only the pure cache folders of Chromium. Cookies, sign-ins, Local Storage and CacheStorage are not in what is
+    // chosen by default.
     let mut collect_chromium = |p: PathBuf, exe: &'static str| {
         offline_targets.push((p.join("Service Worker/CacheStorage"), exe));
         chromium_cache_dirs(&p)
@@ -592,7 +594,7 @@ pub fn list(cfg: &Config, repos: Vec<String>, current: Option<&str>, c: &Cancel,
         3,
         true,
         cache,
-        // `Storage` là chỗ nhạc đã tải về nghe ngoại tuyến, không phải cache.
+        // `Storage` holds the music downloaded for offline listening and is not a cache.
         [l.join("Spotify/Data")]
             .into_iter()
             .chain(collect_chromium(l.join("Spotify/Browser"), "Spotify.exe"))

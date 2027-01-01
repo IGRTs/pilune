@@ -1,4 +1,4 @@
-//! Chụp màn hình, nhận chữ (OCR) và lưu lịch sử 20 ảnh gần nhất.
+//! Takes screenshots, recognizes text (OCR) and keeps a history of the last 20 pictures.
 
 pub mod capture;
 pub mod image;

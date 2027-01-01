@@ -1,4 +1,4 @@
-//! Lệnh hệ thống và yêu cầu giữ máy thức.
+//! System commands and requests to keep the computer awake.
 use pilune_core::t;
 use pilune_core::msg::Sys;
 use std::sync::Mutex;
@@ -24,6 +24,22 @@ pub fn languages() -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Ask Windows to start this thread before others that wait, and not to slow this process down to save power, as it does
+/// with programs that have no window in front. The animations themselves run in the compositor of Windows.
+pub fn stay_quick() {
+    let state = PROCESS_POWER_THROTTLING_STATE {
+        Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+        ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+        StateMask: 0,
+    };
+    // SAFETY: Both calls are about this thread and process, and `state` lives through its call with its own size. When one
+    // is refused, everything works as before.
+    unsafe {
+        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+        let _ = SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, (&raw const state).cast(), size_of_val(&state) as u32);
+    }
+}
+
 fn launch(target: &str, admin: bool) -> Result<()> {
     let file = HSTRING::from(target);
     let mut info = SHELLEXECUTEINFOW {
@@ -34,7 +50,7 @@ fn launch(target: &str, admin: bool) -> Result<()> {
         nShow: SW_SHOWNORMAL.0,
         ..Default::default()
     };
-    // SAFETY: Chuỗi còn sống đến khi Shell nhận lệnh, không yêu cầu trả handle.
+    // SAFETY: The strings live until the Shell has taken the command, and no handle is asked for.
     unsafe { ShellExecuteExW(&mut info) }
 }
 
@@ -51,7 +67,7 @@ pub fn open_url(url: &str) -> Result<()> {
 
 pub fn run(what: Sys) -> Result<()> {
     let target = match what {
-        // SAFETY: Chỉ thực hiện khi nhận lệnh trực tiếp, không truyền con trỏ.
+        // SAFETY: Only done on a direct command, and passes no pointers.
         Sys::Lock => return unsafe { LockWorkStation() },
         Sys::Sleep => return sleep(),
         Sys::Hibernate | Sys::SignOut | Sys::Restart | Sys::ShutDown => return power_action(what),
@@ -101,7 +117,7 @@ fn clipboard() -> Result<()> {
         key(VK_V, KEYEVENTF_KEYUP),
         key(VK_LWIN, KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY),
     ];
-    // SAFETY: Mảng INPUT chứa đúng các bản ghi bàn phím, nhả cả hai phím nếu gửi dở.
+    // SAFETY: The INPUT array has exactly the keyboard records, and both keys are released if only a part was sent.
     unsafe {
         let n = SendInput(&keys, size_of::<INPUT>() as _);
         if n == 4 {
@@ -200,7 +216,7 @@ fn power_action(what: Sys) -> Result<()> {
     let mut privileges = TOKEN_PRIVILEGES { PrivilegeCount: 1, ..Default::default() };
     let mut old = TOKEN_PRIVILEGES::default();
     let mut size = 0;
-    // SAFETY: Token của chính tiến trình. Lưu và phục hồi quyền cũ trước khi đóng.
+    // SAFETY: The token of this very process. The old rights are saved and put back before it closes.
     unsafe {
         LookupPrivilegeValueW(None, SE_SHUTDOWN_NAME, &mut privileges.Privileges[0].Luid)?;
         privileges.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
@@ -261,7 +277,7 @@ fn update_request(
 }
 
 fn clear_request(raw: usize) {
-    // SAFETY: Chỉ lấy handle khỏi REQUEST một lần dưới khoá.
+    // SAFETY: The handle is only taken out of REQUEST once, under the lock.
     unsafe {
         let h = HANDLE(raw as _);
         let _ = PowerClearRequest(h, PowerRequestDisplayRequired);
@@ -271,7 +287,7 @@ fn clear_request(raw: usize) {
 }
 
 fn create_request() -> Option<usize> {
-    // SAFETY: Windows sao chép lý do khi tạo. Nếu thiếu một yêu cầu thì đóng handle ngay.
+    // SAFETY: Windows copies the reason while making it. If one request is missing the handle is closed at once.
     unsafe {
         let mut reason = crate::icons::encode_wide_nul(t!("Pilune đang giữ máy thức", "Pilune is keeping this PC awake"));
         let context = REASON_CONTEXT {

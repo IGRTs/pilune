@@ -1,6 +1,6 @@
-//! Dựng ảnh mọi thẻ và cụm của các tiện ích mạng để soi bố cục bằng mắt.
+//! Draws every card and group of the online widgets, to look at the layout.
 //!
-//! Đặt biến môi trường `PILUNE_OUT` là một thư mục thì ảnh được ghi vào đó.
+//! When the environment variable `PILUNE_OUT` is a folder, the pictures are written there.
 
 use std::collections::BTreeMap;
 
@@ -237,7 +237,7 @@ fn online_widget_cards_and_chips_fit_cleanly() {
     let ink = Ink::new().unwrap();
     let mut app = sample_online(&ink);
 
-    // Thời tiết: 3 trang con + cụm trên thanh.
+    // Weather: 3 inner pages + the group on the bar.
     for (tab, suffix) in [(0, "now"), (1, "hourly"), (2, "seven-days")] {
         app.widgets.tab.insert("weather", tab);
         let cx = Cx::new(&app, 0, &ink);
@@ -249,7 +249,7 @@ fn online_widget_cards_and_chips_fit_cleanly() {
         }
     }
 
-    // Không khí, mặt trời, tỷ giá, tin tức.
+    // Air, sun, exchange rates, news.
     for (id, file) in [
         ("air_quality", "air"),
         ("sun", "sun"),
@@ -263,7 +263,7 @@ fn online_widget_cards_and_chips_fit_cleanly() {
         assert!(chip.rect.w > 40.0, "{id}");
     }
 
-    // Trạng thái chưa chọn thành phố và có kết quả tìm kiếm.
+    // No city chosen yet, with search results.
     app.config.weather.place.clear();
     app.widgets.online.city_hits = vec![
         CityHit { name: "Hà Nội".into(), region: "Hà Nội".into(), country: "Việt Nam".into(), lat: 21.0245, lon: 105.8412 },

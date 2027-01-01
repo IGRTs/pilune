@@ -1,5 +1,6 @@
-//! Động cơ tải file nhiều kết nối: tự tăng kết nối 4..=16, chia việc lại, ghi thẳng vào `.pilune-part`,
-//! lưu trạng thái mỗi 2 giây và tải lại từ đầu khi file trên máy chủ thay đổi.
+//! The engine that downloads a file over several connections: it goes from 4 to 16 connections by itself, shares the
+//! work out again, writes straight into `.pilune-part`,
+//! saves its state every 2 seconds, and starts over when the file on the server changes.
 
 use pilune_core::{t, tf};
 use std::fs::{self, File};
@@ -168,13 +169,14 @@ impl Shared {
         let Some((path, saved)) = built else {
             return;
         };
-        // Đồng bộ dữ liệu `.pilune-part` xuống đĩa trước khi ghi mốc tiến độ `.pilune-part.json`.
+        // Flush the data of `.pilune-part` to disk before the progress is written to `.pilune-part.json`.
         if let Some(pf) = &part_file
             && pf.sync_all().is_err()
         {
             return;
         }
-        // Không thay JSON theo tên. ID hai tệp cố định, chỉ kho riêng quyết định tiến độ.
+        // The JSON is not replaced by name. The ids of both files are fixed, and only our own store decides the
+        // progress.
         if let (Some(pp), Some(pid), Some(sid)) = (part_path, part_id, expected_st_id)
             && state::check_file_id_no_follow(&path, sid)
         {
@@ -410,7 +412,7 @@ fn is_strong_etag(etag: &str) -> bool {
     t.len() >= 2 && t.starts_with('"') && t.ends_with('"')
 }
 
-/// Chỉ nối các đoạn khi có cùng ETag mạnh và kích thước.
+/// Parts are only joined when they have the same strong ETag and size.
 fn can_resume_validators(
     old_etag: Option<&str>,
     old_lm: Option<&str>,
@@ -435,7 +437,8 @@ fn validator_changed(
     !can_resume_validators(old_etag, old_lm, old_total, new_etag, new_lm, new_total)
 }
 
-/// Kiểm tra độ dài, độ phủ không chồng lấn và dấu kiểm CRC32 từng đoạn đã ghi trên chính handle `.pilune-part`.
+/// Check the length, that the parts cover without overlapping, and the CRC32 of each written part, on the very handle
+/// of `.pilune-part`.
 fn verify_part_integrity(part_file: &File, prev: &SavedState, shared: &Shared) -> bool {
     let Some(total) = prev.total else {
         return false;
@@ -552,7 +555,7 @@ fn run_job(shared: &Arc<Shared>, mut resumed: Option<SavedState>) {
             }
         };
 
-        // File 0 byte: hoàn tất ngay.
+        // A file of 0 bytes: done at once.
         if probe.total == Some(0) {
             finalize_done(shared);
             return;
@@ -639,7 +642,8 @@ fn prepare_state(
         g.assigned = vec![false; g.segments.len()];
         shared.done_bytes.store(done, Ordering::Release);
     } else {
-        // Bắt đầu mới (hoặc tải lại từ đầu khi file máy chủ đổi): cắt sạch chính handle đã giữ, không mở lại theo tên.
+        // A new start (or starting over when the file on the server changed): empty the very handle that is held,
+        // without opening it again by name.
         part_file.set_len(0)?;
         if let Some(total) = probe.total
             && probe.resumable
@@ -733,7 +737,7 @@ fn run_ranged(shared: &Arc<Shared>, part_file: &Arc<File>) -> RunOutcome {
             last_save = now;
         }
 
-        // Thêm từng kết nối khi tổng tốc độ còn tăng, tối đa `max_conns` (16).
+        // Add one connection at a time while the total speed still rises, up to `max_conns` (16).
         let active = shared.active_conns.load(Ordering::Relaxed) as usize;
         if scaling_active
             && active < shared.cfg.max_conns
@@ -817,7 +821,7 @@ fn spawn_worker(shared: &Arc<Shared>, part_file: &Arc<File>) -> JoinHandle<()> {
 
 fn claim_segment(shared: &Shared) -> Option<usize> {
     let mut g = shared.state.lock().unwrap();
-    // Ưu tiên phần chưa ai giữ còn dữ liệu.
+    // Parts with data left that nobody holds come first.
     if let Some((idx, _)) = g
         .segments
         .iter()
@@ -827,7 +831,7 @@ fn claim_segment(shared: &Shared) -> Option<usize> {
         g.assigned[idx] = true;
         return Some(idx);
     }
-    // Hết phần rời thì chia đôi phần còn nhiều nhất đang chạy để làm giúp.
+    // When there are none, the running part with the most left is halved to help it.
     let new_idx = steal_from(&mut g.segments, shared.cfg.min_chunk)?;
     g.assigned.push(true);
     Some(new_idx)
@@ -887,7 +891,7 @@ fn worker_loop(shared: &Shared, file: &File) {
                 }
             };
 
-            // Máy chủ đổi file giữa chừng (ETag, Last-Modified, tổng dung lượng, hoặc không còn trả 206).
+            // The server changed the file in the middle (ETag, Last-Modified, total size, or no 206 any more).
             let cr_total = resp.content_range.and_then(|r| r.total);
             if resp.status != 206
                 || validator_changed(
@@ -942,7 +946,7 @@ fn worker_loop(shared: &Shared, file: &File) {
                 match resp.read_chunk(&mut buf[..want], &shared.abort_workers) {
                     Ok(0) => break,
                     Ok(n) => {
-                        // Kiểm tra lại biên `end` phòng trường hợp luồng khác vừa chia giúp nửa sau.
+                        // Check the end `end` again, in case another thread has just taken over the second half.
                         let write_len = {
                             let g = shared.state.lock().unwrap();
                             let rem = g.segments[seg_idx].end.saturating_sub(cur_pos);
@@ -1128,7 +1132,7 @@ fn finalize_done(shared: &Shared) {
     }
     match rename_handle_unique(&pf, &shared.dir, &file_name) {
         Ok(dest) => {
-            // Bỏ handle file trước khi gắn MOTW và dọn file trạng thái đã xác minh danh tính.
+            // Drop the file handle before adding the MOTW and clearing the state file, whose identity was checked.
             {
                 let mut g = shared.state.lock().unwrap();
                 g.part_file = None;
@@ -1142,7 +1146,7 @@ fn finalize_done(shared: &Shared) {
                 }
                 unregister_download(&shared.cfg.registry_file(), st);
             }
-            // FAT32/exFAT không có ADS: bỏ qua lỗi gắn Zone.Identifier để không hỏng lượt tải.
+            // FAT32/exFAT have no ADS: an error while adding Zone.Identifier is ignored, so the download does not fail.
             let _ = write_motw(&dest, &final_url);
             let final_name = dest
                 .file_name()
@@ -1254,12 +1258,12 @@ mod tests {
         }
     }
 
-    /// SHA-256 phần cứng qua BCrypt để kiểm chứng file 64 MB nhanh ngay cả ở bản debug.
+    /// SHA-256 in hardware through BCrypt, so a file of 64 MB is checked quickly even in a debug build.
     fn sha256_reader(mut r: impl Read) -> [u8; 32] {
         let mut alg = BCRYPT_ALG_HANDLE::default();
         let mut hash = BCRYPT_HASH_HANDLE::default();
         let mut out = [0u8; 32];
-        // SAFETY: Khởi tạo và giải phóng handle BCrypt cục bộ theo cặp khớp nhau.
+        // SAFETY: The local BCrypt handles are made and freed in matching pairs.
         unsafe {
             assert!(
                 BCryptOpenAlgorithmProvider(
@@ -1290,7 +1294,7 @@ mod tests {
         sha256_reader(File::open(path).unwrap())
     }
 
-    /// Sinh dữ liệu giả định tính theo vị trí byte để kiểm tra file 64 MB mà không tốn RAM lớn cho nguồn.
+    /// Makes up data from the position of each byte, to check a file of 64 MB without much RAM for the source.
     fn fill_pattern(seed: u64, offset: u64, out: &mut [u8]) {
         for (i, b) in out.iter_mut().enumerate() {
             let pos = offset + i as u64;
@@ -1328,15 +1332,15 @@ mod tests {
         last_modified: Arc<Mutex<String>>,
         disposition: Option<String>,
         support_range: bool,
-        /// Giới hạn tốc độ mỗi kết nối (byte/giây), 0 là không giới hạn.
+        /// The speed limit per connection (bytes per second), where 0 means no limit.
         rate_per_conn: u64,
-        /// Số lần ngắt kết nối sớm giữa chừng ở các lượt đọc thật (sau lượt hỏi `0-0`).
+        /// How often a connection breaks off early in real reads (after the question `0-0`).
         drop_after_bytes: Arc<Mutex<Option<(usize, u64)>>>,
-        /// Đổi `seed` và `etag` sau `N` yêu cầu Range thật.
+        /// Changes `seed` and `etag` after `N` real Range requests.
         mutate_after_reqs: Arc<Mutex<Option<(usize, u64, String)>>>,
-        /// Trả `Content-Length` sai lệch (+delta byte lớn hơn dữ liệu gửi thật).
+        /// Returns a wrong `Content-Length` (delta bytes more than the data that is really sent).
         bogus_cl_extra: u64,
-        /// Số bước chuyển hướng trước khi tới `/file`.
+        /// How many redirects come before `/file`.
         redirects: usize,
         range_reqs: Arc<AtomicUsize>,
         total_bytes_served: Arc<AtomicU64>,
@@ -1408,7 +1412,7 @@ mod tests {
     }
 
     fn handle_conn(mut stream: TcpStream, cfg: MockCfg, stop: Arc<AtomicBool>) {
-        // Socket chấp nhận từ listener non-blocking trên Windows kế thừa non-blocking -> đặt lại blocking.
+        // On Windows a socket accepted from a non-blocking listener is non-blocking too -> set it back to blocking.
         let _ = stream.set_nonblocking(false);
         let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
         let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
@@ -1730,7 +1734,7 @@ mod tests {
         let paused = job.wait();
         let state_path = paused.state_path.expect("phải có file trạng thái");
 
-        // Đổi Last-Modified và nội dung trên máy chủ trong lúc đang tạm dừng (giữ nguyên ETag).
+        // Change Last-Modified and the content on the server while it is paused (with the same ETag).
         seed_ref.store(9, Ordering::SeqCst);
         *lm_ref.lock().unwrap() = "Sat, 26 Dec 2026 00:00:00 GMT".into();
 
@@ -1783,7 +1787,7 @@ mod tests {
         let part_path = paused.part_path.expect("phải có file dở");
         let state_path = paused.state_path.expect("phải có file trạng thái");
 
-        // Rút ngắn file dở nhưng giữ nguyên JSON: tải tiếp phải phát hiện và tải lại bản nguyên vẹn.
+        // Shorten the unfinished file but keep the JSON: resuming has to notice and download an intact copy.
         OpenOptions::new().write(true).open(&part_path).unwrap().set_len(128).unwrap();
 
         let resumed = Job::resume(state_path, eng_cfg, noop()).unwrap().wait();
@@ -1812,7 +1816,7 @@ mod tests {
         let part_path = paused.part_path.expect("phải có file dở");
         let state_path = paused.state_path.expect("phải có file trạng thái");
 
-        // Di chuyển file dở đi và đặt tài liệu khác vào đúng đường dẫn đó.
+        // Move the unfinished file away and put another document at that very path.
         let moved = dir.0.join("moved.tmp");
         fs::rename(&part_path, &moved).unwrap();
         let user_data = b"TAI-LIEU-QUAN-TRONG-KHONG-DUOC-GHI-DE";

@@ -304,14 +304,7 @@ Check the sign-in name.	Controlla il nome di accesso.
 Enter a password.	Inserisci una password.
 Overview	Panoramica
 Bar	Barra
-Pill and panel	Pillola e pannello
 Appearance	Aspetto
-Notifications and focus	Notifiche e concentrazione
-Start, windows and keys	Start, finestre e tasti
-Time, mail and weather	Ora, posta e meteo
-Files and cleanup	File e pulizia
-AI and coding	IA e programmazione
-Plugins and services	Plugin e servizi
 System	Sistema
 Quick access to common settings, screen map and recent changes	Accesso rapido alle impostazioni comuni, mappa degli schermi e modifiche recenti
 Position and hiding	Posizione e scomparsa
@@ -366,7 +359,6 @@ AI usage and agents	Utilizzo IA e agenti
 Choose AI quota sources and get notified when coding agents finish	Scegli le fonti dei limiti IA e ricevi un avviso quando gli agenti finiscono
 Ask AI	Chiedi all'IA
 Enable quick Ask AI chat, set its shortcut and pick a provider	Attiva la chat rapida con l'IA, scegli scelta rapida e fornitore
-GitHub, servers and dev tools	GitHub, server e strumenti di sviluppo
 Connect GitHub, monitor server URLs, add quick commands and dev ports	Collega GitHub, controlla i server, aggiungi comandi rapidi e porte
 Connect web, store, finance and custom plugins to the bar or panel	Collega plugin per web, negozi, finanza e personali alla barra o al pannello
 Language	Lingua
@@ -1114,7 +1106,6 @@ Click a note to copy it	Fai clic su una nota per copiarla
 Clipboard	Appunti
 Clipboard [button]	Appunti
 Last 30 items	Ultimi 30 elementi
-File shelf	Ripiano file
 Drop files on the pill for later	Lascia i file sulla pillola per dopo
 Move files into folders by rule	Sposta i file nelle cartelle in base a regole
 Capture, draw, extract text and see recent shots	Cattura, disegna, estrai testo e rivedi gli ultimi scatti
@@ -1823,22 +1814,12 @@ Delete {} worktrees?	Eliminare {} worktree?
 Edited {} · {size}	Modificato {} · {size}
 Main	Principale
 Second [display]	Secondo
-Starting…	Avvio…
-Stopping…	Arresto…
-Windows denied access	Windows ha negato l'accesso
-Blocked by policy	Bloccato dai criteri
-No connection	Nessuna connessione
-Unsupported	Non supportato
 Unavailable	Non disponibile
-Hotspot	Hotspot
 Mobile data	Dati mobili
 Restricted	Limitato
 Mobile hotspot	Hotspot mobile
-Network name	Nome rete
-Show	Mostra
 Hide	Nascondi
 Password	Password
-Open hotspot settings	Apri le impostazioni hotspot
 Connected	Connesso
 View status	Vedi stato
 No devices	Nessun dispositivo
@@ -1945,7 +1926,6 @@ Power plans	Piani di alimentazione
 More power settings	Altre impostazioni di alimentazione
 1 hour	1 ora
 Stops auto-sleep. You can still choose Sleep.	Blocca la sospensione automatica. Puoi comunque scegliere Sospendi.
-On · {n} connected	Attivo · {n} connessi
 Open {name}	Apri {name}
 {} devices	{} dispositivi
 Until {}	Fino alle {}
@@ -1995,7 +1975,6 @@ No commits	Nessun commit
 Art	Arte
 Nature	Natura
 Minimal	Minimale
-Mine	I miei
 Offline with no saved images	Offline e senza immagini salvate
 No images in folder	Nessuna immagine nella cartella
 No images	Nessuna immagine
@@ -2044,7 +2023,6 @@ Loading weather…	Caricamento meteo…
 Open calendar	Apri calendario
 No events	Nessun evento
 See calendar	Vedi calendario
-Add: dentist at 15:00, or a task	Aggiungi: dentista alle 15:00, o un'attività
 Seek	Scorri
 Choose what to show here	Scegli cosa mostrare qui
 No tiles yet	Ancora nessun riquadro
@@ -2056,7 +2034,6 @@ No agents yet	Ancora nessun agente
 Claude and GPT · 5h	Claude e GPT · 5 h
 Claude and GPT · week	Claude e GPT · settimana
 Signed out	Non connesso
-Set a timer	Imposta un timer
 Start a session	Inizia una sessione
 Focus	Concentrazione
 No tasks yet	Ancora nessuna attività
@@ -2484,7 +2461,6 @@ Windows Pictures	Immagini di Windows
 Float away from edge	Staccata dal bordo
 Attach like a MacBook	Attaccata come su un MacBook
 appears during playback	appare durante la riproduzione
-appears after setting a location in Calendar and weather	appare dopo aver impostato una località in Calendario e meteo
 appears when tools report agent status	appare quando gli strumenti comunicano lo stato degli agenti
 appears for active repos	appare per i repository attivi
 appears when usage is available	appare quando l'utilizzo è disponibile
@@ -2920,7 +2896,6 @@ Initials	Iniziali
 Folder {}, {} apps	Cartella {}, {} app
 , {} uncommitted files	, {} file non salvati in commit
 , {} unpushed commits	, {} commit da inviare
-Jump to {}	Vai alla lettera {}
 Project, {}	Progetto, {}
 {n} min timer	Timer di {n} min
 Focus for {n} min	Concentrazione per {n} min
@@ -2931,7 +2906,6 @@ Minimized	Ridotta
 No matching windows	Nessuna finestra corrispondente
 Type to find a window	Scrivi per trovare una finestra
 next	successiva
-jump to	vai a
 close	chiudi
 {} · {}	{} · {}
 Just recorded	Appena registrato
@@ -3761,3 +3735,52 @@ Windows backup	Windows Backup
 Your info	Le tue info
 Fine-tune app position	Regola la posizione delle app
 Anywhere in the free space of the bar	Ovunque nello spazio libero della barra
+AI	IA
+Pill	Pillola
+Plugins	Plugin
+Windows	Windows
+GitHub and dev tools	GitHub e strumenti di sviluppo
+Local	Locali
+Stash	Ripiano file
+Start one	Avviane uno
+jump	vai
+Add to today: Dentist 3pm, or a thing to do	Aggiungi a oggi: dentista alle 15:00, o un'attività
+beside the clock on the home page once a location is set	accanto all'orologio nella home dopo aver impostato una località
+Find a font	Cerca un carattere
+No fonts found	Nessun carattere trovato
+Not installed in Windows. Using Figtree	Non installato in Windows. Viene usato Figtree
+A strip along the whole screen edge	Una striscia lungo tutto il bordo dello schermo
+Background behind the pills	Sfondo dietro le pillole
+Buttons come out under the pointer	I pulsanti appaiono sotto il puntatore
+Change folder	Cambia cartella
+Choose another folder	Scegli un'altra cartella
+Choose the wallpaper folder	Scegli la cartella degli sfondi
+Classic	Classico
+Compact	Compatto
+Everyone in the channel and the time	Tutti nel canale e il tempo
+From the theme, or a code like #101418	Dal tema, o un codice come #101418
+Hide network from bar	Nascondi la rete dalla barra
+Hide sound from bar	Nascondi l'audio dalla barra
+How much the image behind is blurred	Quanto è sfocata l'immagine dietro
+How strong the color is	Quanto è intenso il colore
+Letter edges	Bordi delle lettere
+Logo, time and both switches	Logo, tempo ed entrambi gli interruttori
+Look on the bar	Aspetto nella barra
+Name and wave of whoever speaks	Nome e onda di chi parla
+Network and sound	Rete e audio
+Nothing planned today.	Niente in programma oggi.
+Nothing to do	Niente da fare
+Room	Stanza
+Saturation	Saturazione
+Sharp	Nitidi
+Show less	Mostra meno
+Show {more} more	Mostra altri {more}
+Soft	Morbidi
+Soft uses greys only, Sharp uses ClearType	Morbidi usa solo grigi, Nitidi usa ClearType
+Speaker	Chi parla
+Style	Stile
+The colors behind it, 100% leaves them as they are	I colori dietro, 100% li lascia come sono
+The logo turns into whoever speaks	Il logo diventa chi parla
+Wave	Onda
+cancel	annulla
+{app} · minimized	{app} · ridotta a icona

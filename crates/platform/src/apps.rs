@@ -1,4 +1,4 @@
-//! Theo dõi ứng dụng đang mở, cửa sổ, toàn màn hình theo từng màn hình và thao tác cửa sổ.
+//! Watches open apps, their windows and fullscreen on each screen, and acts on windows.
 
 pub mod jump;
 mod profiles;
@@ -82,7 +82,7 @@ use crate::icons::{self, ComGuard, encode_wide_nul, ensure_worker_com, looks_lik
 use crate::screens::{self, Screen};
 use crate::worker::Worker;
 
-/// Đủ nét khi icon trên thanh phóng to theo chuột.
+/// Sharp enough when an icon on the bar is magnified by the pointer.
 const ICON_PX: u32 = 48;
 /// Alt+Tab and high-DPI displays draw icons larger than [`ICON_PX`].
 const LARGE_ICON_PX: u32 = 96;
@@ -91,12 +91,13 @@ const TIMER_FRAME: usize = 2;
 const TIMER_FULLSCREEN: usize = 3;
 // Chromium may change its style and DWM bounds in separate compositor frames.
 const FULLSCREEN_SETTLE_MS: [u32; 2] = [150, 450];
-/// Nhịp xem khung cửa sổ đang dùng trong lúc chuột di chuyển.
+/// How often to look at the frame of the active window while the mouse moves.
 const FRAME_MS: u32 = 150;
-/// Con trỏ đứng yên chừng này nhịp thì nghe sự kiện trở lại.
+/// After the pointer rested for this many ticks, listen to events again.
 const STILL_TICKS: u8 = 7;
 const FAST_DELAY_MS: u32 = 16;
-// 80 ms bảo đảm ngay cả khi Windows đánh thức sớm 1 nhịp 15,6 ms, chuỗi đổi tiêu đề 100 ms vẫn tối đa 2 lần gửi.
+// 80 ms make sure that even when Windows wakes up one 15.6 ms tick early, a run of title changes over 100 ms still
+// sends at most twice.
 const SLOW_DELAY_MS: u32 = 80;
 const WM_META_READY: u32 = WM_APP + 1;
 const WM_RESCAN_NOW: u32 = WM_APP + 2;
@@ -106,8 +107,8 @@ const HSHELL_RUDEAPPACTIVATED: usize = (HSHELL_WINDOWACTIVATED | HSHELL_HIGHBIT)
 const APPS_HOST_CLASS: PCWSTR = w!("Pilune.Apps.Host");
 const APPS_FOLDER_GUID_PREFIX: &str = "::{4234d49b-0245-4df3-b780-389394415653}\\";
 
-/// Các trình gọi app (launcher) chỉ bật hộp tìm ngắn hạn, không có cửa sổ làm việc thật,
-/// nên không bao giờ đưa lên hàng ứng dụng trên thanh.
+/// App launchers only show a short-lived search box and have no real work window, so they never go into the app row of
+/// the bar.
 const IGNORED_LAUNCHERS: &[&str] = &[
     "raycast.exe",
     "powertoys.powerlauncher.exe",
@@ -151,7 +152,7 @@ struct MetaEntry {
     icon: Option<Pic>,
     large_icon: Option<Pic>,
     tried_window_icon: bool,
-    /// File chạy mà mục trong menu Start trỏ tới, chỉ có khi app được nhận dạng bằng AppUserModelID.
+    /// The executable a Start menu item points to, only for apps known by an AppUserModelID.
     target: Option<String>,
     /// Arguments of the shortcut, to tell a plain browser pin from one of a profile or web app.
     args: String,
@@ -187,8 +188,8 @@ struct Inner {
     pid_cache: HashMap<u32, (Option<String>, Option<String>)>,
     hwnd_cache: HashMap<WindowId, (u32, WindowIdentity)>,
     meta: HashMap<String, MetaState>,
-    /// File chạy -> AppUserModelID của app đã ghim. App tự đặt mã lúc chạy thì từ ngoài chỉ thấy file chạy,
-    /// nên phải đối chiếu mới biết cửa sổ thuộc về app ghim nào.
+    /// Executable -> AppUserModelID of a pinned app. When an app sets its id while running, only the executable can be
+    /// seen from outside, so they have to be compared to know which pinned app a window belongs to.
     alias: HashMap<String, String>,
     /// The profile whose windows sit on a plain browser pin.
     browser_claims: HashMap<String, String>,
@@ -216,10 +217,10 @@ struct Inner {
     drawer_docked_fs: HashSet<WindowId>,
 }
 
-/// Khung và kiểu của cửa sổ đang dùng. Vào hay ra toàn màn hình, phóng to, kéo đi đều làm nó đổi.
+/// The frame and style of the active window. Going in or out of fullscreen, maximizing and moving all change it.
 type Frame = (i32, i32, i32, i32, i32);
 
-/// Thay cho hook vị trí trong lúc chuột di chuyển.
+/// Replaces the location hook while the mouse moves.
 struct FrameWatch {
     frame: Frame,
     cursor: (i32, i32),
@@ -260,7 +261,7 @@ fn sparse_locations_never_arm_a_timer() {
 fn frame_of(id: WindowId) -> Frame {
     let hwnd = HWND(id as _);
     let mut r = RECT::default();
-    // SAFETY: Chỉ đọc khung và kiểu, cửa sổ đã đóng thì cho giá trị rỗng.
+    // SAFETY: Only the frame and style are read. A closed window gives empty values.
     let style = unsafe {
         let _ = GetWindowRect(hwnd, &mut r);
         GetWindowLongW(hwnd, GWL_STYLE)
@@ -270,12 +271,12 @@ fn frame_of(id: WindowId) -> Frame {
 
 fn cursor_at() -> (i32, i32) {
     let mut p = Default::default();
-    // SAFETY: p là vùng ghi hợp lệ.
+    // SAFETY: p is valid memory to write to.
     let _ = unsafe { GetCursorPos(&mut p) };
     (p.x, p.y)
 }
 
-/// Chạy trên luồng giao diện, nghe WinEvent và ShellHook để phát `Event::Apps` và `Event::Fullscreen`.
+/// Runs on the UI thread and listens to WinEvent and ShellHook to send `Event::Apps` and `Event::Fullscreen`.
 pub struct Apps {
     inner: Rc<RefCell<Inner>>,
     _com: ComGuard,
@@ -288,10 +289,10 @@ impl Apps {
         let initial_screens = screens::screens().unwrap_or_default();
         let initial_fs = vec![false; initial_screens.len()];
         let helper_hwnd = create_helper_window();
-        // SAFETY: RegisterWindowMessageW nhận chuỗi tĩnh kết thúc bằng NUL.
+        // SAFETY: RegisterWindowMessageW gets a static string that ends with NUL.
         let shell_hook_msg = unsafe { RegisterWindowMessageW(w!("SHELLHOOK")) };
         if !helper_hwnd.0.is_null() {
-            // SAFETY: helper_hwnd là cửa sổ cấp cao ẩn do luồng này tạo ra.
+            // SAFETY: helper_hwnd is a hidden top-level window created by this thread.
             unsafe {
                 let _ = RegisterShellHookWindow(helper_hwnd);
             }
@@ -355,7 +356,7 @@ impl Apps {
             let weak = Rc::downgrade(&inner);
             let mut st = inner.borrow_mut();
             st.install_static_hooks(&weak);
-            // SAFETY: GetForegroundWindow luôn an toàn trên luồng UI.
+            // SAFETY: GetForegroundWindow is always safe on the UI thread.
             let fg = unsafe { GetForegroundWindow() };
             st.sync_fg_location_hook(fg, &weak);
             if !fg.0.is_null() {
@@ -379,7 +380,7 @@ impl Apps {
             let changed = previous.as_ref().is_some_and(|old| old != &files);
             previous = Some(files);
             if changed && host != 0 && alive.load(Ordering::Acquire) {
-                // SAFETY: Gửi tín hiệu không chứa con trỏ cho cửa sổ phụ của Pilune.
+                // SAFETY: Send a signal without pointers to a helper window of Pilune.
                 unsafe { let _ = PostMessageW(Some(HWND(host as *mut c_void)), WM_RESCAN_NOW, WPARAM(1), LPARAM(0)); }
             }
         });
@@ -460,7 +461,7 @@ impl Apps {
         self.inner.borrow().emit_drawer_foreground();
     }
 
-    /// Báo danh sách app ghim để đọc tên và icon ngay cả khi app chưa mở.
+    /// Give the list of pinned apps, to read names and icons even while an app is not open.
     pub fn pinned(&self, ids: &[String]) {
         let mut st = self.inner.borrow_mut();
         let mut unique = Vec::with_capacity(ids.len());
@@ -485,14 +486,14 @@ impl Drop for Apps {
 
         if let Some(h) = st.fg_hook.take() {
             unregister_hook(h);
-            // SAFETY: h là hook hợp lệ do luồng này cài đặt.
+            // SAFETY: h is a valid hook installed by this thread.
             unsafe {
                 let _ = UnhookWinEvent(h);
             }
         }
         for h in st.static_hooks.drain(..) {
             unregister_hook(h);
-            // SAFETY: h là hook hợp lệ do luồng này cài đặt.
+            // SAFETY: h is a valid hook installed by this thread.
             unsafe {
                 let _ = UnhookWinEvent(h);
             }
@@ -503,7 +504,7 @@ impl Drop for Apps {
         if !hwnd.0.is_null() {
             let key = hwnd.0 as isize;
             HOST_BY_HWND.with(|slot| slot.borrow_mut().retain(|(k, _)| *k != key));
-            // SAFETY: helper_hwnd do luồng này tạo và sở hữu.
+            // SAFETY: helper_hwnd was created by this thread and belongs to it.
             unsafe {
                 let _ = KillTimer(Some(hwnd), TIMER_REFRESH);
                 let _ = KillTimer(Some(hwnd), TIMER_FRAME);
@@ -546,7 +547,7 @@ impl Inner {
 
     fn install_ranges(&mut self, weak: &Weak<RefCell<Inner>>, ranges: &[(u32, u32)]) {
         for &(min_ev, max_ev) in ranges {
-            // SAFETY: WINEVENT_OUTOFCONTEXT chạy đồng bộ trong vòng thông điệp của luồng này, không chèn DLL.
+            // SAFETY: WINEVENT_OUTOFCONTEXT runs synchronously in the message loop of this thread and injects no DLL.
             let h = unsafe {
                 SetWinEventHook(
                     min_ev,
@@ -572,7 +573,7 @@ impl Inner {
         let tid = if fg.0.is_null() {
             0
         } else {
-            // SAFETY: Đọc TID và PID của cửa sổ đang ở trước.
+            // SAFETY: Read the TID and PID of the foreground window.
             unsafe { GetWindowThreadProcessId(fg, Some(&mut pid)) }
         };
         if (pid, tid) == self.fg_hook_target {
@@ -591,7 +592,7 @@ impl Inner {
     fn unhook_location(&mut self) {
         if let Some(old) = self.fg_hook.take() {
             unregister_hook(old);
-            // SAFETY: Gỡ hook đổi vị trí của cửa sổ trước đó.
+            // SAFETY: Remove the location hook of the window before.
             unsafe {
                 let _ = UnhookWinEvent(old);
             }
@@ -600,18 +601,19 @@ impl Inner {
 
     fn stop_frame_watch(&mut self) {
         if self.frame_watch.take().is_some() {
-            // SAFETY: Hẹn giờ do chính luồng này đặt.
+            // SAFETY: A timer set by this very thread.
             let _ = unsafe { KillTimer(Some(self.helper_hwnd), TIMER_FRAME) };
         }
     }
 
-    /// Windows gửi mỗi bước đi của con trỏ qua cùng mã với đổi vị trí cửa sổ, hơn 200 lần mỗi giây, và không cho lọc.
-    /// Vì vậy lúc chuột đi thì gỡ hook, tự xem khung cửa sổ theo nhịp thưa. Chuột đứng yên thì nghe lại, không còn nhịp nào.
+    /// Windows sends every step of the pointer under the same code as a window that moves, over 200 times a second, and
+    /// it cannot be filtered. So while the mouse moves the hook is removed and the window frame is checked now and
+    /// then. When the mouse rests we listen again, and no timer is left.
     fn watch_frame(&mut self, interval: u32) {
         if self.frame_watch.is_some() || self.helper_hwnd.0.is_null() {
             return;
         }
-        // SAFETY: helper_hwnd thuộc luồng này. Hook được gỡ ở nhịp đầu, không gỡ ngay trong lời gọi của chính nó.
+        // SAFETY: helper_hwnd belongs to this thread. The hook is removed at the first tick, not inside its own call.
         if unsafe { SetTimer(Some(self.helper_hwnd), TIMER_FRAME, interval, None) } != 0 {
             self.frame_watch = Some(FrameWatch { frame: frame_of(self.fg_hwnd), cursor: cursor_at(), still: 0 });
             // The first sample may already include a resize whose hook was missed.
@@ -628,7 +630,7 @@ impl Inner {
         let done = watch.still >= if self.locations.active() { 16 } else { STILL_TICKS };
         self.unhook_location();
         if done {
-            // Nghe lại trước rồi mới đọc khung, để không lọt thay đổi nào ở giữa.
+            // Listen again first and read the frame after that, so no change in between is missed.
             let (pid, tid) = self.fg_hook_target;
             self.hook_location(pid, tid, weak);
         }
@@ -643,8 +645,9 @@ impl Inner {
     }
 
     fn hook_location(&mut self, pid: u32, tid: u32, weak: &Weak<RefCell<Inner>>) {
-        // Chỉ nghe EVENT_OBJECT_LOCATIONCHANGE của đúng luồng cửa sổ đang ở trước, không nghe toàn máy.
-        // SAFETY: WINEVENT_OUTOFCONTEXT gắn vào đúng pid/tid, tự gỡ khi đổi cửa sổ trước hoặc khi Drop.
+        // Listen to EVENT_OBJECT_LOCATIONCHANGE only for the thread of the foreground window, not for the whole PC.
+        // SAFETY: WINEVENT_OUTOFCONTEXT is tied to that pid/tid, and is removed when the foreground window changes or
+        // on Drop.
         let h = unsafe {
             SetWinEventHook(
                 EVENT_OBJECT_LOCATIONCHANGE,
@@ -700,25 +703,25 @@ impl Inner {
         if self.helper_hwnd.0.is_null() {
             return;
         }
-        // Giữ nguyên hạn của timer chậm. Khi có thay đổi khác hoặc nhiều
-        // cửa sổ cùng đổi tên, quét đầy đủ một lần ở hạn cũ.
+        // Keep the time of the slow timer. With other changes, or when several windows change their names together, do
+        // one full scan at the old time.
         match (self.pending_refresh, kind) {
             (Some(RefreshKind::Title(a)), RefreshKind::Title(b)) if a == b => {}
             (Some(RefreshKind::Title(_)), RefreshKind::Title(_) | RefreshKind::Slow) => {
                 self.pending_refresh = Some(RefreshKind::Slow);
             }
-            // Đã có nhịp nhanh thì giữ nguyên; sự kiện đổi tiêu đề không ghi đè nhịp đang chờ.
+            // A fast tick that is already set stays. A title change does not overwrite the tick that is waiting.
             (Some(RefreshKind::Fast), _) | (Some(RefreshKind::Slow), RefreshKind::Slow | RefreshKind::Title(_)) => {}
             (None, RefreshKind::Slow | RefreshKind::Title(_)) => {
                 self.pending_refresh = Some(kind);
-                // SAFETY: helper_hwnd thuộc luồng hiện tại; SetTimer một lần được huỷ trong WM_TIMER.
+                // SAFETY: helper_hwnd belongs to the current thread, and the one-time SetTimer is killed in WM_TIMER.
                 unsafe {
                     let _ = SetTimer(Some(self.helper_hwnd), TIMER_REFRESH, SLOW_DELAY_MS, None);
                 }
             }
             (_, RefreshKind::Fast) => {
                 self.pending_refresh = Some(RefreshKind::Fast);
-                // SAFETY: helper_hwnd thuộc luồng hiện tại; nâng lên nhịp nhanh 16 ms.
+                // SAFETY: helper_hwnd belongs to the current thread. This raises it to the fast 16 ms tick.
                 unsafe {
                     let _ = SetTimer(Some(self.helper_hwnd), TIMER_REFRESH, FAST_DELAY_MS, None);
                 }
@@ -729,7 +732,7 @@ impl Inner {
     fn on_timer(&mut self) {
         let pending = self.pending_refresh.take();
         if !self.helper_hwnd.0.is_null() {
-            // SAFETY: Huỷ bộ hẹn giờ một lần sau khi đã nổ để không lặp khi rảnh.
+            // SAFETY: Kill the one-time timer after it fired, so it does not repeat when idle.
             unsafe {
                 let _ = KillTimer(Some(self.helper_hwnd), TIMER_REFRESH);
             }
@@ -757,7 +760,7 @@ impl Inner {
         self.refresh_profiles();
         let hwnd = HWND(id as _);
         let mut pid = 0;
-        // SAFETY: HWND có thể đã biến mất trong lúc chờ timer. Khi đó quét lại.
+        // SAFETY: The HWND may be gone after the wait for the timer. Then scan again.
         unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
         // A window that belongs to no app has no title to show. A waiting UAC prompt flashes every second.
         if pid != 0 && !self.hwnd_cache.contains_key(&id) && self.identify_window(hwnd).is_none() {
@@ -792,7 +795,7 @@ impl Inner {
         self.scan_and_emit();
     }
 
-    /// Cửa sổ của một exe nhận về đúng app đang ghim trỏ tới exe đó, trừ khi chính exe cũng được ghim.
+    /// A window of an executable goes to the pinned app that points to it, unless the executable itself is pinned too.
     fn rebuild_alias(&mut self) {
         self.alias = unique_aliases(self.pinned.iter().filter_map(|id| {
             if id.to_ascii_lowercase().ends_with(".exe") && looks_like_path(id) {
@@ -810,7 +813,8 @@ impl Inner {
             let need = match self.meta.get(&id) {
                 Some(MetaState::Pending) => false,
                 Some(MetaState::Ready(entry)) => {
-                    // Nếu app ghim ban đầu chưa mở nên chưa có icon, thử lấy lại từ WM_GETICON một lần khi có cửa sổ.
+                    // When a pinned app was not open and has no icon yet, try once to get it with WM_GETICON when it
+                    // has a window.
                     entry.icon.is_none() && !entry.tried_window_icon && hwnd.is_some()
                 }
                 None => true,
@@ -862,7 +866,8 @@ impl Inner {
             }
             inbox.lock().unwrap().extend(resolved);
             if alive.load(Ordering::Acquire) && target_hwnd != 0 {
-                // SAFETY: alive xác nhận helper_hwnd chưa bị Drop huỷ; PostMessageW an toàn xuyên luồng.
+                // SAFETY: alive confirms that Drop has not destroyed helper_hwnd, and PostMessageW is safe across
+                // threads.
                 unsafe {
                     let _ = PostMessageW(
                         Some(HWND(target_hwnd as *mut c_void)),
@@ -887,7 +892,7 @@ impl Inner {
             all_own.push(self.helper_hwnd.0 as isize);
         }
 
-        // SAFETY: GetForegroundWindow luôn an toàn trên luồng giao diện.
+        // SAFETY: GetForegroundWindow is always safe on the UI thread.
         let fg = unsafe { GetForegroundWindow() };
         let fg_wid = fg.0 as isize;
         if fg_wid != 0 {
@@ -939,7 +944,7 @@ impl Inner {
             let attention = !active && self.attention.contains(&wid);
             let monitor = monitor_index_for(hwnd, &self.screens);
             if self.watch_bounds && !minimized && let Some(rect) = visible_bounds(hwnd) {
-                // SAFETY: IsZoomed chỉ đọc trạng thái HWND vừa liệt kê.
+                // SAFETY: IsZoomed only reads the state of an HWND that was just listed.
                 let max = unsafe { windows::Win32::UI::WindowsAndMessaging::IsZoomed(hwnd).as_bool() };
                 bounds.push((monitor, max, rect));
             }
@@ -983,7 +988,7 @@ impl Inner {
         self.ensure_meta_batch(meta_requests);
         self.refresh_profiles();
 
-        // Mã cửa sổ đã giải bí danh, mục ghim giữ cả đích của lối tắt.
+        // Window ids with their aliases resolved. A pinned item also keeps the target of its shortcut.
         let active = raw_windows.iter().map(|w| w.app_id.as_str())
             .chain(self.pinned.iter().map(String::as_str))
             .collect();
@@ -1007,7 +1012,7 @@ impl Inner {
             self.last_bounds.clone_from(&bounds);
             (self.emit)(Event::BarWindows(bounds));
         }
-        // EnumWindows đã xếp từ trước ra sau. Bỏ qua cửa sổ của chính Pilune.
+        // EnumWindows already goes from front to back. Skip the windows of Pilune itself.
         if fg_wid == 0 || !self.is_own(fg_wid) {
             let desktop = !raw_windows.iter().any(|w| w.active);
             let mut changed = self.front_icons.len() != self.screens.len();
@@ -1152,7 +1157,7 @@ impl Inner {
     fn identify_window(&mut self, hwnd: HWND) -> Option<(u32, WindowIdentity)> {
         let wid = hwnd.0 as isize;
         let mut pid = 0u32;
-        // SAFETY: Lấy PID của cửa sổ hợp lệ.
+        // SAFETY: Get the PID of a valid window.
         unsafe {
             GetWindowThreadProcessId(hwnd, Some(&mut pid));
         }
@@ -1169,7 +1174,7 @@ impl Inner {
         let mut effective_pid = pid;
         let mut child_aumid = None;
 
-        // Ứng dụng UWP nằm trong ApplicationFrameHost.exe: tìm cửa sổ con có PID thật của app.
+        // A UWP app lives inside ApplicationFrameHost.exe: find the child window with the real PID of the app.
         if is_class(hwnd, "ApplicationFrameWindow")
             && let Some((child_hwnd, child_pid)) = find_uwp_child(hwnd, pid)
         {
@@ -1217,7 +1222,8 @@ impl Inner {
         if wid == 0 || self.is_own(wid) {
             return;
         }
-        // Đổi tiêu đề. Không nghe `EVENT_OBJECT_NAMECHANGE`: Windows bắn nó cho mọi nút, tab và mỗi lần con trỏ chuột đổi hình.
+        // The title changed. `EVENT_OBJECT_NAMECHANGE` is not used, because Windows fires it for every button, tab and
+        // cursor shape.
         if code == HSHELL_REDRAW as usize {
             if self.tracked_windows.contains(&wid) {
                 if let Some((_, w)) = self.hwnd_cache.get(&wid)
@@ -1232,7 +1238,8 @@ impl Inner {
                 self.schedule_refresh(RefreshKind::Title(wid));
             }
         } else if code == HSHELL_FLASH {
-            // SAFETY: Kiểm tra cửa sổ đang ở trước để không bật cờ đòi chú ý cho cửa sổ đã active.
+            // SAFETY: Check the foreground window, so a window that is already active is not marked as asking for
+            // attention.
             let fg = unsafe { GetForegroundWindow().0 as isize };
             if asked(wid) {
                 stop_flash(HWND(wid as *mut c_void));
@@ -1256,7 +1263,8 @@ impl Inner {
         }
         match event {
             EVENT_OBJECT_LOCATIONCHANGE => {
-                // Kéo cửa sổ gửi sự kiện liên tục: 12 lần quét mỗi giây là đủ cho đổi màn hình và toàn màn hình.
+                // Dragging a window sends events all the time: 12 scans a second are enough for a change of screen or
+                // fullscreen.
                 if wid == self.fg_hwnd {
                     self.schedule_refresh(RefreshKind::Slow);
                 }
@@ -1295,8 +1303,9 @@ impl Inner {
                 }
             }
             EVENT_OBJECT_SHOW => {
-                // Bỏ qua cửa sổ con, tooltip (WS_EX_TOOLWINDOW) và popup NOACTIVATE nhỏ không phủ màn hình.
-                // SAFETY: Chỉ đọc quan hệ gốc, style và vùng chữ nhật của HWND từ WinEvent.
+                // Skip child windows, tooltips (WS_EX_TOOLWINDOW) and small NOACTIVATE popups that do not cover the
+                // screen.
+                // SAFETY: Only the root, style and rectangle of the HWND from WinEvent are read.
                 let relevant = unsafe {
                     let root = GetAncestor(hwnd, GA_ROOT);
                     let is_root = root.0.is_null() || root == hwnd;
@@ -1334,7 +1343,7 @@ impl Inner {
             | EVENT_OBJECT_UNCLOAKED
             | EVENT_SYSTEM_MINIMIZESTART
             | EVENT_SYSTEM_MINIMIZEEND => {
-                // SAFETY: Chỉ xử lý cửa sổ cấp cao.
+                // SAFETY: Only top-level windows are handled.
                 let is_root = unsafe {
                     let root = GetAncestor(hwnd, GA_ROOT);
                     root.0.is_null() || root == hwnd
@@ -1378,7 +1387,7 @@ fn lookup_by_hook(hook: HWINEVENTHOOK) -> Option<(SharedInner, WeakInner)> {
 }
 
 fn create_helper_window() -> HWND {
-    // SAFETY: Đăng ký lớp cửa sổ ẩn cấp cao để nhận SHELLHOOK và WM_TIMER trên luồng UI.
+    // SAFETY: Register the class of a hidden top-level window that gets SHELLHOOK and WM_TIMER on the UI thread.
     unsafe {
         let Ok(inst) = GetModuleHandleW(None) else {
             return HWND::default();
@@ -1457,19 +1466,19 @@ unsafe extern "system" fn helper_wnd_proc(
                 return LRESULT(0);
             }
         } else if msg == WM_TIMER || msg == WM_META_READY {
-            // Đang trong lần mượn trước: đẩy lại một lượt quét ngay sau khi thoát khung hiện tại.
-            // SAFETY: helper_hwnd thuộc luồng hiện tại.
+            // Still inside the last borrow: push another scan right after the current frame ends.
+            // SAFETY: helper_hwnd belongs to the current thread.
             unsafe {
                 let _ = PostMessageW(Some(hwnd), WM_RESCAN_NOW, WPARAM(0), LPARAM(0));
             }
             return LRESULT(0);
         }
     }
-    // SAFETY: Chuyển tiếp mọi thông điệp khác cho DefWindowProcW.
+    // SAFETY: Pass every other message on to DefWindowProcW.
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
 
-// Chỉ đếm các nhánh bị lọc, không gọi Windows thêm trên đường nóng này.
+// Only counts the filtered branches, without another call to Windows on this hot path.
 thread_local! {
     static EVENT_COUNTS: std::cell::Cell<[u64; 4]> = const { std::cell::Cell::new([0; 4]) };
     static APP_COSTS: std::cell::Cell<[(u64, u64); 2]> = const { std::cell::Cell::new([(0, 0); 2]) };
@@ -1478,7 +1487,7 @@ thread_local! {
 fn app_cycles() -> u64 {
     use windows::Win32::System::{Threading::GetCurrentThread, WindowsProgramming::QueryThreadCycleTime};
     let mut n = 0;
-    // SAFETY: Đọc chu kỳ trên luồng đăng ký.
+    // SAFETY: Read the cycles on the thread that registered.
     let _ = unsafe { QueryThreadCycleTime(GetCurrentThread(), &mut n) };
     n
 }
@@ -1490,7 +1499,7 @@ fn add_cost(index: usize, cycles: u64) {
     APP_COSTS.set(costs);
 }
 
-/// Số sự kiện theo nhánh lọc và chi phí quét, xử lý sự kiện hợp lệ từ lần đọc trước.
+/// The number of events per filter branch, and the cost of scanning and handling valid events since the last reading.
 pub fn take_app_costs() -> ([u64; 4], [(u64, u64); 2]) {
     (EVENT_COUNTS.take(), APP_COSTS.take())
 }
@@ -1532,7 +1541,7 @@ unsafe extern "system" fn win_event_proc(
         }
         return;
     }
-    // Mỗi 32 callback lấy một mẫu để chi phí đo không lấn át xử lý.
+    // Take one sample every 32 callbacks, so measuring does not cost more than the work.
     let start = (counts[3] % 32 == 1).then(app_cycles);
     let Some((rc, weak)) = lookup_by_hook(hook) else {
         return;
@@ -1545,11 +1554,12 @@ unsafe extern "system" fn win_event_proc(
     }
 }
 
-// ---- Thao tác cửa sổ và mở app ----
+// ---- Acting on windows and opening apps ----
 
-/// Cửa sổ nháy trong chừng này sau cú bấm của người dùng là vì Windows từ chối nó lên trước, không phải đòi chú ý.
+/// A window that flashes this soon after a click of the user was refused the foreground by Windows, and is not asking
+/// for attention.
 const FLASH_OURS: Duration = Duration::from_millis(1_500);
-/// Lúc gần nhất người dùng bấm vào từng cửa sổ qua Pilune.
+/// The last time the user clicked each window through Pilune.
 static ASKED: LazyLock<Mutex<HashMap<WindowId, Instant>>> = LazyLock::new(Default::default);
 
 fn asked(w: WindowId) -> bool {
@@ -1565,16 +1575,16 @@ fn ask(w: WindowId, show: bool) {
     crate::raise::ask(w, show);
 }
 
-/// Bị từ chối lên trước thì Windows nháy cửa sổ bảy lần rồi để nguyên dấu.
+/// When the foreground is refused, Windows flashes the window seven times and leaves the mark.
 pub(crate) fn stop_flash(hwnd: HWND) {
     let info = FLASHWINFO { cbSize: size_of::<FLASHWINFO>() as u32, hwnd, dwFlags: FLASHW_STOP, ..Default::default() };
-    // SAFETY: Cấu trúc đủ cỡ, sống suốt lời gọi. Cửa sổ đã đóng thì Windows bỏ qua.
+    // SAFETY: The struct has its full size and lives through the call. Windows skips a closed window.
     unsafe {
         let _ = FlashWindowEx(&info);
     }
 }
 
-/// Mở lại cửa sổ đang thu nhỏ và đưa lên trước, xem [`crate::raise`].
+/// Restore a minimized window and bring it to the front, see [`crate::raise`].
 pub fn activate(w: WindowId) {
     ask(w, true);
 }
@@ -1583,22 +1593,22 @@ pub fn minimize(w: WindowId) {
     ask(w, false);
 }
 
-/// Cửa sổ còn hiện và vẫn của tiến trình đó.
+/// The window is still shown and still belongs to that process.
 pub(crate) fn is_open(w: WindowId, pid: u32) -> bool {
     let hwnd = HWND(w as *mut c_void);
     let mut owner = 0u32;
-    // SAFETY: Chỉ đọc trạng thái; cửa sổ đã mất thì các hàm trả về 0.
+    // SAFETY: Only the state is read. For a window that is gone the functions return 0.
     unsafe {
         GetWindowThreadProcessId(hwnd, Some(&mut owner));
         owner == pid && IsWindowVisible(hwnd).as_bool()
     }
 }
 
-/// Gửi `WM_CLOSE` tới cửa sổ. Nếu bị từ chối quyền (app đang chạy bằng quyền quản trị) thì trả về PID
-/// để tầng gọi nhờ `pilune-clean` đóng thay.
+/// Send `WM_CLOSE` to a window. When access is denied (the app runs as administrator) it returns the PID, so the caller
+/// can ask `pilune-clean` to close it.
 pub fn close(w: WindowId) -> Option<u32> {
     let hwnd = HWND(w as *mut c_void);
-    // SAFETY: Gửi WM_CLOSE bất đồng bộ để cửa sổ tự đóng sạch (giữ hộp thoại hỏi lưu nếu có).
+    // SAFETY: Send WM_CLOSE asynchronously so the window closes cleanly by itself (and can still ask to save).
     unsafe {
         if hwnd.0.is_null() || !IsWindow(Some(hwnd)).as_bool() {
             return None;
@@ -1625,7 +1635,7 @@ fn is_ignored_launcher(path_or_name: &str) -> bool {
 
 fn windows_directory() -> String {
     let mut buf = [0u16; 32768];
-    // SAFETY: GetWindowsDirectoryW đọc thư mục cài Windows trực tiếp từ hệ điều hành.
+    // SAFETY: GetWindowsDirectoryW reads the Windows folder straight from the system.
     let n = unsafe { GetWindowsDirectoryW(Some(&mut buf)) } as usize;
     if n == 0 || n >= buf.len() {
         return r"C:\Windows".into();
@@ -1658,7 +1668,8 @@ fn is_protected_exe_path(exe: &str, windows_dir: &str) -> bool {
 
 fn effective_window_pid(hwnd: HWND) -> Option<u32> {
     let mut pid = 0u32;
-    // SAFETY: Đọc PID của HWND đang sống và truy cửa sổ con UWP nếu nằm trong ApplicationFrameWindow.
+    // SAFETY: Read the PID of a live HWND, and look for the UWP child window when it is inside an
+    // ApplicationFrameWindow.
     unsafe {
         if hwnd.0.is_null() || !IsWindow(Some(hwnd)).as_bool() {
             return None;
@@ -1683,13 +1694,13 @@ fn handle_start_time(h: HANDLE) -> Option<u64> {
         FILETIME::default(),
         FILETIME::default(),
     );
-    // SAFETY: Handle còn sống có quyền PROCESS_QUERY_LIMITED_INFORMATION.
+    // SAFETY: The handle is alive and has PROCESS_QUERY_LIMITED_INFORMATION.
     unsafe { GetProcessTimes(h, &mut c, &mut e, &mut k, &mut u).ok()? };
     Some((u64::from(c.dwHighDateTime) << 32) | u64::from(c.dwLowDateTime))
 }
 
 pub(crate) fn query_exe_and_start(pid: u32) -> Option<(String, u64)> {
-    // SAFETY: Mở tiến trình chỉ để đọc đường dẫn ảnh và giờ khởi động, đóng handle trước khi trả về.
+    // SAFETY: Open the process only to read its image path and start time, and close the handle before returning.
     unsafe {
         let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
         let mut buf = vec![0u16; 32768];
@@ -1703,7 +1714,7 @@ pub(crate) fn query_exe_and_start(pid: u32) -> Option<(String, u64)> {
     }
 }
 
-/// Kiểm tra cửa sổ nào đang treo (`IsHungAppWindow`) và app có được phép hiện mục "Buộc tắt" hay không.
+/// Check which windows do not respond (`IsHungAppWindow`) and whether the app may show "Force quit".
 pub fn inspect_menu(windows: &[WindowId]) -> (Vec<WindowId>, bool) {
     let win_dir = windows_directory();
     let self_pid = std::process::id();
@@ -1716,7 +1727,8 @@ pub fn inspect_menu(windows: &[WindowId]) -> (Vec<WindowId>, bool) {
         if hwnd.0.is_null() {
             continue;
         }
-        // SAFETY: Kiểm tra cửa sổ tồn tại và trạng thái treo, không chặn ngay cả khi app đích đang đứng hình.
+        // SAFETY: Check that the window exists and whether it hangs. It does not block even when the target app is
+        // frozen.
         let (alive, is_hung) = unsafe {
             let alive = IsWindow(Some(hwnd)).as_bool();
             let is_hung = alive && IsHungAppWindow(hwnd).as_bool();
@@ -1746,7 +1758,7 @@ fn terminate_pid_if_matches(pid: u32, expected_start: u64) -> io::Result<bool> {
     if pid <= 4 || pid == std::process::id() || expected_start == 0 {
         return Ok(false);
     }
-    // SAFETY: Mở tiến trình, kiểm tra lại giờ khởi động ngay trước TerminateProcess rồi đóng handle.
+    // SAFETY: Open the process, check its start time again right before TerminateProcess, then close the handle.
     unsafe {
         let h = match OpenProcess(
             PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE | PROCESS_SYNCHRONIZE,
@@ -1770,9 +1782,9 @@ fn terminate_pid_if_matches(pid: u32, expected_start: u64) -> io::Result<bool> {
     }
 }
 
-/// Buộc tắt các tiến trình đang giữ `windows`, kiểm tra lại PID, giờ khởi động và danh sách bảo vệ
-/// (`explorer.exe`, thư mục Windows) ngay trước khi tắt. Bị từ chối quyền thì nhờ `pilune-clean`.
-/// Trả về `false` khi còn cửa sổ chưa tắt được, trừ khi người dùng không cấp quyền.
+/// End the processes that own `windows` by force. PID, start time and the protected list (`explorer.exe`, the Windows
+/// folder) are checked again right before that. When access is denied `pilune-clean` is asked. Returns `false` when a
+/// window could not be ended, except when the user did not give permission.
 pub fn force_kill(windows: &[WindowId]) -> bool {
     let win_dir = windows_directory();
     let self_pid = std::process::id();
@@ -1795,7 +1807,7 @@ pub fn force_kill(windows: &[WindowId]) -> bool {
     }
 
     for &(pid, start) in &targets {
-        // Kiểm tra lại trước lúc tắt rằng tiến trình vẫn thuộc vùng cho phép và vẫn giữ một trong các cửa sổ.
+        // Check again before ending it that the process is still allowed and still owns one of the windows.
         let still_owns = windows
             .iter()
             .any(|&wid| effective_window_pid(HWND(wid as *mut c_void)) == Some(pid));
@@ -1825,7 +1837,7 @@ struct OwnedPidl(*mut ITEMIDLIST);
 impl Drop for OwnedPidl {
     fn drop(&mut self) {
         if !self.0.is_null() {
-            // SAFETY: PIDL do SHParseDisplayName hoặc GetIDList cấp phát.
+            // SAFETY: The PIDL was allocated by SHParseDisplayName or GetIDList.
             unsafe { ILFree(Some(self.0)) };
         }
     }
@@ -1837,8 +1849,8 @@ pub(crate) fn is_shortcut(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("lnk"))
 }
 
-/// Khi mở .lnk, phần mở rộng của Shell có thể giữ cả menu của đích đến
-/// sau khi STA đã thoát. Chỉ tiến trình ngắn hạn mới nạp các menu đó.
+/// When a .lnk is opened, a Shell extension may keep the menu of its target after the STA has ended. Only a short-lived
+/// process loads those menus.
 pub(crate) fn launch_shortcut(path: &Path) -> io::Result<()> {
     use std::process::Command;
     let status = Command::new(std::env::current_exe()?)
@@ -1848,7 +1860,7 @@ pub(crate) fn launch_shortcut(path: &Path) -> io::Result<()> {
     }
 }
 
-/// Điểm vào riêng, không phân giải lại ID và không gọi lại launch.
+/// An entry point of its own that does not resolve the id again and does not call launch again.
 pub fn open_shortcut(path: &Path) -> io::Result<()> {
     if !path.is_absolute() || !is_shortcut(path) || !path.is_file() {
         return Err(io::ErrorKind::InvalidInput.into());
@@ -1870,7 +1882,7 @@ fn open_path(path: &Path, synchronous: bool) -> io::Result<()> {
         nShow: if cfg!(test) { 0 } else { SW_SHOWNORMAL.0 },
         ..Default::default()
     };
-    // SAFETY: Cả hai chuỗi còn sống tới khi Shell nhận lệnh. Không lấy handle con.
+    // SAFETY: Both strings live until the Shell has the order. No child handle is taken.
     unsafe { ShellExecuteExW(&mut info) }.map_err(|e| io::Error::from_raw_os_error(e.code().0))
 }
 
@@ -1881,7 +1893,7 @@ fn shortcut_entry_rejects_other_targets() {
     assert!(open_shortcut(&std::env::current_exe().unwrap()).is_err());
 }
 
-/// Mở app theo AppUserModelID qua `shell:AppsFolder`, hoặc đường dẫn exe.
+/// Open an app by its AppUserModelID through `shell:AppsFolder`, or by the path of its executable.
 pub fn launch(id: &str) -> io::Result<()> {
     let id = id.trim();
     if id.is_empty() {
@@ -1909,10 +1921,10 @@ pub fn launch(id: &str) -> io::Result<()> {
         return if is_shortcut(path) { launch_shortcut(path) } else { open_path(path, false) };
     }
 
-    // AppUserModelID: ưu tiên mở mục trong shell:AppsFolder bằng PIDL, dự phòng ApplicationActivationManager.
+    // AppUserModelID: first open the item in shell:AppsFolder by PIDL, with ApplicationActivationManager as a fallback.
     let apps_path = encode_wide_nul(&format!("shell:AppsFolder\\{id}"));
     let mut raw_pidl: *mut ITEMIDLIST = std::ptr::null_mut();
-    // SAFETY: COM đã khởi tạo; apps_path kết thúc bằng NUL; PIDL được giải phóng bởi OwnedPidl.
+    // SAFETY: COM is initialized, apps_path ends with NUL, and OwnedPidl frees the PIDL.
     let parsed = unsafe { SHParseDisplayName(PCWSTR(apps_path.as_ptr()), None, &mut raw_pidl, 0, None) };
     if parsed.is_ok() && !raw_pidl.is_null() {
         let pidl = OwnedPidl(raw_pidl);
@@ -1924,27 +1936,27 @@ pub fn launch(id: &str) -> io::Result<()> {
             nShow: SW_SHOWNORMAL.0,
             ..Default::default()
         };
-        // SAFETY: pidl hợp lệ và sống suốt lời gọi ShellExecuteExW.
+        // SAFETY: pidl is valid and lives through the ShellExecuteExW call.
         if unsafe { ShellExecuteExW(&mut sei) }.is_ok() {
             return Ok(());
         }
     }
 
     let aumid_w = encode_wide_nul(id);
-    // SAFETY: COM đã khởi tạo; tạo IApplicationActivationManager để kích hoạt AppUserModelID.
+    // SAFETY: COM is initialized. Create an IApplicationActivationManager to activate the AppUserModelID.
     let mgr: IApplicationActivationManager = unsafe {
         CoCreateInstance(&ApplicationActivationManager, None, CLSCTX_LOCAL_SERVER)
     }
     .map_err(|e| io::Error::from_raw_os_error(e.code().0))?;
-    // SAFETY: aumid_w kết thúc bằng NUL.
+    // SAFETY: aumid_w ends with NUL.
     unsafe { mgr.ActivateApplication(PCWSTR(aumid_w.as_ptr()), PCWSTR::null(), AO_NONE) }
         .map(|_| ())
         .map_err(|e| io::Error::from_raw_os_error(e.code().0))
 }
 
-// ---- Đọc danh sách app ghim trên taskbar (chỉ đọc) ----
+// ---- Reading the apps pinned on the taskbar (read only) ----
 
-/// Đọc danh sách app đang ghim trên taskbar Windows, đúng thứ tự trong registry. Chỉ đọc.
+/// Read the apps pinned on the Windows taskbar, in the order of the registry. Read only.
 pub fn taskbar_pins() -> Vec<String> {
     let _com = ComGuard::init();
     let links = shortcuts();
@@ -1963,7 +1975,7 @@ pub fn taskbar_pins() -> Vec<String> {
         }
     }
 
-    // Implicit chứa cả hồ sơ chưa ghim, chỉ dùng để giải Favorites.
+    // Implicit also has items that are not pinned, and is only used to resolve Favorites.
     if out.is_empty() {
         for link in &links {
             if Path::new(&link.path).parent() == taskbar_dir.as_deref() {
@@ -1984,7 +1996,7 @@ fn read_taskband_favorites() -> Option<Vec<u8>> {
     let subkey = w!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband");
     let value = w!("Favorites");
     let mut size = 0u32;
-    // SAFETY: Chỉ đọc kích thước giá trị REG_BINARY trong HKCU, không ghi registry.
+    // SAFETY: Only the size of a REG_BINARY value in HKCU is read. The registry is not written.
     let rc = unsafe {
         RegGetValueW(
             HKEY_CURRENT_USER,
@@ -2000,7 +2012,7 @@ fn read_taskband_favorites() -> Option<Vec<u8>> {
         return None;
     }
     let mut buf = vec![0u8; size as usize];
-    // SAFETY: buf có đúng size byte vừa đọc từ RegGetValueW.
+    // SAFETY: buf has exactly the size in bytes that RegGetValueW just gave.
     let rc = unsafe {
         RegGetValueW(
             HKEY_CURRENT_USER,
@@ -2020,7 +2032,7 @@ fn read_taskband_favorites() -> Option<Vec<u8>> {
 }
 
 fn taskbar_pinned_dir() -> Option<PathBuf> {
-    // SAFETY: SHGetKnownFolderPath cấp phát chuỗi qua CoTaskMem, giải phóng ngay sau khi chuyển sang PathBuf.
+    // SAFETY: SHGetKnownFolderPath allocates a string with CoTaskMem, which is freed right after it became a PathBuf.
     let raw = unsafe { SHGetKnownFolderPath(&FOLDERID_RoamingAppData, KF_FLAG_DEFAULT, None) }.ok()?;
     let roaming = take_cotask_pwstr(raw)?;
     Some(
@@ -2036,11 +2048,11 @@ fn taskbar_pinned_dir() -> Option<PathBuf> {
 fn shell_folder_for_dir(dir: &Path) -> Option<IShellFolder> {
     let s = dir.to_str()?;
     let wide = encode_wide_nul(s);
-    // SAFETY: COM đã khởi tạo; wide kết thúc bằng NUL.
+    // SAFETY: COM is initialized and wide ends with NUL.
     let item: IShellItem =
         unsafe { SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None) }.ok()?;
     let bhid_sf = windows::Win32::UI::Shell::BHID_SFObject;
-    // SAFETY: BindToHandler với BHID_SFObject lấy IShellFolder của thư mục.
+    // SAFETY: BindToHandler with BHID_SFObject gives the IShellFolder of the folder.
     unsafe { item.BindToHandler(None, &bhid_sf) }.ok()
 }
 
@@ -2059,7 +2071,7 @@ fn is_valid_pidl(slice: &[u8]) -> bool {
     false
 }
 
-/// Tách các mảng `ITEMIDLIST` hợp lệ theo đúng thứ tự từ giá trị `Taskband\Favorites`.
+/// Split the `Taskband\Favorites` value into its valid `ITEMIDLIST` arrays, in order.
 pub(crate) fn parse_favorites_blob(data: &[u8]) -> Vec<&[u8]> {
     let mut items = Vec::new();
     let mut pos = 0usize;
@@ -2091,7 +2103,7 @@ pub(crate) fn parse_favorites_blob(data: &[u8]) -> Vec<&[u8]> {
 }
 
 fn resolve_pidl_to_app_id(pidl: &[u8], taskbar_folder: Option<&IShellFolder>) -> Option<String> {
-    // SAFETY: pidl đã được is_valid_pidl xác nhận kết thúc bằng SHITEMID cb == 0 trong phạm vi slice.
+    // SAFETY: is_valid_pidl confirmed that pidl ends with a SHITEMID of cb == 0 inside the slice.
     let item: IShellItem2 = unsafe {
         SHCreateItemFromIDList(pidl.as_ptr().cast())
             .or_else(|_| match taskbar_folder {
@@ -2104,7 +2116,7 @@ fn resolve_pidl_to_app_id(pidl: &[u8], taskbar_folder: Option<&IShellFolder>) ->
 }
 
 fn resolve_shell_item_to_app_id(item: &IShellItem2) -> Option<String> {
-    // SAFETY: IShellItem2 hợp lệ trên luồng đã khởi tạo COM; các PWSTR được giải phóng qua take_cotask_pwstr.
+    // SAFETY: The IShellItem2 is valid on a thread with COM initialized, and take_cotask_pwstr frees every PWSTR.
     unsafe {
         if let Ok(raw) = item.GetDisplayName(SIGDN_FILESYSPATH)
             && let Some(path_str) = take_cotask_pwstr(raw)
@@ -2161,7 +2173,7 @@ fn steam_parent(pid: u32, path: &str) -> Option<String> {
     if started != newest || !current.eq_ignore_ascii_case(path) { return None; }
     let session = |pid| {
         let mut id = 0;
-        // SAFETY: Tham số đầu ra trỏ đến biến u32 còn sống.
+        // SAFETY: The output parameter points to a live u32.
         unsafe { ProcessIdToSessionId(pid, &mut id).ok()? };
         Some(id)
     };
@@ -2261,7 +2273,7 @@ struct LinkChanges(Option<usize>);
 impl Drop for LinkChanges {
     fn drop(&mut self) {
         if let Some(raw) = self.0 {
-            // SAFETY: Chỉ đóng handle thông báo do due tạo, đúng một lần.
+            // SAFETY: Only the change notification handle made by due is closed, exactly once.
             unsafe { let _ = windows::Win32::Storage::FileSystem::FindCloseChangeNotification(HANDLE(raw as _)); }
         }
     }
@@ -2272,7 +2284,8 @@ impl LinkChanges {
         use windows::Win32::{Foundation::WAIT_TIMEOUT, Storage::FileSystem::*};
         if let Some(raw) = self.0 {
             let h = HANDLE(raw as _);
-            // SAFETY: Handle còn sống, không chờ trên luồng nền. Đăng ký lại trước khi quét.
+            // SAFETY: The handle is alive and is not waited on in the background thread. Registered again before the
+            // scan.
             unsafe {
                 if WaitForSingleObject(h, 0) == WAIT_TIMEOUT {
                     return false;
@@ -2286,7 +2299,7 @@ impl LinkChanges {
         let path = windows::core::HSTRING::from(dir.as_os_str());
         let filter = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME
             | FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_SIZE;
-        // SAFETY: Đường dẫn UTF-16 sống suốt lời gọi, Drop giữ trách nhiệm đóng handle.
+        // SAFETY: The UTF-16 path lives through the call, and Drop is responsible for closing the handle.
         self.0 = unsafe { FindFirstChangeNotificationW(&path, true, filter) }.ok().map(|h| h.0 as usize);
         true
     }
@@ -2334,7 +2347,7 @@ fn link_files() -> Vec<(PathBuf, Option<std::time::SystemTime>)> {
 }
 
 fn shortcuts() -> Vec<Shortcut> {
-    // Chỉ giữ dữ liệu thuần, không chuyển đối tượng COM qua luồng.
+    // Only plain data is kept. No COM object goes to another thread.
     type Cache = HashMap<PathBuf, (Option<std::time::SystemTime>, Shortcut)>;
     static CACHE: LazyLock<Mutex<Cache>> = LazyLock::new(Default::default);
     let mut links = Vec::new();
@@ -2361,14 +2374,14 @@ pub(crate) fn resolve_lnk_to_app_id(path: &Path) -> Option<String> {
 fn read_shortcut(path: &Path) -> Option<Shortcut> {
     let path_str = path.to_str()?;
     let wide = encode_wide_nul(path_str);
-    // SAFETY: COM đã khởi tạo; mở file .lnk chỉ đọc bằng IPersistFile::Load(STGM_READ).
+    // SAFETY: COM is initialized, and the .lnk file is opened read-only with IPersistFile::Load(STGM_READ).
     unsafe {
         let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
         let pf: IPersistFile = link.cast().ok()?;
         pf.Load(PCWSTR(wide.as_ptr()), STGM_READ).ok()?;
 
         let aumid = link.cast::<IPropertyStore>().ok().and_then(|store| prop_store_aumid(&store));
-        // Shell mở trực tiếp .lnk và đọc icon từ chính file đó, không ghép lại dòng lệnh.
+        // The Shell opens the .lnk itself and reads the icon from that file, so no command line is put together again.
         let mut buf = [0u16; MAX_PATH as usize * 4];
         // Cut off when too long. Only used to recognize browser shortcuts, never to start anything.
         let args = link.GetArguments(&mut buf).map(|()| utf16_nul_to_string(&buf)).unwrap_or_default();
@@ -2406,14 +2419,14 @@ pub(crate) fn expand_env_vars(raw: &str) -> String {
     }
     let wide = encode_wide_nul(raw);
     let mut dst = vec![0u16; 1024];
-    // SAFETY: wide kết thúc bằng NUL; dst có sức chứa hợp lệ.
+    // SAFETY: wide ends with NUL, and dst has a valid capacity.
     let needed = unsafe { ExpandEnvironmentStringsW(PCWSTR(wide.as_ptr()), Some(&mut dst)) };
     if needed == 0 {
         return raw.to_string();
     }
     if needed as usize > dst.len() {
         dst.resize(needed as usize, 0);
-        // SAFETY: Cấp phát đủ kích thước needed trả về từ lần gọi trước.
+        // SAFETY: Allocated with the needed size that the call before returned.
         let got = unsafe { ExpandEnvironmentStringsW(PCWSTR(wide.as_ptr()), Some(&mut dst)) };
         if got == 0 {
             return raw.to_string();
@@ -2422,7 +2435,7 @@ pub(crate) fn expand_env_vars(raw: &str) -> String {
     utf16_nul_to_string(&dst)
 }
 
-// ---- Lọc cửa sổ (chép từ Đợt 0 thumbs/src/windows_list.rs) ----
+// ---- Filtering windows (copied from round 0, thumbs/src/windows_list.rs) ----
 
 #[derive(Default, Copy, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Candidate {
@@ -2450,7 +2463,7 @@ impl Candidate {
 
 pub(crate) fn choose_popup<T>(root: T, chain: impl IntoIterator<Item = (T, Candidate)>) -> T {
     for (h, c) in chain {
-        // APPWINDOW có thẻ riêng, không thay thế chủ sở hữu.
+        // APPWINDOW has a tab of its own and does not stand in for its owner.
         if c.app {
             break;
         }
@@ -2476,7 +2489,7 @@ fn utf16_eq_ascii(wide: &[u16], ascii: &str) -> bool {
 
 fn is_shell_class_name(hwnd: HWND) -> bool {
     let mut buf = [0u16; 64];
-    // SAFETY: GetClassNameW ghi tối đa buf.len() ký tự UTF-16 vào bộ đệm trên stack.
+    // SAFETY: GetClassNameW writes at most buf.len() UTF-16 units into a buffer on the stack.
     let len = unsafe { GetClassNameW(hwnd, &mut buf) };
     if len <= 0 {
         return false;
@@ -2551,7 +2564,7 @@ fn suspended_store_frame_needs_a_live_app_on_this_desktop() {
 }
 
 pub(crate) fn current_desktop(h: HWND) -> bool {
-    // SAFETY: COM đã khởi tạo trên luồng gọi, chỉ giữ giao diện trong lần hỏi này.
+    // SAFETY: COM is initialized on the calling thread, and the interface is kept only for this question.
     unsafe {
         let manager: windows::core::Result<IVirtualDesktopManager> =
             CoCreateInstance(&VirtualDesktopManager, None, CLSCTX_INPROC_SERVER);
@@ -2595,13 +2608,14 @@ fn immersive_frames_are_not_notification_popups() {
 
 fn monitor_bounds(h: HWND) -> Option<Rect> {
     let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-    // SAFETY: info có đúng cỡ MONITORINFO.
+    // SAFETY: info has the right size for MONITORINFO.
     unsafe { GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut info) }.ok().ok()?;
     let r = info.rcMonitor;
     Some(Rect { x: r.left, y: r.top, w: r.right - r.left, h: r.bottom - r.top })
 }
 
-// Giữ cả HWND bị che trên desktop ảo khác. PID hạn chế nhận nhầm khi HWND được tái dùng.
+// Also keep an HWND that is cloaked on another virtual desktop. The PID keeps a reused HWND from being taken for the
+// old one.
 static REAL_SIZE: LazyLock<Mutex<HashSet<(WindowId, u32)>>> = LazyLock::new(Default::default);
 
 fn real_size(seen: &mut HashSet<(WindowId, u32)>, id: (WindowId, u32), r: RECT) -> bool {
@@ -2616,7 +2630,7 @@ fn real_size(seen: &mut HashSet<(WindowId, u32)>, id: (WindowId, u32), r: RECT) 
 fn helper(h: HWND, style: WINDOW_EX_STYLE) -> bool {
     let mut r = RECT::default();
     let mut pid = 0;
-    // SAFETY: Các vùng ghi trên stack đúng kiểu, chỉ đọc thông tin cửa sổ.
+    // SAFETY: The places to write to are on the stack with the right types, and only window information is read.
     unsafe {
         if GetWindowRect(h, &mut r).is_err() {
             return false;
@@ -2634,8 +2648,8 @@ fn helper(h: HWND, style: WINDOW_EX_STYLE) -> bool {
 }
 
 fn inspect_candidate(h: HWND, st: &EnumAppsState<'_>) -> Candidate {
-    // Kiểm tra các điều kiện rẻ nhất trước để tránh gọi IPC sang DWM cho hàng trăm cửa sổ ẩn.
-    // SAFETY: Chỉ truy vấn thuộc tính chỉ đọc trên HWND hợp lệ từ EnumWindows.
+    // Check the cheapest conditions first, to avoid calls to DWM for hundreds of hidden windows.
+    // SAFETY: Only read-only attributes are asked for on a valid HWND from EnumWindows.
     unsafe {
         if !IsWindowVisible(h).as_bool() {
             return Candidate {
@@ -2709,11 +2723,11 @@ fn inspect_candidate(h: HWND, st: &EnumAppsState<'_>) -> Candidate {
 }
 
 fn representative_window(h: HWND, app: bool, st: &EnumAppsState<'_>) -> HWND {
-    // SAFETY: Đọc chuỗi chủ sở hữu và popup gần nhất, giới hạn 64 bước để không lặp vô hạn.
+    // SAFETY: Read the chain of owners and the last popup, at most 64 steps so it cannot loop forever.
     unsafe {
         let mut root = h;
         for _ in 0..64 {
-            // collect_app_window vừa kiểm tra HWND đầu tiên, kể cả trạng thái DWM.
+            // collect_app_window just checked the first HWND, with its DWM state.
             let is_app = if root == h { app } else { inspect_candidate(root, st).app };
             if is_app { break; }
             let Ok(owner) = GetWindow(root, GW_OWNER) else {
@@ -2746,7 +2760,7 @@ struct EnumAppsState<'a> {
 }
 
 unsafe extern "system" fn collect_app_window(h: HWND, data: LPARAM) -> BOOL {
-    // SAFETY: data trỏ tới EnumAppsState trên stack của enumerate_app_windows suốt lời gọi đồng bộ.
+    // SAFETY: data points to the EnumAppsState on the stack of enumerate_app_windows, through the synchronous call.
     let st = unsafe { &mut *(data.0 as *mut EnumAppsState<'_>) };
     collect_candidate(st, h);
     BOOL(1)
@@ -2789,9 +2803,9 @@ fn store_frames_outside_desktop_band_are_collected_once() {
 }
 
 fn app_window_states(own: &[WindowId]) -> Vec<(HWND, bool)> {
-    // SAFETY: GetDesktopWindow và GetShellWindow luôn an toàn.
+    // SAFETY: GetDesktopWindow and GetShellWindow are always safe.
     let (desktop, shell) = unsafe { (GetDesktopWindow(), GetShellWindow()) };
-    // SAFETY: IsWindow chỉ kiểm tra HWND còn tồn tại, kể cả bên desktop ảo khác.
+    // SAFETY: IsWindow only checks that the HWND still exists, also on another virtual desktop.
     REAL_SIZE.lock().unwrap().retain(|&(id, _)| unsafe { IsWindow(Some(HWND(id as _))).as_bool() });
     let mut st = EnumAppsState {
         own,
@@ -2800,7 +2814,7 @@ fn app_window_states(own: &[WindowId]) -> Vec<(HWND, bool)> {
         list: Vec::new(),
         switchers: Default::default(),
     };
-    // SAFETY: st sống suốt lời gọi đồng bộ EnumWindows.
+    // SAFETY: st lives through the synchronous EnumWindows call.
     unsafe {
         let _ = EnumWindows(Some(collect_app_window), LPARAM((&raw mut st) as isize));
     }
@@ -2817,7 +2831,7 @@ fn app_window_states(own: &[WindowId]) -> Vec<(HWND, bool)> {
     st.list
 }
 
-// ---- Nhận biết toàn màn hình (chép từ Đợt 0 bar/src/main.rs) ----
+// ---- Detecting fullscreen (copied from round 0, bar/src/main.rs) ----
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct WindowProbe {
@@ -2855,7 +2869,7 @@ pub(crate) fn is_fullscreen_candidate(p: &WindowProbe, monitor: Rect) -> bool {
     }
     let framed = p.style & (WS_THICKFRAME.0 | WS_DLGFRAME.0 | WS_CAPTION.0) != 0;
     if !framed {
-        return true; // Chromium bỏ khung khi F11 nhưng có thể giữ WS_MAXIMIZE.
+        return true; // Chromium removes the frame on F11 but may keep WS_MAXIMIZE.
     }
     if p.style & WS_MAXIMIZE.0 != 0 {
         return false;
@@ -2875,7 +2889,7 @@ pub(crate) fn blocks_monitor_z_order(p: &WindowProbe, monitor: Rect) -> bool {
 }
 
 fn probe_window(hwnd: HWND, own: &[WindowId], desktop: HWND, shell: HWND, foreground: bool) -> Option<WindowProbe> {
-    // SAFETY: Truy vấn thuộc tính chỉ đọc trên HWND hợp lệ từ EnumWindows.
+    // SAFETY: Only read-only attributes are asked for on a valid HWND from EnumWindows.
     let visible = unsafe { IsWindowVisible(hwnd).as_bool() };
     if !visible {
         return None;
@@ -2886,7 +2900,7 @@ fn probe_window(hwnd: HWND, own: &[WindowId], desktop: HWND, shell: HWND, foregr
         return None;
     }
 
-    // SAFETY: Đọc style và trạng thái thu nhỏ trước khi gọi DWM để loại sớm cửa sổ công cụ/thu nhỏ.
+    // SAFETY: Read the style and the minimized state before asking DWM, to drop tool windows and minimized ones early.
     let (style, ex_style, iconic) = unsafe {
         (
             GetWindowLongW(hwnd, GWL_STYLE) as u32,
@@ -2901,10 +2915,10 @@ fn probe_window(hwnd: HWND, own: &[WindowId], desktop: HWND, shell: HWND, foregr
         return None;
     }
 
-    // Hook chỉ xét cửa sổ đang nhận phím, không cần hỏi DWM xem nó có bị ẩn.
+    // The hook only looks at the window with the keyboard, so DWM does not have to be asked whether it is hidden.
     if !foreground {
         let mut cloaked = 0u32;
-        // SAFETY: Đọc DWMWA_CLOAKED vào biến u32 đủ kích thước.
+        // SAFETY: Read DWMWA_CLOAKED into a u32 of the right size.
         let cloaked_ok = unsafe {
             DwmGetWindowAttribute(
                 hwnd,
@@ -2933,7 +2947,7 @@ fn probe_window(hwnd: HWND, own: &[WindowId], desktop: HWND, shell: HWND, foregr
 
 fn visible_bounds(hwnd: HWND) -> Option<Rect> {
     let mut rc = RECT::default();
-    // SAFETY: Đọc DWMWA_EXTENDED_FRAME_BOUNDS, dự phòng GetWindowRect.
+    // SAFETY: Read DWMWA_EXTENDED_FRAME_BOUNDS, with GetWindowRect as a fallback.
     let dwm_rect_ok = unsafe {
         DwmGetWindowAttribute(
             hwnd,
@@ -2943,7 +2957,7 @@ fn visible_bounds(hwnd: HWND) -> Option<Rect> {
         )
     };
     if dwm_rect_ok.is_err() {
-        // SAFETY: rc là con trỏ ghi hợp lệ cho GetWindowRect.
+        // SAFETY: rc is a valid pointer for GetWindowRect to write to.
         if unsafe { GetWindowRect(hwnd, &mut rc) }.is_err() {
             return None;
         }
@@ -2955,7 +2969,7 @@ fn visible_bounds(hwnd: HWND) -> Option<Rect> {
     Some(Rect { x: rc.left, y: rc.top, w: rc.right - rc.left, h: rc.bottom - rc.top })
 }
 
-// Không gọi Shell trên luồng hook. Chỉ dùng kết quả D3D của chính HWND đang ở trước.
+// Do not call the Shell on the hook thread. Only the D3D result of the foreground HWND itself is used.
 static EXCLUSIVE: AtomicIsize = AtomicIsize::new(0);
 
 pub fn known_exclusive() -> bool {
@@ -2964,18 +2978,19 @@ pub fn known_exclusive() -> bool {
     cached != 0 && unsafe { GetForegroundWindow() }.0 as isize == cached
 }
 
-/// Hỏi đúng đầu ra của cửa sổ trước khi hiện bảng. Không gọi từ hook bàn phím.
+/// Ask the output of that window before showing the panel. Not called from the keyboard hook.
 pub fn exclusive_foreground() -> Option<HWND> {
     use windows::Wdk::Graphics::Direct3D::*;
     use windows::Win32::Foundation::{STATUS_GRAPHICS_VIDPN_SOURCE_IN_USE, STATUS_SUCCESS};
     use windows::Win32::Graphics::Gdi::MONITORINFOEXW;
 
-    // SAFETY: Chỉ đọc cửa sổ đang ở trước và tên thiết bị của màn hình chứa nó.
+    // SAFETY: Only the foreground window and the device name of its screen are read.
     let h = unsafe { GetForegroundWindow() };
     if h.is_invalid() || !foreground_is_fullscreen() { return None; }
     let mut info = MONITORINFOEXW::default();
     info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
-    // SAFETY: MONITORINFOEXW bắt đầu bằng MONITORINFO. Đóng đúng adapter vừa mở, không đổi chế độ.
+    // SAFETY: MONITORINFOEXW starts with MONITORINFO. The adapter that was just opened is closed, and no mode is
+    // changed.
     let owned = unsafe {
         let mon = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
         let mut adapter = D3DKMT_OPENADAPTERFROMGDIDISPLAYNAME::default();
@@ -2991,8 +3006,8 @@ pub fn exclusive_foreground() -> Option<HWND> {
             } else { None }
         } else { None }
     };
-    // Khi trình điều khiển không trả lời, dùng tín hiệu D3D của Shell.
-    // SAFETY: Chỉ truy vấn, kiểm tra lại vì người dùng có thể vừa chuyển sang app khác.
+    // When the driver does not answer, use the D3D signal of the Shell.
+    // SAFETY: Only a query. It is checked again because the user may have just switched to another app.
     unsafe {
         let exclusive = match owned {
             Some(STATUS_GRAPHICS_VIDPN_SOURCE_IN_USE) => true,
@@ -3003,16 +3018,16 @@ pub fn exclusive_foreground() -> Option<HWND> {
     }
 }
 
-/// App đang dùng có chiếm trọn màn hình của nó không. Gọi được từ hook bàn phím.
+/// Whether the app in use fills its whole screen. Can be called from the keyboard hook.
 pub fn foreground_is_fullscreen() -> bool {
-    // SAFETY: Chỉ đọc cửa sổ ở trước và màn hình của nó.
+    // SAFETY: Only the foreground window and its screen are read.
     let (h, desktop, shell) = unsafe { (GetForegroundWindow(), GetDesktopWindow(), GetShellWindow()) };
     let Some(mut p) = probe_window(h, &[], desktop, shell, true) else { return false };
     p.exclusive = EXCLUSIVE.load(MemoryOrder::Relaxed) == h.0 as isize;
     monitor_bounds(h).is_some_and(|m| is_fullscreen_candidate(&p, m))
 }
 
-/// Kiểm tra con trỏ chuột có đang bị giấu hoặc bị nhốt trong vùng nhỏ hơn màn hình (thường là game).
+/// Check whether the pointer is hidden or locked in an area smaller than the screen (usually a game).
 pub fn cursor_is_captured(cursor_showing: bool, clip: Option<Rect>, monitor: Rect) -> bool {
     if !cursor_showing {
         return true;
@@ -3027,13 +3042,13 @@ pub fn cursor_is_captured(cursor_showing: bool, clip: Option<Rect>, monitor: Rec
     false
 }
 
-/// Đọc toạ độ con trỏ cho chế độ `cham_mep`. Trả `None` nếu con trỏ đang bị giấu hoặc bị nhốt trong game.
+/// Read the position of the pointer for `cham_mep` mode. `None` when the pointer is hidden or locked in a game.
 pub fn fullscreen_cursor_pos(monitor: Rect) -> Option<(i32, i32)> {
     let mut ci = CURSORINFO { cbSize: size_of::<CURSORINFO>() as u32, ..Default::default() };
-    // SAFETY: `ci.cbSize` khớp kích thước `CURSORINFO`.
+    // SAFETY: `ci.cbSize` matches the size of `CURSORINFO`.
     let showing = unsafe { GetCursorInfo(&mut ci).is_ok() } && (ci.flags.0 & CURSOR_SHOWING.0) != 0;
     let mut cr = RECT::default();
-    // SAFETY: `cr` là vùng ghi hợp lệ.
+    // SAFETY: `cr` is valid memory to write to.
     let clip = unsafe { GetClipCursor(&mut cr).ok() }.map(|()| Rect {
         x: cr.left,
         y: cr.top,
@@ -3044,7 +3059,7 @@ pub fn fullscreen_cursor_pos(monitor: Rect) -> Option<(i32, i32)> {
         return None;
     }
     let mut pt = POINT::default();
-    // SAFETY: `pt` là vùng ghi hợp lệ.
+    // SAFETY: `pt` is valid memory to write to.
     unsafe { GetCursorPos(&mut pt).ok()? };
     Some((pt.x, pt.y))
 }
@@ -3062,7 +3077,8 @@ struct MultiFsSearch<'a> {
 }
 
 unsafe extern "system" fn enum_fs_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
-    // SAFETY: lparam trỏ tới MultiFsSearch trên stack của detect_monitors_fullscreen suốt lời gọi đồng bộ.
+    // SAFETY: lparam points to the MultiFsSearch on the stack of detect_monitors_fullscreen, through the synchronous
+    // call.
     let search = unsafe { &mut *(lparam.0 as *mut MultiFsSearch<'_>) };
     let wid = hwnd.0 as isize;
     if search.skip.contains(&wid) {
@@ -3105,9 +3121,9 @@ fn detect_monitors_fullscreen(
     if remaining == 0 {
         return found;
     }
-    // SAFETY: GetDesktopWindow và GetShellWindow luôn an toàn.
+    // SAFETY: GetDesktopWindow and GetShellWindow are always safe.
     let (desktop, shell) = unsafe { (GetDesktopWindow(), GetShellWindow()) };
-    // SAFETY: QUNS là tín hiệu toàn hệ thống, chỉ xét trên cửa sổ trước phủ kín màn hình.
+    // SAFETY: QUNS is a signal for the whole system, used only for a foreground window that covers its screen.
     let h = unsafe { GetForegroundWindow() };
     let id = h.0 as isize;
     // SAFETY: This shell query reads notification state without changing the display.
@@ -3140,14 +3156,14 @@ fn detect_monitors_fullscreen(
         found,
         remaining,
     };
-    // SAFETY: search sống suốt lời gọi đồng bộ EnumWindows.
+    // SAFETY: search lives through the synchronous EnumWindows call.
     unsafe {
         let _ = EnumWindows(Some(enum_fs_proc), LPARAM((&raw mut search) as isize));
     }
     search.found
 }
 
-// ---- Nhận diện app, tên hiển thị và gộp danh sách ----
+// ---- Recognizing apps, display names and merging the list ----
 
 #[derive(Clone, Debug)]
 pub(crate) struct RawWindow {
@@ -3168,8 +3184,8 @@ pub(crate) struct AppMeta {
     pub icon: Option<Pic>,
 }
 
-/// Gộp cửa sổ cùng `id` thành một `AppEntry` (dùng gần nhất đứng trước), giữ thứ tự mở ổn định
-/// và kèm các app đã ghim nhưng chưa mở với `windows` trống.
+/// Merge windows with the same `id` into one `AppEntry` (the last used one first), keep the order they were opened in,
+/// and add pinned apps that are not open with empty `windows`.
 pub(crate) fn build_apps(
     windows: &[RawWindow],
     open_order: &mut Vec<String>,
@@ -3278,13 +3294,13 @@ pub(crate) fn resolve_app_name(id: &str, exe: Option<&str>) -> String {
     fallback_name(exe_candidate.unwrap_or(id))
 }
 
-/// File chạy của một mục trong menu Start, viết thường như [`WindowIdentity::exe`].
+/// The executable of a Start menu item, in lower case like [`WindowIdentity::exe`].
 pub(crate) fn link_target(id: &str) -> Option<String> {
     if looks_like_path(id) {
         return None;
     }
     let wide = encode_wide_nul(&format!("shell:AppsFolder\\{id}"));
-    // SAFETY: Chuỗi kết thúc bằng NUL sống hết lời gọi, chuỗi trả về được giải phóng trong `take_cotask_pwstr`.
+    // SAFETY: The string ends with NUL and lives through the call, and `take_cotask_pwstr` frees the returned one.
     unsafe {
         let item: IShellItem2 = SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None).ok()?;
         let raw = item.GetString(&PKEY_Link_TargetParsingPath).ok()?;
@@ -3306,7 +3322,7 @@ fn link_args(id: &str) -> String {
 
 fn shell_item_display_name(parsing_name: &str) -> Option<String> {
     let wide = encode_wide_nul(parsing_name);
-    // SAFETY: COM đã khởi tạo; wide kết thúc bằng NUL; chuỗi trả về được giải phóng bằng CoTaskMemFree.
+    // SAFETY: COM is initialized, wide ends with NUL, and the returned string is freed with CoTaskMemFree.
     unsafe {
         let item: IShellItem =
             SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None).ok()?;
@@ -3317,7 +3333,7 @@ fn shell_item_display_name(parsing_name: &str) -> Option<String> {
 
 fn read_exe_version_name(path: &str) -> Option<String> {
     let wide = encode_wide_nul(path);
-    // SAFETY: Đọc tài nguyên phiên bản chỉ đọc của file exe.
+    // SAFETY: Read the version resource of an executable, read only.
     unsafe {
         let size = GetFileVersionInfoSizeW(PCWSTR(wide.as_ptr()), None);
         if size == 0 {
@@ -3348,7 +3364,7 @@ fn read_exe_version_name(path: &str) -> Option<String> {
                 langs.push((pair[0], pair[1]));
             }
         }
-        // Luôn thử thêm tiếng Anh Unicode nếu bảng dịch thiếu hoặc trống.
+        // Always try Unicode English too when the translation table is missing or empty.
         langs.push((0x0409, 0x04B0));
         langs.push((0x0409, 0x04E4));
 
@@ -3383,7 +3399,7 @@ fn monitor_index_for(hwnd: HWND, screens: &[Screen]) -> MonitorId {
     if screens.is_empty() {
         return 0;
     }
-    // SAFETY: MonitorFromWindow luôn trả về HMONITOR hợp lệ với MONITOR_DEFAULTTONEAREST.
+    // SAFETY: MonitorFromWindow always returns a valid HMONITOR with MONITOR_DEFAULTTONEAREST.
     let hmon = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) }.0 as isize;
     if hmon != 0
         && let Some(pos) = screens.iter().position(|s| s.handle == hmon)
@@ -3391,7 +3407,7 @@ fn monitor_index_for(hwnd: HWND, screens: &[Screen]) -> MonitorId {
         return pos;
     }
     let mut rc = RECT::default();
-    // SAFETY: Đọc vị trí cửa sổ để đối chiếu toạ độ khi danh sách màn hình là dữ liệu giả lập.
+    // SAFETY: Read the window position to compare coordinates when the list of screens is made up.
     if unsafe { GetWindowRect(hwnd, &mut rc) }.is_ok() {
         let cx = (rc.left + rc.right) / 2;
         let cy = (rc.top + rc.bottom) / 2;
@@ -3406,8 +3422,8 @@ fn monitor_index_for(hwnd: HWND, screens: &[Screen]) -> MonitorId {
 }
 
 pub(crate) fn read_window_title(hwnd: HWND) -> String {
-    // GetWindowTextW đọc trực tiếp từ bộ nhớ nhân với cửa sổ tiến trình khác nên không bao giờ bị treo.
-    // SAFETY: hwnd là cửa sổ hợp lệ; cấp phát bộ đệm đủ len + 1 ký tự UTF-16.
+    // GetWindowTextW reads windows of other processes straight from kernel memory, so it never hangs.
+    // SAFETY: hwnd is a valid window, and the buffer has room for len + 1 UTF-16 units.
     unsafe {
         let len = GetWindowTextLengthW(hwnd);
         if len <= 0 {
@@ -3424,7 +3440,7 @@ pub(crate) fn read_window_title(hwnd: HWND) -> String {
 
 pub(crate) fn is_class(hwnd: HWND, expected: &str) -> bool {
     let mut buf = [0u16; 64];
-    // SAFETY: Đọc tên lớp cửa sổ vào bộ đệm stack.
+    // SAFETY: Read the class name of the window into a buffer on the stack.
     let len = unsafe { GetClassNameW(hwnd, &mut buf) };
     len > 0 && String::from_utf16_lossy(&buf[..len as usize]) == expected
 }
@@ -3435,10 +3451,10 @@ struct ChildSearch {
 }
 
 unsafe extern "system" fn find_uwp_child_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
-    // SAFETY: lparam trỏ tới ChildSearch trên stack của find_uwp_child suốt lời gọi đồng bộ.
+    // SAFETY: lparam points to the ChildSearch on the stack of find_uwp_child, through the synchronous call.
     let search = unsafe { &mut *(lparam.0 as *mut ChildSearch) };
     let mut pid = 0u32;
-    // SAFETY: Đọc PID của cửa sổ con.
+    // SAFETY: Read the PID of a child window.
     unsafe {
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
     }
@@ -3454,7 +3470,7 @@ pub(crate) fn find_uwp_child(frame: HWND, host_pid: u32) -> Option<(HWND, u32)> 
         host_pid,
         found: None,
     };
-    // SAFETY: search sống suốt lời gọi đồng bộ EnumChildWindows.
+    // SAFETY: search lives through the synchronous EnumChildWindows call.
     unsafe {
         let _ = EnumChildWindows(
             Some(frame),
@@ -3466,7 +3482,7 @@ pub(crate) fn find_uwp_child(frame: HWND, host_pid: u32) -> Option<(HWND, u32)> 
 }
 
 pub(crate) fn window_aumid(hwnd: HWND) -> Option<String> {
-    // SAFETY: COM đã khởi tạo trên luồng gọi; truy vấn IPropertyStore chỉ đọc của cửa sổ.
+    // SAFETY: COM is initialized on the calling thread, and the IPropertyStore of the window is only read.
     let store: IPropertyStore = unsafe { SHGetPropertyStoreForWindow(hwnd) }.ok()?;
     prop_store_aumid(&store)
 }
@@ -3485,7 +3501,8 @@ fn property(store: &IPropertyStore, key: &windows::Win32::Foundation::PROPERTYKE
     }
 }
 
-/// Tên hiển thị và icon thật của một tiến trình, dùng cho bảng app ngốn máy nhất. Gọi trên luồng nền.
+/// The display name and real icon of a process, for the list of the apps that use the PC most. Call it on a background
+/// thread.
 pub(crate) fn describe_process(pid: u32) -> Option<(String, Option<Pic>)> {
     ensure_worker_com();
     let (aumid, exe) = query_process_identity(pid);
@@ -3497,7 +3514,7 @@ pub(crate) fn describe_process(pid: u32) -> Option<(String, Option<Pic>)> {
 }
 
 pub(crate) fn query_process_identity(pid: u32) -> (Option<String>, Option<String>) {
-    // SAFETY: Mở tiến trình với quyền truy vấn tối thiểu rồi đóng handle ngay khi đọc xong.
+    // SAFETY: Open the process with the smallest query right and close the handle as soon as it is read.
     unsafe {
         let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
             return (None, None);
@@ -3506,7 +3523,7 @@ pub(crate) fn query_process_identity(pid: u32) -> (Option<String>, Option<String
         let mut aumid_len = 0u32;
         let aumid = match GetApplicationUserModelId(handle, &mut aumid_len, None) {
             WIN32_ERROR(122) if aumid_len > 1 => {
-                // ERROR_INSUFFICIENT_BUFFER (122): cấp phát đúng chiều dài và đọc chuỗi AUMID.
+                // ERROR_INSUFFICIENT_BUFFER (122): allocate the exact length and read the AUMID.
                 let mut buf = vec![0u16; aumid_len as usize];
                 let rc = GetApplicationUserModelId(
                     handle,
@@ -3553,7 +3570,7 @@ pub(crate) fn take_cotask_pwstr(pwstr: PWSTR) -> Option<String> {
     if pwstr.0.is_null() {
         return None;
     }
-    // SAFETY: pwstr là chuỗi kết thúc bằng NUL cấp phát bởi CoTaskMemAlloc, giải phóng ngay sau khi sao chép.
+    // SAFETY: pwstr ends with NUL and was allocated by CoTaskMemAlloc. It is freed right after it was copied.
     let s = unsafe {
         let out = pwstr.to_string().ok();
         CoTaskMemFree(Some(pwstr.0.cast()));
@@ -3624,7 +3641,7 @@ pub(crate) mod tests {
         }
     }
 
-    // ---- Test toàn màn hình chép từ Đợt 0 ----
+    // ---- Fullscreen tests copied from round 0 ----
 
     #[test]
     fn names_with_accents_do_not_panic() {
@@ -3658,7 +3675,8 @@ pub(crate) mod tests {
         assert!(is_fullscreen_candidate(&p, mon_rect()));
     }
 
-    /// Kiểu cửa sổ đọc từ Chromium thật: đang phóng to mà xem video toàn màn hình thì nó chỉ bỏ khung, vẫn mang cờ phóng to.
+    /// The window style read from a real Chromium: maximized with a fullscreen video, it only drops its frame and keeps
+    /// the maximized flag.
     #[test]
     fn fullscreen_accepts_a_video_opened_from_a_maximized_browser() {
         let maximized = WindowProbe { style: 0x17cf_0000, ..base_probe() };
@@ -3752,7 +3770,7 @@ pub(crate) mod tests {
         assert!(!blocks_monitor_z_order(&topmost_widget_on_m0, m0));
     }
 
-    // ---- Test lọc cửa sổ ----
+    // ---- Tests for filtering windows ----
 
     #[test]
     fn tiny_windows_keep_only_known_sizes() {
@@ -3775,27 +3793,27 @@ pub(crate) mod tests {
 
         assert!(!Candidate { tool: true, ..normal }.switchable());
         assert!(Candidate { tool: true, app: true, ..normal }.switchable());
-        // Cửa sổ bị che (cloaked) không tính.
+        // A cloaked window does not count.
         assert!(!Candidate {
             cloaked: 2,
             app: true,
             ..normal
         }
         .switchable());
-        // Cửa sổ có chủ (không phải đại diện và không có WS_EX_APPWINDOW) không tính.
+        // A window with an owner (not its representative and without WS_EX_APPWINDOW) does not count.
         assert!(!Candidate {
             representative: false,
             ..Default::default()
         }
         .switchable());
-        // Cửa sổ của chính Pilune không tính.
+        // The windows of Pilune itself do not count.
         assert!(!Candidate {
             own: true,
             app: true,
             ..normal
         }
         .switchable());
-        // Cửa sổ ẩn, shell, no_activate không có APPWINDOW không tính.
+        // Hidden windows, the shell, and no_activate without APPWINDOW do not count.
         assert!(!Candidate {
             hidden: true,
             ..normal
@@ -3818,7 +3836,7 @@ pub(crate) mod tests {
         }
         .switchable());
 
-        // Chuỗi popup: bỏ qua popup ẩn/cloaked, dừng tại APPWINDOW.
+        // A chain of popups: hidden and cloaked popups are skipped, and it stops at an APPWINDOW.
         let visible = Candidate::default();
         let hidden = Candidate {
             hidden: true,
@@ -3832,7 +3850,7 @@ pub(crate) mod tests {
         assert_eq!(choose_popup(1, [(2, app), (3, visible)]), 1);
     }
 
-    // ---- Test gộp cửa sổ cùng id và app ghim chưa mở ----
+    // ---- Tests for merging windows with the same id and pinned apps that are not open ----
 
     #[test]
     fn merges_same_id_windows_mru_first_and_keeps_unopened_pinned() {
@@ -3923,7 +3941,7 @@ pub(crate) mod tests {
         assert!(pin.windows.is_empty());
     }
 
-    // ---- Test đọc chuỗi PIDL trong Taskband\Favorites ----
+    // ---- Tests for reading the PIDL chain in Taskband\Favorites ----
 
     #[test]
     fn parses_favorites_blob_and_rejects_malformed() {
@@ -3968,7 +3986,7 @@ pub(crate) mod tests {
         assert!(launch("Pilune.DoesNotExist.AppId!App").is_err());
     }
 
-    // ---- Hỗ trợ tạo cửa sổ thử của chính bài test (không đụng app khác, không cướp tiêu điểm) ----
+    // ---- Helpers for windows made by the tests themselves (no other app is touched and no focus is taken) ----
 
     static TEST_WIN_CLASS_ONCE: Once = Once::new();
     const TEST_WIN_CLASS: PCWSTR = w!("Pilune.Apps.UnitTestWin");
@@ -3979,7 +3997,7 @@ pub(crate) mod tests {
         w: WPARAM,
         l: LPARAM,
     ) -> LRESULT {
-        // SAFETY: Chuyển tiếp thông điệp cửa sổ thử nghiệm cho DefWindowProcW.
+        // SAFETY: Pass the messages of the test window on to DefWindowProcW.
         unsafe { DefWindowProcW(h, msg, w, l) }
     }
 
@@ -3993,7 +4011,7 @@ pub(crate) mod tests {
             rect: Rect,
             owner: Option<HWND>,
         ) -> Self {
-            // SAFETY: Đăng ký và tạo cửa sổ thử của chính luồng test, hiện không cướp tiêu điểm.
+            // SAFETY: Register and create a window of the test thread itself, shown without taking the focus.
             let hwnd = unsafe {
                 let inst = GetModuleHandleW(None).unwrap();
                 TEST_WIN_CLASS_ONCE.call_once(|| {
@@ -4031,7 +4049,7 @@ pub(crate) mod tests {
 
     impl Drop for TestWindow {
         fn drop(&mut self) {
-            // SAFETY: Huỷ cửa sổ thử do chính bài test tạo ra.
+            // SAFETY: Destroy the test window made by this very test.
             unsafe {
                 if IsWindow(Some(self.0)).as_bool() {
                     let _ = DestroyWindow(self.0);
@@ -4042,7 +4060,7 @@ pub(crate) mod tests {
 
     fn pump_now() {
         let mut msg = MSG::default();
-        // SAFETY: Bơm thông điệp đang chờ trên chính luồng test này.
+        // SAFETY: Pump the waiting messages of this very test thread.
         unsafe {
             while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
                 let _ = TranslateMessage(&msg);
@@ -4060,11 +4078,13 @@ pub(crate) mod tests {
         pump_now();
     }
 
-    // Tuần tự hoá các bài test tạo HWND thật để sự kiện SHOW/DESTROY giữa hai test chạy song song không nhiễu nhau.
+    // Run the tests that create real HWNDs one after another, so the SHOW/DESTROY events of two parallel tests do not
+    // mix.
     pub(crate) static LIVE_HWND_LOCK: Mutex<()> = Mutex::new(());
 
     fn cursor_event(win: HWND) {
-        // SAFETY: Chỉ phát sự kiện giả, không di chuyển con trỏ. Sự kiện thật không kèm cửa sổ, nhưng Windows không cho giả vậy.
+        // SAFETY: Only fires a made-up event and does not move the pointer. The real event has no window, but Windows
+        // does not allow faking that.
         unsafe {
             windows::Win32::UI::Accessibility::NotifyWinEvent(
                 EVENT_OBJECT_LOCATIONCHANGE, win, OBJID_CURSOR.0, 0,
@@ -4134,7 +4154,7 @@ pub(crate) mod tests {
         let _live = LIVE_HWND_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let win = TestWindow::create(WS_EX_TOOLWINDOW, WS_POPUP, "sample", Rect { x: -32000, y: -32000, w: 200, h: 120 }, None);
         let move_to = |w: i32| {
-            // SAFETY: Cửa sổ thử ngoài màn hình, thuộc luồng này.
+            // SAFETY: A test window outside the screen, owned by this thread.
             unsafe { SetWindowPos(win.0, None, -32000, -32000, w, 120, SWP_NOACTIVATE | SWP_NOZORDER).unwrap() };
         };
         let worker = Worker::start();
@@ -4168,7 +4188,7 @@ pub(crate) mod tests {
         };
         assert!(inner().fg_hook.is_some());
 
-        // Chuột đi: sự kiện đầu tới qua hook thật, nhịp kế gỡ hook.
+        // The mouse moves: the first event comes through the real hook, and the next tick removes the hook.
         cursor_event(win.0);
         wait_event(1, &|| inner().frame_watch.is_some());
         inner().on_frame_tick(&weak, (0, 0));
@@ -4178,7 +4198,7 @@ pub(crate) mod tests {
             cursor_event(win.0);
         }
 
-        // Khung đổi trong lúc chuột đi, rồi đổi đúng lúc sắp nghe lại.
+        // The frame changes while the mouse moves, and again right before we listen again.
         let tick = |x| {
             let mut st = inner();
             st.pending_refresh = None;
@@ -4194,7 +4214,7 @@ pub(crate) mod tests {
         assert_eq!(tick(3), Some(RefreshKind::Slow));
         assert!(inner().fg_hook.is_some() && inner().frame_watch.is_none());
 
-        // Đứng yên thì lại nghe được cửa sổ thật.
+        // At rest, the real window can be heard again.
         // A queued timer from the stopped watch must leave the new hook intact.
         inner().on_frame_tick(&weak, (0, 0));
         assert!(inner().fg_hook.is_some());
@@ -4204,7 +4224,7 @@ pub(crate) mod tests {
         assert!(EVENT_COUNTS.get()[1] - before < 50);
         assert_eq!(inner().pending_refresh, Some(RefreshKind::Slow));
 
-        // Đổi cửa sổ giữa lúc chuột đi thì dọn hẹn giờ.
+        // A change of window while the mouse moves clears the timer.
         cursor_event(win.0);
         wait_event(3, &|| inner().frame_watch.is_some());
         inner().on_frame_tick(&weak, (0, 0));
@@ -4306,7 +4326,7 @@ pub(crate) mod tests {
                     cursor_event(win.0);
                     std::thread::sleep(Duration::from_millis(i * 5).saturating_sub(t.elapsed()));
                 }
-                // SAFETY: Cửa sổ trợ giúp còn sống suốt phép đo.
+                // SAFETY: The helper window lives through the whole measurement.
                 unsafe { PostMessageW(Some(HWND(host as _)), WM_APP + 9, WPARAM(0), LPARAM(0)).unwrap() };
             }
         });
@@ -4315,13 +4335,13 @@ pub(crate) mod tests {
             apps.inner.borrow_mut().sync_fg_location_hook(HWND::default(), &weak);
             apps.inner.borrow_mut().sync_fg_location_hook(hwnd, &weak);
             if !watch {
-                // Đường cũ: coi như đã có người xem khung nên hook không bao giờ bị gỡ.
+                // The old way: as if someone were already watching the frame, so the hook is never removed.
                 apps.inner.borrow_mut().frame_watch = Some(FrameWatch { frame: (0, 0, 0, 0, 0), cursor: (0, 0), still: 0 });
             }
             let (events, cycles) = (EVENT_COUNTS.get()[1], app_cycles());
             go.send(()).unwrap();
             let mut msg = windows::Win32::UI::WindowsAndMessaging::MSG::default();
-            // SAFETY: Chỉ bơm tin của luồng đo.
+            // SAFETY: Only pumps messages of the measuring thread.
             unsafe {
                 while windows::Win32::UI::WindowsAndMessaging::GetMessageW(&mut msg, None, 0, 0).as_bool() {
                     if msg.message == WM_APP + 9 { break; }
@@ -4344,12 +4364,12 @@ pub(crate) mod tests {
         };
         fn cycles() -> u64 {
             let mut n = 0;
-            // SAFETY: Đọc bộ đếm của luồng thử.
+            // SAFETY: Read a counter of the test thread.
             unsafe { QueryThreadCycleTime(GetCurrentThread(), &mut n).unwrap() };
             n
         }
         let name = windows::core::HSTRING::from(format!("PiluneTitles{}", std::process::id()));
-        // SAFETY: Chưa tạo HWND, không chuyển desktop nhập liệu.
+        // SAFETY: No HWND was created yet, and the input desktop is not switched.
         unsafe {
             let desk = CreateDesktopW(&name, None, None, Default::default(), 0x1ff, None).unwrap();
             SetThreadDesktop(desk).unwrap();
@@ -4364,7 +4384,7 @@ pub(crate) mod tests {
         let hwnd = wins[0].0;
         let weak = Rc::downgrade(&apps.inner);
         assert_eq!(apps.inner.borrow().tracked_windows.len(), wins.len());
-        // SAFETY: HWND và hook đều thuộc luồng thử, chỉ phát lại tham số giả.
+        // SAFETY: The HWND and the hook belong to the test thread, and only made-up parameters are played back.
         unsafe {
             let start = cycles();
             for _ in 0..125 { apps.inner.borrow_mut().scan_and_emit(); }
@@ -4460,13 +4480,13 @@ pub(crate) mod tests {
         }
         events.lock().unwrap().clear();
 
-        // Mỗi ms ảo một thông báo qua bộ xử lý SHELLHOOK. Không bơm WM_TIMER
-        // giữa chừng để tốc độ máy không quyết định số lần quét. Cho timer nổ sớm 16 ms.
+        // One notification per virtual ms through the SHELLHOOK handler. WM_TIMER is not pumped in between, so the
+        // speed of the PC does not decide the number of scans. The timer may fire 16 ms early.
         let weak = Rc::downgrade(&apps.inner);
         let mut due = None;
         for i in 1..=100u32 {
             let wide = encode_wide_nul(&format!("pilune-burst-{i}"));
-            // SAFETY: win.0 thuộc luồng này, wide kết thúc bằng NUL.
+            // SAFETY: win.0 belongs to this thread and wide ends with NUL.
             unsafe { SetWindowTextW(win.0, PCWSTR(wide.as_ptr())).unwrap(); }
             let mut st = apps.inner.borrow_mut();
             if due == Some(i) {
@@ -4477,7 +4497,7 @@ pub(crate) mod tests {
             assert_eq!(st.pending_refresh, Some(RefreshKind::Title(win.0.0 as isize)));
             due.get_or_insert(i + SLOW_DELAY_MS.saturating_sub(16).max(1));
         }
-        // Lượt cuối phải đi qua timer và hàng đợi Windows thật.
+        // The last turn has to go through the real timer and the real Windows queue.
         let end = Instant::now() + Duration::from_secs(10);
         while apps.inner.borrow().pending_refresh.is_some() {
             assert!(Instant::now() < end, "thiếu lần quét cuối");
@@ -4569,9 +4589,9 @@ pub(crate) mod tests {
         assert!(!pinned_entry.name.is_empty());
         assert!(pinned_entry.windows.is_empty());
 
-        // Đổi tiêu đề thật: Windows tự báo qua SHELLHOOK, không gọi thẳng bộ xử lý.
+        // A real title change: Windows reports it through SHELLHOOK, and the handler is not called directly.
         let wide = encode_wide_nul("pilune-renamed");
-        // SAFETY: cửa sổ thuộc luồng này, chuỗi kết thúc bằng NUL.
+        // SAFETY: The window belongs to this thread and the string ends with NUL.
         unsafe { SetWindowTextW(main_win.0, PCWSTR(wide.as_ptr())).unwrap(); }
         let until = Instant::now() + Duration::from_secs(5);
         let renamed = |list: &Option<Vec<AppEntry>>| list.iter().flatten().flat_map(|a| &a.windows).any(|w| w.title == "pilune-renamed");
@@ -4596,7 +4616,7 @@ pub(crate) mod tests {
             assert!(ids(&st).contains(&wid), "a window the user went to is a window");
         }
 
-        // Kiểm tra cờ đòi chú ý HSHELL_FLASH bật lên rồi tắt khi cửa sổ đó được đưa lên trước.
+        // Check that HSHELL_FLASH turns the attention flag on, and that it goes off when the window comes to the front.
         {
             let weak = Rc::downgrade(&apps.inner);
             let mut st = apps.inner.borrow_mut();
@@ -4627,7 +4647,8 @@ pub(crate) mod tests {
             .map(|w| w.attention);
         assert_eq!(attention_off, Some(false), "cờ đòi chú ý phải tắt khi cửa sổ lên trước");
 
-        // Vừa được Pilune thu nhỏ hay đưa lên trước mà nháy thì là do bấm nhanh, không phải app đòi chú ý.
+        // A flash right after Pilune minimized or raised a window comes from quick clicks, and not from an app that
+        // asks for attention.
         minimize(main_win.0.0 as isize);
         {
             let weak = Rc::downgrade(&apps.inner);
@@ -4635,7 +4656,8 @@ pub(crate) mod tests {
         }
         assert!(!apps.inner.borrow().attention.contains(&(main_win.0.0 as isize)));
 
-        // Kiểm tra toàn màn hình sống trên vùng màn hình giả nằm ngoài màn hình thật (không nháy lên màn người dùng).
+        // Check fullscreen live on a made-up screen area outside the real screens (nothing flashes on the user's
+        // screen).
         let fs_rect = Rect {
             x: -4200,
             y: -4200,
@@ -4671,16 +4693,16 @@ pub(crate) mod tests {
             "phải phát Event::Fullscreen(0, false) sau khi đóng cửa sổ toàn màn hình"
         );
 
-        // Kiểm tra minimize và close trên chính cửa sổ tự tạo (không chạm app khác, không đổi foreground).
+        // Check minimize and close on a window of our own (no other app is touched and the foreground does not change).
         let wid = main_win.0.0 as isize;
         minimize(wid);
         pump_for(Duration::from_millis(80));
-        // SAFETY: Kiểm tra trạng thái thu nhỏ của chính cửa sổ thử.
+        // SAFETY: Check the minimized state of the test window itself.
         assert!(unsafe { IsIconic(main_win.0).as_bool() }, "cửa sổ thử phải thu nhỏ");
 
         close(wid);
         pump_for(Duration::from_millis(80));
-        // SAFETY: Kiểm tra cửa sổ thử đã đóng sau WM_CLOSE.
+        // SAFETY: Check that the test window is closed after WM_CLOSE.
         assert!(!unsafe { IsWindow(Some(main_win.0)).as_bool() }, "cửa sổ thử phải đã đóng");
 
         drop(apps);
@@ -4728,7 +4750,7 @@ pub(crate) mod tests {
             .spawn()
             .expect("tạo tiến trình thử");
         let pid = child.id();
-        // SAFETY: Mở tiến trình con vừa tự tạo để lấy giờ khởi động.
+        // SAFETY: Open the child process we just made to read its start time.
         let start = unsafe {
             let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).unwrap();
             let (mut c, mut e, mut k, mut u) = (
@@ -4742,11 +4764,11 @@ pub(crate) mod tests {
             (u64::from(c.dwHighDateTime) << 32) | u64::from(c.dwLowDateTime)
         };
 
-        // Sai giờ khởi động -> không được tắt.
+        // Wrong start time -> it must not be ended.
         assert!(!terminate_pid_if_matches(pid, start.saturating_add(1)).unwrap());
         assert!(child.try_wait().unwrap().is_none());
 
-        // Đúng giờ khởi động -> tắt gọn tiến trình thử.
+        // Right start time -> the test process ends cleanly.
         let killed = terminate_pid_if_matches(pid, start).unwrap();
         if !killed {
             let _ = child.kill();

@@ -5,7 +5,7 @@ on:
   pull_request:
     branches: [main]
 
-# Đẩy liên tiếp thì chỉ giữ lượt mới nhất.
+# When pushes follow each other, only the latest run is kept.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true

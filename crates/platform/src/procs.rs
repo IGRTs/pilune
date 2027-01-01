@@ -1,6 +1,7 @@
-//! Đọc toàn bộ tiến trình bằng một lần gọi `NtQuerySystemInformation(SystemProcessInformation)`,
-//! GPU theo tiến trình bằng PerfLib, kết thúc có kiểm tra PID+giờ khởi động, chế độ tiết kiệm (EcoQoS),
-//! tìm app giữ file bằng Restart Manager, và chế độ nằm im cho giao diện Windows đã thay.
+//! Reads every process with a single call to `NtQuerySystemInformation(SystemProcessInformation)`,
+//! the GPU of each process through PerfLib, ends processes after checking PID + start time, turns on efficiency mode
+//! (EcoQoS),
+//! finds the apps that hold a file with Restart Manager, and lets the parts of Windows that were replaced lie still.
 
 use pilune_core::{t, tf};
 use std::cell::RefCell;
@@ -62,7 +63,7 @@ use windows::core::{BOOL, GUID, PCWSTR, PWSTR, w};
 use crate::icons::{self, ComGuard, encode_wide_nul};
 use crate::worker::Worker;
 
-/// Các tiến trình giao diện Windows mà Pilune thay thế (không bao giờ gồm `explorer.exe`).
+/// The processes of the Windows interface that Pilune replaces (never `explorer.exe`).
 pub const QUIET_TARGETS: &[&str] = &[
     "startmenuexperiencehost",
     "searchhost",
@@ -76,8 +77,8 @@ const FILETIME_UNIX_EPOCH_SECS: u64 = 11_644_473_600;
 const NETWORK_LOCK_TIMEOUT: Duration = Duration::from_secs(5);
 const LOCAL_LOCK_TIMEOUT: Duration = Duration::from_secs(8);
 
-/// Khớp bố cục đầy đủ của `SYSTEM_PROCESS_INFORMATION` trên Windows 64-bit (phnt / WDK)
-/// để lấy cả `WorkingSetPrivateSize`, `CreateTime`, `UserTime`, `KernelTime` và `InheritedFromUniqueProcessId`.
+/// Matches the full layout of `SYSTEM_PROCESS_INFORMATION` on 64-bit Windows (phnt / WDK),
+/// to get `WorkingSetPrivateSize`, `CreateTime`, `UserTime`, `KernelTime` and `InheritedFromUniqueProcessId` too.
 #[repr(C)]
 struct SysProcInfo {
     next_entry_offset: u32,
@@ -145,14 +146,14 @@ pub(crate) fn filetime_to_unix(ft: u64) -> Unix {
 
 pub(crate) fn logical_cpus() -> u64 {
     let mut info = SYSTEM_INFO::default();
-    // SAFETY: `info` là struct hợp lệ trên stack.
+    // SAFETY: `info` is a valid struct on the stack.
     unsafe { GetSystemInfo(&mut info) };
     u64::from(info.dwNumberOfProcessors.max(1))
 }
 
 pub(crate) fn windows_dir() -> String {
     let mut buf = [0u16; 512];
-    // SAFETY: Đọc thư mục Windows trực tiếp từ hệ điều hành vào bộ đệm cục bộ.
+    // SAFETY: Reads the Windows folder straight from the system into a local buffer.
     let n = unsafe { GetWindowsDirectoryW(Some(&mut buf)) } as usize;
     if n > 0 && n < buf.len() {
         String::from_utf16_lossy(&buf[..n])
@@ -184,7 +185,7 @@ pub(crate) fn query_system_processes(buf: &mut Vec<u64>) -> Result<Vec<RawSample
     let mut needed = 0u32;
     for _ in 0..8 {
         let cap = (buf.len() * size_of::<u64>()).min(u32::MAX as usize) as u32;
-        // SAFETY: `buf` căn hàng 8 byte và đủ `cap` byte cho `SystemProcessInformation`.
+        // SAFETY: `buf` is aligned to 8 bytes and has `cap` bytes for `SystemProcessInformation`.
         let status = unsafe {
             NtQuerySystemInformation(
                 SystemProcessInformation,
@@ -212,7 +213,8 @@ pub(crate) fn query_system_processes(buf: &mut Vec<u64>) -> Result<Vec<RawSample
         let mut rows = Vec::with_capacity(256);
         let mut offset = 0usize;
         while offset.saturating_add(size_of::<SysProcInfo>()) <= byte_len {
-            // SAFETY: Đã kiểm tra biên `offset + size_of::<SysProcInfo>() <= byte_len`; dùng `read_unaligned` để an toàn với mọi `next_entry_offset`.
+            // SAFETY: `offset + size_of::<SysProcInfo>() <= byte_len` was checked, and `read_unaligned` is safe with
+            // any `next_entry_offset`.
             let entry = unsafe {
                 buf.as_ptr()
                     .cast::<u8>()
@@ -234,7 +236,8 @@ pub(crate) fn query_system_processes(buf: &mut Vec<u64>) -> Result<Vec<RawSample
                 let ptr = entry.image_name.Buffer.0 as usize;
                 let bytes = usize::from(entry.image_name.Length);
                 if ptr >= base && ptr.saturating_add(bytes) <= end && bytes.is_multiple_of(2) {
-                    // SAFETY: Con trỏ và độ dài nằm gọn trong `buf` đang sống, số byte chẵn cho UTF-16.
+                    // SAFETY: The pointer and the length lie within the live `buf`, with an even number of bytes for
+                    // UTF-16.
                     let slice =
                         unsafe { std::slice::from_raw_parts(entry.image_name.Buffer.0, bytes / 2) };
                     String::from_utf16_lossy(slice)
@@ -249,7 +252,7 @@ pub(crate) fn query_system_processes(buf: &mut Vec<u64>) -> Result<Vec<RawSample
                 String::new()
             };
 
-            // PID 0 là phần CPU đang rảnh, không phải tiến trình, nên không đưa vào danh sách.
+            // PID 0 is the idle part of the CPU and not a process, so it is not in the list.
             if pid != 0 {
                 rows.push(RawSampleRow {
                     pid,
@@ -280,7 +283,7 @@ pub(crate) fn query_system_processes(buf: &mut Vec<u64>) -> Result<Vec<RawSample
     Err("NtQuerySystemInformation vượt số lần mở rộng bộ đệm".into())
 }
 
-// ---- GPU theo tiến trình bằng PerfLib (không nạp PDH, trả sạch tài nguyên khi đóng tab) ----
+// ---- The GPU of each process through PerfLib (without PDH, and everything is given back when the tab closes) ----
 
 pub(crate) struct GpuByPid {
     query: usize,
@@ -292,7 +295,7 @@ pub(crate) struct GpuByPid {
 
 impl Drop for GpuByPid {
     fn drop(&mut self) {
-        // SAFETY: Mỗi `GpuByPid` giữ một handle PerfLib duy nhất.
+        // SAFETY: Each `GpuByPid` holds a single PerfLib handle.
         unsafe {
             PerfCloseQueryHandle(HANDLE(self.query as _));
         }
@@ -317,7 +320,7 @@ impl GpuByPid {
             name: [42, 0, 0, 0],
         };
         let mut q = HANDLE::default();
-        // SAFETY: Tên '*' kết thúc NUL nằm ngay sau header, kích thước đúng `size_of::<Request>()`.
+        // SAFETY: The name '*' ends with NUL and comes right after the header, with the size `size_of::<Request>()`.
         unsafe {
             if PerfOpenQueryHandle(None, &mut q) != 0 {
                 return None;
@@ -345,7 +348,7 @@ impl GpuByPid {
     pub(crate) fn sample_with_total(&mut self, now: Instant) -> (HashMap<u32, f32>, Option<u8>) {
         let mut bytes = 0u32;
         loop {
-            // SAFETY: Bộ đệm `u64` căn hàng 8 byte đủ cho các header của PerfLib.
+            // SAFETY: The `u64` buffer is aligned to 8 bytes, enough for the PerfLib headers.
             let code = unsafe {
                 PerfQueryCounterData(
                     HANDLE(self.query as _),
@@ -423,7 +426,7 @@ impl GpuByPid {
                 && let Some(&old) = self.prev.get(&id)
                 && value > old
             {
-                // SAFETY: `name` nằm trong `self.buf` căn hàng 8 byte nên hợp lệ khi đọc dạng `&[u16]`.
+                // SAFETY: `name` is within `self.buf`, which is aligned to 8 bytes, so it can be read as `&[u16]`.
                 let text = unsafe {
                     std::slice::from_raw_parts(name.as_ptr().cast::<u16>(), name.len() * 4)
                 };
@@ -478,12 +481,12 @@ fn parse_u16_digits(slice: &[u16]) -> Option<u32> {
     Some(val)
 }
 
-// ---- Cửa sổ nhìn thấy được (phân nhóm Ứng dụng) ----
+// ---- Visible windows (for the group Apps) ----
 
 unsafe extern "system" fn collect_window_pid(hwnd: HWND, lparam: LPARAM) -> BOOL {
-    // SAFETY: `lparam` trỏ tới `HashSet<u32>` sống suốt lời gọi đồng bộ `EnumWindows`.
+    // SAFETY: `lparam` points to a `HashSet<u32>` that lives through the synchronous `EnumWindows`.
     let pids = unsafe { &mut *(lparam.0 as *mut HashSet<u32>) };
-    // SAFETY: Chỉ đọc thuộc tính hiển thị, kích thước và lớp của cửa sổ cấp cao.
+    // SAFETY: Only reads whether a top-level window is visible, its size and its class.
     unsafe {
         if !IsWindowVisible(hwnd).as_bool() {
             return BOOL(1);
@@ -542,36 +545,36 @@ unsafe extern "system" fn collect_window_pid(hwnd: HWND, lparam: LPARAM) -> BOOL
 
 fn visible_window_pids() -> HashSet<u32> {
     let mut pids = HashSet::new();
-    // SAFETY: `pids` nằm trên stack suốt lời gọi đồng bộ `EnumWindows`.
+    // SAFETY: `pids` is on the stack during the synchronous `EnumWindows`.
     unsafe {
         let _ = EnumWindows(Some(collect_window_pid), LPARAM((&raw mut pids) as isize));
     }
     pids
 }
 
-// ---- Đọc thông tin từng tiến trình (đường dẫn, FileDescription, icon thật, critical, eco) ----
+// ---- Reading the details of each process (path, FileDescription, real icon, critical, eco) ----
 
 pub(crate) fn open_proc(rights: windows::Win32::System::Threading::PROCESS_ACCESS_RIGHTS, pid: u32) -> Option<OwnedHandle> {
-    // SAFETY: Handle tiến trình thuộc quyền sở hữu duy nhất của `OwnedHandle`.
+    // SAFETY: The process handle belongs to `OwnedHandle` alone.
     unsafe { OpenProcess(rights, false, pid).ok().map(|h| OwnedHandle::from_raw_handle(h.0)) }
 }
 
 pub(crate) fn handle_start_time(h: HANDLE) -> Option<u64> {
     let (mut c, mut e, mut k, mut u) =
         (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
-    // SAFETY: `h` còn sống và bốn `FILETIME` hợp lệ trên stack.
+    // SAFETY: `h` is alive, and the four `FILETIME`s on the stack are valid.
     unsafe { GetProcessTimes(h, &mut c, &mut e, &mut k, &mut u).ok()? };
     Some((u64::from(c.dwHighDateTime) << 32) | u64::from(c.dwLowDateTime))
 }
 
 pub(crate) fn handle_is_critical(h: HANDLE) -> bool {
     let mut crit = BOOL(0);
-    // SAFETY: `h` còn sống và `crit` hợp lệ trên stack.
+    // SAFETY: `h` is alive, and `crit` on the stack is valid.
     unsafe { IsProcessCritical(h, &mut crit).is_ok() && crit.as_bool() }
 }
 
 pub(crate) fn handle_is_eco(h: HANDLE) -> bool {
-    // `NtQueryInformationProcess(ProcessPowerThrottlingState = 77)` hỗ trợ đọc trạng thái EcoQoS trực tiếp trong 1 lời gọi.
+    // `NtQueryInformationProcess(ProcessPowerThrottlingState = 77)` can read the EcoQoS state directly in 1 call.
     const PROCESS_POWER_THROTTLING_STATE_CLASS: i32 = 77;
     let mut nt_state = PROCESS_POWER_THROTTLING_STATE {
         Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
@@ -579,7 +582,7 @@ pub(crate) fn handle_is_eco(h: HANDLE) -> bool {
     };
     let size = size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32;
     let mut ret = 0u32;
-    // SAFETY: `nt_state` cùng bố cục `PROCESS_POWER_THROTTLING_STATE` theo `ntpsapi.h` của Windows.
+    // SAFETY: `nt_state` has the layout of `PROCESS_POWER_THROTTLING_STATE` from the `ntpsapi.h` of Windows.
     let status = unsafe {
         windows::Wdk::System::Threading::NtQueryInformationProcess(
             h,
@@ -597,7 +600,7 @@ pub(crate) fn handle_is_eco(h: HANDLE) -> bool {
         Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
         ..Default::default()
     };
-    // SAFETY: Dự phòng qua `GetProcessInformation` với struct đã đặt `Version` và đúng kích thước.
+    // SAFETY: The fallback through `GetProcessInformation`, with `Version` set and the right size of the struct.
     unsafe {
         GetProcessInformation(h, ProcessPowerThrottling, (&raw mut state).cast(), size).is_ok()
             && (state.ControlMask & PROCESS_POWER_THROTTLING_EXECUTION_SPEED) != 0
@@ -608,7 +611,7 @@ pub(crate) fn handle_is_eco(h: HANDLE) -> bool {
 pub(crate) fn handle_exe_path(h: HANDLE) -> Option<String> {
     let mut buf = [0u16; 1024];
     let mut len = buf.len() as u32;
-    // SAFETY: `buf` đủ `len` phần tử UTF-16 cho `QueryFullProcessImageNameW`.
+    // SAFETY: `buf` has `len` UTF-16 items for `QueryFullProcessImageNameW`.
     unsafe {
         QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len)
             .ok()?;
@@ -618,7 +621,7 @@ pub(crate) fn handle_exe_path(h: HANDLE) -> Option<String> {
 
 pub(crate) fn handle_aumid(h: HANDLE) -> Option<String> {
     let mut len = 0u32;
-    // SAFETY: Hỏi độ dài AUMID trước rồi cấp phát đúng cỡ.
+    // SAFETY: Asks for the length of the AUMID first and then allocates that size.
     unsafe {
         match GetApplicationUserModelId(h, &mut len, None) {
             WIN32_ERROR(122) if len > 1 => {
@@ -638,7 +641,7 @@ pub(crate) fn handle_aumid(h: HANDLE) -> Option<String> {
     }
 }
 
-/// Đọc đường dẫn ảnh của tiến trình không mở được bằng `OpenProcess` (như dịch vụ Windows).
+/// Read the image path of a process that `OpenProcess` cannot open (like the services of Windows).
 pub(crate) fn nt_image_path(pid: u32) -> Option<String> {
     #[repr(C)]
     struct ProcImgId {
@@ -655,7 +658,7 @@ pub(crate) fn nt_image_path(pid: u32) -> Option<String> {
             Buffer: PWSTR(buf.as_mut_ptr()),
         },
     };
-    // SAFETY: `info.name.Buffer` trỏ tới `buf` sống hết lời gọi và đúng cỡ `MaximumLength`.
+    // SAFETY: `info.name.Buffer` points to `buf`, which lives through the call and has the size `MaximumLength`.
     let status = unsafe {
         NtQuerySystemInformation(
             windows::Wdk::System::SystemInformation::SYSTEM_INFORMATION_CLASS(
@@ -675,7 +678,7 @@ pub(crate) fn nt_image_path(pid: u32) -> Option<String> {
         let drive = format!("{letter}:");
         let wide = encode_wide_nul(&drive);
         let mut dev = [0u16; 260];
-        // SAFETY: `wide` kết thúc NUL và `dev` là mảng cục bộ có độ dài rõ ràng.
+        // SAFETY: `wide` ends with NUL, and `dev` is a local array with a known length.
         let len = unsafe { QueryDosDeviceW(PCWSTR(wide.as_ptr()), Some(&mut dev)) } as usize;
         let dev_name =
             String::from_utf16_lossy(dev.get(..len)?.split(|&c| c == 0).next()?);
@@ -686,13 +689,14 @@ pub(crate) fn nt_image_path(pid: u32) -> Option<String> {
     })
 }
 
-/// Đọc đúng trường `FileDescription` của file exe; trống thì trả `None` để rơi về tên file.
+/// Read the very field `FileDescription` of the exe file. When it is empty `None` is returned, so the file name is
+/// used.
 pub(crate) fn read_file_description(path: &str) -> Option<String> {
     if path.is_empty() {
         return None;
     }
     let wide = encode_wide_nul(path);
-    // SAFETY: Đọc tài nguyên phiên bản chỉ đọc của file exe.
+    // SAFETY: Reads the version resource of the exe file, only for reading.
     unsafe {
         let size = GetFileVersionInfoSizeW(PCWSTR(wide.as_ptr()), None);
         if size == 0 {
@@ -744,7 +748,7 @@ pub(crate) fn read_file_description(path: &str) -> Option<String> {
     None
 }
 
-// ---- Chế độ tiết kiệm (EcoQoS + IDLE_PRIORITY_CLASS) ----
+// ---- Efficiency mode (EcoQoS + IDLE_PRIORITY_CLASS) ----
 
 fn set_throttling(h: HANDLE, on: bool) -> Result<(), &'static str> {
     let state = if on {
@@ -760,7 +764,8 @@ fn set_throttling(h: HANDLE, on: bool) -> Result<(), &'static str> {
             StateMask: 0,
         }
     };
-    // SAFETY: `h` có quyền `PROCESS_SET_INFORMATION` và `state` đúng bố cục `PROCESS_POWER_THROTTLING_STATE`.
+    // SAFETY: `h` has the right `PROCESS_SET_INFORMATION`, and `state` has the layout of
+    // `PROCESS_POWER_THROTTLING_STATE`.
     unsafe {
         SetProcessInformation(
             h,
@@ -772,7 +777,8 @@ fn set_throttling(h: HANDLE, on: bool) -> Result<(), &'static str> {
     }
 }
 
-/// Ghi nhớ lớp ưu tiên ban đầu của từng `(pid, start)` để trả về đúng ưu tiên cũ khi tắt chế độ tiết kiệm.
+/// Remembers the first priority class of each `(pid, start)`, to put back the very same one when efficiency mode is
+/// turned off.
 #[derive(Default)]
 pub struct EcoStore {
     saved: Mutex<HashMap<(u32, u64), u32>>,
@@ -791,7 +797,7 @@ impl EcoStore {
         }
 
         if on {
-            // SAFETY: `raw` còn sống và có quyền truy vấn ưu tiên.
+            // SAFETY: `raw` is alive and has the right to ask for the priority.
             let old_prio = unsafe { GetPriorityClass(raw) };
             let remember = if old_prio == 0 || old_prio == IDLE_PRIORITY_CLASS.0 {
                 NORMAL_PRIORITY_CLASS.0
@@ -800,7 +806,7 @@ impl EcoStore {
             };
             self.saved.lock().unwrap().entry((pid, expected_start)).or_insert(remember);
             set_throttling(raw, true)?;
-            // SAFETY: `raw` có quyền `PROCESS_SET_INFORMATION`, đặt ưu tiên thấp cho chế độ tiết kiệm.
+            // SAFETY: `raw` has the right `PROCESS_SET_INFORMATION`, and gets a low priority for efficiency mode.
             unsafe {
                 SetPriorityClass(raw, IDLE_PRIORITY_CLASS)
                     .map_err(|_| t!("không đặt được ưu tiên tiết kiệm", "Could not set low priority"))?;
@@ -813,7 +819,7 @@ impl EcoStore {
                 .remove(&(pid, expected_start))
                 .unwrap_or(NORMAL_PRIORITY_CLASS.0);
             set_throttling(raw, false)?;
-            // SAFETY: Trả lại đúng lớp ưu tiên đã lưu trước khi bật chế độ tiết kiệm.
+            // SAFETY: Puts back the very priority class that was saved before efficiency mode was turned on.
             unsafe {
                 SetPriorityClass(raw, PROCESS_CREATION_FLAGS(restore))
                     .map_err(|_| t!("không trả được ưu tiên cũ", "Could not restore priority"))?;
@@ -827,16 +833,16 @@ impl EcoStore {
     }
 }
 
-// ---- Kết thúc tiến trình có kiểm tra PID + giờ khởi động ----
+// ---- Ending a process after checking PID + start time ----
 
-/// Kết thúc tiến trình `pid` khi và chỉ khi giờ khởi động khớp `expected_start` và không vi phạm luật bảo vệ.
-/// Nếu bị từ chối quyền thì chuyển sang `pilune-clean --kill`.
+/// End the process `pid` only when its start time is `expected_start` and no protection rule is broken.
+/// When the rights are refused, `pilune-clean --kill` does it.
 pub fn kill_process(pid: u32, expected_start: u64) -> bool {
     let self_pid = std::process::id();
     if pid <= 4 || pid == self_pid || expected_start == 0 {
         return false;
     }
-    // SAFETY: Mở tiến trình để kiểm tra danh tính và giờ khởi động ngay trước khi tắt.
+    // SAFETY: Opens the process to check its identity and start time right before it ends.
     let opened = unsafe {
         OpenProcess(
             PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE | PROCESS_SYNCHRONIZE,
@@ -846,7 +852,7 @@ pub fn kill_process(pid: u32, expected_start: u64) -> bool {
     };
     match opened {
         Ok(raw_h) => {
-            // SAFETY: Handle vừa mở thuộc sở hữu riêng của `OwnedHandle`.
+            // SAFETY: The handle that was just opened belongs to `OwnedHandle` alone.
             let _guard = unsafe { OwnedHandle::from_raw_handle(raw_h.0) };
             let critical = handle_is_critical(raw_h);
             let exe = handle_exe_path(raw_h)
@@ -857,10 +863,10 @@ pub fn kill_process(pid: u32, expected_start: u64) -> bool {
             {
                 return false;
             }
-            // SAFETY: Đã kiểm tra đúng PID, đúng giờ khởi động và không nằm trong danh sách bảo vệ.
+            // SAFETY: The PID and the start time were checked, and it is not in the protected list.
             let ok = unsafe { TerminateProcess(raw_h, 1).is_ok() };
             if ok {
-                // SAFETY: Chờ tiến trình thoát hẳn để lần đọc ngay sau đó phản ánh đúng.
+                // SAFETY: Waits until the process has really ended, so the next reading is right.
                 unsafe { WaitForSingleObject(raw_h, 1_500) };
             }
             ok
@@ -885,9 +891,9 @@ pub fn kill_process(pid: u32, expected_start: u64) -> bool {
     }
 }
 
-// ---- "File đang bị giữ" bằng Restart Manager ----
+// ---- "File in use" through Restart Manager ----
 
-/// Kiểm tra đường dẫn có nằm trên mạng (UNC hoặc ổ mạng `DRIVE_REMOTE`) hay không.
+/// Check whether a path is on the network (UNC or a `DRIVE_REMOTE` drive).
 pub fn is_network_path(path: &str) -> bool {
     let trimmed = path.trim();
     if trimmed.get(..8).is_some_and(|s| s.eq_ignore_ascii_case(r"\\?\UNC\")) {
@@ -900,7 +906,7 @@ pub fn is_network_path(path: &str) -> bool {
     let bytes = trimmed.as_bytes();
     if bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
         let root = encode_wide_nul(&format!("{}:\\", bytes[0] as char));
-        // SAFETY: `root` kết thúc bằng NUL.
+        // SAFETY: `root` ends with NUL.
         return unsafe { GetDriveTypeW(PCWSTR(root.as_ptr())) } == DRIVE_REMOTE;
     }
     false
@@ -909,7 +915,7 @@ pub fn is_network_path(path: &str) -> bool {
 struct RmSession(u32);
 impl Drop for RmSession {
     fn drop(&mut self) {
-        // SAFETY: Đóng đúng phiên Restart Manager do `RmStartSession` mở.
+        // SAFETY: Closes the very Restart Manager session that `RmStartSession` opened.
         unsafe {
             let _ = RmEndSession(self.0);
         }
@@ -936,7 +942,7 @@ fn busy_query() -> FileLockResult {
     FileLockResult::Error(t!("Đang bận, thử lại sau", "Busy. Try later").into())
 }
 
-/// Tìm các tiến trình đang giữ `path` bằng Restart Manager. Chạy trên luồng riêng có hạn giờ `timeout`.
+/// Find the processes that hold `path` with Restart Manager. Runs on its own thread with the time limit `timeout`.
 pub fn file_lockers(path: &str, timeout: Duration) -> FileLockResult {
     let Some(slot) = QuerySlot::take(&QUERIES) else { return busy_query() };
     query_with_slot(path, timeout, slot)
@@ -950,7 +956,7 @@ fn query_with_slot(path: &str, timeout: Duration, slot: QuerySlot<'static>) -> F
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
     let spawned = thread::Builder::new().name("file-lock".into()).spawn(move || {
         let _com = ComGuard::init();
-        // Hết hạn chờ ở luồng ngoài vẫn phải giữ chỗ cho tới khi tra xong.
+        // Even after the time limit outside, the place has to stay taken until the search is done.
         let _slot = slot;
         let res = query_file_lockers_sync(&path);
         let _ = tx.send(res);
@@ -979,7 +985,7 @@ fn query_file_lockers_sync(path: &str) -> FileLockResult {
     }
     let mut session = 0u32;
     let mut key = [0u16; (CCH_RM_SESSION_KEY + 1) as usize];
-    // SAFETY: `key` có đủ `CCH_RM_SESSION_KEY + 1` ký tự UTF-16 để nhận khoá phiên.
+    // SAFETY: `key` has `CCH_RM_SESSION_KEY + 1` UTF-16 characters for the session key.
     let rc = unsafe { RmStartSession(&mut session, Some(0), PWSTR(key.as_mut_ptr())) };
     if rc != ERROR_SUCCESS {
         return FileLockResult::Error(tf!("RmStartSession lỗi {}", "RmStartSession error {}", rc.0));
@@ -988,7 +994,7 @@ fn query_file_lockers_sync(path: &str) -> FileLockResult {
 
     let wide = encode_wide_nul(path);
     let files = [PCWSTR(wide.as_ptr())];
-    // SAFETY: `files` chứa con trỏ UTF-16 kết thúc bằng NUL sống suốt lời gọi.
+    // SAFETY: `files` holds UTF-16 pointers that end with NUL and live through the call.
     let rc = unsafe { RmRegisterResources(session, Some(&files), None, None) };
     if rc != ERROR_SUCCESS {
         return FileLockResult::Error(tf!("RmRegisterResources lỗi {}", "RmRegisterResources error {}", rc.0));
@@ -1004,7 +1010,7 @@ fn query_file_lockers_sync(path: &str) -> FileLockResult {
         } else {
             Some(infos.as_mut_ptr())
         };
-        // SAFETY: `infos` có ít nhất `count` phần tử đã khởi tạo hợp lệ khi `ptr.is_some()`.
+        // SAFETY: `infos` has at least `count` valid items when `ptr.is_some()`.
         let rc = unsafe { RmGetList(session, &mut needed, &mut count, ptr, &mut reboot) };
         if rc == ERROR_MORE_DATA {
             infos.resize(needed as usize, RM_PROCESS_INFO::default());
@@ -1022,7 +1028,7 @@ fn query_file_lockers_sync(path: &str) -> FileLockResult {
         return FileLockResult::Found(Vec::new());
     }
 
-    // Đọc thêm thông tin RAM / luồng một lần để hiển thị đầy đủ phần chi tiết khi bấm vào app đang giữ file.
+    // Read the RAM and threads once more, to show all the details when an app that holds the file is clicked.
     let mut sys_buf = Vec::new();
     let sys_map: HashMap<u32, RawSampleRow> = query_system_processes(&mut sys_buf)
         .unwrap_or_default()
@@ -1107,7 +1113,7 @@ fn query_file_lockers_sync(path: &str) -> FileLockResult {
     FileLockResult::Found(out)
 }
 
-// ---- Nguồn theo dõi 1 giây/lần (chỉ tồn tại khi tab Tiến trình đang mở) ----
+// ---- The source that reads once per second (only there while the Processes tab is open) ----
 
 struct WatchCtrl {
     active: bool,
@@ -1135,7 +1141,8 @@ impl Procs {
         }
     }
 
-    /// Mở tab thì mới bắt đầu đọc mỗi giây một lần; đóng tab là dừng luồng và trả sạch bộ nhớ đệm.
+    /// Reading once per second only starts when the tab opens. Closing the tab stops the thread and gives all the
+    /// buffers back.
     pub fn watch(&self, on: bool) {
         let mut st = self.ctrl.0.lock().unwrap();
         if st.active == on {
@@ -1143,7 +1150,8 @@ impl Procs {
         }
         st.active = on;
         if on {
-            // Đợi luồng cũ kết thúc hẳn (nếu vừa đóng ngay trước đó) để không có 2 luồng cùng đọc.
+            // Wait until the old thread has really ended (if it was closed right before), so there are never 2 threads
+            // reading.
             let old = st.thread.take();
             drop(st);
             if let Some(handle) = old {
@@ -1173,7 +1181,8 @@ impl Procs {
     pub fn kill(&self, pid: u32, start: u64) {
         let emit = self.emit.clone();
         let ctrl = self.ctrl.clone();
-        // Tiến trình quyền quản trị phải chờ người dùng trả lời UAC, không chạy trên hàng đợi chung.
+        // A process with administrator rights has to wait for the user's answer to UAC, so it does not run on the
+        // shared queue.
         crate::worker::aside(move || {
             if kill_process(pid, start) {
                 wake_watch(&ctrl);
@@ -1238,20 +1247,20 @@ struct PidMeta {
 
 pub(crate) struct ExeMeta {
     pub(crate) desc: Option<String>,
-    /// `None` là chưa tra icon; `Some(opt)` là đã tra (có hoặc không có icon thật).
+    /// `None` means the icon was not looked up yet, and `Some(opt)` that it was (with or without a real icon).
     pub(crate) icon: Option<Option<Pic>>,
 }
 
 static PROGRAM_ICON: std::sync::OnceLock<Option<Pic>> = std::sync::OnceLock::new();
 
-/// Chỉ gọi từ luồng nền. Dùng chung cả bộ đệm điểm ảnh lẫn kết quả tra thất bại.
+/// Only call it from a background thread. The pixels are shared, and so are the failed searches.
 pub fn program_icon() -> Option<Pic> {
     PROGRAM_ICON.get_or_init(|| {
         icons::plain_icon(&format!(r"{}\System32\svchost.exe", windows_dir()), ICON_PX)
     }).clone()
 }
 
-/// Giao diện chỉ đọc ảnh đã nạp, không gọi Shell khi vẽ.
+/// The interface only reads loaded pictures and never calls the Shell while drawing.
 pub fn cached_program_icon() -> Option<&'static Pic> {
     PROGRAM_ICON.get().and_then(Option::as_ref)
 }
@@ -1259,7 +1268,7 @@ pub fn cached_program_icon() -> Option<&'static Pic> {
 pub(crate) const ICON_BATCH: usize = 24;
 
 impl ExeMeta {
-    /// Hết lượt thì để trống trong đệm để nhịp sau làm tiếp.
+    /// When the turns are used up it stays empty in the cache, so the next beat goes on.
     pub(crate) fn resolve(&mut self, left: &mut usize, path: &str, aumid: Option<&str>) {
         if self.icon.is_none() && *left > 0 {
             *left -= 1;
@@ -1269,7 +1278,7 @@ impl ExeMeta {
 }
 
 pub(crate) fn trim_exes<T>(cache: &mut HashMap<String, T>, live: impl Iterator<Item = String>) {
-    // Chừa chỗ cho app mở lại ngay. Không dựng tập đường dẫn ở mỗi nhịp.
+    // Room is kept for an app that opens again at once. The set of paths is not built on every beat.
     if cache.len() > live.size_hint().0 + 64 {
         let active: HashSet<_> = live.collect();
         cache.retain(|path, _| active.contains(path));
@@ -1422,7 +1431,7 @@ impl WatcherState {
             });
         }
 
-        // Chỉ xếp các dòng chưa tra, ưu tiên cửa sổ đang hiện.
+        // Only the rows that were not looked up yet are sorted, with visible windows first.
         pending.sort_unstable_by(|&a, &b| {
             out[b]
                 .has_window
@@ -1452,7 +1461,7 @@ impl WatcherState {
 fn run_watch(ctrl: Arc<(Mutex<WatchCtrl>, Condvar)>, emit: Emit, eco: Arc<EcoStore>) {
     let _com = ComGuard::init();
     let mut state = WatcherState::new();
-    // Khởi động mốc đầu cho CPU và GPU để nhịp gửi đầu tiên đã có số liệu thật.
+    // The first readings for CPU and GPU, so the first beat that is sent has real numbers.
     let _ = state.read_once(&eco, true);
     let mut force_eco;
     {
@@ -1497,10 +1506,11 @@ fn run_watch(ctrl: Arc<(Mutex<WatchCtrl>, Condvar)>, emit: Emit, eco: Arc<EcoSto
         }
         force_eco = std::mem::take(&mut st.refresh_now);
     }
-    // `state` (bộ đệm NtQuerySystemInformation, PerfLib query, cache icon/meta) tự giải phóng sạch ở đây.
+    // `state` (the NtQuerySystemInformation buffer, the PerfLib query, the icon and meta caches) is completely freed
+    // here.
 }
 
-/// Đọc một ảnh chụp đầy đủ phục vụ kiểm thử và đo thời gian một lần đọc.
+/// Read one complete snapshot, for tests and to measure how long one reading takes.
 pub fn query_processes_raw() -> Result<Vec<RawProc>, String> {
     let mut buf = Vec::with_capacity(65_536);
     let rows = query_system_processes(&mut buf)?;
@@ -1547,7 +1557,8 @@ pub fn query_processes_raw() -> Result<Vec<RawProc>, String> {
         .collect())
 }
 
-// ---- Cho phần Windows đã thay nằm im (chỉ dùng sự kiện, không quét định kỳ, trả nguyên trạng khi tắt / thoát / --restore) ----
+// ---- Letting the replaced parts of Windows lie still (only by events, without regular scans, and put back when turned
+// off / at exit / with --restore) ----
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 struct QuietRecord {
@@ -1560,7 +1571,7 @@ fn is_quiet_target_name(exe: &str, targets: &[&str]) -> bool {
     let leaf = exe.trim().rsplit(['\\', '/']).next().unwrap_or(exe);
     let lower = leaf.to_ascii_lowercase();
     let stem = lower.strip_suffix(".exe").unwrap_or(&lower);
-    // Tuyệt đối không bao giờ đụng `explorer.exe`.
+    // Never ever touch `explorer.exe`.
     stem != "explorer" && targets.contains(&stem)
 }
 
@@ -1600,7 +1611,7 @@ fn apply_quiet_to_pid(
     if expected_start.is_some_and(|s| s != start) || applied.contains_key(&(pid, start)) {
         return false;
     }
-    // SAFETY: Đọc lớp ưu tiên ban đầu của tiến trình đích.
+    // SAFETY: Reads the first priority class of the target process.
     let old_prio = unsafe { GetPriorityClass(raw) };
     let remember = if old_prio == 0 || old_prio == IDLE_PRIORITY_CLASS.0 {
         NORMAL_PRIORITY_CLASS.0
@@ -1610,7 +1621,7 @@ fn apply_quiet_to_pid(
     if set_throttling(raw, true).is_err() {
         return false;
     }
-    // SAFETY: Đặt ưu tiên IDLE cho tiến trình giao diện Windows đã thay.
+    // SAFETY: Sets the priority IDLE for a process of the Windows interface that was replaced.
     if unsafe { SetPriorityClass(raw, IDLE_PRIORITY_CLASS) }.is_err() {
         let _ = set_throttling(raw, false);
         return false;
@@ -1633,7 +1644,7 @@ fn restore_quiet_pid(pid: u32, expected_start: u64, priority: u32) {
     }
     let _ = set_throttling(raw, false);
     let prio = if priority == 0 { NORMAL_PRIORITY_CLASS.0 } else { priority };
-    // SAFETY: Trả lại đúng ưu tiên cũ sau khi đã khớp PID và giờ khởi động.
+    // SAFETY: Puts the old priority back after the PID and the start time match.
     unsafe {
         let _ = SetPriorityClass(raw, PROCESS_CREATION_FLAGS(prio));
     }
@@ -1676,7 +1687,7 @@ unsafe extern "system" fn quiet_win_event_proc(
         return;
     }
     let mut pid = 0u32;
-    // SAFETY: Chỉ đọc PID của cửa sổ vừa phát sự kiện.
+    // SAFETY: Only reads the PID of the window that sent the event.
     unsafe {
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
     }
@@ -1693,7 +1704,7 @@ unsafe extern "system" fn quiet_win_event_proc(
         if !st.seen_pids.insert(pid) {
             return;
         }
-        // Chỉ khi gặp PID hoàn toàn mới mới tra tên file exe.
+        // The name of the exe file is only looked up for a PID that is completely new.
         let Some(h) = open_proc(PROCESS_QUERY_LIMITED_INFORMATION, pid) else {
             return;
         };
@@ -1714,22 +1725,22 @@ unsafe extern "system" fn quiet_win_event_proc(
     });
 }
 
-/// Giữ các tiến trình giao diện Windows đã thay ở chế độ tiết kiệm bằng sự kiện (không quét định kỳ).
-/// `Drop` luôn trả mọi tiến trình đã chạm về ưu tiên cũ và xoá file trạng thái.
+/// Keeps the processes of the replaced Windows interface in efficiency mode by events (without regular scans).
+/// `Drop` always puts back the old priority of every process it touched, and deletes the state file.
 pub struct QuietWindows {
     stop: Option<Arc<OwnedHandle>>,
     handle: Option<JoinHandle<()>>,
 }
 
 fn quiet_stop() -> Option<Arc<OwnedHandle>> {
-    // SAFETY: Sự kiện riêng, đóng đúng một lần sau khi cả hai luồng thả nó.
+    // SAFETY: An event of our own, closed exactly once after both threads have dropped it.
     unsafe { Some(Arc::new(OwnedHandle::from_raw_handle(CreateEventW(None, true, false, None).ok()?.0))) }
 }
 
 fn quiet_messages(stop: &OwnedHandle) {
     let handles = [HANDLE(stop.as_raw_handle())];
     let mut msg = MSG::default();
-    // SAFETY: Giữ sự kiện sống, chỉ lấy và phát tin của chính luồng này.
+    // SAFETY: Keeps the event alive, and only takes and sends the messages of this very thread.
     unsafe {
         while MsgWaitForMultipleObjectsEx(Some(&handles), INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE).0 == 1 {
             if PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
@@ -1780,7 +1791,7 @@ impl QuietWindows {
                 let mut applied = HashMap::new();
                 let mut seen_pids = HashSet::new();
 
-                // Đặt một lần cho các tiến trình đích đang chạy sẵn lúc bật công tắc.
+                // Set once for the target processes that already run when the switch is turned on.
                 let mut buf = Vec::new();
                 if let Ok(list) = query_system_processes(&mut buf) {
                     for p in list {
@@ -1805,7 +1816,8 @@ impl QuietWindows {
                     applied,
                 }));
 
-                // SAFETY: Hook ngoài ngữ cảnh (`WINEVENT_OUTOFCONTEXT`), chỉ nghe trên vòng tin của luồng này và gỡ trước khi thoát.
+                // SAFETY: An out-of-context hook (`WINEVENT_OUTOFCONTEXT`), which is only heard on the message loop of
+                // this thread and removed before it ends.
                 let hook = unsafe {
                     SetWinEventHook(
                         EVENT_OBJECT_CREATE,
@@ -1819,7 +1831,7 @@ impl QuietWindows {
                 };
 
                 quiet_messages(&worker);
-                // SAFETY: Gỡ hook của luồng này trước khi trả ưu tiên.
+                // SAFETY: Removes the hook of this thread before the priorities are put back.
                 unsafe {
                     if !hook.is_invalid() {
                         let _ = UnhookWinEvent(hook);
@@ -1841,7 +1853,7 @@ impl QuietWindows {
 impl Drop for QuietWindows {
     fn drop(&mut self) {
         if let Some(stop) = &self.stop {
-            // SAFETY: Sự kiện còn sống đến sau join, kể cả khi chưa có hàng tin.
+            // SAFETY: The event lives until after the join, also when there is no message queue yet.
             unsafe { let _ = SetEvent(HANDLE(stop.as_raw_handle())); }
         }
         if let Some(h) = self.handle.take() {
@@ -1854,7 +1866,8 @@ pub fn quiet_state_path(local_dir: &Path) -> PathBuf {
     local_dir.join("asleep.json")
 }
 
-/// Gọi từ `--restore`: trả lại mọi tiến trình đã lưu trong `asleep.json` và dọn EcoQoS còn sót ở 4 tiến trình đích.
+/// Called by `--restore`: puts back every process saved in `asleep.json`, and clears any EcoQoS left on the 4 target
+/// processes.
 pub fn restore_quiet_windows() {
     if let Ok(local) = std::env::var("LOCALAPPDATA") {
         let path = quiet_state_path(&PathBuf::from(local).join("Pilune"));
@@ -1870,7 +1883,7 @@ pub fn restore_quiet_windows() {
                 let raw = HANDLE(h.as_raw_handle());
                 if handle_start_time(raw) == Some(p.start) && handle_is_eco(raw) {
                     let _ = set_throttling(raw, false);
-                    // SAFETY: Trả về ưu tiên bình thường nếu còn bị đặt ở `IDLE_PRIORITY_CLASS`.
+                    // SAFETY: Puts back the normal priority if it is still `IDLE_PRIORITY_CLASS`.
                     unsafe {
                         if GetPriorityClass(raw) == IDLE_PRIORITY_CLASS.0 {
                             let _ = SetPriorityClass(raw, NORMAL_PRIORITY_CLASS);
@@ -1937,11 +1950,11 @@ mod tests {
 
         assert!(!kill_process(std::process::id(), child_start(std::process::id())));
         assert!(!kill_process(4, 1));
-        // Sai giờ khởi động -> từ chối, tiến trình con vẫn sống.
+        // A wrong start time -> refused, and the child process is still alive.
         assert!(!kill_process(pid, start.wrapping_add(1)));
         assert!(guard.0.try_wait().unwrap().is_none());
 
-        // Đúng PID và giờ khởi động -> tắt thành công.
+        // The right PID and start time -> it ends successfully.
         assert!(kill_process(pid, start));
         let deadline = Instant::now() + Duration::from_secs(2);
         while guard.0.try_wait().unwrap().is_none() && Instant::now() < deadline {
@@ -1956,27 +1969,27 @@ mod tests {
         let pid = guard.0.id();
         let start = child_start(pid);
 
-        // Đặt ưu tiên ban đầu là BELOW_NORMAL để chứng minh khi tắt trả lại đúng ưu tiên cũ.
+        // The first priority is BELOW_NORMAL, to show that turning it off puts the very same one back.
         let h = open_proc(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_INFORMATION, pid).unwrap();
         let raw_h = HANDLE(h.as_raw_handle());
-        // SAFETY: Đặt ưu tiên cho tiến trình con thử nghiệm.
+        // SAFETY: Sets the priority of the child process of the test.
         unsafe { SetPriorityClass(raw_h, BELOW_NORMAL_PRIORITY_CLASS).unwrap() };
-        // SAFETY: Đọc ưu tiên hiện tại của tiến trình con.
+        // SAFETY: Reads the current priority of the child process.
         assert_eq!(unsafe { GetPriorityClass(raw_h) }, BELOW_NORMAL_PRIORITY_CLASS.0);
 
         let store = EcoStore::default();
-        // Sai giờ khởi động phải bị từ chối.
+        // A wrong start time has to be refused.
         assert!(store.set(pid, start.wrapping_add(1), true).is_err());
 
         store.set(pid, start, true).expect("bật chế độ tiết kiệm phải thành công");
-        // SAFETY: Đọc lại ưu tiên và ProcessPowerThrottling sau khi bật.
+        // SAFETY: Reads the priority and ProcessPowerThrottling again after turning it on.
         unsafe {
             assert_eq!(GetPriorityClass(raw_h), IDLE_PRIORITY_CLASS.0);
             assert!(handle_is_eco(raw_h));
         }
 
         store.set(pid, start, false).expect("tắt chế độ tiết kiệm phải thành công");
-        // SAFETY: Kiểm tra trả về đúng ưu tiên BELOW_NORMAL cũ và tắt throttling.
+        // SAFETY: Checks that the old priority BELOW_NORMAL is back and throttling is off.
         unsafe {
             assert_eq!(GetPriorityClass(raw_h), BELOW_NORMAL_PRIORITY_CLASS.0);
             assert!(!handle_is_eco(raw_h));
@@ -2021,7 +2034,7 @@ mod tests {
         });
         let procs = Procs::start(&worker, emit);
         procs.watch(true);
-        // Không đo tốc độ Shell nạp icon thật. Nhịp một giây được kiểm riêng.
+        // Does not measure how fast the Shell loads real icons. The beat of one second has its own test.
         assert_eq!(TICK_INTERVAL, Duration::from_secs(1));
         let first = rx.recv_timeout(Duration::from_secs(30)).expect("nhận snapshot đầu tiên");
         assert!(matches!(first, Event::Procs(Data::Snapshot { ref list, .. }) if !list.is_empty()));
@@ -2042,18 +2055,18 @@ mod tests {
         assert!(!is_quiet_target_name(r"C:\Windows\explorer.exe", QUIET_TARGETS));
         assert!(is_quiet_target_name(r"C:\Windows\SystemApps\SearchHost.exe", QUIET_TARGETS));
 
-        // Kiểm tra lưu và khôi phục trạng thái nằm im trên tiến trình con do chính test mở.
+        // Checks saving and restoring the still state on a child process that the test itself opens.
         let guard = spawn_idle_child();
         let pid = guard.0.id();
         let start = child_start(pid);
         let h = open_proc(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_INFORMATION, pid).unwrap();
         let raw_h = HANDLE(h.as_raw_handle());
-        // SAFETY: Đặt ưu tiên mẫu trên tiến trình con thử nghiệm.
+        // SAFETY: Sets a sample priority on the child process of the test.
         unsafe { SetPriorityClass(raw_h, BELOW_NORMAL_PRIORITY_CLASS).unwrap() };
 
         let mut applied = HashMap::new();
         assert!(apply_quiet_to_pid(pid, Some(start), &mut applied));
-        // SAFETY: Kiểm tra đã bật EcoQoS và IDLE_PRIORITY_CLASS trên tiến trình con.
+        // SAFETY: Checks that EcoQoS and IDLE_PRIORITY_CLASS are on for the child process.
         unsafe {
             assert_eq!(GetPriorityClass(raw_h), IDLE_PRIORITY_CLASS.0);
             assert!(handle_is_eco(raw_h));
@@ -2069,7 +2082,7 @@ mod tests {
 
         assert_eq!(restore_from_state_file(&state_file), 1);
         assert!(!state_file.exists());
-        // SAFETY: Kiểm tra trả về đúng ưu tiên cũ và tắt EcoQoS sau khi khôi phục.
+        // SAFETY: Checks that the old priority is back and EcoQoS is off after restoring.
         unsafe {
             assert_eq!(GetPriorityClass(raw_h), BELOW_NORMAL_PRIORITY_CLASS.0);
             assert!(!handle_is_eco(raw_h));
@@ -2086,14 +2099,14 @@ mod tests {
         let proc_cpu_100ns = || -> u64 {
             let (mut c, mut e, mut k, mut u) =
                 (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
-            // SAFETY: Đọc thời gian CPU của chính tiến trình test.
+            // SAFETY: Reads the CPU time of the test process itself.
             unsafe { GetProcessTimes(GetCurrentProcess(), &mut c, &mut e, &mut k, &mut u).unwrap() };
             let t = |f: FILETIME| (u64::from(f.dwHighDateTime) << 32) | u64::from(f.dwLowDateTime);
             t(k) + t(u)
         };
         let proc_ram_mb = || -> f64 {
             let mut m = PROCESS_MEMORY_COUNTERS_EX2::default();
-            // SAFETY: Đọc PrivateWorkingSetSize của chính tiến trình test.
+            // SAFETY: Reads the PrivateWorkingSetSize of the test process itself.
             unsafe {
                 let _ = GetProcessMemoryInfo(
                     GetCurrentProcess(),
@@ -2104,7 +2117,7 @@ mod tests {
             m.PrivateWorkingSetSize as f64 / 1_048_576.0
         };
 
-        // 1. Đo thuần 1 lần gọi NtQuerySystemInformation(SystemProcessInformation) qua 20 lần.
+        // 1. Measure 1 call to NtQuerySystemInformation(SystemProcessInformation) alone, 20 times.
         let mut buf = Vec::with_capacity(65_536);
         let mut nt_us = Vec::with_capacity(20);
         let mut proc_count = 0usize;
@@ -2116,7 +2129,7 @@ mod tests {
         }
         nt_us.sort_unstable();
 
-        // 2. Đo đầy đủ WatcherState::read_once (nhịp đầu làm nóng cache vs nhịp ổn định).
+        // 2. Measure a whole WatcherState::read_once (the first beat fills the cache, and then the steady beats).
         let _com = ComGuard::init();
         let eco = EcoStore::default();
         let mut ws = WatcherState::new();
@@ -2124,7 +2137,7 @@ mod tests {
         let first_list = ws.read_once(&eco, true).unwrap();
         let cold_ms = t_cold.elapsed().as_secs_f64() * 1_000.0;
 
-        // Khởi động thêm 3 nhịp để nạp xong icon top.
+        // 3 more beats at the start, to load all the icons at the top.
         for _ in 0..3 {
             let _ = ws.read_once(&eco, false);
         }
@@ -2137,7 +2150,8 @@ mod tests {
         warm_ms.sort_by(f64::total_cmp);
         drop(ws);
 
-        // 3. Đo CPU và RAM khi tab Tiến trình đang mở chạy thật 6 giây (1 lần/giây) rồi đóng.
+        // 3. Measure CPU and RAM while the Processes tab is open for 6 real seconds (once per second), and then close
+        //    it.
         let ram_before = proc_ram_mb();
         let worker = Worker::start();
         let (tx, rx) = mpsc::channel();
@@ -2146,7 +2160,7 @@ mod tests {
         });
         let procs = Procs::start(&worker, emit);
         procs.watch(true);
-        // Chờ 2 snapshot đầu qua giai đoạn làm nóng icon.
+        // Wait for the first 2 snapshots, while the icons are loaded.
         let _ = rx.recv_timeout(Duration::from_secs(5)).unwrap();
         let _ = rx.recv_timeout(Duration::from_secs(3)).unwrap();
         let ram_open = proc_ram_mb();
@@ -2167,7 +2181,8 @@ mod tests {
         procs.watch(false);
         let ram_after = proc_ram_mb();
 
-        // 4. Đọc chỉ-đọc (không chạm) số lượng và RAM của 4 tiến trình Windows đích để báo cáo.
+        // 4. Only read (without touching) how many of the 4 target processes of Windows there are and their RAM, for
+        //    the report.
         let mut quiet_found = 0usize;
         let mut quiet_ram_mb = 0.0f64;
         for p in &first_list {

@@ -1,4 +1,4 @@
-//! Theo dõi server: hỏi từng địa chỉ mỗi phút.
+//! Watches servers: asks each address every minute.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -17,7 +17,8 @@ use crate::worker::{PollHandle, Worker};
 const INTERVAL: Duration = Duration::from_secs(60);
 const TIMEOUT: Duration = Duration::from_secs(10);
 const HISTORY_MAX: usize = 16;
-/// Nhịp `Worker::every(1)` chạy mỗi 2 giây; khoảng trống từ 4 giây trở lên nghĩa là máy vừa hết khoá hoặc ngủ dậy.
+/// The `Worker::every(1)` beat runs every 2 seconds. A gap of 4 seconds or more means the computer was just unlocked or
+/// woke up.
 const RESUME_GAP: Duration = Duration::from_secs(4);
 
 pub struct Sites {
@@ -32,7 +33,7 @@ impl Drop for Sites {
 }
 
 impl Sites {
-    /// Danh sách trống thì không tạo luồng hay nhịp nào, chỉ gửi `Event::Sites(vec![])` một lần.
+    /// With an empty list no thread or beat is made, and only `Event::Sites(vec![])` is sent once.
     pub fn start(worker: &Worker, list: Vec<SiteConfig>, emit: Emit) -> Self {
         let dead = Arc::new(AtomicBool::new(false));
         if list.is_empty() {
@@ -77,7 +78,7 @@ impl Sites {
                 if dead.load(Ordering::Acquire) {
                     return;
                 }
-                // Chỉ hỏi trạng thái mạng Windows khi mọi địa chỉ đều hỏng cùng lúc.
+                // The network state of Windows is only asked for when every address fails at the same time.
                 let online = !results.iter().all(Option::is_none) || windows_online();
                 let snapshot = {
                     let mut tr = state.lock().unwrap();
@@ -228,26 +229,26 @@ mod tests {
         assert_eq!(tr.sites[0].history, [Some(45)]);
         assert_eq!(tr.sites[0].down, None);
 
-        // Hỏng lần đầu: chưa đặt `down`.
+        // The first failure: `down` is not set yet.
         assert!(tr.record(&[None], 160, true));
         assert_eq!(tr.sites[0].history, [Some(45), None]);
         assert_eq!(tr.sites[0].down, None);
 
-        // Hỏng lần thứ hai liên tiếp: đặt `down` bằng giờ lần hỏng đầu.
+        // The second failure in a row: `down` is set to the time of the first one.
         assert!(tr.record(&[None], 220, true));
         assert_eq!(tr.sites[0].history, [Some(45), None, None]);
         assert_eq!(tr.sites[0].down, Some(160));
 
-        // Hỏng tiếp vẫn giữ mốc hỏng đầu.
+        // Further failures keep the time of the first one.
         assert!(tr.record(&[None], 280, true));
         assert_eq!(tr.sites[0].down, Some(160));
 
-        // Sống lại: xoá `down`.
+        // It works again: `down` is cleared.
         assert!(tr.record(&[Some(32)], 340, true));
         assert_eq!(tr.sites[0].down, None);
         assert_eq!(tr.sites[0].history.last(), Some(&Some(32)));
 
-        // Giới hạn 16 lần gần nhất.
+        // The limit of the last 16 times.
         for i in 0..20u32 {
             tr.record(&[Some(10 + i)], 400 + i64::from(i) * 60, true);
         }
@@ -272,7 +273,7 @@ mod tests {
         assert!(s.should_probe(t0, w0));
         s.mark_probed(t0);
         assert!(!s.should_probe(t0 + Duration::from_secs(2), w0 + Duration::from_secs(2)));
-        // Hết khoá sau 8 giây (chưa đủ 60 giây) vẫn phải hỏi lại ngay.
+        // Unlocked after 8 seconds (less than 60 seconds): it still has to ask again at once.
         assert!(s.should_probe(t0 + Duration::from_secs(10), w0 + Duration::from_secs(10)));
     }
 

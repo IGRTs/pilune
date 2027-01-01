@@ -1,4 +1,4 @@
-//! Vẽ cây [`crate::node::Node`] ra [`Bitmap`] bằng Direct2D trên bitmap WIC.
+//! Draws a tree of [`crate::node::Node`] into a [`Bitmap`], with Direct2D on a WIC bitmap.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -40,13 +40,13 @@ use windows::Win32::System::Com::{
 };
 use windows::core::{HSTRING, Interface};
 
-use crate::icons;
+use crate::{icons, reicon};
 use crate::layout::{Laid, RectF};
 use crate::node::{Align, Fill, INK, Icon, Kind, Node, Shape, TextStyle};
 use crate::painter::{create_d2d_factory, render_wic};
 use crate::svg::build_svg_geometry;
 
-/// Phông, Direct2D và bộ nhớ đệm đường nét icon; dùng một cái cho mỗi luồng.
+/// The fonts, Direct2D and the cache of icon outlines. Use one for each thread.
 pub struct Ink {
     pub(crate) d2d: ID2D1Factory1,
     pub(crate) d2d_base: ID2D1Factory,
@@ -59,12 +59,12 @@ pub struct Ink {
 
 impl Ink {
     pub fn new() -> windows::core::Result<Rc<Self>> {
-        // SAFETY: Khởi tạo COM trên luồng hiện tại; bỏ qua S_FALSE hoặc RPC_E_CHANGED_MODE.
+        // SAFETY: Starts COM on the current thread, and ignores S_FALSE and RPC_E_CHANGED_MODE.
         let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
         crate::text::ensure_ready()?;
         let d2d = create_d2d_factory()?;
         let d2d_base: ID2D1Factory = d2d.cast()?;
-        // SAFETY: Tạo WIC imaging factory trong tiến trình.
+        // SAFETY: Makes the WIC imaging factory in this process.
         let wic: IWICImagingFactory =
             unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)? };
         let stroke_props = D2D1_STROKE_STYLE_PROPERTIES {
@@ -75,7 +75,7 @@ impl Ink {
             miterLimit: 10.0,
             ..Default::default()
         };
-        // SAFETY: Tạo stroke style bo tròn từ ID2D1Factory hợp lệ.
+        // SAFETY: Makes a round stroke style from a valid ID2D1Factory.
         let round_stroke = unsafe { d2d_base.CreateStrokeStyle(&stroke_props, None)? };
         Ok(Rc::new(Self {
             d2d,
@@ -92,8 +92,9 @@ impl Ink {
         if let Some(hit) = self.mono_cache.borrow().get(name) {
             return Some(hit.clone());
         }
-        let idx = icons::MONO.binary_search_by_key(&name, |e| e.0).ok()?;
-        let (key, vb, path, evenodd) = icons::MONO[idx];
+        let set = if name.starts_with("k-") { reicon::ICONS } else { icons::MONO };
+        let idx = set.binary_search_by_key(&name, |e| e.0).ok()?;
+        let (key, vb, path, evenodd) = set[idx];
         let geom = build_svg_geometry(&self.d2d_base, path, evenodd).ok()?;
         self.mono_cache
             .borrow_mut()
@@ -102,12 +103,12 @@ impl Ink {
     }
 }
 
-/// Vẽ cả cây nút (kể cả con cháu có khoá) ở tỉ lệ `scale`.
+/// Draw the whole tree of nodes (also the children with a key) at `scale`.
 pub fn paint<A>(ink: &Ink, n: &Node<A>, l: &Laid, scale: f32) -> Bitmap {
     paint_inner(ink, n, l, scale, false)
 }
 
-/// Vẽ nút và các con cháu không có khoá; bỏ qua con cháu có `key.is_some()`.
+/// Draw a node and its children without a key, and skip children with `key.is_some()`.
 pub fn paint_layer<A>(ink: &Ink, n: &Node<A>, l: &Laid, scale: f32) -> Bitmap {
     paint_inner(ink, n, l, scale, true)
 }
@@ -123,7 +124,7 @@ fn paint_inner<A>(ink: &Ink, n: &Node<A>, l: &Laid, scale: f32, skip_keyed: bool
     let base = Matrix3x2::translation(-l.rect.x, -l.rect.y) * Matrix3x2::scale(scale, scale);
 
     render_wic(&ink.d2d, &ink.wic, w, h, &|rt| {
-        // SAFETY: Đặt ma trận dịch gốc và phóng tỉ lệ DPI trước khi duyệt cây nút.
+        // SAFETY: Sets the matrix for the origin and the DPI scale before it goes through the tree.
         unsafe { rt.SetTransform(&base) };
         let root_color = n.color.unwrap_or(INK);
         draw_node(ink, rt, n, l, scale, root_color, skip_keyed, true);
@@ -171,7 +172,7 @@ fn inset_rect(r: RectF, pad: [f32; 4]) -> RectF {
 }
 
 pub(crate) fn solid_brush(rt: &ID2D1RenderTarget, c: Color) -> Option<ID2D1Brush> {
-    // SAFETY: `rt` hợp lệ trong phiên BeginDraw.
+    // SAFETY: `rt` is valid between BeginDraw and EndDraw.
     unsafe { rt.CreateSolidColorBrush(&d2d_color(c), None).ok().map(Into::into) }
 }
 
@@ -191,7 +192,7 @@ fn with_layer(
         opacityBrush: ManuallyDrop::new(None),
         layerOptions: D2D1_LAYER_OPTIONS_NONE,
     };
-    // SAFETY: PushLayer / PopLayer cân đối; giải phóng bản sao COM trong ManuallyDrop ngay sau PopLayer.
+    // SAFETY: PushLayer / PopLayer are balanced, and the COM copies in ManuallyDrop are released right after PopLayer.
     unsafe {
         rt.PushLayer(&params, None);
         f();
@@ -216,7 +217,7 @@ fn draw_node<A>(
         return;
     }
     let r = l.rect;
-    // Độ mờ động chỉ áp lên Visual. Mặt chữ luôn đầy đủ kể cả lúc còn khuất.
+    // A moving opacity is only on the Visual. The text surface is always complete, also while it is still hidden.
     let opacity = if is_root && skip_keyed && matches!(n.motion, crate::node::Motion::Lyric(_)) { 1. } else { n.opacity };
     if opacity <= 0.0 || r.w <= 0.0 || r.h <= 0.0 {
         return;
@@ -250,7 +251,7 @@ fn draw_node<A>(
 
     if needs_rounded_clip || needs_opacity {
         let mask = if needs_rounded_clip {
-            // SAFETY: Tạo hình chữ nhật bo góc làm mặt nạ cắt cho layer.
+            // SAFETY: Makes a rounded rectangle as the mask of the layer.
             unsafe {
                 ink.d2d_base
                     .CreateRoundedRectangleGeometry(&d2d_rrect(r, rad))
@@ -273,7 +274,7 @@ fn draw_node<A>(
         with_layer(rt, bounds, mask, opacity, || draw_body(needs_rounded_clip));
     } else if n.scroll {
         let clip = d2d_rect(r);
-        // SAFETY: Cắt theo khung chữ nhật cuộn và luôn mở lại ngay sau khi vẽ xong.
+        // SAFETY: Cuts at the rectangle of the scrolled frame, and always opens it again right after drawing.
         unsafe {
             rt.PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
             draw_body(false);
@@ -293,7 +294,7 @@ fn draw_fill(rt: &ID2D1RenderTarget, r: RectF, rad: f32, fill: &Fill, scale: f32
             let Some(brush) = solid_brush(rt, *c) else {
                 return;
             };
-            // SAFETY: `rt` và `brush` hợp lệ.
+            // SAFETY: `rt` and `brush` are valid.
             unsafe {
                 if rad > 0.0 {
                     rt.FillRoundedRectangle(&d2d_rrect(r, rad), &brush);
@@ -319,7 +320,7 @@ fn draw_fill(rt: &ID2D1RenderTarget, r: RectF, rad: f32, fill: &Fill, scale: f32
                     color: d2d_color(*c),
                 })
                 .collect();
-            // SAFETY: Tạo gradient tuyến tính dọc với mốc theo pixel từ mép trên.
+            // SAFETY: Makes a vertical linear gradient with stops in pixels from the top edge.
             unsafe {
                 let Ok(col) = rt.CreateGradientStopCollection(
                     &d2d_stops,
@@ -360,10 +361,27 @@ fn draw_fill(rt: &ID2D1RenderTarget, r: RectF, rad: f32, fill: &Fill, scale: f32
                 unsafe { rt.DrawBitmap(&bitmap, Some(&d2d_rect(r)), 1., D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, Some(&src)); }
             }
         }
+        Fill::Across(stops) => {
+            let stops: Vec<_> = stops.iter().map(|&(t, c)| D2D1_GRADIENT_STOP { position: t.clamp(0.0, 1.0), color: d2d_color(c) }).collect();
+            let props = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                startPoint: Vector2 { x: r.x, y: r.y },
+                endPoint: Vector2 { x: r.x + r.w, y: r.y },
+            };
+            // SAFETY: The target, the stops and the brush live through the calls.
+            unsafe {
+                let Ok(list) = rt.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) else { return };
+                let Ok(brush) = rt.CreateLinearGradientBrush(&props, None, &list) else { return };
+                rt.FillRoundedRectangle(&d2d_rrect(r, rad), &brush);
+            }
+        }
         Fill::Pic(pic) => draw_pic_cover(rt, pic, r, scale),
         Fill::Glass(inner) => draw_fill(rt, r, rad, inner, scale),
     }
 }
+
+/// How far a line around a frame stays inside it, and how much wider and fainter the lines are that soften it.
+const RIM_IN: f32 = 0.45;
+const RIM_SOFT: [(f32, f32); 3] = [(0.9, 0.22), (0.4, 0.4), (-0.3, 1.0)];
 
 /// Offset and strength of the copies that make up the shadow of text and glyphs on a clear bar.
 const SOFT_SHADOW: [(f32, f32, f32); 9] = [
@@ -399,12 +417,12 @@ fn draw_kind<A>(
         Kind::Text(s, style) => {
             outline(&|r, c| draw_text_in(rt, s, *style, r, n.justify, n.align, c));
             let draw = |c| draw_text_in(rt, s, *style, ir, n.justify, n.align, c);
-            // Ảnh tĩnh mô phỏng mặt nạ tại vị trí hiện hành. Khi chạy thật chỉ vẽ chữ một lần.
+            // A still picture imitates the mask at its current place. In the real app the text is drawn only once.
             if !skip_keyed && let Some(sweep) = &n.sweep {
                 draw(color.alpha(crate::layer::SWEEP_DIM));
                 for row in sweep.rows(s, *style, ir.w) {
                     let clip = d2d_rect(RectF { x: ir.x, y: ir.y + row.top, w: row.x, h: row.height });
-                    // SAFETY: Khung cắt hợp lệ, gỡ ngay sau khi vẽ trên cùng đích.
+                    // SAFETY: A valid rectangle to cut at, removed right after drawing on the same target.
                     unsafe {
                         rt.PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
                         draw(color);
@@ -434,7 +452,7 @@ fn draw_kind<A>(
                 Align::End => ir.y + (ir.h - *size),
                 _ => ir.y,
             };
-            if name.starts_with("f-") || name.starts_with("m-") {
+            if name.starts_with("f-") || name.starts_with("m-") || name.starts_with("k-") {
                 outline(&|r, c| draw_icon(ink, rt, name, ix + r.x - ir.x, iy + r.y - ir.y, *size, scale, c));
             }
             draw_icon(ink, rt, name, ix, iy, *size, scale, color);
@@ -449,7 +467,8 @@ fn draw_kind<A>(
     }
 }
 
-/// Vẽ nút và con cháu thẳng lên `ID2D1RenderTarget` có sẵn (dùng cho `CompositionDrawingSurface`).
+/// Draw a node and its children straight onto an `ID2D1RenderTarget` that is already there (for a
+/// `CompositionDrawingSurface`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_layer_to_target<A>(
     ink: &Ink,
@@ -460,7 +479,7 @@ pub(crate) fn draw_layer_to_target<A>(
     inherited_color: Color,
     skip_keyed: bool,
 ) {
-    // SAFETY: Lưu và khôi phục transform của `rt` quanh việc vẽ lớp tại gốc (0, 0).
+    // SAFETY: Saves and restores the transform of `rt` around drawing the layer at the origin (0, 0).
     unsafe {
         let mut prev = Matrix3x2::identity();
         rt.GetTransform(&mut prev);
@@ -471,7 +490,7 @@ pub(crate) fn draw_layer_to_target<A>(
     }
 }
 
-/// Vẽ mặt nạ hình chữ nhật bo bốn góc độc lập (trắng đục) cho `DropShadow`.
+/// Draw the mask of a rectangle with four separate corners (solid white) for a `DropShadow`.
 pub(crate) fn draw_rrect_mask(
     ink: &Ink,
     rt: &ID2D1RenderTarget,
@@ -493,7 +512,7 @@ pub(crate) fn draw_rrect_mask(
         && (r[1] - r[2]).abs() < 0.01
         && (r[2] - r[3]).abs() < 0.01;
     if uniform {
-        // SAFETY: Vẽ hình chữ nhật bo góc đều lên `rt` hợp lệ.
+        // SAFETY: Draws an evenly rounded rectangle on a valid `rt`.
         unsafe {
             rt.FillRoundedRectangle(
                 &d2d_rrect(RectF { x: 0.0, y: 0.0, w, h }, r[0]),
@@ -502,7 +521,7 @@ pub(crate) fn draw_rrect_mask(
         }
         return;
     }
-    // SAFETY: Tạo PathGeometry 4 góc bo riêng cho mặt nạ đổ bóng (như chế độ notch).
+    // SAFETY: Makes a PathGeometry with 4 separate corners for the shadow mask (as in the notch shape).
     unsafe {
         let Ok(geom) = ink.d2d_base.CreatePathGeometry() else {
             return;
@@ -568,18 +587,20 @@ pub fn draw_text_in(
     if s.is_empty() || ir.w <= 0.0 || ir.h <= 0.0 {
         return;
     }
-    // Cộng trừ `pad` làm bề rộng hụt cỡ 1e-5 px. Không bù thì chữ vừa khít bị cắt thành dấu ba chấm.
+    // Adding and taking away `pad` makes the width about 1e-5 px too small. Without making up for it, text that fits
+    // exactly would be cut with an ellipsis.
     let Ok(shaped) = crate::text::shape(s, style, ir.w + 0.02) else {
         return;
     };
     let Some(brush) = solid_brush(rt, color) else {
         return;
     };
-    // Nhiều dòng thì DirectWrite phải canh từng dòng. Bố cục nằm trong bộ nhớ đệm nên vẽ xong trả lại như cũ.
+    // With several lines DirectWrite has to align each line. The layout is in the cache, so it is put back as it was
+    // after drawing.
     let centered = justify == Align::Center && shaped.lines > 1;
     let align_lines = |to| {
         if centered {
-            // SAFETY: `shaped.layout` là bố cục hợp lệ do `shape` vừa trả về, chỉ dùng trên luồng này.
+            // SAFETY: `shaped.layout` is a valid layout that `shape` just returned, and is only used on this thread.
             _ = unsafe { shaped.layout.SetTextAlignment(to) };
         }
     };
@@ -590,19 +611,26 @@ pub fn draw_text_in(
         Align::End => ir.x + (ir.w - shaped.width),
         _ => ir.x,
     };
+    // Start on a whole pixel. DirectWrite already does it for the baseline, but not across.
+    let (mut dpi_x, mut dpi_y) = (96.0, 96.0);
+    // SAFETY: Both outputs are valid for the call.
+    unsafe { rt.GetDpi(&mut dpi_x, &mut dpi_y) };
+    let x = (x * dpi_x / 96.0).round() * 96.0 / dpi_x;
     let y = match align {
         Align::Center => ir.y + (ir.h - shaped.height) * 0.5,
         Align::End => ir.y + (ir.h - shaped.height),
         _ => ir.y,
     };
-    // SAFETY: `shaped.layout` và `brush` hợp lệ; bật emoji màu.
-    unsafe {
-        rt.DrawTextLayout(
-            Vector2 { x, y },
-            &shaped.layout,
-            &brush,
-            D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
-        );
+    if !crate::glyphs::draw(rt, &shaped.layout, s, style.size, (x, y), color) {
+        // SAFETY: `shaped.layout` and `brush` are valid. Turns on color emoji.
+        unsafe {
+            rt.DrawTextLayout(
+                Vector2 { x, y },
+                &shaped.layout,
+                &brush,
+                D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
+            );
+        }
     }
     align_lines(DWRITE_TEXT_ALIGNMENT_LEADING);
 }
@@ -619,7 +647,7 @@ fn upload_pbgra(rt: &ID2D1RenderTarget, w: u32, h: u32, px: &[u8]) -> Option<ID2
         dpiX: 96.0,
         dpiY: 96.0,
     };
-    // SAFETY: `px` có ít nhất `w * h * 4` byte định dạng PBGRA32.
+    // SAFETY: `px` has at least `w * h * 4` bytes in PBGRA32.
     unsafe {
         rt.CreateBitmap(
             D2D_SIZE_U { width: w, height: h },
@@ -631,7 +659,7 @@ fn upload_pbgra(rt: &ID2D1RenderTarget, w: u32, h: u32, px: &[u8]) -> Option<ID2
     }
 }
 
-/// Thu nhỏ vùng con của ảnh PBGRA theo trung bình diện tích để ảnh nhỏ không bị răng cưa.
+/// Shrink a part of a PBGRA picture by averaging areas, so small pictures have no jagged edges.
 fn downscale_area_region(
     src: &Bitmap,
     sx0: f32,
@@ -724,19 +752,19 @@ pub(crate) fn draw_cover_at(rt: &ID2D1RenderTarget, pic: &Pic, r: RectF, scale: 
     let vis_w = r.w / ratio;
     let vis_h = r.h / ratio;
     let sx = (sw - vis_w) * 0.5;
-    // Hình nền neo trên, bìa album cắt giữa giống UniformToFill của Composition.
+    // Wallpapers are anchored at the top, and album covers are cut in the middle like UniformToFill of Composition.
     let sy = if centered { (sh - vis_h) * 0.5 } else { 0.0 };
 
     let dst_px_w = (r.w * scale).round().max(1.0) as u32;
     let dst_px_h = (r.h * scale).round().max(1.0) as u32;
     let mut dst_rect = d2d_rect(r);
 
-    // Khi thu nhỏ nhiều hơn 1,5 lần, dùng lọc trung bình diện tích để ảnh bìa mịn giống Chrome.
+    // When it gets more than 1.5 times smaller, average areas so covers are as smooth as in Chrome.
     if vis_w > dst_px_w as f32 * 1.5 || vis_h > dst_px_h as f32 * 1.5 {
         let small = downscale_area_region(b, sx, sy, vis_w, vis_h, dst_px_w, dst_px_h);
         dst_rect = on_pixels(rt, r, small.w, small.h);
         if let Some(bmp) = upload_pbgra(rt, small.w, small.h, &small.px) {
-            // SAFETY: `bmp` hợp lệ trên `rt`.
+            // SAFETY: `bmp` is valid on `rt`.
             unsafe {
                 rt.DrawBitmap(
                     &bmp,
@@ -754,7 +782,7 @@ pub(crate) fn draw_cover_at(rt: &ID2D1RenderTarget, pic: &Pic, r: RectF, scale: 
             right: sx + vis_w,
             bottom: sy + vis_h,
         };
-        // SAFETY: `bmp` hợp lệ và `src_rect` nằm trong kích thước ảnh nguồn.
+        // SAFETY: `bmp` is valid, and `src_rect` is inside the source picture.
         unsafe {
             rt.DrawBitmap(
                 &bmp,
@@ -800,7 +828,7 @@ pub(crate) fn draw_icon(
     if size <= 0.0 {
         return;
     }
-    if name.starts_with("f-") || name.starts_with("m-") {
+    if name.starts_with("f-") || name.starts_with("m-") || name.starts_with("k-") {
         let Some((vb, geom)) = ink.mono_geometry(name) else {
             return;
         };
@@ -808,7 +836,7 @@ pub(crate) fn draw_icon(
             return;
         };
         let s = size / vb;
-        // SAFETY: Lưu và khôi phục transform của `rt` quanh lệnh FillGeometry.
+        // SAFETY: Saves and restores the transform of `rt` around FillGeometry.
         unsafe {
             let mut prev = Matrix3x2::identity();
             rt.GetTransform(&mut prev);
@@ -817,6 +845,8 @@ pub(crate) fn draw_icon(
             rt.FillGeometry(&geom, &brush, None);
             rt.SetTransform(&prev);
         }
+    } else if name == "i-windows11" {
+        draw_windows_logo(ink, rt, x, y, size, scale);
     } else {
         let need_px = (size * scale).ceil().max(1.0) as u32;
         let Some((sz, px)) = find_color_icon(name, need_px) else {
@@ -831,7 +861,7 @@ pub(crate) fn draw_icon(
             right: x + size,
             bottom: y + size,
         };
-        // SAFETY: `bmp` hợp lệ trên `rt`.
+        // SAFETY: `bmp` is valid on `rt`.
         unsafe {
             rt.DrawBitmap(
                 &bmp,
@@ -841,6 +871,49 @@ pub(crate) fn draw_icon(
                 None,
             );
         }
+    }
+}
+
+/// The four tiles of the logo, drawn at any size: round at the outside, a little round at the gap too. The gap is always
+/// whole pixels, or it would be a grey blur in a small icon.
+fn draw_windows_logo(ink: &Ink, rt: &ID2D1RenderTarget, x: f32, y: f32, size: f32, scale: f32) {
+    const GAP: f32 = 0.0515;
+    const OUTER: f32 = 0.14;
+    const INNER: f32 = 0.055;
+    // Each from its top left to its bottom right corner.
+    const TILES: [[u32; 2]; 4] = [[0x0abaff, 0x0092ff], [0x00f8ff, 0x00e6ff], [0x0064ff, 0x002ad8], [0x00f2ff, 0x00c6ff]];
+    let whole = (size * scale).round();
+    let gap = (whole * GAP).round().max(1.0);
+    let tile = ((whole - gap) * 0.5).floor().max(1.0);
+    let (outer, inner) = ((whole * OUTER).min(tile * 0.5), (whole * INNER).min(tile * 0.5));
+    // SAFETY: The transform is put back after the drawing, and the brushes live through the calls.
+    unsafe {
+        let mut prev = Matrix3x2::identity();
+        rt.GetTransform(&mut prev);
+        // From whole pixel to whole pixel.
+        let snap = |at: f32, zoom: f32, from: f32| if zoom > 0.0 { ((at * zoom + from).round() - from) / zoom } else { at };
+        let at = Matrix3x2::translation(snap(x, prev.m11, prev.m31), snap(y, prev.m22, prev.m32));
+        rt.SetTransform(&(Matrix3x2::scale(1.0 / scale, 1.0 / scale) * at * prev));
+        for (i, colors) in TILES.into_iter().enumerate() {
+            let (col, line) = (i % 2, i / 2);
+            let (left, top) = (col as f32 * (tile + gap), line as f32 * (tile + gap));
+            // Clockwise from the top left. Only the corner at the outside of the logo is the big one.
+            let [a, b, c, d] = std::array::from_fn(|k| if k == [[0, 1], [3, 2]][line][col] { outer } else { inner });
+            let path = format!(
+                "M{} {top}H{}a{b} {b} 0 0 1 {b} {b}V{}a{c} {c} 0 0 1 -{c} {c}H{}a{d} {d} 0 0 1 -{d} -{d}V{}a{a} {a} 0 0 1 {a} -{a}z",
+                left + a, left + tile - b, top + tile - c, left + d, top + a,
+            );
+            let stops = [0, 1].map(|k| D2D1_GRADIENT_STOP { position: k as f32, color: d2d_color(Color::rgb(colors[k])) });
+            let props = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                startPoint: Vector2 { x: left, y: top },
+                endPoint: Vector2 { x: left + tile, y: top + tile },
+            };
+            let Ok(geom) = build_svg_geometry(&ink.d2d_base, &path, false) else { continue };
+            let Ok(list) = rt.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) else { continue };
+            let Ok(brush) = rt.CreateLinearGradientBrush(&props, None, &list) else { continue };
+            rt.FillGeometry(&geom, &brush, None);
+        }
+        rt.SetTransform(&prev);
     }
 }
 
@@ -870,7 +943,7 @@ fn draw_shape(ink: &Ink, rt: &ID2D1RenderTarget, shape: &Shape, r: RectF, radius
             if track.a > 0.0
                 && let Some(tb) = solid_brush(rt, *track)
             {
-                // SAFETY: `rt` và `tb` hợp lệ.
+                // SAFETY: `rt` and `tb` are valid.
                 unsafe { rt.DrawEllipse(&ellipse, &tb, *width, None) };
             }
             let v = value.clamp(0.0, 1.0);
@@ -881,7 +954,7 @@ fn draw_shape(ink: &Ink, rt: &ID2D1RenderTarget, shape: &Shape, r: RectF, radius
                 return;
             };
             if v >= 0.9995 {
-                // SAFETY: Vẽ đủ vòng tròn khi giá trị chạm 1.
+                // SAFETY: Draws the full circle when the value reaches 1.
                 unsafe { rt.DrawEllipse(&ellipse, &cb, *width, None) };
                 return;
             }
@@ -894,7 +967,7 @@ fn draw_shape(ink: &Ink, rt: &ID2D1RenderTarget, shape: &Shape, r: RectF, radius
                 x: cx + *radius * end_angle.cos(),
                 y: cy + *radius * end_angle.sin(),
             };
-            // SAFETY: Tạo path geometry một cung tròn theo chiều kim đồng hồ từ đỉnh.
+            // SAFETY: Makes a path geometry with one arc, clockwise from the top.
             unsafe {
                 let Ok(geom) = ink.d2d_base.CreatePathGeometry() else {
                     return;
@@ -931,7 +1004,7 @@ fn draw_shape(ink: &Ink, rt: &ID2D1RenderTarget, shape: &Shape, r: RectF, radius
             if track.a > 0.0
                 && let Some(tb) = solid_brush(rt, *track)
             {
-                // SAFETY: Vẽ nền thanh số liệu hai đầu tròn.
+                // SAFETY: Draws the background of the value bar with round ends.
                 unsafe { rt.FillRoundedRectangle(&d2d_rrect(r, rad), &tb) };
             }
             let v = value.clamp(0.0, 1.0);
@@ -942,8 +1015,8 @@ fn draw_shape(ink: &Ink, rt: &ID2D1RenderTarget, shape: &Shape, r: RectF, radius
             let Some(cb) = solid_brush(rt, *color) else {
                 return;
             };
-            // Cắt theo nền bo tròn để giá trị rất nhỏ vẫn không lòi góc khỏi thanh.
-            // SAFETY: Tạo hình chữ nhật bo góc làm mặt nạ cắt cho phần tô.
+            // Cut at the round background, so a very small value has no corner that sticks out of the bar.
+            // SAFETY: Makes a rounded rectangle as the mask of the filled part.
             let mask = unsafe {
                 ink.d2d_base
                     .CreateRoundedRectangleGeometry(&d2d_rrect(r, rad))
@@ -958,7 +1031,7 @@ fn draw_shape(ink: &Ink, rt: &ID2D1RenderTarget, shape: &Shape, r: RectF, radius
             };
             let fill_rad = rad.min(fw * 0.5);
             with_layer(rt, d2d_rect(r), mask, 1.0, || {
-                // SAFETY: `rt` và `cb` hợp lệ bên trong layer.
+                // SAFETY: `rt` and `cb` are valid inside the layer.
                 unsafe { rt.FillRoundedRectangle(&d2d_rrect(fill_rect, fill_rad), &cb) };
             });
         }
@@ -971,7 +1044,7 @@ fn draw_shape(ink: &Ink, rt: &ID2D1RenderTarget, shape: &Shape, r: RectF, radius
             if points.len() < 2 {
                 return;
             }
-            // Khớp công thức mockup `ui.js`: `h - 1.5 - v * (h - 3)` khi `width = 2`.
+            // The same formula as `ui.js` of the mockup: `h - 1.5 - v * (h - 3)` with `width = 2`.
             let pad = (*width * 0.75).min(r.h * 0.5);
             let span_y = (r.h - 2.0 * pad).max(0.0);
             let denom = (points.len() - 1) as f32;
@@ -988,7 +1061,7 @@ fn draw_shape(ink: &Ink, rt: &ID2D1RenderTarget, shape: &Shape, r: RectF, radius
                 && area_col.a > 0.0
                 && let Some(ab) = solid_brush(rt, area_col)
             {
-                // SAFETY: Tạo đa giác đóng từ đường biểu đồ xuống đáy khung để tô màu nền.
+                // SAFETY: Makes a closed polygon from the line of the chart to the bottom of the frame, to fill it.
                 unsafe {
                     if let Ok(geom) = ink.d2d_base.CreatePathGeometry()
                         && let Ok(sink) = geom.Open()
@@ -1016,7 +1089,7 @@ fn draw_shape(ink: &Ink, rt: &ID2D1RenderTarget, shape: &Shape, r: RectF, radius
             if color.a > 0.0
                 && let Some(lb) = solid_brush(rt, *color)
             {
-                // SAFETY: Tạo đường gấp khúc hở và vẽ với đầu và khớp nối bo tròn.
+                // SAFETY: Makes an open polyline, drawn with round ends and joints.
                 unsafe {
                     if let Ok(geom) = ink.d2d_base.CreatePathGeometry()
                         && let Ok(sink) = geom.Open()
@@ -1031,6 +1104,28 @@ fn draw_shape(ink: &Ink, rt: &ID2D1RenderTarget, shape: &Shape, r: RectF, radius
                         }
                     }
                 }
+            }
+        }
+        Shape::Rim { width, color } => {
+            // Nearly half a pixel inside the edge of the frame, so the soft side of the line is not cut off there. Two
+            // wider and fainter lines around it make its curves smooth.
+            let inset = *width * 0.5 + RIM_IN;
+            let line = RectF { x: r.x + inset, y: r.y + inset, w: (r.w - inset * 2.0).max(0.0), h: (r.h - inset * 2.0).max(0.0) };
+            let rad = (radius.min(r.w * 0.5).min(r.h * 0.5) - inset).max(0.0);
+            for (more, alpha) in RIM_SOFT {
+                let Some(brush) = solid_brush(rt, color.alpha(color.a * alpha)) else { return };
+                // SAFETY: The target and the brush live through the call.
+                unsafe { rt.DrawRoundedRectangle(&d2d_rrect(line, rad), &brush, (*width + more).max(0.1), None) };
+            }
+        }
+        Shape::Peek { radius, color } => {
+            let Some(brush) = solid_brush(rt, *color) else { return };
+            let whole = RectF { y: r.y - radius * 2.0, h: r.h + radius * 2.0, ..r };
+            // SAFETY: The target and the brush live through the calls, and the clip is taken off again.
+            unsafe {
+                rt.PushAxisAlignedClip(&d2d_rect(r), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+                rt.FillRoundedRectangle(&d2d_rrect(whole, *radius), &brush);
+                rt.PopAxisAlignedClip();
             }
         }
         Shape::Edge {
@@ -1055,7 +1150,7 @@ fn draw_shape(ink: &Ink, rt: &ID2D1RenderTarget, shape: &Shape, r: RectF, radius
                 h: (r.h - *width).max(0.0),
             };
             if v >= 0.9995 {
-                // SAFETY: Vẽ đủ viền quanh pill khi giá trị chạm 1.
+                // SAFETY: Draws the full outline of the pill when the value reaches 1.
                 unsafe { rt.DrawRoundedRectangle(&d2d_rrect(inner, rad), &cb, *width, None) };
                 return;
             }
@@ -1078,7 +1173,7 @@ fn draw_shape(ink: &Ink, rt: &ID2D1RenderTarget, shape: &Shape, r: RectF, radius
             }
             let mut rem = v * perim;
 
-            // SAFETY: Xây dựng đường viền theo chiều kim đồng hồ bắt đầu từ giữa cạnh trên.
+            // SAFETY: Builds the outline clockwise, starting from the middle of the top edge.
             unsafe {
                 let Ok(geom) = ink.d2d_base.CreatePathGeometry() else {
                     return;
@@ -1127,14 +1222,16 @@ fn draw_shape(ink: &Ink, rt: &ID2D1RenderTarget, shape: &Shape, r: RectF, radius
     }
 }
 
-// ---- Giải mã ảnh bằng WIC và tạo nền làm mờ `.art` (chép từ Đợt 0 `pill/src/media.rs`) ----
+// ---- Reading pictures with WIC, and making the blurred `.art` background (copied from Round 0 `pill/src/media.rs`)
+// ----
 
-/// Giải mã ảnh từ file bằng WIC về PBGRA32, thu nhỏ cho lọt trong `max` (giữ tỉ lệ, không phóng to).
+/// Read a picture file with WIC into PBGRA32, made smaller to fit into `max` (keeps its proportions and is never
+/// enlarged).
 pub fn load(path: &Path, max: (u32, u32)) -> windows::core::Result<Pic> {
     let _com = Com::init();
     let factory = wic()?;
     let wide = HSTRING::from(path);
-    // SAFETY: Đường dẫn là chuỗi hợp lệ suốt lời gọi.
+    // SAFETY: The path is a valid text for the whole call.
     let decoder = unsafe {
         factory.CreateDecoderFromFilename(&wide, None, GENERIC_READ, WICDecodeMetadataCacheOnLoad)?
     };
@@ -1142,11 +1239,11 @@ pub fn load(path: &Path, max: (u32, u32)) -> windows::core::Result<Pic> {
     decode(&factory, &decoder, |w, h| (limit(max.0) / w).min(limit(max.1) / h))
 }
 
-/// Giải mã ảnh bìa đã nằm trong bộ nhớ, thu nhỏ vừa đủ phủ kín ô vuông cạnh `side`.
+/// Read a cover that is already in memory, made just small enough to cover a square with the side `side`.
 pub fn load_cover(bytes: &[u8], side: u32) -> Option<Pic> {
     let _com = Com::init();
     let factory = wic().ok()?;
-    // SAFETY: Stream đọc thẳng `bytes`, và chỉ được dùng tới khi hàm này trả về.
+    // SAFETY: The stream reads `bytes` directly, and is only used until this function returns.
     let decoder = unsafe {
         let stream = factory.CreateStream().ok()?;
         stream.InitializeFromMemory(bytes).ok()?;
@@ -1155,12 +1252,13 @@ pub fn load_cover(bytes: &[u8], side: u32) -> Option<Pic> {
     decode(&factory, &decoder, |w, h| f64::from(side) / w.min(h)).ok()
 }
 
-/// COM trên luồng hiện tại, trả lại đúng một lần. Khai báo trước các đối tượng WIC để được thả sau chúng.
+/// COM on the current thread, given back exactly once. Declared before the WIC objects, so it is dropped after them.
 struct Com(bool);
 
 impl Com {
     fn init() -> Self {
-        // SAFETY: Luồng đã ở chế độ COM khác thì hàm báo lỗi và không cần trả lại.
+        // SAFETY: When the thread already uses another COM mode, the call returns an error and nothing has to be given
+        // back.
         Self(unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok())
     }
 }
@@ -1168,24 +1266,25 @@ impl Com {
 impl Drop for Com {
     fn drop(&mut self) {
         if self.0 {
-            // SAFETY: Cân với lần khởi tạo thành công trên chính luồng này.
+            // SAFETY: Balances the successful start on this same thread.
             unsafe { CoUninitialize() };
         }
     }
 }
 
 fn wic() -> windows::core::Result<IWICImagingFactory> {
-    // SAFETY: Bên gọi giữ `Com` cho tới khi dùng xong WIC.
+    // SAFETY: The caller keeps the `Com` until WIC is no longer used.
     unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }
 }
 
-/// Khung hình đầu tiên, thu nhỏ bằng Fant theo tỉ lệ `shrink(rộng, cao)`. Tỉ lệ trên 1 thì giữ cỡ gốc.
+/// The first frame, made smaller with Fant by the factor `shrink(width, height)`. A factor above 1 keeps the original
+/// size.
 fn decode(
     factory: &IWICImagingFactory,
     decoder: &IWICBitmapDecoder,
     shrink: impl FnOnce(f64, f64) -> f64,
 ) -> windows::core::Result<Pic> {
-    // SAFETY: Mọi đối tượng WIC còn sống trong hàm, bộ đệm đủ `stride * cao` byte.
+    // SAFETY: Every WIC object lives in this function, and the buffer has `stride * height` bytes.
     unsafe {
         let frame = decoder.GetFrame(0)?;
         let (mut w, mut h) = (0u32, 0u32);
@@ -1353,8 +1452,8 @@ pub fn material_sample(src: &Pic, material: pilune_core::look::Material, light: 
     })
 }
 
-/// Thu nhỏ và làm mờ ảnh khớp lớp `.art` trong mockup; ảnh đầu ra luôn không vượt quá `128×256`.
-/// Dải tối phủ lên trên là [`Fill::Fade`] do bên gọi thêm, vì nó đi theo chiều cao của bảng.
+/// Shrink and blur a picture like the `.art` layer of the mockup. The result is never larger than `128×256`. The dark
+/// strip over it is a [`Fill::Fade`] added by the caller, because it follows the height of the panel.
 pub fn backdrop(src: &Pic) -> Pic {
     let b = &src.0;
     if b.w == 0 || b.h == 0 {
@@ -1365,10 +1464,10 @@ pub fn backdrop(src: &Pic) -> Pic {
         }));
     }
 
-    // Tỉ lệ 1/4 của bảng cao nhất (`438×755` -> `110×189`). Bảng thấp hơn thì dùng phần trên.
+    // 1/4 of the tallest panel (`438×755` -> `110×189`). A lower panel uses the upper part.
     const PANEL_W: f32 = 438.0;
     const PANEL_H: f32 = 755.0;
-    /// Chiều cao bảng chính trong mockup, để đặt ảnh bìa đúng chỗ.
+    /// The height of the main panel in the mockup, to put the cover in its right place.
     const HOME_H: f32 = 475.0;
     const SCALE: f32 = 0.25;
     let pad = (70.0 * SCALE).round() as usize; // 18 px
@@ -1377,7 +1476,7 @@ pub fn backdrop(src: &Pic) -> Pic {
     let work_w = out_w + 2 * pad;
     let work_h = out_h + 2 * pad;
 
-    // Khớp CSS `.art::before`: `inset: -70px; background: var(--cover) 0 12% / 150% auto`.
+    // Like the CSS `.art::before`: `inset: -70px; background: var(--cover) 0 12% / 150% auto`.
     let box_w = PANEL_W + 140.0;
     let box_h = HOME_H + 140.0;
     let bg_w = box_w * 1.5;
@@ -1406,7 +1505,7 @@ pub fn backdrop(src: &Pic) -> Pic {
     for y in 0..out_h {
         for x in 0..out_w {
             let [r, g, b_ch] = buf[(y + pad) * work_w + (x + pad)];
-            // Ma trận CSS `saturate(1.5) brightness(0.44)`.
+            // The matrix of the CSS `saturate(1.5) brightness(0.44)`.
             let s = 1.5_f32;
             let sr =
                 (0.213 + 0.787 * s) * r + (0.715 - 0.715 * s) * g + (0.072 - 0.072 * s) * b_ch;
@@ -1507,12 +1606,12 @@ mod tests {
             .collect();
         let eq = row(bars).gap(2.5).h(Len::Px(14.0));
         row([
-            pic(cover, 23.0, 23.0).radius(6.5),
-            text(&media.title, 14.5, 600).grow(),
+            pic(cover, 22.0, 22.0).radius(7.0),
+            Node::new(Kind::Text(media.title.clone(), TextStyle::exact(13.0, 600))).grow(),
             eq,
         ])
         .size(288.0, 34.0)
-        .pad(6.0, 0.0, 14.0, 0.0)
+        .pad(10.0, 0.0, 14.0, 0.0)
         .gap(9.0)
         .fill(Fill::Down(vec![(0.0, theme.top), (210.0, BLACK)]))
         .radius(17.0)
@@ -1547,6 +1646,28 @@ mod tests {
             assert_eq!(bmp.w, (287.0 * scale).ceil() as u32, "scale={scale}");
             assert_eq!(bmp.h, (33.0 * scale).ceil() as u32, "scale={scale}");
             assert_eq!(bmp.px.len(), (bmp.w * bmp.h * 4) as usize);
+        }
+    }
+
+    #[test]
+    fn the_windows_logo_has_a_clean_gap_and_round_tiles_at_every_size() {
+        let ink = Ink::new().unwrap();
+        for size in [13.0, 15.0, 16.0, 17.0, 21.0, 33.0, 128.0] {
+            for scale in [1.0, 1.25, 2.0] {
+                let n = crate::node::icon::<()>("i-windows11", size);
+                let b = paint(&ink, &n, &layout(&ink, &n, size, size), scale);
+                if let Ok(dir) = std::env::var("PILUNE_OUT") {
+                    crate::save_png(&b, &std::path::Path::new(&dir).join(format!("logo-{size}-{scale}.png"))).unwrap();
+                }
+                let whole = (size * scale).round();
+                let gap = (whole * 0.0515).round().max(1.0);
+                let tile = ((whole - gap) * 0.5).floor();
+                let alpha = |x: f32, y: f32| b.px[(y as usize * b.w as usize + x as usize) * 4 + 3];
+                let half = (tile * 0.5).floor();
+                assert!((0..gap as i32).all(|i| alpha(tile + i as f32, half) == 0), "{size} {scale}: the gap is empty");
+                assert_eq!((alpha(tile - 1.0, half), alpha(tile + gap, half)), (255, 255), "{size} {scale}: and sharp");
+                assert!(alpha(0.0, 0.0) <= alpha(tile - 1.0, tile - 1.0) && alpha(tile - 1.0, tile - 1.0) < 255, "{size} {scale}: round corners");
+            }
         }
     }
 
@@ -1628,7 +1749,8 @@ mod tests {
             );
         }
 
-        // Shape::Edge với radius nhỏ hơn h/2 (như Notch cao 50 px, bo góc 13 px) không tràn ra ngoài khung.
+        // A Shape::Edge with a radius smaller than h/2 (like a 50 px high Notch with 13 px corners) does not go outside
+        // its frame.
         let edge_scene: Node<()> = row([shape(
             Shape::Edge { width: 2.4, value: 0.8, color: WARN },
             Len::Px(200.0),
@@ -1649,9 +1771,17 @@ mod tests {
     }
 
     #[test]
+    fn every_coloured_interface_icon_has_a_vector() {
+        assert!(reicon::ICONS.is_sorted_by(|a, b| a.0 < b.0));
+        for name in icons::COLOR.iter().map(|e| e.0).filter(|n| n.starts_with("k-")) {
+            assert!(reicon::ICONS.binary_search_by_key(&name, |e| e.0).is_ok(), "{name}");
+        }
+    }
+
+    #[test]
     fn all_mono_icons_parse_cleanly() {
         let ink = Ink::new().unwrap();
-        for &(name, _, _, _) in icons::MONO {
+        for &(name, _, _, _) in icons::MONO.iter().chain(reicon::ICONS) {
             assert!(
                 ink.mono_geometry(name).is_some(),
                 "icon một màu '{name}' không phân tích được sang Direct2D"
@@ -1708,7 +1838,7 @@ mod tests {
 
         let art = backdrop(&cover);
         assert!(art.0.w <= 128 && art.0.h <= 256);
-        // Phủ kín, không có điểm trong suốt.
+        // It covers everything, without a transparent point.
         assert!(art.0.px.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
     }
 
@@ -1724,7 +1854,7 @@ mod tests {
         assert_eq!(l_long.rect.w, 440.0);
         let b_long = paint(&ink, &n_long, &l_long, 1.0);
         let b_short = paint(&ink, &n_short, &l_short, 1.0);
-        // Vùng 24 px cuối của ảnh cắt phải có điểm ảnh chữ (dấu ba chấm) khác với chuỗi ngắn.
+        // The last 24 px of the cut picture must have text pixels (the ellipsis) that differ from the short text.
         let tail_lit = (0..b_long.h)
             .flat_map(|y| (416..440).map(move |x| (x, y)))
             .filter(|&(x, y)| b_long.px[((y * b_long.w + x) * 4 + 3) as usize] > 40)

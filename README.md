@@ -16,6 +16,9 @@
 
 </div>
 
+> [!IMPORTANT]
+> This is a modified personal copy of [Pilune](https://github.com/JunnDung/pilune), based on version 0.2.1. The look and the motion were reworked after [Oriel](https://tryoriel.app). For the original program, its releases and its support, go to the original repository.
+
 <a href="docs/media/pilune.mp4"><img src="docs/media/pilune.avif" width="100%" alt="A two-minute film of everything Pilune does: the pill, lyrics, replies, Start, Alt+Tab, Control Center, clipboard, screenshots, files, focus, task manager, cleanup, coding tools, 49 widgets, 29 plugins, themes and settings"></a>
 
 <div align="center"><a href="docs/media/pilune.mp4">Watch the film with sound</a> (2:12)</div>

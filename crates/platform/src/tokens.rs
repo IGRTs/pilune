@@ -1,4 +1,4 @@
-//! Số token Claude Code dùng hôm nay.
+//! How many tokens Claude Code has used today.
 
 use std::collections::{HashMap, HashSet};
 use std::env;
@@ -41,7 +41,7 @@ pub struct TokenCount {
 }
 
 impl TokenCount {
-    /// `use_t3`: hỏi lệnh `t3 usage tokens`, không thì cộng từ lịch sử phiên của Claude Code.
+    /// `use_t3`: ask the command `t3 usage tokens`, or else add them up from the session history of Claude Code.
     pub fn start(_worker: &Worker, use_t3: bool, emit: Emit) -> Self {
         Self {
             state: Arc::new(Mutex::new(State {
@@ -126,9 +126,10 @@ fn read_t3_tokens(cancel: &dyn Fn() -> bool) -> Option<Tokens> {
     (out.code == Some(0)).then(|| parse_t3_tokens(&out.stdout, now_unix())).flatten()
 }
 
-// ---- Đọc lịch sử phiên Claude Code (*.jsonl) theo phần mới thêm ----
+// ---- Reading the session history of Claude Code (*.jsonl) by what was added ----
 
-/// Chỉ giải mã mốc giờ, mã tin, tên model và số trong `usage`; không đọc nội dung tin nhắn.
+/// Only the time, the message id, the model name and the numbers in `usage` are decoded. The content of messages is not
+/// read.
 #[derive(Deserialize)]
 struct ClaudeLine {
     timestamp: Option<String>,
@@ -255,8 +256,8 @@ enum LineRead {
     Eof,
 }
 
-/// Đọc một dòng kết thúc bằng `\n`. Dòng dài quá `max_line` bị bỏ không cấp thêm bộ nhớ;
-/// dòng chưa kết thúc bằng `\n` ở cuối file trả `Incomplete` để giữ nguyên vị trí đọc.
+/// Read a line that ends with `\n`. A line longer than `max_line` is dropped without allocating more memory.
+/// A line at the end of the file without its `\n` returns `Incomplete`, so the reading position stays.
 fn read_bounded_line(reader: &mut BufReader<File>, out: &mut Vec<u8>, max_line: usize) -> LineRead {
     out.clear();
     let mut total = 0usize;
@@ -314,7 +315,7 @@ fn collect_jsonl(dir: &Path, depth: u8, day_start: Unix, out: &mut Vec<(PathBuf,
     }
 }
 
-// ---- Đọc kết quả `t3 usage tokens` ----
+// ---- Reading the result of `t3 usage tokens` ----
 
 fn parse_t3_tokens(bytes: &[u8], now: Unix) -> Option<Tokens> {
     let root: Value = serde_json::from_slice(bytes).ok()?;
@@ -333,7 +334,7 @@ fn parse_t3_tokens(bytes: &[u8], now: Unix) -> Option<Tokens> {
             let Some(t) = b.get("totals") else { continue };
             found_claude = true;
             let num = |k: &str| t.get(k).and_then(Value::as_u64).unwrap_or(0);
-            // `reasoningTokens` đã nằm trong `outputTokens` của `t3 usage tokens`.
+            // `reasoningTokens` are already part of the `outputTokens` of `t3 usage tokens`.
             used = used
                 .saturating_add(num("uncachedInputTokens"))
                 .saturating_add(num("outputTokens"))
@@ -361,14 +362,14 @@ fn parse_t3_tokens(bytes: &[u8], now: Unix) -> Option<Tokens> {
     Some(Tokens { used, cached, from })
 }
 
-// ---- Thời gian ----
+// ---- Time ----
 
 pub(crate) fn now_unix() -> Unix {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as Unix)
 }
 
 fn local_day_start() -> Unix {
-    // SAFETY: GetLocalTime không nhận con trỏ ngoài; đổi 00:00:00 địa phương sang UTC rồi FILETIME.
+    // SAFETY: GetLocalTime takes no outside pointer. Turns the local 00:00:00 into UTC and then into FILETIME.
     unsafe {
         let mut local = GetLocalTime();
         (local.wHour, local.wMinute, local.wSecond, local.wMilliseconds) = (0, 0, 0, 0);
@@ -395,7 +396,7 @@ fn parse_date_utc(s: &str) -> Option<Unix> {
         .flatten()
 }
 
-/// Đọc thời điểm ISO-8601 (`YYYY-MM-DDTHH:MM:SS[.frac](Z|±HH:MM)`) thành giây Unix.
+/// Read an ISO-8601 time (`YYYY-MM-DDTHH:MM:SS[.frac](Z|±HH:MM)`) as Unix seconds.
 pub(crate) fn parse_iso_unix(s: &str) -> Option<Unix> {
     let s = s.trim();
     let b = s.as_bytes();

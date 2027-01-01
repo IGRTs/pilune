@@ -1,4 +1,4 @@
-//! Hòm thư trong trang Lịch. Dùng ô gõ và nút có sẵn của Cài đặt.
+//! The mailboxes on the Calendar page. Uses the text boxes and buttons that Settings already has.
 use super::*;
 use pilune_core::data::Secret;
 use pilune_core::msg::Nav;

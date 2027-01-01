@@ -1,4 +1,4 @@
-//! Ngày dân sự, theo đồng hồ địa phương. Không giữ lịch sử giao dịch.
+//! A civil date, by the local clock. No history of payments is kept.
 use super::time::{date_of, day_number, days_in};
 use crate::{app::App, msg::Effect, t, tf};
 use serde::{Deserialize, Serialize};
@@ -10,7 +10,7 @@ pub struct Plan {
     pub name: String,
     pub amount: Option<u64>,
     pub unit: String,
-    /// 0 là tuần, các giá trị khác là số tháng.
+    /// 0 is a week, other values are a number of months.
     pub months: u16,
     pub anchor: i32,
     pub lead: u16,
@@ -110,7 +110,8 @@ pub fn money(n: u128, unit: &str) -> String {
 }
 fn amount(s: &str, unit: &str) -> Option<u64> {
     let k = digits(unit);
-    // Người Việt gõ "99.000", người khác gõ "1,299.00". Nhóm ba chữ số sau dấu cuối là phân tách hàng nghìn.
+    // Vietnamese users type "99.000", others type "1,299.00". A group of three digits after the last mark means it
+    // separates thousands.
     let (a, b) = match s.rsplit_once(['.', ',']) {
         Some((a, b)) if k > 0 && b.len() <= k => (a, b),
         Some((_, b)) if b.len() == 3 => (s, ""),
@@ -187,7 +188,7 @@ pub(crate) fn refresh(app: &mut App) {
     let (y, m, _) = date_of(day);
     let first = day_number(y, m, 1);
     let next_month = first + i64::from(days_in(y, m));
-    // Mười hai tháng tới, để gói vừa thêm cuối năm vẫn thấy đúng chi phí cả năm.
+    // The next twelve months, so a plan added at the end of the year still shows the right cost of a full year.
     let last = day + 365;
     for (i, item) in p.iter().enumerate() {
         let next = item.next(day);

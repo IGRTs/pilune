@@ -1,4 +1,4 @@
-//! Công cụ kiểm chứng ảnh mẫu (`feature = "sample"` hoặc `#[cfg(test)]`): ảnh mẫu, lưu PNG và so ảnh.
+//! The sample image checker (`feature = "sample"` or `#[cfg(test)]`): sample images, saving PNG and comparing images.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -127,7 +127,7 @@ pub fn save_png(b: &Bitmap, path: &Path) -> io::Result<()> {
     let row_bytes = (b.w as usize) * 4;
     let mut raw = Vec::with_capacity((row_bytes + 1) * (b.h as usize));
     for y in 0..b.h as usize {
-        raw.push(0); // bộ lọc None
+        raw.push(0); // the None filter
         let row = &b.px[y * row_bytes..(y + 1) * row_bytes];
         for px in row.as_chunks::<4>().0 {
             let a = px[3];
@@ -136,7 +136,7 @@ pub fn save_png(b: &Bitmap, path: &Path) -> io::Result<()> {
             } else if a == 255 {
                 raw.extend_from_slice(&[px[2], px[1], px[0], 255]);
             } else {
-                // Giải nhân sẵn alpha để đúng chuẩn RGBA của PNG.
+                // Undo the premultiplied alpha, as PNG wants plain RGBA.
                 let a32 = u32::from(a);
                 let unp = |c: u8| ((u32::from(c) * 255 + a32 / 2) / a32).min(255) as u8;
                 raw.extend_from_slice(&[unp(px[2]), unp(px[1]), unp(px[0]), a]);
@@ -253,7 +253,7 @@ fn edge_distance_field(edges: &[bool], w: usize, h: usize) -> Vec<f32> {
             dist[i] = 0.0;
         }
     }
-    // Biến đổi khoảng cách Chamfer hai lượt (sai số < 0,1 px, chạy O(W*H)).
+    // A two-pass Chamfer distance transform (error < 0.1 px, runs in O(W*H)).
     const SQRT2: f32 = std::f32::consts::SQRT_2;
     for y in 0..h {
         for x in 0..w {
@@ -321,10 +321,50 @@ fn detect_edges(rgb: &[[u8; 3]], mask: &[bool], w: usize, h: usize) -> Vec<bool>
     out
 }
 
-/// So ảnh vẽ được với `docs/mockup/reference/<name>.png` (kèm số đo `<name>.json`) và ghi ảnh so sánh vào `target/reference/<name>.png`.
+/// Compares the drawn image with `docs/mockup/reference/<name>.png` (and the measures in `<name>.json`) and writes the
+/// comparison to `target/reference/<name>.png`.
+/// References keep 24 px free at the sides and 10 px above and below, and their size in the JSON beside them.
+fn bless(dir: &std::path::Path, name: &str, b: &Bitmap) -> Result<(), String> {
+    // A picture of the whole bar has no margin at the sides and stands on the grey it is compared on.
+    let bar = name.starts_with("bar");
+    let (left, top) = if bar { (0, if name.ends_with("-notch") { 0 } else { 10 }) } else { (24, 10) };
+    let (w, h) = (b.w + left * 2, b.h + top * 2);
+    let mut px = vec![if bar { 128 } else { 0 }; (w * h * 4) as usize];
+    for y in 0..b.h {
+        let (from, to) = ((y * b.w * 4) as usize, (((y + top) * w + left) * 4) as usize);
+        let len = (b.w * 4) as usize;
+        px[to..to + len].copy_from_slice(&b.px[from..from + len]);
+        if bar {
+            for p in px[to..to + len].as_chunks_mut::<4>().0 {
+                let rest = 255 - u32::from(p[3]);
+                p[..3].iter_mut().for_each(|c| *c = (u32::from(*c) + (128 * rest + 127) / 255).min(255) as u8);
+            }
+        }
+    }
+    if bar {
+        px.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p[3] = 255);
+    }
+    save_png(&Bitmap { w, h, px }, &dir.join(format!("{name}.png"))).map_err(|e| e.to_string())?;
+    let json = dir.join(format!("{name}.json"));
+    let text = std::fs::read_to_string(&json).map_err(|e| e.to_string())?;
+    let mut meta: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    (meta["width"], meta["height"]) = (b.w.into(), b.h.into());
+    std::fs::write(&json, meta.to_string()).map_err(|e| e.to_string())
+}
+
+/// The design moved on purpose: PILUNE_BLESS=<name>,<name> takes today's pictures as the new references.
+pub fn bless_if_asked(name: &str, b: &Bitmap) -> Result<(), String> {
+    if !std::env::var("PILUNE_BLESS").is_ok_and(|names| names.split(',').any(|n| n == name)) {
+        return Ok(());
+    }
+    let root = repo_root().ok_or_else(|| "docs/mockup/reference not found".to_string())?;
+    bless(&root.join("docs").join("mockup").join("reference"), name, b)
+}
+
 pub fn compare_with(name: &str, b: &Bitmap, tolerance: Diff) -> Result<Diff, String> {
     let root = repo_root().ok_or_else(|| "không tìm thấy thư mục docs/mockup/reference".to_string())?;
     let reference_dir = root.join("docs").join("mockup").join("reference");
+    bless_if_asked(name, b)?;
     let ref_png = load(&reference_dir.join(format!("{name}.png")), (0, 0))
         .map_err(|e| format!("không đọc được ảnh mẫu {name}.png: {e}"))?;
     let json_text = std::fs::read_to_string(reference_dir.join(format!("{name}.json")))
@@ -357,7 +397,7 @@ pub fn compare_with(name: &str, b: &Bitmap, tolerance: Diff) -> Result<Diff, Str
             .and_then(|a| a.first())
             .and_then(|o| o["radius"].as_str())
             .unwrap_or("0px");
-        // Mép trái trong mockup có thể rơi vào nửa pixel, khi đó Chrome làm tròn sang phải một cột.
+        // The left edge in the mockup may fall on half a pixel, and then Chrome rounds one column to the right.
         let cost = |x0: u32| -> u64 {
             let (cols, rows) = (w_r.min(b.w).min(ref_png.0.w - x0), h_r.min(b.h));
             let mut sum = 0;
@@ -460,7 +500,7 @@ pub fn compare_with(name: &str, b: &Bitmap, tolerance: Diff) -> Result<Diff, Str
     };
     let edge = size_edge.max(content_edge);
 
-    // Ghi ảnh so sánh ba cột (mẫu | bản vẽ | chênh lệch ×4) vào `target/reference/<name>.png`.
+    // Writes a three-column comparison (sample | drawing | difference ×4) to `target/reference/<name>.png`.
     let out_w = (cw * 3) as u32;
     let out_h = ch as u32;
     let mut strip = vec![0u8; (out_w * out_h * 4) as usize];
@@ -515,7 +555,8 @@ pub fn compare_with(name: &str, b: &Bitmap, tolerance: Diff) -> Result<Diff, Str
     }
 }
 
-/// Những việc tầng cửa sổ sẽ làm khi nội dung của một khung đổi từ `old` sang `new`: lớp nào hiện, mất, dời, vẽ lại.
+/// What the window layer will do when the content of a frame changes from `old` to `new`: which layers appear,
+/// disappear, move or are drawn again.
 pub fn changes<A: Clone>(ink: &Ink, old: &Node<A>, new: &Node<A>, w: f32, h: f32) -> Vec<LayerOp> {
     let tree = |n: &Node<A>| {
         let mut n = n.clone();
@@ -526,8 +567,10 @@ pub fn changes<A: Clone>(ink: &Ink, old: &Node<A>, new: &Node<A>, w: f32, h: f32
     diff(&tree(old), &tree(new))
 }
 
-/// Những hình vẽ bị lớp có khoá che mất khi chạy thật. Lớp nằm trên mọi thứ không khoá của nút chứa nó, dù trong cây
-/// nó đứng trước. [`crate::layer::lift`] lo phần lớn, hàm này tìm chỗ còn sót. [`crate::paint`] vẽ phẳng nên không lộ ra.
+/// The shapes that a layer with a key covers in a real run. A layer lies above everything without a key in its
+/// container node, even when
+/// it comes first in the tree. [`crate::layer::lift`] takes care of most of it, this function finds what is left.
+/// [`crate::paint`] draws flat, so it does not show there.
 pub fn covered<A: Clone>(node: &Node<A>, laid: &Laid) -> Vec<String> {
     let mut lifted = node.clone();
     crate::layer::lift(&mut lifted, crate::node::Key(0));
@@ -553,13 +596,13 @@ pub fn covered<A: Clone>(node: &Node<A>, laid: &Laid) -> Vec<String> {
         let mut owner = owner;
         if own {
             owner = layers.len();
-            // Lớp chỉ che khi chính nó vẽ gì đó, tính cả con không khoá.
+            // A layer only covers when it draws something itself, children without a key included.
             layers.push(Seen { name: n.label.clone().unwrap_or(what.clone()), rect: RectF::default() });
         }
-        // Vòng số liệu và viền rỗng ở giữa nên không che gì.
+        // Gauge rings and borders are hollow, so they cover nothing.
         let hollow = own && matches!(n.kind, Kind::Shape(Shape::Ring { .. } | Shape::Edge { .. }));
         if draws && n.opacity > 0.0 && !hollow {
-            // Lớp đã gặp sau lớp chứa nút này thì nằm trên nút này.
+            // A layer met after the layer that holds this node lies above this node.
             let above = layers.iter().skip(owner + 1).find(|s| rect_intersect(s.rect, rect).is_some());
             if let Some(s) = above.filter(|_| !own) {
                 out.push(format!("{what} ở {:.0},{:.0} nằm dưới lớp {}", rect.x, rect.y, s.name));

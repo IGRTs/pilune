@@ -164,7 +164,7 @@ fn server_valid(s: &Server) -> bool {
     valid_url(&s.url)
 }
 
-/// File hỏng là lỗi, không phải kho trống: lưu đè lên sẽ mất mọi thứ.
+/// A broken file is an error, not an empty store: saving over it would lose everything.
 pub fn parse_store(text: &str) -> Result<Store, &'static str> {
     toml_edit::de::from_str(text.trim_start_matches('\u{feff}'))
         .map_err(|_| mcp_setup_error())
@@ -175,7 +175,7 @@ pub fn format_store(store: &Store) -> Result<String, &'static str> {
     toml_edit::ser::to_string(store).map_err(|_| mcp_setup_error())
 }
 
-/// `None`: không có hồ sơ này. Hồ sơ vừa tạo chưa có máy chủ nào vẫn dùng được.
+/// `None`: there is no such profile. A profile that was just created and has no server yet can still be used.
 pub fn profile_servers<'a>(store: &'a Store, profile: &str) -> Option<Vec<&'a Server>> {
     let profile = profile.trim();
     if profile.is_empty() {
@@ -197,7 +197,7 @@ pub fn profile_servers<'a>(store: &'a Store, profile: &str) -> Option<Vec<&'a Se
     Some(list)
 }
 
-/// Đọc `mcpServers` của Claude Code, Cursor hay Command Code: ba công cụ dùng cùng một dạng.
+/// Reads the `mcpServers` of Claude Code, Cursor or Command Code: the three tools use the same form.
 pub fn parse_import(text: &str) -> Result<Vec<Found>, &'static str> {
     if text.trim().is_empty() {
         return Ok(vec![]);
@@ -231,7 +231,7 @@ pub fn parse_import(text: &str) -> Result<Vec<Found>, &'static str> {
         .collect())
 }
 
-/// Tên và giá trị của các mục bí mật.
+/// The names and values of the secret entries.
 type Values = Vec<(String, String)>;
 
 fn import_one(name: &str, entry: &Value) -> Result<(Server, Values), &'static str> {
@@ -262,7 +262,7 @@ fn import_one(name: &str, entry: &Value) -> Result<(Server, Values), &'static st
         };
         values.push((key.clone(), value));
     }
-    // Biến của công cụ kia không có giá trị ở đây.
+    // A variable of the other tool has no value here.
     if entry.to_string().contains("${") {
         return Err(crate::t!(
             "Dùng biến, hãy thêm tay",
@@ -325,7 +325,7 @@ fn invalid_err() -> &'static str {
     crate::t!("Cấu hình không hợp lệ", "Settings are not valid")
 }
 
-/// Dòng nhập cho trang Cài đặt: không mang giá trị bí mật.
+/// An import row for the Settings page: it carries no secret values.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImportRow {
     pub name: String,
@@ -449,7 +449,7 @@ pub fn apply_change(store: Store, change: &McpChange) -> Result<Store, &'static 
             });
         }
         McpChange::Rename { old, new } => {
-            // Chỉ đổi chữ hoa chữ thường của chính nó thì được.
+            // Only changing the case of its own name is allowed.
             if !new.eq_ignore_ascii_case(old) || !valid_name(new) {
                 free_profile_name(&store, new)?;
             }

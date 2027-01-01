@@ -64,7 +64,7 @@ pub(super) struct Terminal {
     selecting: bool,
 }
 fn ask(hwnd: HWND, s: &str) -> bool {
-    // SAFETY: Hộp thoại cùng luồng UI, chuỗi sống qua lời gọi.
+    // SAFETY: A dialog on the UI thread, and its texts live longer than the call.
     unsafe {
         MessageBoxW(
             Some(hwnd),
@@ -79,14 +79,14 @@ fn vt_consumed(ch: u16, scan: u8, sent: &mut Option<u8>) -> bool {
     sent.take() == Some(scan) && ch <= 127
 }
 fn vt_key(vk: u16, mods: u8, mode: Mode, scan: u8, sent: &mut Option<u8>) -> String {
-    // Windows báo AltGr thành Ctrl + Alt phải. Chờ chữ theo bố cục bàn phím.
+    // Windows reports AltGr as Ctrl + right Alt. Wait for the letter of the keyboard layout.
     let printable = matches!(vk, 32 | 48..=57 | 65..=90);
     let text = if printable && mods & RIGHT_ALT != 0 && mods & 6 == 6 {
         String::new()
     } else {
         key(vk, mods & !RIGHT_ALT, mode)
     };
-    // Chỉ bỏ WM_CHAR nếu chính phím này đã gửi chuỗi Kitty từ WM_KEYDOWN.
+    // Drop WM_CHAR only when this same key already sent a Kitty sequence from WM_KEYDOWN.
     *sent = (printable && !text.is_empty()).then_some(scan);
     text
 }
@@ -143,7 +143,7 @@ fn key(vk: u16, mods: u8, mode: Mode) -> String {
     }
 }
 fn win32_character(code: u16, scan: isize, vk: u16, state: u16, l: isize) -> String {
-    // Windows có thể gộp nhiều lần lặp thành một WM_CHAR.
+    // Windows can merge several repeats into one WM_CHAR.
     let count = (l & 0xffff).max(1);
     format!("\x1b[{code};{scan};{vk};1;{state};{count}_")
 }
@@ -170,7 +170,7 @@ fn url(s: &str, col: usize) -> Option<&str> {
         .trim_matches(['(', ')', '<', '>', '"']);
     (link.starts_with("https://") || link.starts_with("http://")).then_some(link)
 }
-// Kiểm ngay trong WndProc, trước khi đưa vào Queue và trước cả xử lý nút của Win.
+// Checked right in the WndProc, before it goes into the Queue and before Win handles its nodes.
 #[derive(Default)]
 struct Gate {
     tab: Cell<u64>,
@@ -180,7 +180,7 @@ struct Gate {
 impl Gate {
     fn character(&self, scan: u8, ch: u16) -> bool {
         match self.scan.take() {
-            // VK_PACKET truyền UTF-16, kể cả hai nửa emoji, nhưng không nhận mã điều khiển.
+            // VK_PACKET carries UTF-16, also both halves of an emoji, but control codes are not accepted.
             Some((_, true)) => !matches!(ch, 0..=31 | 127..=159),
             Some((expected, false)) => expected == scan,
             None => false,
@@ -191,7 +191,7 @@ impl Gate {
             return true;
         }
         let mut src = INPUT_MESSAGE_SOURCE::default();
-        // SAFETY: Chỉ đọc nguồn của tin hiện tại và trạng thái hàng đợi bàn phím.
+        // SAFETY: Only reads the source of the current message and the state of the keyboard queue.
         unsafe {
             if GetForegroundWindow() != hwnd {
                 self.scan.set(None);
@@ -199,7 +199,7 @@ impl Gate {
             }
             let scan = (l >> 16) as u8;
             if matches!(msg, WM_CHAR | WM_SYSCHAR) {
-                // WM_CHAR do TranslateMessage tạo có thể không còn nguồn thiết bị.
+                // A WM_CHAR made by TranslateMessage may no longer have a source device.
                 return self.character(scan, w as u16);
             }
             if GetCurrentInputMessageSource(&mut src).is_err() || src.originId == IMO_UNAVAILABLE {
@@ -210,7 +210,7 @@ impl Gate {
                 if src.deviceType != IMDT_KEYBOARD || w > 255 {
                     return false;
                 }
-                // UniKey dùng VK_PACKET, Backspace hoặc Shift+Insert.
+                // UniKey uses VK_PACKET, Backspace or Shift+Insert.
                 if src.originId == IMO_INJECTED && !matches!(vk, 8 | 16 | 45 | 231) {
                     return false;
                 }
@@ -218,8 +218,8 @@ impl Gate {
                     if vk != VK_PACKET.0 && GetKeyState(vk.into()) >= 0 {
                         return false;
                     }
-                    // Các phím bổ trợ không sinh WM_CHAR. Không để lại lượt nhận chữ
-                    // cho phím không tạo ký tự như Shift, Ctrl, Alt hay phím mũi tên.
+                    // Modifier keys make no WM_CHAR. Do not keep waiting for a letter from keys that make none, like
+                    // Shift, Ctrl, Alt or the arrows.
                     self.scan.set(match vk {
                         231 => Some((scan, true)),
                         32 | 48..=90 | 96..=111 | 186..=226 => Some((scan, false)),
@@ -268,7 +268,7 @@ fn input(q: &Queue, gate: &Gate, hwnd: HWND, msg: u32, w: usize, l: isize) -> bo
         return true;
     }
     let mut p = POINT::default();
-    // SAFETY: Chỉ đọc vị trí và trạng thái phím của luồng UI.
+    // SAFETY: Only reads the place and the key state of the UI thread.
     let mods = unsafe {
         let _ = GetCursorPos(&mut p);
         let down = |k: VIRTUAL_KEY| u8::from(GetKeyState(i32::from(k.0)) < 0);
@@ -355,7 +355,7 @@ impl Shell {
             q.push(Item::Term(Event::Ready(id, p)));
         };
         if admin {
-            // Không để hộp UAC giữ hàng đợi chung của clipboard và các phiên khác.
+            // Do not let the UAC prompt hold the queue shared by the clipboard and other sessions.
             pilune_platform::worker::aside(start);
         } else {
             self.worker.slow(start);
@@ -366,7 +366,7 @@ impl Shell {
     fn term_close(&mut self, id: u64) {
         if let Some((Some(p), _)) = self.term.sessions.remove(&id) {
             if self.term.tabs.get(id).is_some_and(|t| t.admin) {
-                drop(p); // Báo dừng ngay, không chờ trợ thủ trên luồng giao diện.
+                drop(p); // Tell it to stop right away, without waiting for the helper on the UI thread.
             } else {
                 self.worker.slow(move || drop(p));
             }
@@ -407,9 +407,9 @@ impl Shell {
             }
             Event::Cmd(Cmd::Hide) => self.term.tabs.visible = false,
             Event::Blur => {
-                // SAFETY: Hộp xác nhận đã đóng có thể trả tiêu điểm về terminal trước khi xử lý tin.
+                // SAFETY: A closed confirmation can give the focus back to the terminal before its message is handled.
                 let active = unsafe { GetForegroundWindow() };
-                // Hộp UAC tạm lấy tiêu điểm trong lúc tab quản trị đang mở.
+                // The UAC prompt takes the focus for a moment while the administrator tab opens.
                 let opening = self.term.tabs.get(id).is_some_and(|t| t.admin)
                     && self
                         .term
@@ -466,7 +466,8 @@ impl Shell {
             Event::Paste(i, s)
                 if i == id && self.term.tabs.visible && self.term.tabs.question.is_none() =>
             {
-                // App nhận dán theo khối (như Claude Code) không chạy từng dòng nên khỏi hỏi.
+                // An app that takes pasted text as one block (like Claude Code) does not run it line by line, so there
+                // is no need to ask.
                 if s.contains(['\r', '\n']) && !self.term_bracket(i) {
                     self.term.tabs.question = Some(Question::Paste(s));
                 } else {
@@ -700,7 +701,7 @@ impl Shell {
             return;
         }
         let id = self.term.tabs.active;
-        // Giữ cả lần lặp và nhả Enter/Esc khỏi vỏ, kể cả khi vừa đóng tab.
+        // Keep the repeats and the release of Enter/Esc away from the shell too, also when a tab was just closed.
         let vk = w as u16;
         if self.term.answering == Some(vk) && matches!(msg, WM_KEYDOWN | WM_KEYUP) {
             if msg == WM_KEYUP {
@@ -796,7 +797,8 @@ impl Shell {
         }
         let down = matches!(msg, WM_KEYDOWN | WM_SYSKEYDOWN);
         let character = matches!(msg, WM_CHAR | WM_SYSCHAR);
-        // Bộ gõ gửi chữ có dấu bằng phím giả `VK_PACKET`, chữ thật tới ngay sau đó trong `WM_CHAR`.
+        // An input method sends accented letters with the fake key `VK_PACKET`, and the real letter comes right after
+        // in `WM_CHAR`.
         if !character && vk == 231 {
             self.term.vt_sent = None;
             return;
@@ -888,7 +890,7 @@ mod tests {
     #[test]
     fn kitty_keeps_altgr_text_distinct_from_ctrl_alt_shortcuts() {
         let mode = Mode::DISAMBIGUATE_ESC_CODES;
-        // AltGr+Q sinh @ trên bàn phím Đức.
+        // AltGr+Q gives @ on a German keyboard.
         let mut sent = None;
         assert!(vt_key(81, 6 | RIGHT_ALT, mode, 16, &mut sent).is_empty());
         assert!(!vt_consumed('@' as u16, 16, &mut sent));

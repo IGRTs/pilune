@@ -1,4 +1,4 @@
-//! Số liệu mới tới lúc thẻ đang mở: trang đứng yên, chỉ con số, cột và thanh đổi.
+//! New numbers arrive while a card is open: the page stands still, and only the numbers, columns and bars change.
 
 use pilune::frames;
 use pilune::view::Cx;
@@ -21,7 +21,7 @@ fn frame(ink: &Ink, app: &App, place: &Place) -> Frame<Action> {
     }
 }
 
-/// Mở thẻ, cho số liệu mới tới, rồi kiểm tra không có gì hiện lại, biến mất hay trượt chỗ.
+/// Opens a card, lets new numbers arrive, and checks that nothing shows again, disappears or slides.
 fn refresh(ink: &Ink, name: &str, app: &mut App, place: Place, step: impl Fn(&mut App)) {
     app.open = Some(Open { monitor: 0, place: place.clone(), held: true });
     let old = frame(ink, app, &place);
@@ -35,8 +35,8 @@ fn refresh(ink: &Ink, name: &str, app: &mut App, place: Place, step: impl Fn(&mu
         let still = match &op {
             LayerOp::Repaint { .. } => true,
             LayerOp::Move { motion, .. } => matches!(motion, Motion::Jump | Motion::Stretch | Motion::Value | Motion::Roll),
-            // Số có thêm chữ số thì chữ số đó hiện dần.
-            LayerOp::FadeIn { motion, .. } => *motion == Motion::Roll,
+            // When a number gets another digit, that digit fades in.
+            LayerOp::FadeIn { motion, .. } => matches!(motion, Motion::Roll | Motion::Jump),
             _ => false,
         };
         assert!(still, "{name}: {op:?}");

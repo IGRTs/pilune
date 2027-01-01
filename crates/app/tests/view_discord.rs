@@ -5,18 +5,21 @@ use pilune::frames;
 use pilune::view::{self, Cluster, Cx};
 use pilune_core::app::{App, Open};
 use pilune_core::config::{Edge, Shape};
-use pilune_core::discord::{Ask, Fault, Link, Person, Room, Voice};
+use pilune_core::discord::{Ask, Fault, Link, Person, Room, Update, Voice};
 use pilune_core::look::{Brightness, luminance};
-use pilune_core::msg::{Action, Card, Msg, Page, Place};
+use pilune_core::msg::{Action, Card, Event, Msg, Page, Place};
 use pilune_core::settings::discord::{Do as Discord, Wizard};
 use pilune_core::settings::{Do, Settings, Tab};
 use pilune_core::widget::intern;
 use pilune_core::{lang, sample};
-use pilune_ui::node::{Gesture, Kind, Node};
+use pilune_ui::node::{Gesture, Key, Kind, Node};
 use pilune_ui::{Ink, Laid, RectF, layout, paint, sample_pic, save_png};
 
 const ID: &str = "123456789012345678";
 const NAMES: [&str; 9] = ["Minh", "Lan Anh", "Một cái tên rất là dài không vừa một dòng", "bob", "Quỳnh", "dev", "x", "Hà", "Tú"];
+
+/// The language is one for the whole process: a test that reads Vietnamese text holds it, and the one that changes it waits.
+static LANGUAGE: std::sync::RwLock<()> = std::sync::RwLock::new(());
 
 fn app(ink: &Ink, people: usize) -> App {
     let mut app = sample::app(&|name| sample_pic(ink, name));
@@ -121,6 +124,59 @@ fn avatars_on_the_bar_in_both_shapes() {
         assert!(width(1) < width(4) && width(4) < width(5));
         assert_eq!(width(5), width(9), "+N keeps the width");
     }
+}
+
+#[test]
+fn every_style_has_its_own_parts_and_stands_still_while_people_talk() {
+    use pilune_core::config::VoiceStyle;
+    let ink = Ink::new().unwrap();
+    let mute = (Gesture::Click, Action::Voice(Ask::Mute(true)));
+    let leave = (Gesture::Click, Action::Voice(Ask::Leave));
+    for (style, name, always) in [
+        (VoiceStyle::Room, "room", false), (VoiceStyle::Speaker, "speaker", true), (VoiceStyle::Classic, "classic", true),
+        (VoiceStyle::Compact, "compact", false), (VoiceStyle::Wave, "wave", true),
+    ] {
+        let mut app = app(&ink, 3);
+        app.config.discord.style = style;
+        let room = app.discord.room.clone();
+        app.on(0, Msg::Event(Event::Discord(Update::Room(room))));
+        let draw = |app: &App, state: &str| {
+            let n = view::cluster(&Cx::new(app, 0, &ink), item());
+            let l = look(&format!("style-{name}-{state}"), &ink, &n);
+            (actions(&n, &l), texts(&n, &l).concat(), l.rect.w)
+        };
+        let (acts, words, quiet) = draw(&app, "quiet");
+        assert_eq!(acts.contains(&mute), always, "{name}");
+        assert_eq!(words.contains("0:00"), style != VoiceStyle::Wave, "{name}: {words}");
+        for who in [0, 1] {
+            app.discord.room.as_mut().unwrap().people[who].speaking = true;
+            let (_, words, w) = draw(&app, &format!("talk-{who}"));
+            assert_eq!(w, quiet, "{name}");
+            assert!(style != VoiceStyle::Wave || words.contains(NAMES[who]), "{words}");
+            app.discord.room.as_mut().unwrap().people[who].speaking = false;
+        }
+        app.on(10, Msg::Do(0, Action::VoiceEnter));
+        let (acts, _, w) = draw(&app, "open");
+        assert!(acts.contains(&mute), "{name}");
+        assert_eq!(acts.contains(&leave), style == VoiceStyle::Compact, "{name}");
+        assert_eq!(w > quiet, !matches!(style, VoiceStyle::Speaker | VoiceStyle::Classic), "{name}");
+    }
+}
+
+#[test]
+fn the_settings_show_every_style_and_a_click_takes_it() {
+    let ink = Ink::new().unwrap();
+    let app = app(&ink, 0);
+    let s = Settings { tab: Tab::Widgets, picked: Some(intern("discord")), ..Settings::default() };
+    let n = settings(&Cx::new(&app, 0, &ink), &s);
+    let l = look("settings-styles", &ink, &n);
+    let acts = actions(&n, &l);
+    for style in ["room", "speaker", "classic", "compact", "wave"] {
+        let put = Action::Settings(Do::Put("discord".into(), "style".into(), pilune_core::config::Value::Text(style.into())));
+        assert!(acts.contains(&(Gesture::Click, put)), "{style}");
+    }
+    // The pictures of the styles have nothing to press.
+    assert!(!acts.iter().any(|a| matches!(a.1, Action::Voice(_))));
 }
 
 #[test]
@@ -248,6 +304,7 @@ fn the_card_controls_the_right_thing() {
 
 #[test]
 fn an_empty_room_says_so_and_a_full_one_fits() {
+    let _language = LANGUAGE.read().unwrap_or_else(|e| e.into_inner());
     let ink = Ink::new().unwrap();
     let empty = app(&ink, 0);
     let n = view::card(&Cx::new(&empty, 0, &ink), &card());
@@ -271,6 +328,7 @@ fn shown(ink: &Ink, app: &App, s: &Settings, name: &str) -> (Vec<Action>, Vec<St
 
 #[test]
 fn the_guide_opens_the_right_pages_and_connects_only_with_an_id() {
+    let _language = LANGUAGE.read().unwrap_or_else(|e| e.into_inner());
     let ink = Ink::new().unwrap();
     let app = app(&ink, 0);
     let connect = Action::Settings(Do::Discord(Discord::Connect));
@@ -291,6 +349,7 @@ fn the_guide_opens_the_right_pages_and_connects_only_with_an_id() {
 
 #[test]
 fn every_fault_and_state_has_its_text_in_both_languages() {
+    let _language = LANGUAGE.write().unwrap_or_else(|e| e.into_inner());
     let ink = Ink::new().unwrap();
     let mut app = app(&ink, 0);
     for english in [false, true] {
@@ -329,6 +388,32 @@ fn the_privacy_page_lists_discord_only_while_it_is_on() {
     assert!(!listed(&app));
 }
 
+/// The light of a row to pick is inside its box, with the same margin at the sides, the top and the foot.
+#[test]
+fn rows_to_pick_a_look_keep_a_margin_in_their_box() {
+    use pilune_core::config::Value;
+    let ink = Ink::new().unwrap();
+    let mut app = app(&ink, 3);
+    app.settings = Some(Settings { tab: Tab::Widgets, picked: Some(intern("discord")), ..Settings::default() });
+    let node = settings(&Cx::new(&app, 0, &ink), app.settings.as_ref().unwrap());
+    let laid = look("styles", &ink, &node);
+    let is_row = |n: &Node<Action>| n.on.iter().any(|(_, a)| matches!(a, Action::Settings(Do::Put(s, k, Value::Text(_))) if s == "discord" && k == "style"));
+    let (mut boxes, mut rows) = (vec![], vec![]);
+    walk(&node, &laid, &mut |n, l| {
+        if is_row(n) { rows.push((l.rect, n.radius)); }
+        if n.fill == Some(pilune_ui::node::Fill::Color(pilune_core::color::TILE)) { boxes.push((l.rect, n.radius)); }
+    });
+    assert_eq!(rows.len(), 5);
+    let inside = |b: RectF, r: RectF| r.x >= b.x && r.y >= b.y && r.x + r.w <= b.x + b.w && r.y + r.h <= b.y + b.h;
+    let (b, round) = *boxes.iter().find(|(b, _)| rows.iter().all(|r| inside(*b, r.0))).expect("their box");
+    for (r, radius) in &rows {
+        let side = r.x - b.x;
+        assert_eq!((side, b.x + b.w - r.x - r.w, round - radius), (5.0, 5.0, 5.0));
+    }
+    assert_eq!((rows[0].0.y - b.y, b.y + b.h - rows[4].0.y - rows[4].0.h), (5.0, 5.0));
+    assert!(rows.windows(2).all(|r| r[1].0.y - r[0].0.y - r[0].0.h == 2.0));
+}
+
 #[test]
 fn floating_leaves_the_bar_and_grows_with_the_people() {
     let ink = Ink::new().unwrap();
@@ -341,7 +426,9 @@ fn floating_leaves_the_bar_and_grows_with_the_people() {
         assert_eq!(on_bar(&app, &ink), None);
         let f = frames::voice_float(&Cx::new(&app, 0, &ink));
         assert!(f.rect.w < f.rect.h && (f.rect.x, f.rect.y) == (0.0, 0.0), "{:?}", f.rect);
-        assert!(f.content.sort.is_none() && f.content.on.contains(&(Gesture::Enter, Action::VoiceEnter)));
+        // The outline lies over the item itself.
+        let Kind::Stack(layers) = &f.content.kind else { panic!() };
+        assert!(layers[0].sort.is_none() && layers[0].on.contains(&(Gesture::Enter, Action::VoiceEnter)));
         assert!(!frames::is_clear(&f.fill));
         look(&format!("float-{shape:?}-{edge:?}"), &ink, &f.content.fill(f.fill).radius(f.radius[0]));
     }
@@ -405,5 +492,141 @@ fn only_the_floating_card_offers_the_way_back() {
         let n = view::card(&Cx::new(&app, 0, &ink), &card());
         let l = look(&format!("card-float-{}", floating.is_some()), &ink, &n);
         assert_eq!(actions(&n, &l).contains(&(Gesture::Click, Action::VoiceDock)), floating.is_some());
+    }
+}
+
+#[test]
+fn only_the_discord_item_has_an_outline_in_its_blue() {
+    let ink = Ink::new().unwrap();
+    let app = app(&ink, 2);
+    let blue = |f: &pilune_ui::Frame<Action>| {
+        let mut found = false;
+        walk(&f.content, &layout(&ink, &f.content, f.rect.w, f.rect.h), &mut |n, l| {
+            if let Kind::Shape(pilune_ui::node::Shape::Rim { color, .. }) = &n.kind && *color == frames::DISCORD_BLUE {
+                assert_eq!((l.rect.w, l.rect.h, n.radius), (f.rect.w, f.rect.h, f.radius[0]));
+                found = true;
+            }
+        });
+        found
+    };
+    let (bar, places) = frames::bar(&Cx::new(&app, 0, &ink), 1920.0);
+    let place = places.iter().find(|p| p.0 == Cluster::Widget("discord")).unwrap().1;
+    for f in &bar {
+        assert_eq!(blue(f), f.rect == place && f.shadow != pilune_ui::Shadow::None, "{:?}", f.rect);
+    }
+    assert!(bar.iter().any(blue));
+    assert!(blue(&frames::voice_float(&Cx::new(&app, 0, &ink))));
+}
+
+/// The user's own switches on the item: what a click on each asks for, and where it is.
+fn switches(app: &App, ink: &Ink) -> Vec<(Ask, RectF)> {
+    let n = view::cluster(&Cx::new(app, 0, ink), item());
+    let (open, voice) = (app.voice_open(0), app.discord.shown_voice());
+    let l = look(&format!("switches-{open}-{}-{}-{}", voice.mute, voice.deaf, app.discord.read_only), ink, &n);
+    let mut out = vec![];
+    walk(&n, &l, &mut |n, l| {
+        if let Some(Action::Voice(ask)) = n.on.iter().map(|(_, a)| a).find(|a| matches!(a, Action::Voice(_))) {
+            // The pointer on a button still counts as on the item.
+            assert!(n.on.contains(&(Gesture::Enter, Action::VoiceEnter)) && n.on.contains(&(Gesture::Leave, Action::VoiceLeave)));
+            assert!(n.label.is_some());
+            out.push((ask.clone(), l.rect));
+        }
+    });
+    out
+}
+
+#[test]
+fn the_microphone_and_the_sound_come_out_under_the_pointer() {
+    let ink = Ink::new().unwrap();
+    let mut app = app(&ink, 5);
+    app.config.pill.shape = Shape::Floating;
+    let names = |app: &App| switches(app, &ink).into_iter().map(|l| l.0).collect::<Vec<_>>();
+    assert!(names(&app).is_empty());
+    let closed = on_bar(&app, &ink).unwrap();
+    app.on(10, Msg::Do(0, Action::VoiceEnter));
+    // Next to the pill on the left the item grows to the left, and so do its buttons.
+    assert_eq!(names(&app), [Ask::Deafen(true), Ask::Mute(true)]);
+    let open = on_bar(&app, &ink).unwrap();
+    assert!(open.w > closed.w + 50.0 && (open.x + open.w - closed.x - closed.w).abs() < 0.01, "{closed:?} {open:?}");
+    for (_, r) in switches(&app, &ink) {
+        assert_eq!((r.w, r.h), (26.0, 26.0));
+        assert_eq!(r.y, (open.h - r.h) * 0.5);
+    }
+    assert_eq!(switches(&app, &ink)[0].1.x, 4.0, "the round button follows the round end");
+    app.config.bar.take("discord");
+    app.config.bar.right.push("discord".into());
+    assert_eq!(names(&app), [Ask::Mute(true), Ask::Deafen(true)]);
+    app.on(20, Msg::Do(0, Action::VoiceLeave));
+    assert!(names(&app).is_empty());
+    // What is off stays in sight.
+    app.on(30, Msg::Do(0, Action::Voice(Ask::Mute(true))));
+    assert_eq!(names(&app), [Ask::Mute(false)]);
+    app.on(35, Msg::Do(0, Action::VoiceEnter));
+    app.on(36, Msg::Do(0, Action::Voice(Ask::Deafen(true))));
+    assert_eq!(names(&app), [Ask::Mute(false), Ask::Deafen(false)]);
+    app.discord.read_only = true;
+    app.on(40, Msg::Do(0, Action::VoiceEnter));
+    assert!(names(&app).is_empty(), "nothing to press without the permission");
+}
+
+#[test]
+fn the_time_of_the_call_runs_without_moving_the_bar() {
+    use pilune_core::discord::Update;
+    use pilune_core::msg::Event;
+    let ink = Ink::new().unwrap();
+    let mut app = app(&ink, 5);
+    app.config.pill.shape = Shape::Floating;
+    let room = app.discord.room.take().unwrap();
+    app.on(1_000, Msg::Event(Event::Discord(Update::Room(Some(room.clone())))));
+    let at = |app: &mut App, ms: u64| {
+        app.on(ms, Msg::Event(Event::Wake));
+        let n = view::cluster(&Cx::new(app, 0, &ink), item());
+        let l = look("time", &ink, &n);
+        walk(&n, &l, &mut |n, l| {
+            if let Kind::Text(s, _) = &n.kind && s.contains(':') {
+                let whole = layout(&ink, &Node::<Action>::new(n.kind.clone()), f32::INFINITY, 34.0).rect.w;
+                assert!(l.rect.w >= whole, "{s} is cut: {} of {whole}", l.rect.w);
+            }
+        });
+        (texts(&n, &l), l.rect.w)
+    };
+    let (shown, w) = at(&mut app, 59_000);
+    assert!(shown.contains(&"0:58".into()) && shown.contains(&"+2".into()), "{shown:?}");
+    assert_eq!(app.render_deadlines(app.now)[1], Some(60_000));
+    for (ms, text) in [(112_000, "1:51"), (245_000, "4:04")] {
+        assert_eq!(at(&mut app, ms), (at(&mut app, ms).0, w));
+        assert!(at(&mut app, ms).0.contains(&text.into()));
+    }
+    assert!(at(&mut app, 3_602_000).0.contains(&"1:00:01".into()));
+    // The same room keeps its clock, another one starts again.
+    app.on(3_603_000, Msg::Event(Event::Discord(Update::Room(Some(room.clone())))));
+    assert!(at(&mut app, 3_603_000).0.contains(&"1:00:02".into()));
+    app.on(3_604_000, Msg::Event(Event::Discord(Update::Room(Some(Room { id: "other".into(), ..room })))));
+    assert!(at(&mut app, 3_604_000).0.contains(&"0:00".into()));
+}
+
+#[test]
+fn the_ring_of_one_face_never_lies_over_another() {
+    let ink = Ink::new().unwrap();
+    for edge in [Edge::Top, Edge::Left] {
+        let mut app = app(&ink, 4);
+        app.config.bar.position = edge;
+        app.config.discord.style = pilune_core::config::VoiceStyle::Room;
+        let people = &mut app.discord.room.as_mut().unwrap().people;
+        people.iter_mut().for_each(|p| p.speaking = true);
+        let keys: Vec<_> = people.iter().map(|p| Key::at("voice-avatar", format!("{}/20", p.id))).collect();
+        let (bar, places) = frames::bar(&Cx::new(&app, 0, &ink), 1920.0);
+        let place = places.iter().find(|p| p.0 == Cluster::Widget("discord")).unwrap().1;
+        let mut faces = vec![];
+        for f in bar.iter().filter(|f| f.rect == place) {
+            walk(&f.content, &layout(&ink, &f.content, f.rect.w, f.rect.h), &mut |n, l| {
+                if n.key.is_some_and(|k| keys.contains(&k)) { faces.push(l.rect); }
+            });
+        }
+        assert_eq!(faces.len(), 4, "{edge:?}");
+        for pair in faces.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            assert!(a.x + a.w <= b.x + 0.01 || a.y + a.h <= b.y + 0.01, "{edge:?}: {a:?} {b:?}");
+        }
     }
 }

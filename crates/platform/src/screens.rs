@@ -1,4 +1,4 @@
-//! Đọc danh sách màn hình: toạ độ thật, vùng làm việc, tỉ lệ hiển thị, tần số quét và bộ điều hợp.
+//! Reads the list of displays: real coordinates, work area, scale, refresh rate and adapter.
 
 use std::mem::size_of;
 use std::sync::Once;
@@ -36,7 +36,7 @@ static DPI_INIT: Once = Once::new();
 
 pub(crate) fn ensure_dpi_aware() {
     DPI_INIT.call_once(|| {
-        // SAFETY: Bật nhận biết DPI từng màn hình V2 một lần cho tiến trình; nếu đã đặt sẵn thì bỏ qua.
+        // SAFETY: Turns on per-monitor DPI awareness V2 once for the process, and ignores it when it was set before.
         unsafe {
             let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         }
@@ -97,7 +97,7 @@ fn query_display_sources() -> Vec<DisplaySourceMeta> {
     for attempt in 0..4 {
         let mut path_count = 0u32;
         let mut mode_count = 0u32;
-        // SAFETY: Truyền con trỏ ghi hợp lệ cho GetDisplayConfigBufferSizes.
+        // SAFETY: Passes valid pointers for GetDisplayConfigBufferSizes to write to.
         let status = unsafe {
             GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut path_count, &mut mode_count)
         };
@@ -106,7 +106,7 @@ fn query_display_sources() -> Vec<DisplaySourceMeta> {
         }
         paths.resize(path_count as usize, DISPLAYCONFIG_PATH_INFO::default());
         let mut modes = vec![DISPLAYCONFIG_MODE_INFO::default(); mode_count as usize];
-        // SAFETY: paths và modes có đúng số phần tử path_count và mode_count vừa cấp phát.
+        // SAFETY: paths and modes have exactly the path_count and mode_count items just allocated.
         let status = unsafe {
             QueryDisplayConfig(
                 QDC_ONLY_ACTIVE_PATHS,
@@ -137,7 +137,7 @@ fn query_display_sources() -> Vec<DisplaySourceMeta> {
             },
             viewGdiDeviceName: [0; 32],
         };
-        // SAFETY: header nằm đầu struct repr(C) và size khớp DISPLAYCONFIG_SOURCE_DEVICE_NAME.
+        // SAFETY: header stands at the start of the repr(C) struct, and size matches DISPLAYCONFIG_SOURCE_DEVICE_NAME.
         let rc = unsafe { DisplayConfigGetDeviceInfo(&mut src.header) };
         if rc == ERROR_SUCCESS.0 as i32 {
             let hz = rational_to_hz(
@@ -154,7 +154,8 @@ fn query_display_sources() -> Vec<DisplaySourceMeta> {
                 },
                 ..Default::default()
             };
-            // SAFETY: header ở đầu cấu trúc đích, kích thước bao gồm vùng đệm tên thiết bị.
+            // SAFETY: header stands at the start of the target struct, and the size includes the buffer for the device
+            // name.
             let ok = unsafe { DisplayConfigGetDeviceInfo(&mut target.header) } == 0;
             let name = utf16_prefix(&target.monitorDevicePath);
             let key = if ok && !name.is_empty() {
@@ -178,7 +179,7 @@ fn query_hz_fallback(device: &[u16; 32]) -> u32 {
         dmSize: size_of::<DEVMODEW>() as u16,
         ..Default::default()
     };
-    // SAFETY: device kết thúc bằng NUL từ GetMonitorInfoW và devmode.dmSize đã gán đúng.
+    // SAFETY: device ends with NUL as GetMonitorInfoW returned it, and devmode.dmSize was set correctly.
     let ok = unsafe {
         EnumDisplaySettingsExW(
             PCWSTR(device.as_ptr()),
@@ -205,12 +206,12 @@ unsafe extern "system" fn enum_monitor_proc(
     _clip: *mut RECT,
     lparam: LPARAM,
 ) -> BOOL {
-    // SAFETY: lparam trỏ tới EnumState trên stack của screens() và sống suốt lời gọi đồng bộ.
+    // SAFETY: lparam points to the EnumState on the stack of screens(), which lives through the synchronous call.
     let state = unsafe { &mut *(lparam.0 as *mut EnumState) };
 
     let mut info = MONITORINFOEXW::default();
     info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
-    // SAFETY: monitorInfo nằm đầu MONITORINFOEXW (repr(C)) và cbSize bằng kích thước MONITORINFOEXW.
+    // SAFETY: monitorInfo stands at the start of MONITORINFOEXW (repr(C)), and cbSize is the size of MONITORINFOEXW.
     let ok = unsafe { GetMonitorInfoW(hmonitor, &raw mut info.monitorInfo) };
     if !ok.as_bool() {
         return BOOL(1);
@@ -218,7 +219,7 @@ unsafe extern "system" fn enum_monitor_proc(
 
     let mut dpi_x = 96u32;
     let mut dpi_y = 96u32;
-    // SAFETY: hmonitor do EnumDisplayMonitors cấp; dpi_x và dpi_y là con trỏ ghi hợp lệ.
+    // SAFETY: EnumDisplayMonitors gave hmonitor, and dpi_x and dpi_y can be written.
     if unsafe { GetDpiForMonitor(hmonitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) }.is_err()
         || dpi_x == 0
     {
@@ -255,14 +256,14 @@ unsafe extern "system" fn enum_monitor_proc(
     BOOL(1)
 }
 
-/// Lấy mọi màn hình đang hoạt động: màn chính đứng đầu, còn lại theo `x` rồi `y`.
+/// Get every active display: the main one first, and the rest by `x` and then `y`.
 pub fn screens() -> windows::core::Result<Vec<Screen>> {
     ensure_dpi_aware();
     let mut state = EnumState {
         sources: query_display_sources(),
         items: Vec::new(),
     };
-    // SAFETY: enum_monitor_proc khớp chữ ký MONITORENUMPROC và state sống suốt lời gọi đồng bộ.
+    // SAFETY: enum_monitor_proc has the signature of MONITORENUMPROC, and state lives through the synchronous call.
     let ok = unsafe {
         EnumDisplayMonitors(
             None,

@@ -1,7 +1,7 @@
-//! Lưu trữ nhị phân gọn và truy vấn lịch sử CPU, RAM, ổ đĩa, GPU trong tối đa 30 ngày.
+//! Compact binary storage and queries for the CPU, RAM, disk and GPU history of up to 30 days.
 //!
-//! Chỉ lưu tên ngắn của app (bảng tên dùng chung) và số liệu; tuyệt đối không lưu tiêu đề cửa sổ,
-//! đường dẫn hay dòng lệnh. Mẫu cũ hơn 24 giờ tự gộp thành từng khung 10 phút để 30 ngày gọn dưới 6 MB.
+//! Only short app names (a shared name table) and numbers are saved; window titles, paths and command lines
+//! are never saved. Samples older than 24 hours are merged into 10-minute blocks, so 30 days fit in less than 6 MB.
 
 use std::collections::HashMap;
 
@@ -103,22 +103,22 @@ impl SampleKind {
     }
 }
 
-/// Một dòng app đứng đầu đã tham chiếu chỉ số vào bảng tên dùng chung.
+/// One top app row, already pointing at an index of the shared name table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TopAppRef {
     pub name_id: u16,
-    /// CPU/GPU: phần mười phần trăm (`0..=1000`); RAM: KiB; Ổ đĩa: KB/s.
+    /// CPU/GPU: tenths of a percent (`0..=1000`); RAM: KiB; disk: KB/s.
     pub value: u32,
 }
 
-/// Một dòng app đứng đầu đã giải tên để hiển thị hoặc nạp vào kho.
+/// One top app row with its name resolved, to show or to load into the store.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TopApp {
     pub name: String,
     pub value: u32,
 }
 
-/// Mẫu đầu vào mỗi phút (chưa nén tên vào bảng dùng chung).
+/// The input sample of each minute (names not yet packed into the shared table).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RawHistorySample {
     pub ts: Unix,
@@ -135,12 +135,12 @@ pub struct RawHistorySample {
     pub top_gpu: Vec<TopApp>,
 }
 
-/// Một bản ghi trong kho lịch sử.
+/// One record in the history store.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HistoryRecord {
     pub ts: Unix,
     pub kind: SampleKind,
-    /// Độ dài khoảng đại diện tính bằng phút (`1`, `10`, hoặc thời lượng ngủ/tắt).
+    /// The length of the span it stands for, in minutes (`1`, `10`, or how long the computer slept/was off).
     pub span_mins: u16,
     pub cpu_x10: u16,
     pub ram_pct_x10: u16,
@@ -199,13 +199,13 @@ fn crc32(data: &[u8]) -> u32 {
     !crc
 }
 
-/// Lọc bỏ đường dẫn, tham số dòng lệnh và ký tự điều khiển để bảo đảm chỉ lưu tên ngắn của app.
+/// Removes paths, command-line parameters and control characters, so only the short name of the app is ever saved.
 pub fn sanitize_app_name(raw: &str) -> String {
     let trimmed = raw.trim().trim_matches('"').trim();
     if trimmed.is_empty() {
         return crate::t!("Không rõ", "Unknown").into();
     }
-    // Nếu chuỗi mang dấu phân cách đường dẫn, chỉ giữ tên file cuối và cắt bỏ tham số dòng lệnh sau đó.
+    // If the string has path separators, keep only the last file name and cut the command-line parameters after it.
     let base = if trimmed.contains(['\\', '/']) {
         let tail = trimmed.rsplit(['\\', '/']).next().unwrap_or(trimmed);
         tail.split_whitespace().next().unwrap_or(tail)
@@ -388,7 +388,7 @@ impl HistoryStore {
         out
     }
 
-    /// Đưa thêm một mẫu phút mới. `boot_unix` dùng để phân biệt khoảng trống do tắt máy hay ngủ máy.
+    /// Adds the sample of a new minute. `boot_unix` tells a gap from a shutdown apart from one from sleep.
     pub fn push_sample(&mut self, sample: RawHistorySample, boot_unix: Option<Unix>) {
         if sample.ts <= 0 {
             return;
@@ -397,11 +397,12 @@ impl HistoryStore {
             let last_ts = last.ts;
             if sample.ts < last_ts {
                 let back = last_ts - sample.ts;
-                // Nhảy lùi lớn (> 24h, lỗi đồng hồ hệ thống): giữ lịch sử cũ, bỏ mẫu lệch.
+                // A big jump back (> 24h, a system clock error): keep the old history and drop the stray sample.
                 if back > MAX_BACKWARD_TRIM_SECS {
                     return;
                 }
-                // Nhảy lùi nhỏ/vừa (NTP hoặc chỉnh tay): bỏ phần tương lai để trục thời gian luôn tăng đều.
+                // A small or medium jump back (NTP or set by hand): drop the future part so the time axis always goes
+                // up.
                 self.records.retain(|r| r.ts < sample.ts);
             } else if sample.ts == last_ts {
                 if last.kind == SampleKind::Normal {
@@ -465,7 +466,7 @@ impl HistoryStore {
         });
     }
 
-    /// Đánh dấu trực tiếp máy vừa ngủ hoặc tắt (ví dụ từ `PBT_APMSUSPEND`).
+    /// Marks directly that the computer just slept or shut down (for example from `PBT_APMSUSPEND`).
     pub fn mark_event(&mut self, ts: Unix, kind: SampleKind) {
         if kind == SampleKind::Normal || ts <= 0 {
             return;
@@ -496,7 +497,7 @@ impl HistoryStore {
         });
     }
 
-    /// Gộp các mẫu thường cũ hơn 24 giờ thành từng khung 10 phút và cắt bỏ dữ liệu quá 30 ngày.
+    /// Merges ordinary samples older than 24 hours into 10-minute blocks and cuts data older than 30 days.
     pub fn compact_and_prune(&mut self, now_unix: Unix) {
         if self.records.is_empty() || now_unix <= 0 {
             return;
@@ -539,7 +540,7 @@ impl HistoryStore {
         self.records = out;
     }
 
-    /// Dọn tên app không còn được bất kỳ bản ghi nào tham chiếu trước khi ghi xuống đĩa.
+    /// Drops app names that no record refers to any more before writing to disk.
     fn gc_names(&mut self) {
         let mut remap: HashMap<u16, u16> = HashMap::new();
         let mut next_names: Vec<String> = Vec::new();
@@ -569,7 +570,7 @@ impl HistoryStore {
         self.names = next_names;
     }
 
-    /// Giải mã từ bộ đệm nhị phân; hỏng định dạng hoặc sai checksum trả về [`HistoryLoad::Reset`].
+    /// Decodes from a binary buffer; a broken format or a wrong checksum returns [`HistoryLoad::Reset`].
     pub fn decode(bytes: &[u8]) -> HistoryLoad {
         if bytes.len() < HEADER_LEN || bytes.len() > MAX_FILE_BYTES * 2 {
             return HistoryLoad::Reset;
@@ -684,7 +685,7 @@ impl HistoryStore {
         HistoryLoad::Loaded(HistoryStore { names, records })
     }
 
-    /// Mã hoá sang định dạng nhị phân gọn có bảng tên dùng chung và CRC32.
+    /// Encodes into the compact binary format with the shared name table and a CRC32.
     pub fn encode(&mut self) -> Vec<u8> {
         self.gc_names();
         let mut payload = Vec::with_capacity(self.names.len() * 24 + self.records.len() * 140);
@@ -723,7 +724,7 @@ impl HistoryStore {
         out
     }
 
-    /// Lấy lát cắt bản ghi thuộc khoảng `range` kết thúc tại mốc `now_unix` (hoặc bản ghi mới nhất).
+    /// Takes the slice of records in `range` that ends at `now_unix` (or at the latest record).
     pub fn slice_range(&self, range: HistoryRange, now_unix: Unix) -> Vec<&HistoryRecord> {
         let end = if now_unix > 0 {
             now_unix
@@ -740,7 +741,7 @@ impl HistoryStore {
             .collect()
     }
 
-    /// Giải tên danh sách 5 app đứng đầu tại một bản ghi cho `metric` (luôn xếp giảm dần).
+    /// Resolves the names of the 5 top apps of a record for `metric` (always in descending order).
     pub fn top_apps(&self, rec: &HistoryRecord, metric: HistoryMetric) -> Vec<TopApp> {
         let mut list: Vec<TopApp> = rec
             .top_for(metric)
@@ -786,7 +787,7 @@ mod tests {
     fn encode_decode_roundtrip_and_sanitizes_privacy() {
         let mut store = HistoryStore::new();
         let base = 1_750_000_000i64;
-        // Truyền cả đường dẫn đầy đủ -> kho chỉ được giữ tên app ngắn, không lưu đường dẫn hay dòng lệnh.
+        // Full paths are passed in -> the store may only keep the short app name, no path or command line.
         store.push_sample(
             mk_sample(base, 425, r"C:\Users\secret\AppData\Code.exe --token=abc", 240),
             None,
@@ -803,7 +804,7 @@ mod tests {
             panic!("phải đọc lại được file vừa ghi");
         };
         assert_eq!(back.records.len(), 2);
-        // Bảng tên app dùng chung: Code.exe chỉ xuất hiện 1 lần.
+        // The shared app name table: Code.exe appears only once.
         assert_eq!(back.names.iter().filter(|n| n.as_str() == "Code.exe").count(), 1);
         assert_eq!(back.records[0].cpu_x10, 425);
         let top = back.top_apps(&back.records[0], HistoryMetric::Cpu);
@@ -814,16 +815,17 @@ mod tests {
     #[test]
     fn compacts_older_than_24h_into_10min_buckets_and_averages_top_apps() {
         let mut store = HistoryStore::new();
-        let start = 1_750_000_200i64; // chia hết cho 600 (mốc đầu khung 10 phút)
-        // 10 mẫu mỗi phút trong cùng 1 khung 10 phút (t = start..start+540).
+        let start = 1_750_000_200i64; // divisible by 600 (the start of a 10-minute block)
+        // 10 one-minute samples inside the same 10-minute block (t = start..start+540).
         for m in 0..10i64 {
             let cpu = if m < 5 { 200 } else { 600 }; // TB = 400 (40.0%)
             let app = if m < 8 { "rust-analyzer.exe" } else { "spike.exe" };
             let app_v = if m < 8 { 200 } else { 500 };
-            // TB của rust-analyzer trong 10 phút = 8*200/10 = 160; spike = 2*500/10 = 100.
+            // The average of rust-analyzer over 10 minutes = 8*200/10 = 160; spike = 2*500/10 = 100.
             store.push_sample(mk_sample(start + m * 60, cpu, app, app_v), None);
         }
-        // Thêm mẫu sau 25 giờ -> 10 mẫu đầu phải bị gộp thành 1 mẫu 10 phút, mẫu mới giữ 1 phút.
+        // Add a sample 25 hours later -> the first 10 must be merged into one 10-minute sample, the new one stays at 1
+        // minute.
         let later = start + 25 * 3_600;
         store.push_sample(mk_sample(later, 150, "Code.exe", 90), None);
         store.compact_and_prune(later);
@@ -848,8 +850,9 @@ mod tests {
         let old_ts = now - 31 * 86_400;
         store.push_sample(mk_sample(old_ts, 900, "ExpiredApp.exe", 800), None);
 
-        // Nạp đủ 30 ngày: 29 ngày * 144 khung 10 phút (4.176 mẫu) + 24 giờ * 60 phút (1.440 mẫu) = 5.616 mẫu,
-        // mỗi mẫu đủ 5 app mỗi loại CPU/RAM/Ổ đĩa/GPU.
+        // Load a full 30 days: 29 days * 144 blocks of 10 minutes (4,176 samples) + 24 hours * 60 minutes (1,440
+        // samples) = 5,616 samples,
+        // each with the full 5 apps for each of CPU/RAM/disk/GPU.
         let five = |base: usize| -> Vec<TopApp> {
             (0..5)
                 .map(|j| TopApp {
@@ -907,7 +910,7 @@ mod tests {
         }
         store.compact_and_prune(now);
 
-        // Mẫu 31 ngày trước và tên "ExpiredApp.exe" phải bị cắt bỏ.
+        // The sample from 31 days ago and the name "ExpiredApp.exe" must be cut.
         assert!(store.records.iter().all(|r| r.ts >= now - RETAIN_SECS));
         let bytes = store.encode();
         assert!(!store.names.iter().any(|n| n == "ExpiredApp.exe"));
@@ -928,9 +931,9 @@ mod tests {
         let good = store.encode();
         assert!(matches!(HistoryStore::decode(&good), HistoryLoad::Loaded(_)));
 
-        // Cắt cụt giữa chừng.
+        // Cut off in the middle.
         assert_eq!(HistoryStore::decode(&good[..good.len() / 2]), HistoryLoad::Reset);
-        // Lật 1 bit ở phần thân -> sai CRC32.
+        // Flip 1 bit in the body -> wrong CRC32.
         let mut flipped = good.clone();
         let mid = flipped.len() - 5;
         flipped[mid] ^= 0x55;
@@ -939,7 +942,7 @@ mod tests {
         let mut bad_magic = good.clone();
         bad_magic[0] = b'X';
         assert_eq!(HistoryStore::decode(&bad_magic), HistoryLoad::Reset);
-        // Rỗng hoặc rác.
+        // Empty or garbage.
         assert_eq!(HistoryStore::decode(b""), HistoryLoad::Reset);
         assert_eq!(HistoryStore::decode(b"PLNH\x01\x00\x00\x00garbage"), HistoryLoad::Reset);
     }
@@ -951,14 +954,15 @@ mod tests {
         for m in 0..5i64 {
             store.push_sample(mk_sample(base + m * 60, 200, "Code.exe", 100), None);
         }
-        // Nhảy lùi 2 phút (ví dụ NTP chỉnh giờ) -> không đánh dấu ngủ, giữ thứ tự tăng dần.
+        // A 2-minute jump back (for example NTP setting the clock) -> not marked as sleep, the order still goes up.
         store.push_sample(mk_sample(base + 150, 500, "Code.exe", 350), None);
         assert!(store.records.iter().all(|r| r.kind == SampleKind::Normal));
         assert!(store.records.windows(2).all(|w| w[0].ts < w[1].ts));
         assert_eq!(store.records.last().unwrap().ts, base + 150);
         assert_eq!(store.records.last().unwrap().cpu_x10, 500);
 
-        // Nhảy lùi quá lớn (> 24 giờ, lỗi đồng hồ BIOS) -> giữ lịch sử cũ, không xoá sạch hay panic.
+        // A jump back that is too big (> 24 hours, a BIOS clock error) -> the old history stays, nothing is wiped and
+        // nothing panics.
         let before = store.records.len();
         store.push_sample(mk_sample(base - 10 * 86_400, 100, "BadClock.exe", 50), None);
         assert_eq!(store.records.len(), before);
@@ -970,16 +974,16 @@ mod tests {
         let mut store = HistoryStore::new();
         let base = 1_750_000_000i64;
         store.push_sample(mk_sample(base, 220, "Code.exe", 110), Some(base - 3_600));
-        // Khoảng trống 40 phút nhưng máy không khởi động lại (boot_unix vẫn trước `base`) -> Sleep.
+        // A 40-minute gap without a restart (boot_unix is still before `base`) -> Sleep.
         store.push_sample(mk_sample(base + 40 * 60, 180, "Code.exe", 90), Some(base - 3_600));
         assert!(store.records.iter().any(|r| r.kind == SampleKind::Sleep));
 
-        // Khoảng trống 8 giờ và boot_unix nằm sau mẫu trước -> Shutdown.
+        // An 8-hour gap with boot_unix after the previous sample -> Shutdown.
         let after_off = base + 40 * 60 + 8 * 3_600;
         store.push_sample(mk_sample(after_off, 250, "Code.exe", 120), Some(after_off - 120));
         assert!(store.records.iter().any(|r| r.kind == SampleKind::Shutdown));
 
-        // Gọi trực tiếp `mark_event` (từ PBT_APMSUSPEND) không làm trùng lặp marker.
+        // Calling `mark_event` directly (from PBT_APMSUSPEND) does not duplicate the marker.
         let prev_sleeps = store.records.iter().filter(|r| r.kind == SampleKind::Sleep).count();
         store.mark_event(after_off + 60, SampleKind::Sleep);
         store.mark_event(after_off + 70, SampleKind::Sleep);

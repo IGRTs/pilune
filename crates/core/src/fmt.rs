@@ -1,4 +1,4 @@
-//! Viết giờ, ngày, khoảng thời gian, dung lượng và lời chào ra chữ tiếng Việt.
+//! Writes times, dates, spans of time, sizes and greetings as text.
 
 use crate::data::{Clock, Unix};
 
@@ -11,7 +11,7 @@ const MB: u64 = 1 << 20;
 const GB: u64 = 1 << 30;
 const TB: u64 = 1 << 40;
 
-/// Khoảng thời gian còn lại tới mốc `to`, ví dụ `"1 giờ 10 phút"`, `"5 phút"`, `"2 ngày"`.
+/// The time left until `to`, for example `"1 giờ 10 phút"`, `"5 phút"`, `"2 ngày"`.
 pub fn until(from: Unix, to: Unix) -> String {
     let diff = to.saturating_sub(from);
     if diff <= 0 {
@@ -30,7 +30,7 @@ pub fn until(from: Unix, to: Unix) -> String {
     }
 }
 
-/// Thời gian đã trôi qua từ `from` tới `now`, ví dụ `"vừa xong"`, `"12 phút trước"`, `"hôm qua"`.
+/// The time gone by from `from` to `now`, for example `"vừa xong"`, `"12 phút trước"`, `"hôm qua"`.
 pub fn ago(from: Unix, now: Unix) -> String {
     let diff = now.saturating_sub(from);
     if diff < MINUTE {
@@ -46,9 +46,10 @@ pub fn ago(from: Unix, now: Unix) -> String {
     }
 }
 
-/// Mốc làm mới theo giờ địa phương: `"15:15"` nếu trong ngày, `"09:00 thứ 2"` nếu khác ngày.
+/// The refresh time in local time: `"15:15"` on the same day, `"09:00 thứ 2"` on another day.
 pub fn reset(now: &Clock, at: Unix) -> String {
-    // shortcut: giả định múi giờ không đổi giờ mùa hè giữa `now` và `at` (tối đa 7 ngày); cần xử lý DST nếu hỗ trợ vùng đổi giờ.
+    // shortcut: assumes the time zone has no daylight saving change between `now` and `at` (7 days at most); DST must
+    // be handled if zones that change are supported.
     let now_sec_in_day = i64::from(now.hour) * HOUR + i64::from(now.minute) * MINUTE + now.unix.rem_euclid(MINUTE);
     let midnight = now.unix.saturating_sub(now_sec_in_day);
     let rel = at.saturating_sub(midnight);
@@ -64,7 +65,7 @@ pub fn reset(now: &Clock, at: Unix) -> String {
     }
 }
 
-/// Dung lượng bộ nhớ dùng dấu phẩy thập phân, ví dụ `"1,9 GB"`, `"860 MB"`.
+/// Memory sizes with a decimal comma, for example `"1,9 GB"`, `"860 MB"`.
 pub fn bytes(n: u64) -> String {
     if n >= TB {
         format!("{:.1} TB", n as f64 / TB as f64).replace('.', crate::lang::decimal())
@@ -79,7 +80,7 @@ pub fn bytes(n: u64) -> String {
     }
 }
 
-/// Thứ viết thường trong câu (`0` là thứ 2, `6` là chủ nhật).
+/// The weekday in lower case inside a sentence (`0` is Monday, `6` is Sunday).
 pub fn weekday(i: u8) -> &'static str {
     match i % 7 {
         0 => crate::t!("thứ 2", "Mon"),
@@ -128,7 +129,7 @@ pub fn with_weekday(day: &str, date: &str) -> String {
     crate::tf!("{day}, {date}", "{day}, {date}")
 }
 
-/// Ngày đầy đủ đầu dòng, ví dụ `"Thứ 5, 24 tháng 12"`.
+/// The full date at the start of a line, for example `"Thứ 5, 24 tháng 12"`.
 pub fn date(c: &Clock) -> String {
     if crate::lang::english() {
         return with_weekday(weekday(c.weekday), &month_day(c.month, c.day));
@@ -145,7 +146,20 @@ pub fn date(c: &Clock) -> String {
     format!("{w}, {} tháng {}", c.day, c.month)
 }
 
-/// Lời chào theo giờ địa phương: sáng từ 4, trưa từ 11, chiều từ 13, tối từ 18.
+/// The same with English day and month names written out, where there is room for them.
+pub fn long_date(c: &Clock) -> String {
+    const DAYS: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+    const MONTHS: [&str; 12] = [
+        "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December",
+    ];
+    // Other languages have their own words in the short form.
+    if crate::lang::active() != 1 || !(1..=12).contains(&c.month) {
+        return date(c);
+    }
+    format!("{}, {} {}", DAYS[usize::from(c.weekday % 7)], MONTHS[usize::from(c.month) - 1], c.day)
+}
+
+/// The greeting for the local time: morning from 4, noon from 11, afternoon from 13, evening from 18.
 pub fn greeting(hour: u8) -> &'static str {
     match hour {
         4..=10 => crate::t!("Chào buổi sáng", "Good morning"),
@@ -155,7 +169,7 @@ pub fn greeting(hour: u8) -> &'static str {
     }
 }
 
-/// Tách nhóm hàng nghìn cho phần nguyên của số đã định dạng.
+/// Groups the thousands in the whole part of a number that is already formatted.
 pub(crate) fn group_thousands(digits: &str) -> String {
     let len = digits.len();
     let mut out = String::with_capacity(len + len / 3);

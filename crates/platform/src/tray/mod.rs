@@ -1,4 +1,4 @@
-//! Khay hệ thống thật của Windows trên luồng riêng.
+//! The real system tray of Windows, on its own thread.
 
 mod appbar;
 mod click;
@@ -13,10 +13,10 @@ use pilune_core::msg::Emit;
 pub use appbar::{busiest, counts};
 pub use menu::{MenuWatch, Step, front};
 
-/// Mã dành riêng cho ô mũi tên mở khay ẩn khi gọi [`Tray::place`].
+/// The id kept for the arrow that opens the hidden tray, when [`Tray::place`] is called.
 pub const ARROW: TrayId = 0;
 
-/// Nguồn dữ liệu khay hệ thống, chạy trên luồng riêng.
+/// The source of the system tray, which runs on its own thread.
 pub struct Tray(host::Host);
 
 impl Tray {
@@ -24,7 +24,7 @@ impl Tray {
         host::Host::start(emit).map(Self)
     }
 
-    /// Vẫn chuyển tin cho Explorer và giữ hình mới nhất trong lúc ẩn.
+    /// It still passes the messages on to Explorer and keeps the latest picture while hidden.
     pub fn pause(&self, on: bool) {
         self.0.pause(on);
     }
@@ -42,7 +42,7 @@ impl Tray {
     }
 }
 
-/// Danh sách khoá icon Windows đang cho luôn hiện, kèm UniKey, EVKey, OpenKey nếu có.
+/// The keys of the icons that Windows always shows, plus UniKey, EVKey and OpenKey when they are there.
 pub fn default_pins() -> Vec<String> {
     host::default_pins()
 }
@@ -115,7 +115,7 @@ mod tests {
     }
 
     fn make_test_hicon(w: u32, h: u32, color_bgra: &[u8], mask_bits: &[u8]) -> HICON {
-        // SAFETY: Tạo HBITMAP tạm trong RAM để dựng HICON thử nghiệm rồi huỷ ngay hai bitmap tạm.
+        // SAFETY: Makes temporary HBITMAPs in RAM to build a test HICON, and destroys both at once.
         unsafe {
             let bmi = BITMAPINFO {
                 bmiHeader: BITMAPINFOHEADER {
@@ -149,7 +149,7 @@ mod tests {
         }
     }
 
-    // ---- Các test cũ từ Đợt 0 ----
+    // ---- The old tests from round 0 ----
 
     #[test]
     fn add() {
@@ -330,7 +330,7 @@ mod tests {
         check(4, HoverOut, &[NIN_POPUPCLOSE]);
     }
 
-    // ---- Các test mới của Đợt 1 ----
+    // ---- The new tests of round 1 ----
 
     #[test]
     fn key_persists_when_hwnd_changes() {
@@ -346,7 +346,7 @@ mod tests {
         let key1 = s.snapshot()[0].key.clone();
         assert_eq!(key1, "unikeynt.exe:1");
 
-        // Cửa sổ cũ đóng, cửa sổ mới mở lại cùng exe và uid -> khoá phải giữ nguyên.
+        // The old window closes and a new one opens with the same exe and uid -> the key has to stay the same.
         s.apply(
             IconMsg {
                 op: Op::Delete,
@@ -402,7 +402,7 @@ mod tests {
         }
         assert!(s.is_empty());
 
-        // Tháo thiết bị an toàn của Windows (GUID khác) vẫn phải giữ lại.
+        // Safely Remove Hardware of Windows (another GUID) has to stay too.
         let hotplug = 0x7820ae78_23e3_4229_82c1_e41cb67d5b9c;
         let m = IconMsg { key: IconKey::Guid(hotplug), ..parse_icon(&sample()).unwrap() };
         assert!(s.apply(m, None, exe));
@@ -435,13 +435,13 @@ mod tests {
         let q2 = parse_rect_query(&rect_payload(1, 0, 0, 0x11223344_5566_7788_99aa_bbccddeeff00)).unwrap();
         assert_eq!(q2.part, RectPart::Pos);
         assert_eq!(q2.key, hidden_key);
-        // Icon nằm trong phần ẩn (không có trong `placed`) -> trả ô của mũi tên.
+        // An icon in the hidden part (not in `placed`) -> the slot of the arrow is returned.
         assert_eq!(s.resolve_rect(&q2.key, &placed), Some(arrow_rect));
 
-        // Icon chưa biết -> trả None.
+        // An unknown icon -> None is returned.
         assert_eq!(s.resolve_rect(&IconKey::Window { hwnd: 999, uid: 9 }, &placed), None);
 
-        // Kiểm tra đóng gói toạ độ âm (màn phụ bên trái màn chính).
+        // Check packing negative coordinates (a second display to the left of the main one).
         let neg = Rect { x: -120, y: 10, w: 28, h: 34 };
         let pos_packed = pack_rect_part(neg, RectPart::Pos);
         let size_packed = pack_rect_part(neg, RectPart::Size);
@@ -459,14 +459,14 @@ mod tests {
         assert!(s.apply(parse_icon(&sample()).unwrap(), Some(bmp1), exe));
         let pic1 = s.snapshot()[0].icon.clone().unwrap();
 
-        // App gửi lại cùng một ảnh -> giữ nguyên Pic (cùng Arc) và không báo thay đổi.
+        // The app sends the same picture again -> the Pic stays (the same Arc), and no change is reported.
         let bmp_same = solid_bmp(20, 20, [10, 20, 30, 255]);
         let changed = s.apply(IconMsg { op: Op::Modify, ..parse_icon(&sample()).unwrap() }, Some(bmp_same), exe);
         assert!(!changed);
         let pic2 = s.snapshot()[0].icon.clone().unwrap();
         assert_eq!(pic1, pic2);
 
-        // App đổi ảnh thật -> tạo Pic mới và báo thay đổi.
+        // The app really changes its picture -> a new Pic is made, and the change is reported.
         let bmp_diff = solid_bmp(20, 20, [40, 50, 60, 255]);
         let changed = s.apply(IconMsg { op: Op::Modify, ..parse_icon(&sample()).unwrap() }, Some(bmp_diff), exe);
         assert!(changed);
@@ -490,7 +490,7 @@ mod tests {
             updates.push((converted, changed));
             msg.op = Op::Modify;
         }
-        // SAFETY: Chỉ huỷ hai icon do bài thử tạo.
+        // SAFETY: Only destroys the two icons that the test made.
         unsafe { DestroyIcon(v).unwrap(); DestroyIcon(e).unwrap(); }
         assert_eq!(updates, [(true, true), (false, false), (true, true), (true, true), (true, true)]);
         msg.icon = Some(0);
@@ -500,7 +500,8 @@ mod tests {
 
     #[test]
     fn hicon_legacy_mask_and_small_icon_centering() {
-        // Icon 16×16 kiểu cũ (kênh alpha = 0 hết), nửa trên đặc (mask=0), nửa dưới trong suốt (mask=1).
+        // An old 16×16 icon (the alpha channel is 0 everywhere), with the upper half opaque (mask=0) and the lower half
+        // transparent (mask=1).
         let mut color = vec![0u8; 16 * 16 * 4];
         for y in 0..8 {
             for x in 0..16 {
@@ -508,28 +509,28 @@ mod tests {
                 color[i..i + 4].copy_from_slice(&[200, 100, 50, 0]);
             }
         }
-        // 1bpp mask: 16 px = 2 byte mỗi hàng. Hàng 0..8 = 0x00 (đặc), hàng 8..16 = 0xFF (trong suốt).
+        // 1bpp mask: 16 px = 2 bytes per row. Rows 0..8 = 0x00 (opaque), rows 8..16 = 0xFF (transparent).
         let mut mask = vec![0u8; 16 * 2];
         for b in &mut mask[16..32] {
             *b = 0xFF;
         }
         let hicon = make_test_hicon(16, 16, &color, &mask);
         let bmp = hicon_to_bitmap(hicon, 20).expect("đổi HICON kiểu cũ phải thành công");
-        // SAFETY: Huỷ HICON thử nghiệm do hàm này tạo.
+        // SAFETY: Destroys the test HICON that this function made.
         unsafe {
             let _ = DestroyIcon(hicon);
         }
         assert_eq!((bmp.w, bmp.h), (20, 20));
-        // Viền ngoài 2 px do căn giữa 16×16 trong 20×20 phải trong suốt (không phóng to).
+        // The outer 2 px, from centering 16×16 in 20×20, have to be transparent (it is not enlarged).
         assert_eq!(&bmp.px[0..4], &[0, 0, 0, 0]);
-        // Pixel (2, 2) là góc trên trái của ảnh 16×16 -> phải đặc với alpha = 255.
+        // Pixel (2, 2) is the upper left corner of the 16×16 picture -> it has to be opaque with alpha = 255.
         let p_opaque = ((2 * 20 + 2) * 4) as usize;
         assert_eq!(&bmp.px[p_opaque..p_opaque + 4], &[200, 100, 50, 255]);
-        // Pixel (2, 10) thuộc nửa dưới (mask = 1) -> phải trong suốt.
+        // Pixel (2, 10) is in the lower half (mask = 1) -> it has to be transparent.
         let p_trans = ((10 * 20 + 2) * 4) as usize;
         assert_eq!(&bmp.px[p_trans..p_trans + 4], &[0, 0, 0, 0]);
 
-        // Icon 32×32 ARGB bán trong suốt (alpha = 128) thu nhỏ về 20×20 phải nhân sẵn alpha.
+        // A half-transparent 32×32 ARGB icon (alpha = 128) that shrinks to 20×20 has to have premultiplied alpha.
         let mut argb = vec![0u8; 32 * 32 * 4];
         for chunk in argb.as_chunks_mut::<4>().0 {
             *chunk = [200, 100, 50, 128];
@@ -537,7 +538,7 @@ mod tests {
         let mask32 = vec![0u8; 32 * 4];
         let hicon32 = make_test_hicon(32, 32, &argb, &mask32);
         let bmp32 = hicon_to_bitmap(hicon32, 20).expect("đổi HICON 32×32 phải thành công");
-        // SAFETY: Huỷ HICON thử nghiệm.
+        // SAFETY: Destroys the test HICON.
         unsafe {
             let _ = DestroyIcon(hicon32);
         }
@@ -549,7 +550,7 @@ mod tests {
         assert!((49..=51).contains(&g));
         assert!((24..=26).contains(&r));
 
-        // fit_to_slot giữ nguyên cỡ gốc cho ảnh 12×12 đặt vào ô 20×20.
+        // fit_to_slot keeps the size of a 12×12 picture in a slot of 20×20.
         let small = solid_bmp(12, 12, [10, 20, 30, 255]);
         let fitted = fit_to_slot(&small, 20);
         assert_eq!((fitted.w, fitted.h), (20, 20));
@@ -590,12 +591,12 @@ mod tests {
         assert!(s.snapshot().is_empty());
         assert!(s.apply(hidden(false), None, exe));
         assert_eq!(s.snapshot().len(), 1);
-        // Chỉ có hình và tên mới: bản lưu đổi theo, vẫn là một icon.
+        // Only a new picture and name: the saved copy changes with them, and it is still one icon.
         assert!(s.apply(modify(None), Some(solid_bmp(20, 20, [9, 8, 7, 255])), exe));
         let snap = s.snapshot();
         assert_eq!((snap.len(), snap[0].tip.as_str(), snap[0].icon.is_some()), (1, "RAM 62%", true));
         assert!(matches!(s.click_targets()[&snap[0].id], super::store::ClickTarget::Fallback { .. }));
-        // Có cả cách báo bấm: thành icon thật, giữ nguyên mã.
+        // With the way to report clicks too: it becomes a real icon with the same id.
         assert!(s.apply(modify(Some(1025)), Some(solid_bmp(20, 20, [9, 8, 7, 255])), exe));
         assert_eq!(s.snapshot()[0].id, snap[0].id);
         assert!(matches!(s.click_targets()[&snap[0].id], super::store::ClickTarget::Live { .. }));
@@ -666,7 +667,7 @@ mod tests {
         assert_eq!(s.len(), 2);
         assert_eq!(s.snapshot()[0].tip, "Admin App");
 
-        // Khi app gửi icon thật tới, bản lưu bị thay thế gọn, không trùng lặp.
+        // When the app sends its real icon, it takes the place of the saved copy, without a duplicate.
         let exe = |_: isize| meta("AdminApp.exe");
         let live = IconMsg {
             op: Op::Add,
@@ -682,14 +683,14 @@ mod tests {
         assert_eq!(snap.iter().filter(|i| i.key == "adminapp.exe:1").count(), 1);
         assert_eq!(snap.iter().find(|i| i.key == "adminapp.exe:1").unwrap().tip, "Admin Live");
 
-        // Khi tiến trình fallback thoát thì icon đó biến mất.
+        // When the process of the fallback ends, that icon disappears.
         assert!(s.drop_dead(|_| true, |pid| pid != 9999));
         assert_eq!(s.len(), 1);
     }
 
     #[test]
     fn a_protected_process_counts_as_alive_without_a_snapshot() {
-        // Tiến trình 4 của Windows không cho app thường mở; số lẻ không bao giờ là mã tiến trình.
+        // Windows does not let ordinary apps open its process 4, and an odd number is never a process id.
         let start = std::time::Instant::now();
         for _ in 0..20 {
             assert!(super::host::process_alive(4) && super::host::process_alive(std::process::id()));
@@ -777,17 +778,18 @@ mod tests {
 
     #[test]
     fn monochrome_hicon_and_png_snapshot_decode() {
-        // Icon đơn sắc 16×16 (hbmColor = null, hbmMask cao 32: nửa trên AND, nửa dưới XOR).
+        // A one-colour 16×16 icon (hbmColor = null, hbmMask 32 high: the upper half AND, the lower half XOR).
         let mut mask = [0u8; 32 * 2];
-        // Hàng 0..8: AND = 0 (đặc), XOR = 0xFF (trắng) -> trắng đặc.
-        // Hàng 8..16: AND = 0xFF (trong suốt), XOR = 0 -> trong suốt.
+        // Rows 0..8: AND = 0 (opaque), XOR = 0xFF (white) -> opaque white.
+        // Rows 8..16: AND = 0xFF (transparent), XOR = 0 -> transparent.
         for b in &mut mask[16..32] {
             *b = 0xFF;
         }
         for b in &mut mask[32..48] {
             *b = 0xFF;
         }
-        // SAFETY: Tạo HICON đơn sắc tạm để kiểm tra dựng alpha rồi huỷ ngay cả mask và icon.
+        // SAFETY: Makes a temporary one-colour HICON to check how the alpha is built, and destroys both the mask and
+        // the icon at once.
         let mono = unsafe {
             let hmask = CreateBitmap(16, 32, 1, 1, Some(mask.as_ptr().cast()));
             assert!(!hmask.is_invalid());
@@ -803,7 +805,7 @@ mod tests {
             icon
         };
         let bmp = hicon_to_bitmap(mono, 20).expect("đổi HICON đơn sắc phải thành công");
-        // SAFETY: Huỷ HICON thử nghiệm.
+        // SAFETY: Destroys the test HICON.
         unsafe {
             let _ = DestroyIcon(mono);
         }
@@ -813,7 +815,7 @@ mod tests {
         let bot = ((10 * 20 + 2) * 4) as usize;
         assert_eq!(&bmp.px[bot..bot + 4], &[0, 0, 0, 0]);
 
-        // PNG 1×1 đỏ đục (RGBA 255, 0, 0, 255) giải mã qua WIC và căn giữa trong ô 20×20.
+        // An opaque red PNG of 1×1 (RGBA 255, 0, 0, 255) decoded through WIC and centered in a slot of 20×20.
         const PNG_1X1_RED: &[u8] = &[
             0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48,
             0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00,
@@ -845,7 +847,7 @@ mod tests {
         assert!(!can_kill_process(4242, 100, None, win, Some(500)));
         assert!(!can_kill_process(4242, 100, Some(r"C:\Apps\Discord.exe"), win, None));
 
-        // Kiểm tra lại PID, giờ khởi động và trạng thái còn chạy ngay trước khi tắt tiến trình.
+        // Check the PID, the start time and whether it still runs again, right before the process is ended.
         assert!(should_force_terminate(false, 4242, 4242, Some(500), 500, false));
         assert!(!should_force_terminate(true, 4242, 4242, Some(500), 500, false));
         assert!(!should_force_terminate(false, 9999, 4242, Some(500), 500, false));
@@ -866,31 +868,33 @@ mod tests {
         };
         assert_eq!(decide_resume_fix(ok), ResumeFix::default());
 
-        // Chỉ tụt xuống dưới khay thật -> đưa lên lại và hỏi lại icon bị lỡ.
+        // It only fell below the real tray -> bring it up again and ask for the icons that were missed.
         assert_eq!(
             decide_resume_fix(ResumeProbe { on_top: false, ..ok }),
             ResumeFix { bring_front: true, retarget: false, ask_readd: true, drop_dead: false }
         );
 
-        // Explorer khởi động lại lúc ngủ -> nối lại, đưa lên trên và hỏi lại icon.
+        // Explorer restarted during sleep -> connect again, bring it up and ask for the icons again.
         assert_eq!(
             decide_resume_fix(ResumeProbe { current_target: Some((20, 200)), taskband_ok: false, ..ok }),
             ResumeFix { bring_front: true, retarget: true, ask_readd: true, drop_dead: false }
         );
 
-        // Chỉ có icon tiến trình đã chết -> chỉ dọn icon chết, không động tới z-order hay TaskbarCreated.
+        // There are only icons of dead processes -> only those are cleaned up, without touching the z-order or
+        // TaskbarCreated.
         assert_eq!(
             decide_resume_fix(ResumeProbe { has_dead_icons: true, ..ok }),
             ResumeFix { bring_front: false, retarget: false, ask_readd: false, drop_dead: true }
         );
 
-        // Explorer chưa kịp lên lại -> chỉ cập nhật target về rỗng, chưa quảng bá TaskbarCreated.
+        // Explorer is not up again yet -> only the target becomes empty, and TaskbarCreated is not sent yet.
         assert_eq!(
             decide_resume_fix(ResumeProbe { current_target: None, taskband_ok: false, ..ok }),
             ResumeFix { bring_front: false, retarget: true, ask_readd: false, drop_dead: false }
         );
 
-        // Tụt xuống ngay lúc vừa dậy rồi TIMER_CHECK kịp đẩy lên lại -> vẫn hỏi lại icon bị lỡ, không cần bring_front nữa.
+        // It fell down right at waking up and TIMER_CHECK brought it up in time -> the missed icons are still asked
+        // for, and bring_front is no longer needed.
         assert_eq!(
             decide_resume_fix(ResumeProbe { slipped: true, ..ok }),
             ResumeFix { bring_front: false, retarget: false, ask_readd: true, drop_dead: false }

@@ -1,5 +1,5 @@
-//! Ghi lịch sử mỗi phút trên nhịp chung của [`Worker`] (không giữ luồng riêng),
-//! lưu file nhị phân gọn `%LOCALAPPDATA%\Pilune\task-history.bin`, ghi gộp 5 phút/lần và lúc thoát.
+//! Writes the history every minute on the shared beat of the [`Worker`] (without a thread of its own),
+//! to the small binary file `%LOCALAPPDATA%\Pilune\task-history.bin`, together every 5 minutes and at exit.
 
 use std::collections::HashMap;
 use std::os::windows::io::AsRawHandle;
@@ -25,11 +25,11 @@ use crate::procs::{
 };
 use crate::worker::{PollHandle, Worker};
 
-/// Tên file nhị phân lịch sử nằm trong `%LOCALAPPDATA%\Pilune`.
+/// The name of the binary history file in `%LOCALAPPDATA%\Pilune`.
 pub const HISTORY_FILE_NAME: &str = "task-history.bin";
-/// Số nhịp 2 giây của `worker.rs` cho một mẫu 60 giây.
+/// How many 2-second beats of `worker.rs` make one sample of 60 seconds.
 pub const POLL_TICKS_PER_MINUTE: u32 = 30;
-/// Ghi gộp xuống đĩa sau mỗi 5 mẫu (5 phút) và khi thoát hoặc ngủ máy.
+/// Written to disk together after every 5 samples (5 minutes), and at exit or before sleep.
 pub const FLUSH_EVERY_SAMPLES: usize = 5;
 const MAX_NAME_CACHE: usize = 256;
 
@@ -41,7 +41,7 @@ fn now_unix() -> i64 {
 }
 
 fn boot_unix(now: i64) -> i64 {
-    // SAFETY: `GetTickCount64` không nhận tham số.
+    // SAFETY: `GetTickCount64` takes no parameters.
     let up_secs = unsafe { GetTickCount64() } / 1_000;
     now.saturating_sub(up_secs as i64)
 }
@@ -54,7 +54,7 @@ struct MinuteSampler {
     core_sampler: CoreSampler,
     disk_sampler: DiskSampler,
     gpu: Option<GpuByPid>,
-    /// Ánh xạ `exe viết thường -> tên hiển thị ngắn` (chỉ đọc lười cho app lọt top 5, không lưu đường dẫn).
+    /// Maps `exe in lowercase -> short display name` (only read for the apps in the top 5, and paths are not kept).
     name_cache: HashMap<String, String>,
     cpus: u64,
 }
@@ -95,7 +95,7 @@ impl MinuteSampler {
         resolved
     }
 
-    /// Thực hiện đúng 1 lần gọi `NtQuerySystemInformation` và tính trung bình trên khoảng thời gian kể từ lần đọc trước.
+    /// Makes exactly 1 call to `NtQuerySystemInformation` and works out the average since the last reading.
     fn sample_once(&mut self, now_inst: Instant, ts: i64) -> Option<RawHistorySample> {
         let raw_rows = query_system_processes(&mut self.buf).ok()?;
         let (cpu_total_pct, _) = self.core_sampler.sample();
@@ -111,7 +111,7 @@ impl MinuteSampler {
         let mut next_io: HashMap<(u32, u64), (u64, u64)> = HashMap::with_capacity(raw_rows.len());
 
         let Some(prev_inst) = prev else {
-            // Nhịp đầu chỉ thiết lập mốc cơ sở để hiệu số sau 60 giây cho số liệu trung bình thật.
+            // The first beat only sets the starting point, so the difference after 60 seconds gives a real average.
             for r in raw_rows {
                 let k = (r.pid, r.start);
                 next_cpu.insert(k, r.cpu_ticks);
@@ -182,7 +182,7 @@ impl MinuteSampler {
         self.prev_cpu = next_cpu;
         self.prev_io = next_io;
 
-        // Trích top 5 mỗi loại theo giá trị giảm dần, chỉ giải tên hiển thị cho các app lọt top.
+        // Take the top 5 of each kind from high to low, and only look up the display names of those apps.
         let mut cpu_rank: Vec<(&str, &str, u32, u32)> = by_app
             .iter()
             .filter_map(|(k, a)| {
@@ -343,7 +343,7 @@ impl HistoryRecorder {
     pub fn set_enabled(&self, enabled: bool) {
         let mut st = self.inner.lock().unwrap();
         if !enabled {
-            // Tắt công tắc là dừng PollHandle ngay và giải phóng toàn bộ bộ đệm đo.
+            // Turning off the switch stops the PollHandle at once and frees every buffer of the measuring.
             st.poll = None;
             st.sampler = None;
             st.flush_locked(now_unix());
@@ -356,7 +356,7 @@ impl HistoryRecorder {
         let inner = self.inner.clone();
         let emit = self.emit.clone();
         let watching = self.watching.clone();
-        // Dùng nhịp chung 2 giây × 30 = 60 giây của `worker.rs`, không tạo luồng riêng.
+        // Uses the shared beat of `worker.rs`, 2 seconds × 30 = 60 seconds, without a thread of its own.
         let handle = self.worker.every(POLL_TICKS_PER_MINUTE, move || {
             let now_i = Instant::now();
             let ts = now_unix();
@@ -419,7 +419,7 @@ impl HistoryRecorder {
 
     pub fn on_resume(&self) {
         let mut st = self.inner.lock().unwrap();
-        // Đặt lại mốc Instant của sampler để lần đọc sau khi máy tỉnh tính hiệu số sạch.
+        // Set the Instant of the sampler again, so the first reading after waking up has a clean difference.
         if let Some(sampler) = &mut st.sampler {
             sampler.prev_at = None;
         }
@@ -452,7 +452,8 @@ impl HistoryRecorder {
 
 impl Drop for HistoryRecorder {
     fn drop(&mut self) {
-        // Chỉ dừng PollHandle và ghi nốt khi bản gốc cuối cùng (ngoài closure của worker) bị thả.
+        // The PollHandle only stops and the rest is only written when the last original (outside the closure of the
+        // worker) is dropped.
         let last_owner = {
             let st = self.inner.lock().unwrap();
             let expected = if st.poll.is_some() { 2 } else { 1 };
@@ -576,12 +577,12 @@ mod tests {
         let w = Worker::start();
         let emit: Emit = Arc::new(|_| {});
 
-        // Tắt ghi -> không giữ PollHandle.
+        // Writing is off -> no PollHandle is held.
         let rec_off = HistoryRecorder::start(&w, file.clone(), false, emit.clone());
         assert!(!rec_off.is_enabled());
         drop(rec_off);
 
-        // Ghi 4 mẫu -> chưa ghi xuống đĩa (gom 5 phút 1 lần).
+        // 4 samples -> not on disk yet (every 5 minutes together).
         let rec = HistoryRecorder::start(&w, file.clone(), true, emit.clone());
         assert!(rec.is_enabled());
         let base = now_unix() - 1_200;
@@ -590,21 +591,21 @@ mod tests {
         }
         assert!(!file.exists(), "chưa đủ 5 mẫu chưa được ghi xuống đĩa");
 
-        // Mẫu thứ 5 -> ghi gộp xuống đĩa.
+        // Sample 5 -> written to disk together.
         rec.push_sample_now(fake_sample(base + 240, 350), None);
         assert!(file.exists(), "đủ 5 mẫu phải tự ghi xuống đĩa");
         assert_eq!(load_file(&file).records.len(), 5);
 
-        // Mẫu thứ 6 rồi Drop -> phải ghi nốt lúc thoát.
+        // Sample 6 and then Drop -> the rest has to be written at exit.
         rec.push_sample_now(fake_sample(base + 300, 410), None);
         drop(rec);
         assert_eq!(load_file(&file).records.len(), 6);
 
-        // Ghi đè rác làm hỏng file -> nạp lại không panic, tự khởi tạo kho rỗng.
+        // Random bytes break the file -> loading it again does not panic and starts with an empty history.
         std::fs::write(&file, b"corrupted-midway-bytes").unwrap();
         assert!(load_file(&file).is_empty());
 
-        // Bấm Xoá lịch sử -> xoá sạch file và bộ nhớ.
+        // Click Clear history -> both the file and the memory are empty.
         let rec2 = HistoryRecorder::start(&w, file.clone(), true, emit);
         rec2.push_sample_now(fake_sample(now_unix() - 120, 300), None);
         rec2.on_suspend();
@@ -612,7 +613,7 @@ mod tests {
         rec2.clear().unwrap();
         assert!(!file.exists());
         assert!(rec2.snapshot().is_empty());
-        // Tắt công tắc -> dừng PollHandle hẳn.
+        // Turn off the switch -> the PollHandle stops completely.
         rec2.set_enabled(false);
         assert!(!rec2.is_enabled());
     }
@@ -627,7 +628,7 @@ mod tests {
 
         let ram_mb = || -> f64 {
             let mut m = PROCESS_MEMORY_COUNTERS_EX2::default();
-            // SAFETY: Đọc PrivateWorkingSetSize của chính tiến trình test.
+            // SAFETY: Reads the PrivateWorkingSetSize of the test process itself.
             unsafe {
                 let _ = GetProcessMemoryInfo(
                     GetCurrentProcess(),
@@ -664,7 +665,8 @@ mod tests {
         let med_ms = times_ms[times_ms.len() / 2];
         let est_cpu_pct = (med_ms / 60_000.0) * 100.0;
 
-        // Đo thêm dung lượng file đầy 30 ngày: 29 ngày khung 10 phút (4.176 mẫu) + 24 giờ mỗi phút (1.440 mẫu) = 5.616 mẫu.
+        // Also measure the file with all 30 days: 29 days in steps of 10 minutes (4,176 samples) + 24 hours in minutes
+        // (1,440 samples) = 5,616 samples.
         let dir = TempDir::new("size30d");
         let file = dir.file();
         let mut full = HistoryStore::new();

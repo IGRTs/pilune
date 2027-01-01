@@ -1,4 +1,4 @@
-//! Tỷ giá tiền tệ và vàng (XAU).
+//! Exchange rates of currencies and gold (XAU).
 
 use std::collections::BTreeMap;
 
@@ -32,7 +32,7 @@ fn norm_code(raw: &str, fallback: &str) -> String {
     if s.is_empty() { fallback.into() } else { s }
 }
 
-/// Đọc số tiền từ chuỗi người dùng gõ: hỗ trợ cả `100,5`, `100.5`, `1.000.000`, `1,000,000`, `1.234,5`.
+/// Reads an amount typed by the user: `100,5`, `100.5`, `1.000.000`, `1,000,000` and `1.234,5` all work.
 pub fn parse_amount(raw: &str) -> Option<f64> {
     let s: String = raw.chars().filter(|c| !c.is_whitespace() && *c != '_').collect();
     if s.is_empty() {
@@ -44,7 +44,7 @@ pub fn parse_amount(raw: &str) -> Option<f64> {
         (0, 0) => s,
         (d, 0) if d > 1 => s.replace('.', ""),
         (0, c) if c > 1 => s.replace(',', ""),
-        // `100.000` là một trăm nghìn, còn `100.5` là số lẻ.
+        // `100.000` is one hundred thousand, while `100.5` has a decimal.
         (1, 0) if crate::lang::decimal() == "," && s.split_once('.').is_some_and(|(a, b)| (1..=3).contains(&a.len()) && a != "0" && b.len() == 3) => {
             s.replace('.', "")
         }
@@ -63,7 +63,7 @@ pub fn parse_amount(raw: &str) -> Option<f64> {
     (v.is_finite() && v > 0.0).then_some(v)
 }
 
-/// Viết số tiền kiểu Việt: dấu `.` ngăn nghìn, dấu `,` thập phân.
+/// Writes an amount the Vietnamese way: `.` between thousands, `,` for decimals.
 pub fn fmt_amount(v: f64) -> String {
     if !v.is_finite() {
         return "—".into();

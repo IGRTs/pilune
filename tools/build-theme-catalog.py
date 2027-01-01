@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
-"""Chuyển danh sách chủ đề tối từ themes.json của rustyfiles (MIT) sang file nhị phân gọn
-để nhúng trực tiếp vào pilune-core (không tải mạng lúc chạy).
+"""Turns the list of dark themes in themes.json of rustyfiles (MIT) into a compact binary file
+that is embedded directly in pilune-core (nothing is downloaded while it runs).
 
-Cách dùng:
-    python tools/build-theme-catalog.py <duong-dan-themes.json> [crates/core/src/theme-catalog.bin]
+Usage:
+    python tools/build-theme-catalog.py <path-to-themes.json> [crates/core/src/theme-catalog.bin]
 
-Định dạng nhị phân `PLK1`:
-    - 4 byte ma thuật: b"PLK1"
-    - 2 byte u16 little-endian: số mục
-    - Lặp lại từng mục:
-        * 3 byte RGB `deep` (nền dưới)
-        * 3 byte RGB `top` (nền trên)
-        * 3 byte RGB `accent` (màu nhấn)
-        * 1 byte độ dài + UTF-8 `id`
-        * 1 byte độ dài + UTF-8 `name`
-        * 1 byte độ dài + UTF-8 `author`
+The binary format `PLK1`:
+    - 4 magic bytes: b"PLK1"
+    - 2 bytes, u16 little-endian: the number of entries
+    - For each entry:
+        * 3 bytes RGB `deep` (the lower background)
+        * 3 bytes RGB `top` (the upper background)
+        * 3 bytes RGB `accent`
+        * 1 byte for the length + UTF-8 `id`
+        * 1 byte for the length + UTF-8 `name`
+        * 1 byte for the length + UTF-8 `author`
 """
 
 import json
@@ -23,7 +23,7 @@ import re
 import struct
 import sys
 
-# 14 bộ có sẵn đã nằm riêng trong PRESETS; tránh lặp lại trong kho khi trùng màu.
+# The 14 built-in sets are in PRESETS already, so they are not repeated in the store with the same colours.
 PRESET_IDS = {
     "deep-tide",
     "glacier",
@@ -62,12 +62,12 @@ def luminance(rgb) -> float:
 
 
 def is_dark_bg(rgb) -> bool:
-    # Độ tương phản chữ trắng #ffffff trên nền >= 4.5:1 (chuẩn WCAG AA).
+    # The contrast of white text #ffffff on the background is >= 4.5:1 (WCAG AA).
     return (1.05 / (luminance(rgb) + 0.05)) >= 4.5
 
 
 def clean_author(s: str) -> str:
-    # Bỏ địa chỉ email hoặc ngoặc nhọn đính kèm tên tác giả.
+    # Drop the email address or the angle brackets after the name of the author.
     s = re.sub(r"<[^>]*@[^>]*>", "", s)
     s = re.sub(r"\S+@\S+\.\S+", "", s)
     return " ".join(s.split()).strip(" -–—,") or "community"
@@ -88,7 +88,7 @@ def clip_utf8(s: str, limit: int) -> bytes:
 
 def main() -> int:
     if len(sys.argv) < 2:
-        print("Thiếu đường dẫn themes.json", file=sys.stderr)
+        print("The path of themes.json is missing", file=sys.stderr)
         return 2
     src = pathlib.Path(sys.argv[1])
     dst = pathlib.Path(sys.argv[2]) if len(sys.argv) >= 3 else pathlib.Path("crates/core/src/theme-catalog.bin")
@@ -113,16 +113,16 @@ def main() -> int:
         rgb = tuple(parse_hex(c) for c in cols[:3])
         if any(x is None for x in rgb):
             continue
-        # Loại bỏ một số bộ bị gắn nhầm nhãn `dark` trong nguồn gốc nhưng thực tế là nền sáng (vd. Latte).
+        # Leave out some sets that the source marks `dark` by mistake but that really are light (like Latte).
         if not is_dark_bg(rgb[0]) or not is_dark_bg(rgb[1]):
             continue
-        # Bỏ bộ trùng màu (deep, top, accent).
+        # Leave out sets with the same colours (deep, top, accent).
         if rgb in seen_colors or tid in seen_ids:
             continue
         seen_colors.add(rgb)
         seen_ids.add(tid)
         if tid in PRESET_IDS:
-            # Bộ có sẵn đã có ở lưới chính, nhưng vẫn ghi nhớ màu để khỏi trùng.
+            # The built-in sets are in the main grid already, but their colours are noted so they are not repeated.
             continue
         id_b = clip_utf8(tid, 96)
         name_b = clip_utf8(name, 80)
@@ -141,19 +141,19 @@ def main() -> int:
 
     dst.parent.mkdir(parents=True, exist_ok=True)
     dst.write_bytes(buf)
-    print(f"Đã ghi {len(rows)} chủ đề ({len(buf):,} byte) vào {dst}, {len(authors)} tác giả.")
+    print(f"Wrote {len(rows)} themes ({len(buf):,} bytes) to {dst}, {len(authors)} authors.")
     if "--update-license" in sys.argv:
         idx = sys.argv.index("--update-license")
         lic = pathlib.Path(sys.argv[idx + 1])
         sorted_authors = sorted(authors, key=str.casefold)
         fence = "`" * 3
         section = (
-            "\n## RustyFiles (bảng màu chủ đề và danh mục chủ đề cộng đồng)\n\n"
-            "14 chủ đề tối có sẵn (Deep Tide, Glacier, Charcoal, Ink, Vampire, Fjord, Sage, Graphite, Onyx, Smoke, "
-            "Espresso, Obsidian, Carbon, Storm) và danh mục "
-            f"{len(rows)} chủ đề tối trong Kho chủ đề được tổng hợp từ dự án rustyfiles "
-            "(`themes/*/theme.toml` và `themes.json`, giấy phép MIT). "
-            "Mỗi thẻ trong Kho chủ đề hiển thị tên tác giả tương ứng.\n\n"
+            "\n## RustyFiles (theme palettes and community theme catalog)\n\n"
+            "The 14 built-in dark themes (Deep Tide, Glacier, Charcoal, Ink, Vampire, Fjord, Sage, Graphite, Onyx, Smoke, "
+            "Espresso, Obsidian, Carbon, Storm) and the "
+            f"{len(rows):,} dark themes in the theme store come from the rustyfiles project "
+            "(`themes/*/theme.toml` and `themes.json`, MIT licence). "
+            "Every card in the theme store shows the name of its author.\n\n"
             f"{fence}\n"
             "MIT License\n\n"
             "Copyright (c) 2026 Özer Güzel (gelenmedya)\n\n"
@@ -173,7 +173,7 @@ def main() -> int:
             "OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\n"
             "SOFTWARE.\n"
             f"{fence}\n\n"
-            f"Tác giả các chủ đề cộng đồng trong Kho chủ đề ({len(sorted_authors)} tác giả):\n\n"
+            f"Authors of the community themes in the theme store ({len(sorted_authors)} authors):\n\n"
             + ", ".join(sorted_authors)
             + "\n"
         )
@@ -181,7 +181,7 @@ def main() -> int:
         marker = "\n## RustyFiles ("
         base = txt.split(marker, 1)[0].rstrip()
         lic.write_text(base + "\n" + section, encoding="utf-8")
-        print(f"Đã cập nhật {lic}.")
+        print(f"Updated {lic}.")
     return 0
 
 

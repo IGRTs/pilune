@@ -1,6 +1,6 @@
-//! Băm (MD5, SHA-1, SHA-256), Base64 (RFC 4648) và mã hoá URL (RFC 3986).
+//! Hashes (MD5, SHA-1, SHA-256), Base64 (RFC 4648) and URL encoding (RFC 3986).
 
-/// MD5 theo RFC 1321. Chỉ dùng kiểm tra nhanh, không dùng cho bảo mật.
+/// MD5 by RFC 1321. Only for quick checks, not for security.
 pub fn md5(input: &[u8]) -> String {
     const K: [u32; 64] = [
         0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501,
@@ -47,7 +47,7 @@ pub fn md5(input: &[u8]) -> String {
     hex_lower(&out)
 }
 
-/// SHA-1 theo RFC 3174.
+/// SHA-1 after RFC 3174.
 pub fn sha1(input: &[u8]) -> String {
     let mut state = [0x6745_2301_u32, 0xefcd_ab89, 0x98ba_dcfe, 0x1032_5476, 0xc3d2_e1f0];
     let mut compress = |block: &[u8; 64]| {
@@ -86,7 +86,7 @@ pub fn sha1(input: &[u8]) -> String {
     hex_lower(&out)
 }
 
-/// SHA-256 theo RFC 6234.
+/// SHA-256 after RFC 6234.
 pub fn sha256(input: &[u8]) -> String {
     const K: [u32; 64] = [
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -143,7 +143,7 @@ pub fn sha256(input: &[u8]) -> String {
     hex_lower(&out)
 }
 
-/// Đệm chuẩn Merkle-Damgård 64 byte (thêm `0x80`, các số 0, và độ dài bit 64-bit).
+/// The standard 64-byte Merkle-Damgård padding (adds `0x80`, zeros, and the 64-bit length in bits).
 fn for_each_padded_block(input: &[u8], big_endian_len: bool, mut f: impl FnMut(&[u8; 64])) {
     let (blocks, rem) = input.as_chunks::<64>();
     for block in blocks {
@@ -173,7 +173,7 @@ pub fn hex_lower(bytes: &[u8]) -> String {
     out
 }
 
-/// Mã hoá Base64 chuẩn theo RFC 4648 mục 4.
+/// Standard Base64 encoding by RFC 4648 section 4.
 pub fn base64_encode(input: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
@@ -189,7 +189,7 @@ pub fn base64_encode(input: &[u8]) -> String {
     out
 }
 
-/// Giải mã Base64 chuẩn theo RFC 4648 mục 4 (yêu cầu đủ bội số 4 và đệm `=` đúng chuẩn).
+/// Standard Base64 decoding by RFC 4648 section 4 (needs a multiple of 4 and correct `=` padding).
 pub fn base64_decode(input: &str) -> Result<Vec<u8>, &'static str> {
     let bytes = input.trim().as_bytes();
     if bytes.is_empty() {
@@ -201,7 +201,7 @@ pub fn base64_decode(input: &str) -> Result<Vec<u8>, &'static str> {
     decode_b64_bytes(bytes, false)
 }
 
-/// Giải mã Base64url theo RFC 4648 mục 5 (chấp nhận không có đệm `=`, dùng cho JWT).
+/// Base64url decoding by RFC 4648 section 5 (accepts missing `=` padding, for JWT).
 pub fn base64url_decode(input: &str) -> Result<Vec<u8>, &'static str> {
     let bytes = input.trim().as_bytes();
     if bytes.is_empty() {
@@ -227,7 +227,7 @@ fn decode_b64_bytes(bytes: &[u8], url_safe: bool) -> Result<Vec<u8>, &'static st
         }
     };
 
-    // Bỏ dấu `=` chỉ ở cuối chuỗi.
+    // Only drop `=` at the end of the string.
     let pad = bytes.iter().rev().take_while(|&&b| b == b'=').count();
     if pad > 2 || (pad > 0 && !bytes.len().is_multiple_of(4)) {
         return Err(crate::t!("Đệm '=' không hợp lệ", "Invalid '=' padding"));
@@ -267,7 +267,7 @@ fn decode_b64_bytes(bytes: &[u8], url_safe: bool) -> Result<Vec<u8>, &'static st
     Ok(out)
 }
 
-/// Mã hoá phần trăm theo RFC 3986.
+/// Percent encoding by RFC 3986.
 pub fn url_encode(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     for b in input.bytes() {
@@ -283,7 +283,7 @@ pub fn url_encode(input: &str) -> String {
     out
 }
 
-/// Giải mã phần trăm theo RFC 3986.
+/// Percent decoding by RFC 3986.
 pub fn url_decode(input: &str) -> Result<String, &'static str> {
     let bytes = input.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -318,7 +318,7 @@ fn hex_nibble(b: u8) -> Option<u8> {
 mod tests {
     use super::*;
 
-    /// Giá trị chuẩn trong RFC 1321 mục A.5.
+    /// The standard values in RFC 1321 section A.5.
     #[test]
     fn md5_rfc_1321() {
         let cases = [
@@ -341,7 +341,7 @@ mod tests {
         }
     }
 
-    /// Giá trị chuẩn trong RFC 3174 mục 7.3.
+    /// The standard values in RFC 3174 section 7.3.
     #[test]
     fn sha1_rfc_3174() {
         assert_eq!(sha1(b""), "da39a3ee5e6b4b0d3255bfef95601890afd80709");
@@ -356,7 +356,7 @@ mod tests {
         assert_eq!(sha1(rep.as_bytes()), "dea356a2cddd90c7a7ecedc5ebb563934f460452");
     }
 
-    /// Giá trị chuẩn trong RFC 6234 mục 8.5 / FIPS 180-4.
+    /// The standard values in RFC 6234 section 8.5 / FIPS 180-4.
     #[test]
     fn sha256_rfc_6234() {
         assert_eq!(sha256(b""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
@@ -376,7 +376,7 @@ mod tests {
         );
     }
 
-    /// Giá trị chuẩn trong RFC 4648 mục 10.
+    /// The standard values in RFC 4648 section 10.
     #[test]
     fn base64_rfc_4648() {
         let cases = [
@@ -397,7 +397,7 @@ mod tests {
         assert!(base64_decode("a").is_err());
         assert!(base64_decode("Zm9*").is_err());
         assert!(base64_decode("Zh==").is_err(), "bit đệm khác 0 phải báo lỗi");
-        // Base64url không đệm dùng cho JWT.
+        // Base64url without padding, for JWT.
         assert_eq!(base64url_decode("eyJhbGciOiJIUzI1NiJ9").unwrap(), br#"{"alg":"HS256"}"#);
         assert_eq!(base64url_decode("-_8").unwrap(), &[0xfb, 0xff]);
     }

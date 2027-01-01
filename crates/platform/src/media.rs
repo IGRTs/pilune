@@ -1,4 +1,4 @@
-//! Đọc phiên nhạc hiện tại của Windows (SMTC) và điều khiển phát, dừng, chuyển bài.
+//! Reads the current music session of Windows (SMTC) and controls play, pause and changing songs.
 
 use std::sync::mpsc;
 use std::thread;
@@ -17,18 +17,18 @@ use windows::Storage::Streams::{DataReader, IRandomAccessStreamReference};
 use windows::Win32::System::SystemInformation::{GetSystemTimeAsFileTime, GetTickCount64};
 use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize};
 
-/// Cửa sổ gộp các sự kiện nhạc tới dồn liên tiếp.
+/// The time in which music events that come right after each other are joined.
 const COALESCE: Duration = Duration::from_millis(150);
-/// Sai lệch vị trí tối thiểu để phát lại `Event::Media` khi nhạc đang phát.
+/// How far the position has to be off before `Event::Media` is sent again while music plays.
 const POSITION_DRIFT_MS: Ms = 45;
 // SMTC recommends a timeline update about every five seconds. Allow one such
 // interval plus delivery jitter, then extrapolate again if reports stop.
 const STALL_HOLD_MS: Ms = 5_500;
-/// App nhạc cần chừng này để nhảy tới chỗ vừa tua rồi mới báo số mới.
+/// The music app needs this long to jump to the new position before it reports the new number.
 const SETTLE_MS: Ms = 1_000;
-/// Nhạc vừa tạm dừng vẫn giữ chỗ chừng này trước khi nhường cho video đang phát.
+/// Music that was just paused keeps its place for this long before it gives way to a video that plays.
 const PAUSE_HOLD_MS: Ms = 60_000;
-/// Giới hạn dung lượng ảnh bìa tải vào RAM để tránh app gửi luồng quá lớn.
+/// The limit for a cover loaded into RAM, in case an app sends a stream that is too large.
 const MAX_COVER_BYTES: usize = 8 * 1024 * 1024;
 // Retain only the current browser thumbnail, never a full-size multi-MB stream.
 const WEB_ART_CACHE_BYTES: usize = 256 * 1024;
@@ -73,7 +73,7 @@ impl MediaSource {
         let _ = self.tx.send(Cmd::Press(k));
     }
 
-    /// Nhảy tới `at` mili giây tính từ đầu bài.
+    /// Jump to `at` milliseconds from the start of the song.
     pub fn seek(&self, at: Ms) {
         let _ = self.tx.send(Cmd::Seek(at));
     }
@@ -92,7 +92,7 @@ struct RoGuard;
 
 impl RoGuard {
     fn init() -> Option<Self> {
-        // SAFETY: Luồng nền mới chưa khởi tạo WinRT; `RoGuard` sẽ gọi `RoUninitialize` khi thoát.
+        // SAFETY: The new background thread has not set up WinRT yet, and `RoGuard` calls `RoUninitialize` at the end.
         unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.ok()?;
         Some(Self)
     }
@@ -100,7 +100,7 @@ impl RoGuard {
 
 impl Drop for RoGuard {
     fn drop(&mut self) {
-        // SAFETY: Gọi trên đúng luồng đã `RoInitialize`, sau khi mọi đối tượng WinRT đã thả.
+        // SAFETY: Called on the very thread that called `RoInitialize`, after every WinRT object was dropped.
         unsafe { RoUninitialize() };
     }
 }
@@ -194,7 +194,7 @@ fn run(
     emit: Emit,
     decode: fn(&[u8], u32) -> Option<Pic>,
 ) {
-    // Khai báo `_ro` trước để Rust thả hết đối tượng WinRT trước khi `RoUninitialize`.
+    // `_ro` is declared first, so Rust drops every WinRT object before `RoUninitialize`.
     let Some(_ro) = RoGuard::init() else {
         return;
     };
@@ -234,7 +234,7 @@ fn run(
         props: true,
     };
 
-    // Đọc trạng thái ban đầu ngay lúc khởi động.
+    // Read the first state right at the start.
     flush(
         &sub.manager,
         &mut bound,
@@ -311,7 +311,7 @@ fn run(
 
         if coal.take_if_due(Instant::now()) {
             dirty.props |= state.retry_due(Instant::now());
-            // Nhạc đang dừng có thể vừa hết lượt giữ chỗ.
+            // Music that is paused may just have lost its right to the place.
             state.refresh_apps |= state.paused_since.is_some();
             flush(
                 &sub.manager,
@@ -324,7 +324,8 @@ fn run(
                 decode,
             );
         }
-        // Hết lúc chờ app nhạc nhảy chỗ thì đọc lại một lần: nó từ chối thì thanh phải về đúng chỗ thật.
+        // When the wait for the music app to jump is over, read once more: if it refused, the slider has to go back to
+        // the real position.
         match state.settling(now_tick_ms()) {
             Some(0) => state.settle = None,
             Some(left) => coal.at(Instant::now() + Duration::from_millis(left + 20)),
@@ -354,7 +355,7 @@ fn app_sessions(manager: &SessionManager) -> Vec<(String, Session)> {
 }
 
 fn press_session(session: &Session, key: MediaKey) {
-    // Khởi chạy bất đồng bộ để không treo luồng nhận sự kiện nếu app nhạc đang đơ.
+    // Started without waiting, so the thread that gets the events does not hang when the music app is stuck.
     let _ = match key {
         MediaKey::Prev => session.TrySkipPreviousAsync(),
         MediaKey::Toggle => session.TryTogglePlayPauseAsync(),
@@ -362,8 +363,8 @@ fn press_session(session: &Session, key: MediaKey) {
     };
 }
 
-/// Trình duyệt báo mọi video là nhạc, nên chỉ tin phiên của nó khi có tên album.
-/// Firefox và Zen dùng mã 16 chữ số hex thay cho tên.
+/// Browsers report every video as music, so their session is only trusted when it has an album name.
+/// Firefox and Zen use an id of 16 hexadecimal digits instead of a name.
 fn is_web(app: &str) -> bool {
     let app = app.to_ascii_lowercase();
     [
@@ -407,12 +408,12 @@ fn is_music(app: &str, video: bool, album: impl FnOnce() -> bool) -> bool {
 struct Player {
     music: bool,
     playing: bool,
-    /// Phiên Windows đang trỏ tới, thường là phiên vừa phát gần nhất.
+    /// The session that Windows points to, usually the one that played last.
     current: bool,
     bound: bool,
 }
 
-/// Video vừa mở không chiếm chỗ của nhạc đang phát. Không có nhạc thì theo Windows.
+/// A video that has just started does not take the place of music that plays. Without music it follows Windows.
 fn choose(players: &[Player], hold_paused: bool) -> Option<usize> {
     let find = |f: fn(&Player) -> bool| players.iter().position(f);
     find(|p| p.current && p.music && p.playing)
@@ -422,7 +423,7 @@ fn choose(players: &[Player], hold_paused: bool) -> Option<usize> {
         .or_else(|| find(|p| p.current))
 }
 
-/// Phiên nên hiện trên pill. Chỉ hỏi thêm thông tin khi có từ hai phiên trở lên.
+/// The session to show on the pill. More details are only asked for when there are two sessions or more.
 fn pick_session(manager: &SessionManager, bound: Option<&Session>, paused_since: &mut Option<Ms>) -> Option<Session> {
     let current = manager.GetCurrentSession().ok();
     let status = |s: &Session| s.GetPlaybackInfo().and_then(|p| p.PlaybackStatus());
@@ -431,7 +432,7 @@ fn pick_session(manager: &SessionManager, bound: Option<&Session>, paused_since:
         *paused_since = None;
         return list.into_iter().next().map(|(_, s)| s).or(current);
     }
-    // Windows trả phiên hiện tại bằng một đối tượng khác với danh sách, nên so theo app.
+    // Windows returns the current session as another object than the one in the list, so they are compared by app.
     let app = current.as_ref().and_then(|s| s.SourceAppUserModelId().ok()).map(|s| s.to_string_lossy());
     let mut players: Vec<_> = list.iter().map(|(id, s)| {
         let kind = s.GetPlaybackInfo().and_then(|p| p.PlaybackType()).and_then(|t| t.Value()).ok();
@@ -442,7 +443,7 @@ fn pick_session(manager: &SessionManager, bound: Option<&Session>, paused_since:
                         &p.Title().unwrap_or_default().to_string_lossy(), &p.AlbumTitle().unwrap_or_default().to_string_lossy())
                 })
             }),
-            // Giữa hai bài, app nhạc báo đang đổi chứ chưa phải dừng.
+            // Between two songs the music app reports a change, which is not yet a stop.
             playing: matches!(status(s), Ok(PlaybackStatus::Playing | PlaybackStatus::Changing)),
             current: false,
             bound: bound == Some(s),
@@ -544,7 +545,7 @@ fn flush(
     };
 
     let Ok(playback) = b.session.GetPlaybackInfo() else {
-        // Phiên cũ có thể vừa tắt đột ngột; kiểm tra lại danh sách phiên của Windows.
+        // The old session may have ended suddenly: look at the list of sessions in Windows again.
         handle_dead_session(
             manager, bound, meta, state, tx, emit, decode, now_tick, now_ft,
         );
@@ -784,7 +785,7 @@ fn browser_song<'a>(artist: &'a str, title: &'a str) -> (&'a str, &'a str) {
     (prefix, song)
 }
 
-/// Cỡ ảnh bìa theo pixel thật: 65 px nhân tỉ lệ lớn nhất của các màn hình.
+/// The cover size in real pixels: 65 px times the largest scale of the displays.
 fn max_cover_px() -> u32 {
     let scale = crate::screens::screens()
         .ok()
@@ -792,17 +793,17 @@ fn max_cover_px() -> u32 {
         .flatten()
         .map(|s| s.info.scale)
         .fold(1.0_f32, f32::max);
-    // Giữ ít nhất 2× cho ô bìa 65 px, WIC không phóng to ảnh gốc nhỏ.
+    // At least 2× is kept for the cover of 65 px, and WIC does not enlarge a small original.
     (65.0 * scale).ceil().max(130.0) as u32
 }
 
 fn now_tick_ms() -> Ms {
-    // SAFETY: `GetTickCount64` không dùng con trỏ và an toàn trên mọi luồng.
+    // SAFETY: `GetTickCount64` uses no pointers and is safe on any thread.
     unsafe { GetTickCount64() }
 }
 
 fn now_filetime() -> i64 {
-    // SAFETY: `GetSystemTimeAsFileTime` trả về `FILETIME` theo giá trị.
+    // SAFETY: `GetSystemTimeAsFileTime` returns the `FILETIME` by value.
     let ft = unsafe { GetSystemTimeAsFileTime() };
     ((u64::from(ft.dwHighDateTime) << 32) | u64::from(ft.dwLowDateTime)) as i64
 }
@@ -818,7 +819,8 @@ fn resolve_position(
     let mut pos = raw_pos_ms;
     if playing && last_updated_ft > 0 {
         let delta_ms = (i128::from(now_ft) - i128::from(last_updated_ft)) / 10_000;
-        // Mốc hệ thống có thể đi trước đồng hồ vừa đọc. Không kéo lời lùi theo sai số này.
+        // The system time may be ahead of the clock that was just read. The lyrics are not pulled back by this
+        // difference.
         let adjusted = i128::from(raw_pos_ms) + delta_ms.max(0) * i128::from(rate) / 1000;
         pos = adjusted.min(i128::from(Ms::MAX)) as Ms;
     }
@@ -873,19 +875,19 @@ struct MediaState {
     other_players: Vec<PlaybackWatch>,
     retry: Option<(Instant, usize)>,
     emitted: Option<Media>,
-    /// App, tên bài, ca sĩ, album. Album có thể đổi sau tên bài một nhịp.
+    /// App, title, artist, album. The album may change one beat after the title.
     track_key: Option<(String, String, String, String)>,
     cover: Option<Pic>,
     backdrop: Option<Pic>,
     // Both decode targets matter when the display scale or playback type changes.
     web_art: Option<(u32, u32, Vec<u8>)>,
-    /// Vừa bảo app nhạc nhảy chỗ: trước lúc này thì số nó báo có thể còn là chỗ cũ.
+    /// The music app was just told to jump: before this time the number it reports may still be the old position.
     settle: Option<Ms>,
     // A repeated timeline is not a new sample, even on a playback-state event.
     timeline: Option<(Ms, i64)>,
     // Start of the current run of equal positions while Playing, in local ticks.
     stationary_since: Ms,
-    /// Lúc bài đang hiện bị tạm dừng trong khi còn nguồn phát khác.
+    /// When the song on screen was paused while another source plays.
     paused_since: Option<Ms>,
 }
 
@@ -911,7 +913,7 @@ impl MediaState {
         }
     }
 
-    /// Còn phải chờ bao lâu. `None` khi không chờ gì.
+    /// How long there still is to wait. `None` when there is nothing to wait for.
     fn settling(&self, now: Ms) -> Option<Ms> {
         self.settle.map(|at| at.saturating_sub(now))
     }
@@ -952,7 +954,7 @@ impl MediaState {
         let key = (r.app_id, r.title.clone(), r.artist.clone(), r.album.clone());
         let same_track = self.track_key.as_ref() == Some(&key);
         if !same_track {
-            // Không có ca sĩ thì tên album chung chưa đủ để coi là cùng bìa.
+            // Without an artist, the same album name is not enough to say that the cover is the same.
             self.retry = web.then(|| (Instant::now() + Duration::from_millis(450), 0));
             let same_album = !web && !r.album.is_empty() && !r.artist.is_empty()
                 && self.track_key.as_ref().is_some_and(|k| (&k.0, &k.2, &k.3) == (&key.0, &key.2, &key.3));
@@ -1100,7 +1102,7 @@ impl Coalescer {
         self.at(now + COALESCE);
     }
 
-    /// Có nhiều mốc thì giữ mốc sớm nhất.
+    /// Of several times the earliest is kept.
     fn at(&mut self, t: Instant) {
         self.deadline = Some(self.deadline.map_or(t, |d| d.min(t)));
     }
@@ -1166,17 +1168,17 @@ mod tests {
     #[test]
     fn a_video_does_not_take_the_pill_from_playing_music() {
         let p = |music, playing, current, bound| Player { music, playing, current, bound };
-        // Mở video khi nhạc đang phát: Windows trỏ sang video, pill vẫn giữ nhạc.
+        // A video opens while music plays: Windows points to the video, and the pill keeps the music.
         assert_eq!(choose(&[p(false, true, true, false), p(true, true, false, true)], false), Some(1));
-        // Pilune vừa mở lên cũng tìm ra nhạc.
+        // Pilune finds the music too when it has just opened.
         assert_eq!(choose(&[p(false, true, true, false), p(true, true, false, false)], false), Some(1));
-        // Vừa bấm dừng nhạc thì còn giữ một lúc để bấm phát lại, rồi mới nhường.
+        // Music that was just paused keeps its place for a while, so it can be played again, and then gives way.
         let paused = [p(false, true, true, false), p(true, false, false, true)];
         assert_eq!(choose(&paused, true), Some(1));
         assert_eq!(choose(&paused, false), Some(0));
-        // Mở app nhạc khác thì chuyển theo.
+        // When another music app opens, it follows.
         assert_eq!(choose(&[p(true, true, true, false), p(true, true, false, true)], false), Some(0));
-        // Chỉ có video thì vẫn hiện video.
+        // With only a video, the video is shown.
         assert_eq!(choose(&[p(false, true, true, true)], false), Some(0));
         assert_eq!(choose(&[], true), None);
 
@@ -1234,7 +1236,7 @@ mod tests {
         assert_eq!(tell(&mut st, 101_200, 2_200), None, "đã tới đúng chỗ thì không cần báo lại");
         assert_eq!(st.settling(2_300), None);
 
-        // App nhạc không nghe lời: hết lúc chờ thì thanh về chỗ thật.
+        // The music app does not obey: when the wait is over the slider goes back to the real position.
         st.seeked(20_000, 3_000);
         assert_eq!(tell(&mut st, 102_200, 3_200), None);
         assert_eq!(tell(&mut st, 103_200, 4_200), Some(103_200));
@@ -1301,7 +1303,7 @@ mod tests {
             fetched
         };
         assert_eq!(tell("Một", "A", "Cũ"), 1);
-        // Tên bài đổi trước, album đổi sau một nhịp.
+        // The title changes first, and the album one beat later.
         assert_eq!(tell("Hai", "A", "Cũ"), 1);
         assert_eq!(tell("Hai", "A", "Mới"), 2);
         assert_eq!(tell("Ba", "", "Chung"), 3);
@@ -1489,7 +1491,8 @@ mod tests {
             .flatten().unwrap();
         assert!(a.cover.is_some());
         assert_eq!(a.cover, b.cover);
-        // Trình phát thường báo tên bài trước, bìa tới sau. Cùng album thì giữ bìa để khỏi nháy.
+        // Players often report the title first and the cover later. Within the same album the cover stays, so it does
+        // not flicker.
         let late = RawMedia { has_cover: false, ..track("C") };
         let c = state.apply(Some(late), 3, 0, 130, || None, counting_decode).flatten().unwrap();
         assert_eq!((a.cover, a.backdrop), (c.cover, c.backdrop));
@@ -1512,11 +1515,12 @@ mod tests {
             )
             .flatten()
             .expect("phải phát bài mới");
-        // Một bản nhỏ cho pill, một bản nét phủ cả bảng.
+        // A small one for the pill, and a sharp one that covers the whole panel.
         assert_eq!(DECODE_COUNT.with(Cell::get), 2);
         let first_pic = first.cover.clone().expect("phải có bìa");
 
-        // Tua sang 60 giây trên cùng bài: phải phát lại Media nhưng dùng lại Pic cũ, không giải mã lại.
+        // Jump to 60 seconds in the same song: Media has to be sent again, but with the old Pic, without decoding it
+        // again.
         let second = state
             .apply(
                 Some(sample_raw("Bài B", 60_000, ft + 10_000_000, true)),
@@ -1554,7 +1558,7 @@ mod tests {
     fn converts_last_updated_time_and_suppresses_normal_drift() {
         let mut state = MediaState::default();
         let ft0 = 133_000_000_000_000_000_i64;
-        // Windows báo vị trí 10 s cách đây 2 s -> quy đổi sang mốc hiện tại phải là 12 s tại at = 50_000.
+        // Windows reports the position 10 s from 2 s ago -> for now that has to be 12 s at at = 50_000.
         let first = state
             .apply(
                 Some(sample_raw("Bài C", 10_000, ft0 - 20_000_000, false)),
@@ -1580,7 +1584,7 @@ mod tests {
         );
         assert!(drift_small.is_none());
 
-        // Tua ngắn cũng có thể sang câu khác.
+        // A short jump may lead to another line too.
         let short = state.apply(Some(sample_raw("Bài C", 13_080, ft0 + 10_000_000, false)),
             51_000, ft0 + 10_000_000, 65, || None, counting_decode).flatten().unwrap();
         assert_eq!(short.position, 13_080);
@@ -1600,7 +1604,7 @@ mod tests {
         assert_eq!(jumped.position, 45_000);
         assert_eq!(jumped.at, 52_000);
 
-        // Tạm dừng: vị trí giữ nguyên, không cộng thêm khoảng trôi từ LastUpdatedTime.
+        // Paused: the position stays as it is, without adding the time since LastUpdatedTime.
         let mut paused = sample_raw("Bài C", 45_000, ft0 - 50_000_000, false);
         paused.playing = false;
         let out_paused = state

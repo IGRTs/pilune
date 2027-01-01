@@ -1,4 +1,4 @@
-//! Tiện ích lấy dữ liệu từ mạng: thời tiết, không khí, mặt trời, tỷ giá, tin tức.
+//! Widgets with data from the network: weather, air, sun, exchange rates, news.
 
 use std::collections::BTreeMap;
 
@@ -20,7 +20,7 @@ pub struct WeatherReport {
     pub lon: f64,
     pub utc_offset: i32,
     pub read_at: Unix,
-    /// Đang giữ bản cũ vì lần hỏi gần nhất không có mạng.
+    /// Holding an old copy because there was no network at the last request.
     pub stale: bool,
     pub forecast: Option<Forecast>,
     pub air: Option<AirQuality>,
@@ -41,9 +41,9 @@ pub struct Forecast {
     pub cloud_cover: u8,
     pub uv: f32,
     pub rain_prob: u8,
-    /// 24 giờ tới, bắt đầu từ giờ hiện tại.
+    /// The next 24 hours, from the current one.
     pub hourly: Vec<HourWeather>,
-    /// 7 ngày tới, bắt đầu từ hôm nay.
+    /// The next 7 days, from today.
     pub daily: Vec<DayWeather>,
 }
 
@@ -77,7 +77,7 @@ pub struct AirQuality {
     pub no2: f32,
     pub so2: f32,
     pub co: f32,
-    /// 12 giờ tới: thời điểm Unix và US AQI.
+    /// The next 12 hours: the Unix time and the US AQI.
     pub hourly: Vec<(Unix, u16)>,
 }
 
@@ -92,15 +92,15 @@ pub struct CityHit {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct MoneyReport {
-    /// Đồng gốc đã tải (chữ hoa, ví dụ `"USD"`).
+    /// The base currency that was loaded (upper case, for example `"USD"`).
     pub base: String,
-    /// Ngày của bản tỷ giá (`"YYYY-MM-DD"`).
+    /// The date of the exchange rates (`"YYYY-MM-DD"`).
     pub date: String,
     pub read_at: Unix,
     pub stale: bool,
-    /// Tỷ giá 1 `base` sang từng đồng, khoá chữ hoa.
+    /// The rate of 1 `base` in each currency, the keys in upper case.
     pub rates: BTreeMap<String, f64>,
-    /// Tối đa 10 điểm trong 30 ngày, cũ nhất đứng trước.
+    /// Up to 10 points in 30 days, oldest first.
     pub history: Vec<MoneyPoint>,
 }
 
@@ -114,7 +114,7 @@ pub struct MoneyPoint {
 pub struct NewsReport {
     pub read_at: Unix,
     pub stale: bool,
-    /// Tối đa 8 tin mới nhất đã gộp từ mọi nguồn.
+    /// Up to 8 of the latest items, merged from every source.
     pub items: Vec<NewsItem>,
 }
 
@@ -123,7 +123,7 @@ pub struct NewsItem {
     pub title: String,
     pub url: String,
     pub source: String,
-    /// 0 nếu nguồn không ghi giờ đăng.
+    /// 0 if the source gives no publishing time.
     pub published: Unix,
 }
 
@@ -147,7 +147,7 @@ pub struct State {
     pub news_err: Option<String>,
 }
 
-/// Số liệu từ `platform`.
+/// The numbers from `platform`.
 #[derive(Clone, Debug)]
 pub enum Data {
     Weather(Option<Box<WeatherReport>>, Option<String>),
@@ -156,7 +156,7 @@ pub enum Data {
     News(Option<NewsReport>, Option<String>),
 }
 
-/// Việc người dùng làm trong thẻ.
+/// What the user does in the card.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Do {
     CitySearch(String),
@@ -167,13 +167,13 @@ pub enum Do {
     MoneyPick(String),
 }
 
-/// Việc `platform` phải làm.
+/// The work `platform` has to do.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ask {
     SearchCity(String),
 }
 
-/// Tóm tắt thời tiết cho thẻ ở đầu bảng chính: hiện tại và tối đa bốn giờ tới.
+/// A weather summary for the card at the top of the main panel: now and up to four of the next hours.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HomeWeather {
     pub city: String,
@@ -183,7 +183,7 @@ pub struct HomeWeather {
     pub next_hours: Vec<(String, &'static str, String)>,
 }
 
-/// `None` khi chưa chọn nơi hoặc chưa có số liệu dự báo.
+/// `None` when no place is chosen or there is no forecast yet.
 pub fn home_weather(app: &App) -> Option<HomeWeather> {
     let city = app.config.weather.place.trim();
     if city.is_empty() {
@@ -219,7 +219,7 @@ pub fn home_weather(app: &App) -> Option<HomeWeather> {
     })
 }
 
-/// `None` là tiện ích này không thuộc file này.
+/// `None` means the widget does not belong to this file.
 pub fn face(app: &App, id: &str) -> Option<Face> {
     match id {
         "weather" => Some(weather::weather_face(app)),
@@ -253,7 +253,8 @@ pub(crate) fn event(app: &mut App, _now: Ms, data: Data, _fx: &mut Vec<Effect>) 
             }
         }
         Data::Money(report, err) => {
-            // Đổi đồng gốc trong cấu hình thì trả cặp trong thẻ về theo cấu hình mới.
+            // When the base currency changes in the configuration, the pair in the card goes back to the new
+            // configuration.
             let base_changed = match (&st.money, &report) {
                 (Some(old), Some(new)) => old.base != new.base,
                 _ => false,
@@ -304,7 +305,8 @@ pub(crate) fn act(app: &mut App, _now: Ms, what: Do, fx: &mut Vec<Effect>) {
                 st.weather = None;
                 st.weather_err = None;
             }
-            // Ghi toạ độ trước rồi mới ghi tên, để lần đọc cấu hình sau cùng đã có đủ cả ba giá trị.
+            // Write the coordinates first and the name after, so the last read of the configuration already has all
+            // three values.
             fx.push(Effect::EditConfig(Edit::Put("weather".into(), "latitude".into(), Value::Number(hit.lat))));
             fx.push(Effect::EditConfig(Edit::Put("weather".into(), "longitude".into(), Value::Number(hit.lon))));
             fx.push(Effect::EditConfig(Edit::Put("weather".into(), "place".into(), Value::Text(hit.name))));

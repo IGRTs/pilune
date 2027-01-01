@@ -107,3 +107,44 @@ fn pictures() {
         }
     }
 }
+
+#[test]
+fn the_bell_is_the_last_icon_and_as_white_as_the_others() {
+    use pilune_core::color::WHITE;
+    use pilune_ui::node::Kind;
+    let ink = Ink::new().unwrap();
+    let mut app = sample::app(&|name| sample_pic(&ink, name));
+    app.config.pill.notice_icon = true;
+    app.config.bar.position = pilune_core::config::Edge::Top;
+    for read in [false, true] {
+        if read { app.notices.clear(); }
+        let node = pilune::view::cluster(&Cx::new(&app, 0, &ink), pilune::view::Cluster::Status);
+        fn icons(n: &pilune_ui::node::Node<pilune_core::msg::Action>, out: &mut Vec<(&'static str, Option<pilune_core::color::Color>)>) {
+            match &n.kind {
+                Kind::Icon(i, _) => out.push((i.0, n.color)),
+                Kind::Row(k) | Kind::Col(k) | Kind::Stack(k) => k.iter().for_each(|c| icons(c, out)),
+                _ => {}
+            }
+        }
+        let mut found = vec![];
+        icons(&node, &mut found);
+        assert_eq!(found.last(), Some(&("f-alert", Some(WHITE))), "{found:?}");
+    }
+}
+
+#[test]
+fn a_lit_value_keeps_the_same_room_on_both_sides() {
+    let ink = Ink::new().unwrap();
+    let app = sample::app(&|name| sample_pic(&ink, name));
+    let node = pilune::view::cluster(&Cx::new(&app, 0, &ink), pilune::view::Cluster::Machine);
+    let laid = layout(&ink, &node, 600.0, 200.0);
+    let mut before = laid.rect.x + 4.0;
+    for value in &laid.kids {
+        let (plate, first, last) = (value.rect, value.kids[0].rect, value.kids[value.kids.len() - 1].rect);
+        assert!((plate.x - before).abs() < 0.01, "a gap that lights nothing: {plate:?}");
+        assert!((first.x - plate.x - 7.0).abs() < 0.01, "{plate:?} {first:?}");
+        assert!((plate.x + plate.w - last.x - last.w - 7.0).abs() < 0.01, "{plate:?} {last:?}");
+        before = plate.x + plate.w;
+    }
+    assert!((laid.rect.x + laid.rect.w - before - 4.0).abs() < 0.01, "{:?}", laid.rect);
+}

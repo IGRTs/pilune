@@ -1,4 +1,4 @@
-//! Đồng hồ riêng của luồng thử. Trừ thời gian khâu con khỏi khâu cha.
+//! A clock of its own for the test thread. The time of an inner step is taken off the outer one.
 use std::{
     cell::RefCell,
     collections::BTreeMap,
@@ -19,7 +19,7 @@ thread_local! {
 fn cycles() -> u64 {
     use windows::Win32::System::{Threading::GetCurrentThread, WindowsProgramming::QueryThreadCycleTime};
     let mut n = 0;
-    // SAFETY: Chỉ đọc bộ đếm của luồng thử.
+    // SAFETY: Only reads the counter of the test thread.
     unsafe { QueryThreadCycleTime(GetCurrentThread(), &mut n).unwrap() };
     n
 }
@@ -57,7 +57,7 @@ pub fn take() -> BTreeMap<&'static str, (usize, Duration)> {
     STATS.with_borrow_mut(|s| std::mem::take(&mut s.totals))
 }
 
-/// Chỉ ghi tên chặng cố định và thời gian tích luỹ, không ghi đường dẫn hoặc nội dung.
+/// Only the fixed stage names and the accumulated time are recorded, no paths or contents.
 pub fn startup(stage: &'static str) {
     static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
     let elapsed = START.get_or_init(Instant::now).elapsed();

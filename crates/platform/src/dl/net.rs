@@ -1,4 +1,5 @@
-//! Luồng tải HTTP/HTTPS qua WinHTTP: bật HTTP/2 khi có, tối đa 10 chuyển hướng, không hạ cấp https xuống http.
+//! The HTTP/HTTPS download stream through WinHTTP: HTTP/2 when there is any, 10 redirects at most, and never down from
+//! https to http.
 
 use pilune_core::{t, tf};
 use std::ffi::c_void;
@@ -51,13 +52,13 @@ pub struct Probe {
 
 struct HInternet(*mut c_void);
 
-// SAFETY: Handle WinHTTP chỉ dùng tuần tự trong một chủ sở hữu tại một thời điểm và đóng một lần tại Drop.
+// SAFETY: A WinHTTP handle is only used in sequence by one owner at a time, and is closed once in Drop.
 unsafe impl Send for HInternet {}
 
 impl Drop for HInternet {
     fn drop(&mut self) {
         if !self.0.is_null() {
-            // SAFETY: Handle hợp lệ do WinHTTP cấp và chỉ đóng một lần khi thả.
+            // SAFETY: The handle is valid, came from WinHTTP and is closed only once when dropped.
             let _ = unsafe { WinHttpCloseHandle(self.0) };
         }
     }
@@ -71,7 +72,7 @@ pub struct StreamResp {
     pub etag: Option<String>,
     pub last_modified: Option<String>,
     pub content_disposition: Option<String>,
-    // Thứ tự thả: đóng request trước connect, connect trước session.
+    // The order of dropping: the request closes before connect, and connect before session.
     req: HInternet,
     _connect: HInternet,
     _session: HInternet,
@@ -88,7 +89,7 @@ impl StreamResp {
                 return Err(io::Error::new(io::ErrorKind::Interrupted, t!("đã dừng", "Stopped")));
             }
             let mut avail = 0u32;
-            // SAFETY: `self.req.0` đã nhận phản hồi hợp lệ; `avail` là con trỏ ghi hợp lệ.
+            // SAFETY: `self.req.0` has received a valid response, and `avail` can be written.
             match unsafe { WinHttpQueryDataAvailable(self.req.0, &mut avail) } {
                 Ok(()) => {}
                 Err(e) if is_timeout(&e) => {
@@ -107,7 +108,7 @@ impl StreamResp {
             }
             let want = (avail as usize).min(buf.len()) as u32;
             let mut got = 0u32;
-            // SAFETY: `buf` đủ ít nhất `want` byte và `got` là vùng ghi hợp lệ.
+            // SAFETY: `buf` has at least `want` bytes, and `got` can be written.
             match unsafe { WinHttpReadData(self.req.0, buf.as_mut_ptr().cast(), want, &mut got) } {
                 Ok(()) => return Ok(got as usize),
                 Err(e) if is_timeout(&e) => {
@@ -183,8 +184,8 @@ pub fn probe(url: &str, cancel: &AtomicBool) -> io::Result<Probe> {
     Ok(probe_stream(url, cancel)?.0)
 }
 
-/// Hỏi trước bằng `Range: bytes=0-0`. Nếu máy chủ trả `200 OK` (không hỗ trợ Range),
-/// giữ lại chính luồng `StreamResp` đang mở để tải luôn một kết nối mà không phải gửi lại yêu cầu.
+/// Ask first with `Range: bytes=0-0`. If the server answers `200 OK` (it does not support Range),
+/// the very `StreamResp` that is open is kept to download over one connection, without sending the request again.
 pub fn probe_stream(url: &str, cancel: &AtomicBool) -> io::Result<(Probe, Option<StreamResp>)> {
     let resp = open_stream(url, Some((0, 0)), cancel)?;
     let status = resp.status;
@@ -217,7 +218,7 @@ pub fn probe_stream(url: &str, cancel: &AtomicBool) -> io::Result<(Probe, Option
         return Ok((info, Some(resp)));
     }
     if status == 416 {
-        // File 0 byte thường trả 416 kèm `Content-Range: bytes */0`.
+        // For a file of 0 bytes 416 usually comes back, with `Content-Range: bytes */0`.
         if let Some(raw_cr) = query_text(resp.req.0, WINHTTP_QUERY_CONTENT_RANGE, None)
             && parse_unsatisfied_total(&raw_cr) == Some(0)
         {
@@ -241,7 +242,7 @@ pub fn probe_stream(url: &str, cancel: &AtomicBool) -> io::Result<(Probe, Option
 pub fn open_stream(url: &str, range: Option<(u64, u64)>, cancel: &AtomicBool) -> io::Result<StreamResp> {
     let mut cur = parse_url(url)?;
     let ua = wide(USER_AGENT);
-    // SAFETY: Chuỗi UTF-16 kết thúc NUL hợp lệ suốt lời gọi đồng bộ.
+    // SAFETY: The UTF-16 strings end with NUL and live through the synchronous call.
     let session = HInternet(unsafe {
         WinHttpOpen(
             PCWSTR(ua.as_ptr()),
@@ -254,7 +255,7 @@ pub fn open_stream(url: &str, range: Option<(u64, u64)>, cancel: &AtomicBool) ->
     if session.0.is_null() {
         return Err(io::Error::last_os_error());
     }
-    // Bật HTTP/2 khi hệ thống và máy chủ hỗ trợ (máy chủ HTTP/1.1 vẫn đàm phán bình thường).
+    // Turn on HTTP/2 when the system and the server support it (an HTTP/1.1 server still works as usual).
     let _ = set_u32(session.0, WINHTTP_OPTION_ENABLE_HTTP_PROTOCOL, WINHTTP_PROTOCOL_FLAG_HTTP2);
 
     for hop in 0..=MAX_REDIRECTS {
@@ -262,7 +263,7 @@ pub fn open_stream(url: &str, range: Option<(u64, u64)>, cancel: &AtomicBool) ->
             return Err(io::Error::new(io::ErrorKind::Interrupted, t!("đã dừng", "Stopped")));
         }
         let host = wide(&cur.host);
-        // SAFETY: `session.0` hợp lệ và `host` kết thúc NUL.
+        // SAFETY: `session.0` is valid, and `host` ends with NUL.
         let connect = HInternet(unsafe { WinHttpConnect(session.0, PCWSTR(host.as_ptr()), cur.port, 0) });
         if connect.0.is_null() {
             return Err(io::Error::last_os_error());
@@ -270,7 +271,7 @@ pub fn open_stream(url: &str, range: Option<(u64, u64)>, cancel: &AtomicBool) ->
         let verb = wide("GET");
         let target = wide(&cur.target);
         let flags = if cur.secure { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS(0) };
-        // SAFETY: `connect.0` hợp lệ, `verb` và `target` kết thúc NUL.
+        // SAFETY: `connect.0` is valid, and `verb` and `target` end with NUL.
         let req = HInternet(unsafe {
             WinHttpOpenRequest(
                 connect.0,
@@ -286,11 +287,12 @@ pub fn open_stream(url: &str, range: Option<(u64, u64)>, cancel: &AtomicBool) ->
             return Err(io::Error::last_os_error());
         }
 
-        // Không cookie, không tự đăng nhập, tự kiểm soát chuyển hướng, không giải nén để khớp byte Range.
+        // No cookies, no automatic sign-in, redirects handled here, and no decompression, so the bytes match the Range.
         set_u32(req.0, WINHTTP_OPTION_DISABLE_FEATURE, WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION)?;
         set_u32(req.0, WINHTTP_OPTION_AUTOLOGON_POLICY, WINHTTP_AUTOLOGON_SECURITY_LEVEL_HIGH)?;
         set_u32(req.0, WINHTTP_OPTION_REDIRECT_POLICY, WINHTTP_OPTION_REDIRECT_POLICY_NEVER)?;
-        // SAFETY: `req.0` là handle WinHTTP hợp lệ; đặt hạn giờ kết nối và đọc từng lát ngắn để dừng nhanh.
+        // SAFETY: `req.0` is a valid WinHTTP handle. The time limits for connecting and for reading short slices let it
+        // stop quickly.
         unsafe {
             WinHttpSetTimeouts(req.0, CONNECT_TIMEOUT_MS, CONNECT_TIMEOUT_MS, CONNECT_TIMEOUT_MS, READ_SLICE_MS as i32)
         }
@@ -300,22 +302,22 @@ pub fn open_stream(url: &str, range: Option<(u64, u64)>, cancel: &AtomicBool) ->
 
         if let Some((start, end)) = range {
             let line: Vec<u16> = format!("Range: bytes={start}-{end}\r\n").encode_utf16().collect();
-            // SAFETY: `req.0` hợp lệ và `line` là lát cắt UTF-16 có độ dài đúng.
+            // SAFETY: `req.0` is valid, and `line` is a UTF-16 slice with the right length.
             unsafe {
                 WinHttpAddRequestHeaders(req.0, &line, WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE)
             }
             .map_err(|e| io::Error::other(e.to_string()))?;
         }
         let no_enc: Vec<u16> = "Accept-Encoding: identity\r\n".encode_utf16().collect();
-        // SAFETY: `req.0` hợp lệ và `no_enc` là lát cắt UTF-16 hợp lệ.
+        // SAFETY: `req.0` is valid, and `no_enc` is a valid UTF-16 slice.
         let _ = unsafe {
             WinHttpAddRequestHeaders(req.0, &no_enc, WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE)
         };
 
-        // SAFETY: `req.0` hợp lệ và không gửi phần thân.
+        // SAFETY: `req.0` is valid, and no body is sent.
         unsafe { WinHttpSendRequest(req.0, None, None, 0, 0, 0) }
             .map_err(|e| io::Error::other(e.to_string()))?;
-        // SAFETY: `req.0` vừa gửi yêu cầu thành công.
+        // SAFETY: `req.0` has just sent its request successfully.
         unsafe { WinHttpReceiveResponse(req.0, std::ptr::null_mut()) }
             .map_err(|e| io::Error::other(e.to_string()))?;
 
@@ -364,7 +366,7 @@ fn is_timeout(err: &windows::core::Error) -> bool {
 
 fn set_u32(handle: *mut c_void, option: u32, value: u32) -> io::Result<()> {
     let bytes = value.to_ne_bytes();
-    // SAFETY: `handle` là HINTERNET hợp lệ và `bytes` có đúng 4 byte của `u32`.
+    // SAFETY: `handle` is a valid HINTERNET, and `bytes` has the 4 bytes of a `u32`.
     unsafe { WinHttpSetOption(Some(handle), option, Some(&bytes)) }
         .map_err(|e| io::Error::other(e.to_string()))
 }
@@ -373,7 +375,7 @@ fn query_status(req: *mut c_void) -> io::Result<u16> {
     let mut status = 0u32;
     let mut len = size_of::<u32>() as u32;
     let mut idx = 0u32;
-    // SAFETY: `status` đủ 4 byte khớp `WINHTTP_QUERY_FLAG_NUMBER`, `len` và `idx` hợp lệ.
+    // SAFETY: `status` has 4 bytes as `WINHTTP_QUERY_FLAG_NUMBER` needs, and `len` and `idx` are valid.
     unsafe {
         WinHttpQueryHeaders(
             req,
@@ -393,7 +395,7 @@ fn query_text(req: *mut c_void, which: u32, custom_name: Option<&str>) -> Option
     let name_ptr = custom_w.as_ref().map_or(PCWSTR::null(), |v| PCWSTR(v.as_ptr()));
     let mut bytes = 0u32;
     let mut idx = 0u32;
-    // SAFETY: Truy vấn độ dài chuỗi tiêu đề UTF-16 từ handle yêu cầu đã nhận phản hồi.
+    // SAFETY: Asks for the length of the UTF-16 header string of a request that has its response.
     let err = unsafe { WinHttpQueryHeaders(req, which, name_ptr, None, &mut bytes, &mut idx) };
     if let Err(e) = err
         && e.code() != ERROR_INSUFFICIENT_BUFFER.to_hresult()
@@ -405,7 +407,7 @@ fn query_text(req: *mut c_void, which: u32, custom_name: Option<&str>) -> Option
     }
     let mut buf = vec![0u16; (bytes as usize).div_ceil(2)];
     let mut idx = 0u32;
-    // SAFETY: `buf` đủ ít nhất `bytes` byte cho chuỗi UTF-16 của tiêu đề.
+    // SAFETY: `buf` has at least `bytes` bytes for the UTF-16 string of the header.
     unsafe {
         WinHttpQueryHeaders(req, which, name_ptr, Some(buf.as_mut_ptr().cast()), &mut bytes, &mut idx)
     }

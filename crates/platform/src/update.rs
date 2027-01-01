@@ -1,7 +1,9 @@
-//! Tự cập nhật: hỏi GitHub mỗi ngày một lần, tải bộ cài ở nền, kiểm tra rồi để dành tới lần mở Pilune sau.
+//! Updates itself: asks GitHub once a day, downloads the installer in the background, checks it and keeps it until
+//! Pilune opens the next time.
 //!
-//! Chỉ bản chạy từ đúng nơi cài mới tự cập nhật. Bộ cài đã thử một lần mà không xong thì không tự chạy lại,
-//! để một bản hỏng không làm Pilune mở mãi không lên.
+//! Only a copy that runs from the real installation folder updates itself. An installer that was tried once without
+//! success does not run again by itself,
+//! so one broken version cannot keep Pilune from opening for good.
 
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
@@ -26,9 +28,9 @@ use crate::worker::{self, PollHandle, Worker};
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
 const SETUP: &str = "Pilune-Setup.exe";
 const DAY: i64 = 24 * 3600;
-/// Nhịp xem đã tới giờ hỏi chưa, tính theo nhịp 2 giây của [`Worker`].
+/// How often it checks whether it is time to ask, counted in the 2-second beats of the [`Worker`].
 const HOUR: u32 = 1800;
-/// Để máy mở xong xuôi rồi mới ra mạng.
+/// Let the computer finish starting before using the network.
 const FIRST: Duration = Duration::from_secs(90);
 
 struct Sha(BCRYPT_HASH_HANDLE);
@@ -36,19 +38,19 @@ struct Sha(BCRYPT_HASH_HANDLE);
 impl Sha {
     fn new() -> io::Result<Self> {
         let mut hash = BCRYPT_HASH_HANDLE::default();
-        // SAFETY: Handle giả của SHA-256 luôn có, `hash` được đóng khi thả.
+        // SAFETY: The pseudo handle of SHA-256 is always there, and `hash` is closed when dropped.
         unsafe { BCryptCreateHash(BCRYPT_SHA256_ALG_HANDLE, &mut hash, None, None, 0) }.ok()?;
         Ok(Self(hash))
     }
 
     fn add(&mut self, data: &[u8]) -> io::Result<()> {
-        // SAFETY: Handle đang mở, lát cắt sống suốt lời gọi.
+        // SAFETY: The handle is open, and the slice lives through the call.
         Ok(unsafe { BCryptHashData(self.0, data, 0) }.ok()?)
     }
 
     fn hex(self) -> io::Result<String> {
         let mut out = [0u8; 32];
-        // SAFETY: `out` đúng 32 byte của SHA-256.
+        // SAFETY: `out` is exactly the 32 bytes of SHA-256.
         unsafe { BCryptFinishHash(self.0, &mut out, 0) }.ok()?;
         Ok(out.iter().map(|b| format!("{b:02x}")).collect())
     }
@@ -56,17 +58,17 @@ impl Sha {
 
 impl Drop for Sha {
     fn drop(&mut self) {
-        // SAFETY: Handle tạo trong `new`, chỉ đóng một lần.
+        // SAFETY: The handle was made in `new` and is closed only once.
         let _ = unsafe { BCryptDestroyHash(self.0) };
     }
 }
 
-/// Bộ cài đã tải xong, ghi trong `san-sang.json` cạnh nó.
+/// The installer that was downloaded, noted in `san-sang.json` next to it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Kept {
     version: String,
     sha256: String,
-    /// Đã tự cài một lần.
+    /// It has tried to install itself once.
     tried: bool,
 }
 
@@ -81,12 +83,12 @@ impl Kept {
         crate::files::write_atomic(&dir.join("ready.json"), v.to_string().as_bytes())
     }
 
-    /// Bộ cài đang chờ, mới hơn bản `current`.
+    /// The installer that is waiting, newer than the version `current`.
     fn waiting(dir: &Path, current: &str) -> Option<Self> {
         Self::read(dir).filter(|k| update::newer(&k.version, current) && dir.join(SETUP).is_file())
     }
 
-    /// Đọc lại cả file trước khi chạy, phòng khi nó hỏng trên ổ đĩa.
+    /// Read the whole file again before running it, in case it went bad on the drive.
     fn setup(&self, dir: &Path) -> io::Result<PathBuf> {
         let path = dir.join(SETUP);
         let (mut file, mut sha, mut buf) = (File::open(&path)?, Sha::new()?, vec![0; 64 << 10]);
@@ -123,7 +125,8 @@ fn run_setup(path: &Path, arg: &str) -> io::Result<()> {
     Command::new(path).arg(arg).stdin(null()).stdout(null()).stderr(null()).spawn().map(drop)
 }
 
-/// Gọi lúc Pilune vừa mở, trước khi ẩn taskbar. `true` là bộ cài đã chạy và sẽ tự mở bản mới, tiến trình này nên thoát.
+/// Called when Pilune has just opened, before the taskbar is hidden. `true` means the installer is running and will
+/// open the new version itself, so this process should end.
 pub(crate) fn install_waiting() -> bool {
     let Ok(target) = Target::real() else { return false };
     if !installed(&target) {
@@ -146,7 +149,7 @@ fn install_from(dir: &Path, current: &str, auto: impl Fn() -> bool, run: impl Fn
         return false;
     };
     kept.tried = true;
-    // Không ghi được dấu thì thôi, nếu không bộ cài hỏng sẽ chạy lại mãi.
+    // Without being able to write the mark it is left alone, or a broken installer would run again and again.
     kept.write(dir).is_ok() && run(&setup).is_ok()
 }
 
@@ -198,7 +201,7 @@ fn retry_time(value: &str, now: i64) -> Option<i64> {
     use windows::Win32::{Foundation::{FILETIME, SYSTEMTIME}, Networking::WinHttp::WinHttpTimeToSystemTime, System::Time::SystemTimeToFileTime};
     let mut st = SYSTEMTIME::default();
     let mut ft = FILETIME::default();
-    // SAFETY: HSTRING sống suốt lời gọi, hai vùng đích đúng kiểu và ghi được.
+    // SAFETY: The HSTRING lives through the call, and both targets have the right type and can be written.
     unsafe {
         WinHttpTimeToSystemTime(&windows::core::HSTRING::from(value), &mut st).ok()?;
         SystemTimeToFileTime(&st, &mut ft).ok()?;
@@ -293,7 +296,7 @@ struct Inner {
     dir: PathBuf,
     auto: AtomicBool,
     busy: AtomicBool,
-    // Vẫn tôn trọng thời gian chờ nếu không ghi được cache.
+    // The waiting time is still respected when the cache cannot be written.
     unsaved_wait: Mutex<Option<(i64, i64)>>,
     emit: Emit,
     log: Log,
@@ -370,7 +373,7 @@ impl Inner {
 }
 
 pub struct Updater {
-    /// Trống khi bản này không nằm ở nơi cài.
+    /// Empty when this copy is not in the installation folder.
     inner: Option<Arc<Inner>>,
     _poll: Option<PollHandle>,
 }
@@ -416,7 +419,7 @@ impl Updater {
                 let inner = inner.clone();
                 worker::aside(move || {
                     std::thread::sleep(wait);
-                    // Bộ cài của bản đang chạy đã xong việc.
+                    // The installer of the running version has done its job.
                     if wait == FIRST && !inner.busy.swap(true, Ordering::AcqRel) {
                         if Kept::waiting(&inner.dir, CURRENT).is_none() {
                             discard_setup(&inner.dir);
@@ -444,7 +447,7 @@ impl Updater {
         }
     }
 
-    /// Mở bộ cài đã tải. Nó tự dừng Pilune, thay file rồi mở lại.
+    /// Open the installer that was downloaded. It stops Pilune itself, replaces the files and opens it again.
     pub fn install(&self) {
         if let Some(inner) = self.inner.clone() {
             worker::aside(move || {
@@ -487,7 +490,7 @@ mod tests {
         }
     }
 
-    /// Trả lời đúng một lần rồi đóng.
+    /// Answers exactly once and then closes.
     fn serve(status: &str, body: Vec<u8>) -> String {
         let status = status.to_owned();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();

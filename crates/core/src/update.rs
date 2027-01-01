@@ -1,27 +1,27 @@
-//! Bản mới của Pilune: đọc thông tin bản phát hành trên GitHub và trạng thái để Cài đặt hiện.
+//! New versions of Pilune: reads the release information on GitHub and holds the state shown in Settings.
 
 use crate::{t, tf};
 
 pub const LATEST: &str = "https://api.github.com/repos/JunnDung/pilune/releases/latest";
 const DOWNLOADS: &str = "https://github.com/JunnDung/pilune/releases/download/";
 const ASSET: &str = "Pilune-Setup.exe";
-/// Bộ cài hiện khoảng 26 MB. Lớn hơn mức này là có gì đó sai.
+/// The installer is about 26 MB. Anything above this means something is wrong.
 const MAX_SIZE: u64 = 200 << 20;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Update {
-    /// Chưa hỏi lần nào.
+    /// Never asked yet.
     #[default]
     Idle,
-    /// Chạy từ một thư mục khác nơi cài, nên không tự thay mình được.
+    /// Running from a folder other than the installed one, so it cannot replace itself.
     NotInstalled,
     Checking,
-    /// Đang dùng bản mới nhất.
+    /// Already on the latest version.
     Latest,
-    /// Chưa có bản phát hành nào.
+    /// There is no release yet.
     NoRelease,
     Getting { version: String, percent: u8 },
-    /// Đã tải và kiểm tra xong, chờ mở lại.
+    /// Downloaded and checked, waiting to be reopened.
     Ready(String),
     Failed(String),
 }
@@ -45,7 +45,7 @@ impl Update {
     }
 }
 
-/// Câu báo trên pill. `shell` so lại đúng câu này để bấm vào thì mở trang Giới thiệu.
+/// The sentence shown on the pill. `shell` compares with this exact sentence, so clicking it opens the About page.
 pub fn ready_notice(version: &str) -> String {
     tf!("Có Pilune {version}, bấm để cập nhật", "Pilune {version} is ready. Click to update")
 }
@@ -55,7 +55,7 @@ pub struct Release {
     pub version: String,
     pub url: String,
     pub size: u64,
-    /// SHA-256 dạng hex chữ thường, do GitHub tính khi nhận file.
+    /// The SHA-256 in lower-case hex, computed by GitHub when it received the file.
     pub sha256: String,
 }
 
@@ -69,7 +69,7 @@ impl Release {
     }
 }
 
-/// `v1.2.3` hoặc `1.2.3`. Bản thử (`1.2.3-beta`) không được tự cài nên coi như không đọc được.
+/// `v1.2.3` or `1.2.3`. A pre-release (`1.2.3-beta`) must not install itself, so it counts as unreadable.
 fn numbers(version: &str) -> Option<[u32; 3]> {
     let mut parts = version.strip_prefix('v').unwrap_or(version).split('.');
     let mut next = || parts.next().filter(|p| p.bytes().all(|b| b.is_ascii_digit()))?.parse().ok();
@@ -81,7 +81,7 @@ pub fn newer(version: &str, than: &str) -> bool {
     matches!((numbers(version), numbers(than)), (Some(a), Some(b)) if a > b)
 }
 
-/// Đọc câu trả lời của [`LATEST`]. Chỉ nhận bộ cài nằm trong đúng kho của Pilune và có mã kiểm tra.
+/// Reads the answer of [`LATEST`]. Only accepts an installer that is in Pilune's own repository and has a checksum.
 pub fn parse(json: &[u8]) -> Option<Release> {
     let v: serde_json::Value = serde_json::from_slice(json).ok()?;
     let version = numbers(v["tag_name"].as_str()?)?.map(|n| n.to_string()).join(".");

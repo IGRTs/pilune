@@ -1,4 +1,4 @@
-//! Đọc một tập con LaTeX. Bất cứ lỗi nào cũng trả lại quyền vẽ nguyên văn.
+//! Reads a subset of LaTeX. On any error the text is left to be drawn as it was written.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Expr {
     Text(String),

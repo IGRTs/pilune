@@ -1,4 +1,4 @@
-/* Start của Pilune: app ghim, dự án, file gần đây, tất cả ứng dụng, và tìm kiếm. */
+/* Start of Pilune: pinned apps, projects, recent files, all apps, and search. */
 const APPS=[['Visual Studio Code','i-app-vscode','vsc code',1],['T3 Code','i-app-t3','agent',1],['Terminal','i-app-terminal','cmd wt',1],['Microsoft Edge','i-app-edge','web trinh duyet',1],['File Explorer','t-folder','thu muc tep',1],['RustyFiles','t-rusty','file',1],['Docker Desktop','i-docker','container',1],['GitHub Desktop','m i-github','git',1],['ytm-rs','i-app-ytm','nhac youtube music',1],['Discord','i-app-discord','chat',1],['Spotify','i-app-spotify','nhac',1],['Cài đặt','k-settings','settings tuy chon',1],
   ['Ảnh','k-image','photos hinh'],['AMD Software','t-amd','radeon'],['Antigravity','i-antigravity','gemini'],['Bảo mật Windows','k-lock-shield','security defender'],['Camera','k-camera',''],['ChatGPT','m i-openai','gpt'],['Claude','i-claude','ai'],['Codex','i-codex','ai'],['Cursor','m i-cursor','code'],['Đồng hồ','k-clock-alarm','clock bao thuc'],['FxSound','t-fx','am thanh'],['Git Bash','i-git','shell'],['Lịch','k-calendar','calendar'],['Notepad','k-document-text','ghi chu text'],['NVIDIA App','t-nvidia','gpu'],['Ollama','m i-ollama','ai'],['Paint','k-paint-brush','ve'],['PowerShell','i-powershell','shell'],['Python 3.14','i-python',''],['Steam','t-steam','game'],['Thư','k-mail','mail outlook'],['UniKey','t-v','go tieng viet']].map(([n,ic,kw,pin],i)=>({t:'app',id:i,n,ic,kw,pin}));
 let PIN=APPS.filter(a=>a.pin).map(a=>a.id);
@@ -6,7 +6,7 @@ const REPO=[['du-an-web','main, 3 file chưa commit','5 phút'],['pilune','main,
 const FILE=[['login.tsx','du-an-web','20 phút','code'],['2026-12-24-pilune-design.md','pilune','35 phút','document'],['Báo cáo đồ án.docx','Tài liệu','2 giờ','document'],['session.ts','du-an-web','3 giờ','code']].map(([n,s,w,ic])=>({t:'file',n,s,w,ic}));
 const SET=[['Wi-Fi','wifi-1','quick','wifi','mang internet'],['Bluetooth','bluetooth','quick','bt','tai nghe'],['Màn hình','desktop','quick','screen','do sang display hz'],['Âm thanh','speaker-2','quick','sound','loa sound volume am luong'],['Dọn RAM','broom','pc','clean','bo nho memory'],['Hình nền','image','walls','','wallpaper']].map(([n,ic,c,v,kw])=>({t:'set',n,ic,c,v,kw}));
 
-/* So khớp. UniKey đang ở chữ V thì gõ "discord" ra "dícord", nên ngoài việc bỏ dấu còn thử trả chữ về đúng phím đã gõ. */
+/* Matching. With UniKey set to V, typing "discord" gives "dícord", so besides dropping accents it also tries to turn the letters back into the keys that were typed. */
 const bare=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');
 const keys=(s,w)=>s.toLowerCase().replace(/đ/g,'dd').replace(/ư/g,w?'w':'uw').normalize('NFD').replace(/(.)([\u0300-\u036f]+)/g,(_,c,m)=>c+[...m].sort((a,b)=>/[\u0302\u0306\u031b]/.test(b)-/[\u0302\u0306\u031b]/.test(a)).map(x=>({'\u0301':'s','\u0300':'f','\u0309':'r','\u0303':'x','\u0323':'j','\u0302':c,'\u0306':'w','\u031b':w?'':'w'}[x]??'')).join(''));
 const score=(it,q)=>{const n=bare(it.n),ws=n.split(/[\s\-._]+/),ini=ws.map(x=>x[0]).join('');let b=0;for(const v of new Set([bare(q),keys(q,0),keys(q,1)])){const x=v.trim();if(!x)continue;
@@ -21,7 +21,7 @@ const find=q=>{const o=[],c=calc(q),b=bare(q).trim(),t=b.match(/^(?:hen gio|time
   o.push(...[...APPS,...REPO,...SET,...FILE].map(x=>[score(x,q),x]).filter(x=>x[0]>0).sort((a,b)=>b[0]-a[0]).slice(0,6).map(x=>x[1]));
   return[...o.slice(0,6),{t:'web',n:`Tìm “${q.trim()}” trên web`,s:'Google',ic:'globe'}]};
 
-/* ---- vẽ ---- */
+/* ---- drawing ---- */
 const aic=a=>`<i class="${/^m /.test(a.ic)?a.ic:'c '+a.ic}"></i>`;
 const ACT={app:'Mở',repo:'Mở trong T3 Code',file:'Mở file',set:'Mở',calc:'Chép',timer:'Bắt đầu',focus:'Bắt đầu',web:'Mở'};
 const homeS=()=>`<div class="sb"><div class="sh">Đã ghim<button class="mo" data-st="all">Tất cả ứng dụng${f('chevron-right')}</button></div><div class="apg">${PIN.map(i=>`<button class="ap" data-ap="${i}" data-nav>${aic(APPS[i])}<span>${APPS[i].n}</span></button>`).join('')}</div>
@@ -57,7 +57,7 @@ const sGo=(to,dir)=>{const e=sEl();if(!e)return;const box=e.querySelector('.sbs'
 const sRun=(it,alt)=>{if(!it)return;const bg=()=>go({state:st.bg,card:null});if(it.t=='app'){bg();return dockApp(it.ic)}if(it.t=='repo'){bg();return dockApp(alt?'i-'+(typeof alt=='string'?alt:'app-vscode'):'i-app-t3')}if(it.t=='file'){bg();return dockApp('i-app-vscode')}if(it.t=='web'){bg();return dockApp('i-app-edge')}
   if(it.t=='set')return go({state:st.bg,card:it.c,view:it.v||null});if(it.t=='calc'){st.done='Đã chép '+it.n;return go({state:'done'})}start(it.t=='focus'?'Tập trung':'Hẹn giờ',it.m*60);go({state:'timer'})};
 const dockApp=ic=>{if(/^i-app-/.test(ic))return openApp(ic.slice(2));const a=desk.querySelector('.apps'),n=ic.replace(/\W/g,'');a.querySelector('.cur')?.classList.remove('cur');let e=a.querySelector(`[data-app="${n}"]`);if(!e){a.insertAdjacentHTML('beforeend',`<span role="button" class="on" data-app="${n}">${aic({ic})}</span>`);e=a.lastElementChild;play(e.firstChild,'bop');room(parseFloat(pill.style.width))}e.classList.add('on','cur')};
-/* Menu của Pilune: L là [chữ, icon, việc] hoặc 0 cho đường ngăn. */
+/* A menu of Pilune: L is [text, icon, action], or 0 for a dividing line. */
 const pmenu=(L,x,y)=>{menu(0);menuEl=document.createElement('div');menuEl.className='mnu own';menuEl.innerHTML=L.map((a,i)=>a?`<button data-pm="${i}">${f(a[1])}${a[0]}</button>`:'<hr>').join('');menuEl._do=L;lay.append(menuEl);menuEl.style.left=Math.max(8,Math.min(desk.clientWidth-menuEl.offsetWidth-8,x))+'px';menuEl.style.top=Math.min(y,desk.clientHeight-menuEl.offsetHeight-8)+'px'};
 const appMenu=(id,x,y)=>{const on=PIN.includes(id);pmenu([['Mở','open',()=>sRun(APPS[id])],['Mở bằng quyền quản trị','lock-shield2',()=>sRun(APPS[id])],0,[on?'Bỏ ghim khỏi Start':'Ghim vào Start',on?'pin-off':'pin',()=>{on?PIN=PIN.filter(i=>i!=id):PIN.push(id);sv=='home'&&sGo('home')}],['Ghim lên thanh','pin',()=>dockApp(APPS[id].ic)],0,['Mở vị trí file','folder-open',()=>dockApp('t-folder')],['Gỡ cài đặt','dismiss',()=>{}]].map(a=>a&&a[1]=='lock-shield2'?[a[0],'key',a[2]]:a),x,y)};
 const startClick=(q,e)=>{let b;if(b=q('[data-pm]')){const d=menuEl._do[b.dataset.pm][2];menu(0);d();return 1}if(menuEl?.matches('.own')&&!q('.mnu')){menu(0);return 1}if(!q('#pill .find'))return 0;
@@ -75,7 +75,7 @@ const startKey=e=>{const F=sEl();if(!F||menuEl)return 0;const i=F.querySelector(
 document.addEventListener('input',e=>{if(e.target.matches?.('.find input'))sGo(e.target.value.trim()?'res':'home')});
 document.addEventListener('pointermove',e=>{const r=e.target.closest?.('#pill .res');if(r&&!r.matches('.on')){r.parentNode.querySelector('.on')?.classList.remove('on');r.classList.add('on');ind(r.parentNode);sEl()?.querySelector('.det')?.replaceWith(Object.assign(document.createElement('div'),{innerHTML:detS(found[+r.dataset.res])}).firstChild)}sEl()?.querySelector('.hot')?.classList.remove('hot')});
 document.addEventListener('contextmenu',e=>{const d=e.target.closest('#desk');if(!d)return;const a=e.target.closest('[data-ap]'),w=e.target.closest('[data-app=windows11]');if(a||w){e.preventDefault();const[x,y]=at(e);a?appMenu(+a.dataset.ap,x,y):pmenu([['Terminal','window-console',()=>dockApp('i-app-terminal')],['Terminal quyền quản trị','key',()=>dockApp('i-app-terminal')],0,['Trình quản lý tác vụ','data-usage',()=>go({card:'pc',view:'cpu'})],['Cài đặt','settings',()=>dockApp('k-settings')],['File Explorer','folder',()=>dockApp('t-folder')],0,['Quản lý ổ đĩa','hard-drive',()=>{}],['Quản lý thiết bị','plug-connected',()=>{}]],x,42)}});
-/* Kéo app ghim để đổi chỗ. */
+/* Drag a pinned app to move it. */
 let sd=null;
 document.addEventListener('pointerdown',e=>{const a=e.target.closest('.apg .ap');if(a&&e.button==0)sd={id:+a.dataset.ap,x:e.clientX,y:e.clientY}});
 document.addEventListener('pointermove',e=>{if(!sd)return;if(!sd.g){if(Math.hypot(e.clientX-sd.x,e.clientY-sd.y)<7)return;const g=sd.g=document.createElement('div');g.className='gho big';g.innerHTML=aic(APPS[sd.id]);lay.append(g);sEl()?.querySelector(`.apg [data-ap="${sd.id}"]`)?.classList.add('lift')}const[x,y]=at(e);sd.g.style.translate=`${x-22}px ${y-22}px`});

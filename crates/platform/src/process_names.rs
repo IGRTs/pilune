@@ -1,4 +1,4 @@
-//! Danh sách nhẹ khi chỉ cần PID, cha và tên, không cần thống kê từng luồng.
+//! A light list for when only the PID, the parent and the name are needed, without the statistics of each thread.
 use windows::{
     Wdk::System::SystemInformation::{NtQuerySystemInformation, SYSTEM_INFORMATION_CLASS},
     Win32::{
@@ -14,7 +14,7 @@ pub(crate) struct Process {
     pub name: String,
 }
 
-// SYSTEM_BASICPROCESS_INFORMATION trong winternl.h. Windows cũ dùng ToolHelp.
+// SYSTEM_BASICPROCESS_INFORMATION in winternl.h. Older versions of Windows use ToolHelp.
 #[repr(C)]
 struct Basic {
     next: u32,
@@ -29,7 +29,7 @@ fn basic() -> Option<Vec<Process>> {
     for _ in 0..3 {
         let mut used = 0;
         let cap = size_of_val(buf.as_slice());
-        // SAFETY: Bộ đệm căn 8 byte, chỉ đọc khi hệ thống báo thành công.
+        // SAFETY: The buffer is aligned to 8 bytes, and is only read when the system reports success.
         let status = unsafe {
             NtQuerySystemInformation(
                 SYSTEM_INFORMATION_CLASS(252),
@@ -59,7 +59,8 @@ fn parse(buf: &[u64], len: usize) -> Option<Vec<Process>> {
     let mut rows = Vec::new();
     let mut offset = 0usize;
     while offset.checked_add(size_of::<Basic>())? <= len {
-        // SAFETY: Header nằm trọn trong phần đã ghi, không giả định căn hàng của offset.
+        // SAFETY: The header lies completely within the written part, and nothing is assumed about the alignment of the
+        // offset.
         let row = unsafe { base.add(offset).cast::<Basic>().read_unaligned() };
         let bytes = row.name.Length as usize;
         let name = if bytes == 0 {
@@ -69,7 +70,8 @@ fn parse(buf: &[u64], len: usize) -> Option<Vec<Process>> {
             if (pos | bytes) & 1 != 0 || pos.checked_add(bytes)? > len {
                 return None;
             }
-            // SAFETY: Tên UTF-16 đã kiểm tra biên và căn hàng, chỉ mượn trong lúc sao chép.
+            // SAFETY: The bounds and the alignment of the UTF-16 name were checked, and it is only borrowed while
+            // copying.
             let text =
                 unsafe { std::slice::from_raw_parts(base.add(pos).cast::<u16>(), bytes / 2) };
             String::from_utf16_lossy(text)
@@ -92,7 +94,7 @@ fn parse(buf: &[u64], len: usize) -> Option<Vec<Process>> {
 
 fn toolhelp() -> Result<Vec<Process>> {
     let mut rows = Vec::new();
-    // SAFETY: Đúng kích thước PROCESSENTRY32W, Owned đóng handle khi rời hàm.
+    // SAFETY: The size of PROCESSENTRY32W is right, and Owned closes the handle at the end of the function.
     unsafe {
         let snap = Owned::new(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)?);
         let mut e = PROCESSENTRY32W {

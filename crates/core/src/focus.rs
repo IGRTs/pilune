@@ -1,4 +1,4 @@
-//! Phiên dùng GetTickCount64 (kể cả ngủ máy), lịch sử dùng ngày địa phương.
+//! Sessions use GetTickCount64 (sleep included), the history uses local dates.
 use crate::data::{Clock, Ms, Unix, WindowId};
 use serde::{Deserialize, Serialize};
 
@@ -22,7 +22,7 @@ pub struct Record {
 
 pub fn read<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Box<Focus>>, D::Error> {
     let mut value = serde_json::Value::deserialize(d)?;
-    // Một mục lỗi không làm mất các việc khác trong state.json.
+    // One broken entry does not lose the other things in state.json.
     if let Some(history) = value.get_mut("history") {
         let valid = history
             .as_array_mut()
@@ -122,7 +122,7 @@ pub fn protected(path: &str) -> bool {
 }
 
 pub fn browser(path: &str) -> bool {
-    // Tên browser.exe còn được nhiều chương trình khác dùng.
+    // The name browser.exe is also used by many other programs.
     if path
         .rsplit(['\\', '/'])
         .next()

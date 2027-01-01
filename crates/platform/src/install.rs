@@ -1,7 +1,7 @@
-//! Cài đặt và gỡ cài đặt Pilune cho người dùng hiện tại.
+//! Installs and uninstalls Pilune for the current user.
 //!
-//! Mọi đường dẫn và khoá registry đều nhận qua [`Target`] để kiểm thử chạy trên thư mục tạm và khoá tạm
-//! `HKCU\Software\Pilune-thu-<pid>`, không chạm bản Pilune đang chạy của máy.
+//! Every path and registry key comes in through [`Target`], so the tests run on a temporary folder and a temporary key
+//! `HKCU\Software\Pilune-thu-<pid>` and do not touch the Pilune that runs on the computer.
 
 use pilune_core::{t, tf};
 use std::ffi::OsString;
@@ -56,23 +56,23 @@ const STOP_EVENT: &str = "Local\\Pilune.Guard.Stop";
 const GUARD_LOCK: &str = "Local\\Pilune.Guard.Lock";
 const WORKER_LOCK: &str = "Local\\Pilune.Guard.Worker";
 
-/// Hai file chạy nhúng trong bộ cài.
+/// The two program files inside the installer.
 #[derive(Clone, Copy)]
 pub struct Binaries<'a> {
     pub pilune: &'a [u8],
     pub clean: &'a [u8],
 }
 
-/// Lựa chọn chạy cùng Windows khi cài đặt.
+/// The choice to start with Windows while installing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Autostart {
-    /// Đặt đúng theo giá trị này.
+    /// Set it exactly to this value.
     Set(bool),
-    /// Cập nhật thì giữ lựa chọn cũ (và sửa đường dẫn nếu đang bật); cài mới thì dùng giá trị mặc định này.
+    /// An update keeps the old choice (and corrects the path when it is on), and a new installation uses this default.
     KeepOnUpdate(bool),
 }
 
-/// Tham số cài đặt.
+/// The parameters of an installation.
 #[derive(Clone, Copy, Debug)]
 pub struct InstallOptions {
     pub autostart: Autostart,
@@ -93,7 +93,7 @@ impl Default for InstallOptions {
     }
 }
 
-/// Tham số gỡ cài đặt.
+/// The parameters of an uninstallation.
 #[derive(Clone, Copy, Debug)]
 pub struct UninstallOptions {
     pub remove_data: bool,
@@ -109,21 +109,21 @@ impl Default for UninstallOptions {
     }
 }
 
-/// Kết quả hộp thoại hỏi người dùng khi gỡ cài đặt.
+/// The answer to the dialog when uninstalling.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Confirm {
     pub proceed: bool,
     pub remove_data: bool,
 }
 
-/// Đích cài và gỡ. Dùng [`Target::real`] khi chạy thật, truyền đích tạm khi kiểm thử.
+/// Where to install and uninstall. Use [`Target::real`] in a real run and a temporary target in tests.
 #[derive(Clone, Debug)]
 pub struct Target {
     pub install_dir: PathBuf,
     pub start_menu_dir: PathBuf,
     pub uninstall_key: String,
     pub run_key: String,
-    /// Tác vụ chạy lúc đăng nhập. Rỗng thì chỉ dùng khoá Run.
+    /// The task that runs at sign-in. When it is empty only the Run key is used.
     pub startup_task: String,
     pub hook_configs: Vec<(String, PathBuf)>,
     pub roaming_dir: PathBuf,
@@ -219,7 +219,7 @@ pub fn choose_folder(target: &Target) -> Result<Option<PathBuf>, String> {
 }
 
 impl Target {
-    /// Đích thật trên máy của người dùng hiện tại (`%LOCALAPPDATA%\Programs\Pilune`).
+    /// The real target on the computer of the current user (`%LOCALAPPDATA%\Programs\Pilune`).
     pub fn real() -> Result<Self, String> {
         let local_root = known_folder(&FOLDERID_LocalAppData)?;
         let roaming_root = known_folder(&FOLDERID_RoamingAppData)?;
@@ -243,7 +243,7 @@ impl Target {
         })
     }
 
-    /// Bộ cài và trình gỡ chạy riêng, trước khi giao diện chính đọc cấu hình.
+    /// The installer and the uninstaller run on their own, before the main interface reads the configuration.
     pub fn apply_language(&self) {
         use pilune_core::config;
         let language = fs::read_to_string(self.roaming_dir.join("config.toml"))
@@ -267,7 +267,7 @@ impl Target {
     }
 }
 
-/// Kiểm tra máy đã có bản Pilune cài tại `target` chưa.
+/// Check whether a Pilune is already installed at `target`.
 pub fn is_installed(target: &Target) -> bool {
     target.exe_path().is_file() || reg_key_exists(&target.uninstall_key)
 }
@@ -279,16 +279,16 @@ pub fn previous_version() -> Option<String> {
     (exe == dir.join(PILUNE_EXE_NAME)).then(|| read_reg_sz(UNINSTALL_KEY, "PreviousVersion"))?
 }
 
-/// Bản đang nằm trên máy, để bộ cài nói rõ cập nhật từ đâu.
+/// The version that is on the computer, so the installer can say what it updates from.
 pub fn installed_version(target: &Target) -> Option<String> {
     read_reg_sz(&target.uninstall_key, "DisplayVersion")
 }
 
-/// Dừng bản Pilune đang chạy bằng đúng cơ chế của `--restore` (sự kiện dừng + chờ khoá canh chừng).
+/// Stop the running Pilune in the very way of `--restore` (the stop event + waiting for the watchdog lock).
 pub fn stop_running(target: &Target, timeout: Duration) -> Result<(), String> {
     let deadline = Instant::now() + timeout;
     let stop_name = HSTRING::from(&target.stop_event);
-    // SAFETY: Mở sự kiện dừng cục bộ của phiên canh chừng nếu tồn tại, báo dừng rồi đóng ngay.
+    // SAFETY: Opens the local stop event of the watchdog session if there is one, signals it and closes it at once.
     unsafe {
         if let Ok(stop) = OpenEventW(EVENT_MODIFY_STATE, false, &stop_name) {
             let _guard = OwnedHandle(stop);
@@ -308,7 +308,7 @@ pub fn stop_running(target: &Target, timeout: Duration) -> Result<(), String> {
     Ok(())
 }
 
-/// Các chặng người dùng thấy trên cửa sổ cài đặt, theo đúng thứ tự.
+/// The stages the user sees in the installer window, in their order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
     Stop,
@@ -317,8 +317,9 @@ pub enum Step {
     Open,
 }
 
-/// Cài Pilune vào `target`, báo từng chặng qua `step`. Lỗi giữa chừng thì mở lại bản đang có, để người dùng không
-/// bị bỏ lại không thanh nào.
+/// Install Pilune at `target` and report each stage through `step`. After an error in the middle the version that is
+/// there opens again, so the user
+/// is not left without any bar.
 pub fn install(target: &Target, bins: Binaries<'_>, opts: InstallOptions, step: &dyn Fn(Step)) -> Result<Vec<String>, String> {
     let done = install_steps(target, bins, opts, step);
     if done.is_err() && target.launch_after && target.exe_path().is_file() {
@@ -349,27 +350,28 @@ fn install_steps(target: &Target, bins: Binaries<'_>, opts: InstallOptions, step
         hold_new_folder(&target.install_dir, &default, &target.uninstall_key)?
     } else { Vec::new() };
 
-    // 1. Dừng Pilune đang chạy ở bất kỳ đâu, chờ tối đa stop_timeout (10 giây).
+    // 1. Stop a running Pilune wherever it is, and wait for stop_timeout at most (10 seconds).
     step(Step::Stop);
     stop_running(target, opts.stop_timeout)?;
 
-    // 2. Chép hai file chạy vào nơi cài bằng file tạm cạnh đó rồi đổi tên, thử lại khi còn bị giữ.
+    // 2. Copy both program files to their place through a temporary file next to it and a rename, and try again while
+    //    they are held.
     step(Step::Copy);
     let exe = target.exe_path();
     replace_pair(target, bins, opts.copy_timeout)
         .map_err(|e| tf!("Không cập nhật được file chương trình: {e}", "Could not update program files: {e}"))?;
 
-    // 3. Tạo lối tắt Start.
+    // 3. Make the shortcut in Start.
     step(Step::Register);
     create_shortcut(&target.shortcut_path(), &exe, &target.install_dir)
         .map_err(|e| tf!("Không tạo được lối tắt Start: {e}", "Could not create Start shortcut: {e}"))?;
 
-    // 4. Ghi khoá Uninstall cho Cài đặt Windows.
+    // 4. Write the Uninstall key for Windows Settings.
     let total_bytes = (bins.pilune.len() + bins.clean.len()) as u64;
     write_uninstall_key(&target.uninstall_key, &target.install_dir, &exe, total_bytes)
         .map_err(|e| tf!("Không ghi được thông tin gỡ cài đặt: {e}", "Could not register uninstaller: {e}"))?;
 
-    // 5. Chạy cùng Windows theo công tắc; cập nhật thì giữ lựa chọn cũ và sửa đường dẫn về nơi cài.
+    // 5. Start with Windows as the switch says. An update keeps the old choice and corrects the path to the new place.
     let want_autostart = match opts.autostart {
         Autostart::Set(on) => Some(on),
         Autostart::KeepOnUpdate(default_on) => {
@@ -385,7 +387,7 @@ fn install_steps(target: &Target, bins: Binaries<'_>, opts: InstallOptions, step
             .map_err(|e| tf!("Không đặt được mục Chạy cùng Windows: {e}", "Could not set launch at startup: {e}"))?;
     }
 
-    // 6. Sửa hook đã bật của Claude Code, Codex về đường dẫn cài mới; chưa bật thì bỏ qua.
+    // 6. Change the hooks of Claude Code and Codex that are turned on to the new path, and skip those that are not.
     let warnings = update_hooks(target, Some(&exe));
 
     if let Some(old) = old_dir { remove_moved_copy(&old, &target.install_dir); }
@@ -395,7 +397,7 @@ fn install_steps(target: &Target, bins: Binaries<'_>, opts: InstallOptions, step
             .map_err(|e| format!("{}: {e}", t!("Không lưu được cấu hình", "Could not save settings")))?;
     }
 
-    // 7. Mở Pilune sau khi cài.
+    // 7. Open Pilune after installing.
     if target.launch_after {
         step(Step::Open);
         open_pilune(target)
@@ -456,21 +458,22 @@ pub fn hook_warning(tools: &[String]) -> String {
     tf!("Chưa cập nhật được hook của {}. Hãy kiểm tra cấu hình công cụ.", "Could not update hooks for {}. Check tool settings", names.join(", "))
 }
 
-/// Trả về tên các công cụ còn lỗi hook.
+/// Returns the names of the tools whose hook still failed.
 pub fn uninstall(target: &Target, opts: UninstallOptions) -> Result<Vec<String>, String> {
-    // Hỏi quyền trước khi dừng Pilune: không được duyệt thì mọi thứ còn nguyên.
+    // Ask for the rights before Pilune stops: when they are refused, everything is still as it was.
     if target.restore_taskbar && crate::clean::helper_installed() {
         crate::clean::configure_helper(false, &target.install_dir.join(CLEAN_EXE_NAME))
             .map_err(|_| t!("Cần bạn đồng ý cấp quyền để gỡ trợ thủ quyền quản trị. Hãy thử gỡ lại.", "Allow the administrator prompt to remove the helper, then try again.").to_owned())?;
     }
 
-    // Dừng Pilune và trả taskbar.
+    // Stop Pilune and give the taskbar back.
     stop_running(target, opts.stop_timeout)?;
     if target.restore_taskbar {
         crate::banners::restore();
     }
 
-    // Gỡ hook của các công cụ AI đã nối (lỗi ở file công cụ ngoài không chặn việc gỡ).
+    // Remove the hooks of the connected AI tools (an error in the file of another tool does not stop the
+    // uninstallation).
     let warnings = update_hooks(target, None);
 
     crate::autostart::set_in(&target.run_key, &target.startup_task, Path::new(""), false)
@@ -506,7 +509,8 @@ fn remove_installed_files(target: &Target) -> io::Result<()> {
         schedule_self_delete(&clean, false)?;
     }
 
-    // Khoá Uninstall trỏ vào pilune.exe. Giữ tên riêng để trả lại nếu hai bước cuối lỗi.
+    // The Uninstall key points to pilune.exe. The own name is kept, to put it back when one of the last two steps
+    // fails.
     let exe = target.exe_path();
     let running = std::env::current_exe().is_ok_and(|p| p == exe);
     let private = if regular(&exe)? {
@@ -539,7 +543,7 @@ fn remove_installed_files(target: &Target) -> io::Result<()> {
     Ok(())
 }
 
-/// Điểm vào cho `pilune.exe --uninstall [--silent]`.
+/// The entry point for `pilune.exe --uninstall [--silent]`.
 pub fn uninstall_cli(silent: bool) -> ExitCode {
     crate::screens::ensure_dpi_aware();
     let target = match Target::real() {
@@ -572,7 +576,7 @@ pub fn uninstall_cli(silent: bool) -> ExitCode {
                     eprintln!("{message}");
                 } else {
                     let text = HSTRING::from(message);
-                    // SAFETY: Hai chuỗi tồn tại đến khi đóng hộp thoại.
+                    // SAFETY: Both strings live until the dialog closes.
                     unsafe { let _ = MessageBoxW(None, &text, t!(w!("Đã gỡ Pilune"), w!("Pilune removed")), MB_OK | MB_TOPMOST | MB_SETFOREGROUND); }
                 }
             }
@@ -587,7 +591,7 @@ pub fn uninstall_cli(silent: bool) -> ExitCode {
     }
 }
 
-// ---- Hộp thoại TaskDialogIndirect (tự bật ComCtl32 v6 không cần sửa manifest chung) ----
+// ---- The TaskDialogIndirect dialog (turns on ComCtl32 v6 itself, without changing the shared manifest) ----
 
 const COMCTL_V6_MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
@@ -651,25 +655,27 @@ impl ComCtlV6 {
             lp_application_name: PCWSTR::null(),
             h_module: HMODULE::default(),
         };
-        // SAFETY: `ctx` đúng kích thước và `source` còn sống tới khi CreateActCtxW trả về.
+        // SAFETY: `ctx` has the right size, and `source` lives until CreateActCtxW returns.
         let act_ctx = unsafe { CreateActCtxW(&ctx) };
         let _ = fs::remove_file(&tmp);
         if act_ctx.is_invalid() {
             return Err(t!("Không tạo được activation context cho ComCtl32 v6.", "Could not create ComCtl32 v6 context").into());
         }
         let mut cookie = 0usize;
-        // SAFETY: `act_ctx` vừa tạo hợp lệ; sẽ gọi DeactivateActCtx và ReleaseActCtx khi Drop hoặc lỗi.
+        // SAFETY: `act_ctx` was just made and is valid. DeactivateActCtx and ReleaseActCtx are called on Drop or on an
+        // error.
         let activated = unsafe { ActivateActCtx(act_ctx, &mut cookie) };
         if !activated.as_bool() {
-            // SAFETY: Trả `act_ctx` khi không kích hoạt được.
+            // SAFETY: Gives `act_ctx` back when it cannot be activated.
             unsafe { ReleaseActCtx(act_ctx) };
             return Err(t!("Không kích hoạt được ComCtl32 v6.", "Could not load ComCtl32 v6").into());
         }
-        // SAFETY: Nạp comctl32.dll trong activation context v6 để lấy đúng bản có TaskDialogIndirect.
+        // SAFETY: Loads comctl32.dll within the v6 activation context, to get the very version that has
+        // TaskDialogIndirect.
         let dll = match unsafe { LoadLibraryW(w!("comctl32.dll")) } {
             Ok(h) => h,
             Err(e) => {
-                // SAFETY: Dọn sạch activation context trước khi trả lỗi.
+                // SAFETY: Cleans up the activation context before returning an error.
                 unsafe {
                     let _ = DeactivateActCtx(0, cookie);
                     ReleaseActCtx(act_ctx);
@@ -677,10 +683,10 @@ impl ComCtlV6 {
                 return Err(tf!("Không nạp được comctl32.dll v6: {e}", "Could not load comctl32.dll v6: {e}"));
             }
         };
-        // SAFETY: Lấy địa chỉ hàm TaskDialogIndirect từ DLL vừa nạp.
+        // SAFETY: Gets the address of TaskDialogIndirect from the DLL that was just loaded.
         let proc = unsafe { GetProcAddress(dll, s!("TaskDialogIndirect")) };
         let Some(proc) = proc else {
-            // SAFETY: Đóng DLL và activation context khi thiếu hàm.
+            // SAFETY: Closes the DLL and the activation context when the function is missing.
             unsafe {
                 let _ = FreeLibrary(dll);
                 let _ = DeactivateActCtx(0, cookie);
@@ -688,7 +694,7 @@ impl ComCtlV6 {
             }
             return Err(t!("Không tìm thấy TaskDialogIndirect trong comctl32.dll.", "TaskDialogIndirect missing from comctl32.dll").into());
         };
-        // SAFETY: Chữ ký hàm `TaskDialogIndirectFn` khớp với Win32 `TaskDialogIndirect` trong `windows` 0.101.
+        // SAFETY: The signature `TaskDialogIndirectFn` matches Win32 `TaskDialogIndirect` in `windows` 0.101.
         let task_dialog: TaskDialogIndirectFn = unsafe { std::mem::transmute(proc) };
         Ok(Self { act_ctx, cookie, dll, task_dialog })
     }
@@ -696,7 +702,7 @@ impl ComCtlV6 {
 
 impl Drop for ComCtlV6 {
     fn drop(&mut self) {
-        // SAFETY: Giải phóng đúng thứ tự ngược lại với lúc nạp.
+        // SAFETY: Frees everything in the reverse order of loading.
         unsafe {
             let _ = FreeLibrary(self.dll);
             let _ = DeactivateActCtx(0, self.cookie);
@@ -705,13 +711,13 @@ impl Drop for ComCtlV6 {
     }
 }
 
-/// Kiểm tra nạp được `TaskDialogIndirect` qua ComCtl32 v6 (dùng cho test không hiện cửa sổ).
+/// Check that `TaskDialogIndirect` can be loaded through ComCtl32 v6 (for a test that shows no window).
 pub fn can_load_task_dialog() -> Result<(), String> {
     let _cc = ComCtlV6::load()?;
     Ok(())
 }
 
-/// Hỏi người dùng xác nhận gỡ Pilune bằng `TaskDialogIndirect`.
+/// Ask the user to confirm uninstalling Pilune with `TaskDialogIndirect`.
 pub fn confirm_uninstall() -> Result<Confirm, String> {
     let cc = ComCtlV6::load()?;
     let title = HSTRING::from(t!("Gỡ Pilune", "Uninstall Pilune"));
@@ -750,7 +756,7 @@ pub fn confirm_uninstall() -> Result<Confirm, String> {
     let mut checked = BOOL(0);
     let hr = crate::files::with_dialog_owner(|owner| {
         config.hwndParent = owner.unwrap_or_default();
-        // SAFETY: Cửa sổ chủ, chuỗi và mảng nút sống trọn thời gian hộp thoại đồng bộ.
+        // SAFETY: The owner window, the strings and the array of buttons live as long as the synchronous dialog.
         unsafe { (cc.task_dialog)(&raw const config, &mut pressed, std::ptr::null_mut(), &mut checked) }
     });
     hr.ok().map_err(|e| tf!("TaskDialogIndirect thất bại: {e}", "TaskDialogIndirect failed: {e}"))?;
@@ -763,17 +769,17 @@ pub fn confirm_uninstall() -> Result<Confirm, String> {
 fn show_error(title: &str, message: &str) {
     let t = HSTRING::from(title);
     let m = HSTRING::from(message);
-    // SAFETY: Chuỗi UTF-16 kết thúc bằng NUL sống qua lời gọi đồng bộ MessageBoxW.
+    // SAFETY: The UTF-16 strings end with NUL and live through the synchronous MessageBoxW.
     unsafe {
         let _ = MessageBoxW(None, &m, &t, MB_OK | MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND);
     }
 }
 
-// ---- Tiện ích tự xoá, file, lối tắt, registry và Credential Manager ----
+// ---- Helpers to delete oneself, and for files, shortcuts, the registry and Credential Manager ----
 
 fn move_new(path: &Path, dest: &Path) -> io::Result<()> {
     use windows::Win32::Storage::FileSystem::MoveFileW;
-    // SAFETY: Chuỗi sống suốt lời gọi. MoveFileW không ghi đè tên đã có.
+    // SAFETY: The strings live through the call. MoveFileW does not overwrite an existing name.
     unsafe { MoveFileW(&HSTRING::from(path.as_os_str()), &HSTRING::from(dest.as_os_str())) }
         .map_err(io::Error::from)
 }
@@ -806,13 +812,13 @@ fn schedule_self_delete(path: &Path, running: bool) -> io::Result<(PathBuf, Chil
 
 fn delete_later(private: &Path, running: bool) -> io::Result<Child> {
     let mut buf = [0u16; 260];
-    // SAFETY: Bộ đệm UTF-16 ghi được, API nhận đúng chiều dài.
+    // SAFETY: A UTF-16 buffer that can be written, and the API gets its real length.
     let len = unsafe { GetSystemDirectoryW(Some(&mut buf)) } as usize;
     if len == 0 || len >= buf.len() {
         return Err(io::Error::last_os_error());
     }
     let shell = PathBuf::from(OsString::from_wide(&buf[..len])).join(r"WindowsPowerShell\v1.0\powershell.exe");
-    // File.Delete từ chối thư mục kể cả khi đường dẫn bị thay sau lúc lên lịch.
+    // File.Delete refuses a folder, also when the path was replaced after it was scheduled.
     let script = concat!(
         "if ($env:PILUNE_WAIT) { Wait-Process -Id $env:PILUNE_WAIT -ErrorAction SilentlyContinue }; ",
         "$deleteError = $null; ",
@@ -838,7 +844,7 @@ fn delete_later(private: &Path, running: bool) -> io::Result<Child> {
 }
 
 fn known_folder(id: &GUID) -> Result<PathBuf, String> {
-    // SAFETY: SHGetKnownFolderPath cấp chuỗi bằng CoTaskMem, sao chép ra PathBuf rồi giải phóng ngay.
+    // SAFETY: SHGetKnownFolderPath allocates the string with CoTaskMem, which is copied to a PathBuf and freed at once.
     unsafe {
         let ptr = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None)
             .map_err(|e| format!("SHGetKnownFolderPath: {e}"))?;
@@ -952,7 +958,7 @@ fn remove_dir_retry(dir: &Path, timeout: Duration) -> io::Result<()> {
     }
 }
 
-// Không nạp và dỡ ComCtl32 trong lúc test khác dùng ShellLink cùng tiến trình.
+// ComCtl32 is not loaded and unloaded while another test uses ShellLink in the same process.
 #[cfg(test)]
 static SHELL_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -962,7 +968,8 @@ fn create_shortcut(lnk: &Path, exe: &Path, work_dir: &Path) -> windows::core::Re
     if let Some(parent) = lnk.parent() {
         fs::create_dir_all(parent).map_err(windows::core::Error::from)?;
     }
-    // SAFETY: Khởi tạo COM trên luồng hiện tại, cân bằng CoUninitialize đúng khi CoInitializeEx thành công.
+    // SAFETY: Sets up COM on the current thread, and balances it with CoUninitialize exactly when CoInitializeEx
+    // succeeded.
     unsafe {
         let hr = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         if hr != RPC_E_CHANGED_MODE {
@@ -990,7 +997,7 @@ struct OwnedHandle(HANDLE);
 impl Drop for OwnedHandle {
     fn drop(&mut self) {
         if !self.0.is_invalid() && !self.0.0.is_null() {
-            // SAFETY: Handle thuộc sở hữu duy nhất của OwnedHandle.
+            // SAFETY: The handle belongs to OwnedHandle alone.
             unsafe {
                 let _ = CloseHandle(self.0);
             }
@@ -1002,7 +1009,7 @@ struct MutexGuard(OwnedHandle);
 
 impl Drop for MutexGuard {
     fn drop(&mut self) {
-        // SAFETY: Luồng này đang giữ mutex, nhả trước khi OwnedHandle đóng handle.
+        // SAFETY: This thread holds the mutex, and releases it before OwnedHandle closes the handle.
         unsafe {
             let _ = ReleaseMutex(self.0.0);
         }
@@ -1018,11 +1025,11 @@ fn remaining_ms(deadline: Instant) -> u32 {
 
 fn acquire_mutex(name: &str, timeout_ms: u32) -> Result<Option<MutexGuard>, String> {
     let name = HSTRING::from(name);
-    // SAFETY: Tạo hoặc mở mutex đặt tên cục bộ rồi chờ trong giới hạn `timeout_ms`.
+    // SAFETY: Makes or opens a mutex with a local name and waits for `timeout_ms` at most.
     let raw = unsafe { CreateMutexW(None, false, &name) }
         .map_err(|e| format!("CreateMutexW: {e}"))?;
     let handle = OwnedHandle(raw);
-    // SAFETY: Handle vừa tạo hợp lệ.
+    // SAFETY: The handle was just made and is valid.
     let wait = unsafe { WaitForSingleObject(handle.0, timeout_ms) };
     match wait {
         WAIT_OBJECT_0 | WAIT_ABANDONED => Ok(Some(MutexGuard(handle))),
@@ -1035,7 +1042,7 @@ struct RegKey(HKEY);
 
 impl Drop for RegKey {
     fn drop(&mut self) {
-        // SAFETY: Handle registry được mở hoặc tạo hợp lệ trong mô-đun này.
+        // SAFETY: The registry handle was opened or made in this module and is valid.
         unsafe {
             let _ = RegCloseKey(self.0);
         }
@@ -1049,7 +1056,7 @@ fn win32_err(err: WIN32_ERROR) -> io::Error {
 fn reg_key_exists(subkey: &str) -> bool {
     let sub = HSTRING::from(subkey);
     let mut raw = HKEY::default();
-    // SAFETY: Chỉ mở kiểm tra tồn tại rồi đóng ngay qua RegKey.
+    // SAFETY: Only opens it to see whether it exists, and RegKey closes it at once.
     let err = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, &sub, None, KEY_READ, &mut raw) };
     if err == ERROR_SUCCESS {
         let _ = RegKey(raw);
@@ -1066,7 +1073,7 @@ fn set_reg_sz(key: HKEY, name: &str, value: &str) -> io::Result<()> {
         .chain(std::iter::once(0))
         .flat_map(u16::to_le_bytes)
         .collect();
-    // SAFETY: `key` mở hợp lệ với KEY_SET_VALUE và `data` là chuỗi UTF-16LE kết thúc bằng NUL.
+    // SAFETY: `key` is open with KEY_SET_VALUE, and `data` is a UTF-16LE string that ends with NUL.
     let err = unsafe { RegSetValueExW(key, &name, None, REG_SZ, Some(&data)) };
     if err == ERROR_SUCCESS { Ok(()) } else { Err(win32_err(err)) }
 }
@@ -1075,7 +1082,7 @@ fn read_reg_sz(subkey: &str, name: &str) -> Option<String> {
     let sub = HSTRING::from(subkey);
     let val = HSTRING::from(name);
     let mut size = 0u32;
-    // SAFETY: Truy vấn độ dài chuỗi REG_SZ, chuỗi tên sống suốt lời gọi.
+    // SAFETY: Asks for the length of a REG_SZ value, and the name lives through the call.
     let err = unsafe {
         RegGetValueW(HKEY_CURRENT_USER, &sub, &val, RRF_RT_REG_SZ, None, None, Some(&mut size))
     };
@@ -1084,7 +1091,7 @@ fn read_reg_sz(subkey: &str, name: &str) -> Option<String> {
     }
     let mut buf = vec![0u16; (size as usize).div_ceil(2)];
     let mut bytes = (buf.len() * 2) as u32;
-    // SAFETY: Bộ đệm có đủ dung lượng `bytes`.
+    // SAFETY: The buffer has room for `bytes`.
     let err = unsafe {
         RegGetValueW(
             HKEY_CURRENT_USER,
@@ -1107,7 +1114,7 @@ fn read_reg_sz(subkey: &str, name: &str) -> Option<String> {
 fn set_reg_dword(key: HKEY, name: &str, value: u32) -> io::Result<()> {
     let name = HSTRING::from(name);
     let data = value.to_le_bytes();
-    // SAFETY: `key` mở hợp lệ với KEY_SET_VALUE và `data` là 4 byte little-endian cho REG_DWORD.
+    // SAFETY: `key` is open with KEY_SET_VALUE, and `data` is the 4 little-endian bytes of a REG_DWORD.
     let err = unsafe { RegSetValueExW(key, &name, None, REG_DWORD, Some(&data)) };
     if err == ERROR_SUCCESS { Ok(()) } else { Err(win32_err(err)) }
 }
@@ -1120,7 +1127,7 @@ fn write_uninstall_key(
 ) -> io::Result<()> {
     let sub = HSTRING::from(subkey);
     let mut raw = HKEY::default();
-    // SAFETY: Tạo hoặc mở khoá Uninstall trong HKCU với quyền ghi giá trị.
+    // SAFETY: Makes or opens the Uninstall key in HKCU with the right to write values.
     let err = unsafe {
         RegCreateKeyExW(
             HKEY_CURRENT_USER,
@@ -1159,7 +1166,7 @@ fn write_uninstall_key(
 
 fn delete_reg_tree(subkey: &str) -> io::Result<()> {
     let sub = HSTRING::from(subkey);
-    // SAFETY: Xoá khoá Uninstall trong HKCU theo đường dẫn đã truyền vào.
+    // SAFETY: Deletes the Uninstall key in HKCU at the path that was passed in.
     let err = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, &sub) };
     if err == ERROR_SUCCESS || err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND {
         Ok(())
@@ -1172,7 +1179,8 @@ fn delete_credentials(prefix: &str) -> windows::core::Result<()> {
     let filter = HSTRING::from(format!("{prefix}*"));
     let mut count = 0u32;
     let mut creds: *mut *mut CREDENTIALW = std::ptr::null_mut();
-    // SAFETY: CredEnumerateW cấp mảng con trỏ CREDENTIALW; sao chép tên ra xong gọi CredFree ngay.
+    // SAFETY: CredEnumerateW allocates an array of CREDENTIALW pointers, and CredFree is called right after the names
+    // are copied.
     let found: Vec<(String, CRED_TYPE)> = unsafe {
         match CredEnumerateW(&filter, None, &mut count, &mut creds) {
             Ok(()) => {
@@ -1198,7 +1206,7 @@ fn delete_credentials(prefix: &str) -> windows::core::Result<()> {
     };
     for (name, cred_type) in found {
         let target = HSTRING::from(name);
-        // SAFETY: `target` kết thúc bằng NUL và sống qua lời gọi CredDeleteW.
+        // SAFETY: `target` ends with NUL and lives through CredDeleteW.
         match unsafe { CredDeleteW(&target, cred_type, None) } {
             Ok(()) => {}
             Err(e) if e.code() == ERROR_NOT_FOUND.to_hresult() => {}
@@ -1279,7 +1287,8 @@ mod tests {
             let pid = std::process::id();
             let top = HSTRING::from(format!("Software\\Pilune-thu-{pid}"));
             let sub = HSTRING::from(&self.reg_root);
-            // SAFETY: Chỉ xoá nhánh riêng của test này, rồi xoá khoá cha không đệ quy khi test cuối xong.
+            // SAFETY: Only deletes the branch of this test, and then its parent key, not recursively, when the last
+            // test is done.
             unsafe {
                 let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &sub);
                 let _ = RegDeleteKeyW(HKEY_CURRENT_USER, &top);
@@ -1357,7 +1366,7 @@ mod tests {
         let val = HSTRING::from(name);
         let mut data = 0u32;
         let mut bytes = size_of::<u32>() as u32;
-        // SAFETY: Đọc một REG_DWORD vào biến stack `data`.
+        // SAFETY: Reads a REG_DWORD into the stack variable `data`.
         let err = unsafe {
             RegGetValueW(
                 HKEY_CURRENT_USER,
@@ -1374,7 +1383,8 @@ mod tests {
 
     fn read_lnk_target(lnk: &Path) -> PathBuf {
         let _guard = SHELL_TEST.lock().unwrap_or_else(|e| e.into_inner());
-        // SAFETY: Khởi tạo COM trên luồng test, mở .lnk chỉ đọc qua IPersistFile và đọc đường dẫn bằng IShellLinkW.
+        // SAFETY: Sets up COM on the test thread, opens the .lnk for reading only through IPersistFile and reads its
+        // path with IShellLinkW.
         unsafe {
             let hr = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).unwrap();
@@ -1403,14 +1413,14 @@ mod tests {
             Persist: CRED_PERSIST_LOCAL_MACHINE,
             ..Default::default()
         };
-        // SAFETY: Các con trỏ trong `cred` sống tới hết lời gọi.
+        // SAFETY: The pointers in `cred` live until the call is over.
         unsafe { CredWriteW(&cred, 0).unwrap() };
     }
 
     fn has_cred(target: &str) -> bool {
         let name = HSTRING::from(target);
         let mut ptr = std::ptr::null_mut();
-        // SAFETY: Đọc và trả ngay vùng nhớ bằng CredFree.
+        // SAFETY: Reads the memory and gives it back at once with CredFree.
         unsafe {
             if CredReadW(&name, CRED_TYPE_GENERIC, None, &mut ptr).is_ok() {
                 CredFree(ptr.cast());
@@ -1423,7 +1433,7 @@ mod tests {
 
     fn delete_cred(target: &str) {
         let name = HSTRING::from(target);
-        // SAFETY: Chuỗi hợp lệ, bỏ qua nếu không tồn tại.
+        // SAFETY: The string is valid, and it does not matter when the entry does not exist.
         unsafe {
             let _ = CredDeleteW(&name, CRED_TYPE_GENERIC, None);
         }
@@ -1432,7 +1442,7 @@ mod tests {
     #[test]
     fn fresh_install_sets_files_shortcut_uninstall_autostart_and_hooks() {
         let sb = Sandbox::new("fresh");
-        // Claude đã bật hook trỏ chỗ cũ; Codex chưa có file hook.
+        // Claude has a hook that points to the old place. Codex has no hook file yet.
         let claude_path = &sb.target.hook_configs[0].1;
         fs::create_dir_all(claude_path.parent().unwrap()).unwrap();
         let old_hook = r#"{"hooks":{"Stop":[{"hooks":[{"args":["--hook","claude"],"command":"C:\\cu\\pilune.exe","type":"command"}]}]}}"#;
@@ -1450,7 +1460,7 @@ mod tests {
 
         let lnk = sb.target.start_menu_dir.join("Pilune.lnk");
         assert!(lnk.is_file());
-        // Shell có thể mở rộng tên ngắn 8.3 trong thư mục tạm.
+        // The Shell may expand the short 8.3 names of the temporary folder.
         assert_eq!(read_lnk_target(&lnk).canonicalize().unwrap(), exe.canonicalize().unwrap());
 
         assert_eq!(read_reg_sz(&sb.target.uninstall_key, "DisplayName").as_deref(), Some("Pilune"));
@@ -1485,7 +1495,7 @@ mod tests {
         let claude_after = fs::read_to_string(claude_path).unwrap();
         assert!(!claude_after.contains(r"C:\\cu\\pilune.exe"));
         assert!(claude_after.contains("pilune.exe"));
-        // Codex chưa bật thì không tự tạo file.
+        // Codex is not turned on, so no file is made for it.
         assert!(!sb.target.hook_configs[1].1.exists());
     }
 
@@ -1493,7 +1503,7 @@ mod tests {
     fn update_overwrites_old_install_and_keeps_autostart_choice() {
         let sb = Sandbox::new("update");
         let v1 = Binaries { pilune: b"v1", clean: b"c1" };
-        // Lần đầu tắt chạy cùng Windows.
+        // The first time starting with Windows is off.
         install(
             &sb.target,
             v1,
@@ -1502,14 +1512,14 @@ mod tests {
         .unwrap();
         assert_eq!(read_reg_sz(&sb.target.run_key, "Pilune"), None);
 
-        // Cập nhật với KeepOnUpdate(true): phải giữ nguyên trạng thái tắt.
+        // An update with KeepOnUpdate(true): it has to stay off.
         let v2 = Binaries { pilune: b"v2-new", clean: b"c2-new" };
         install(&sb.target, v2, InstallOptions::default()).unwrap();
         assert_eq!(fs::read(sb.target.install_dir.join("pilune.exe")).unwrap(), b"v2-new");
         assert_eq!(fs::read(sb.target.install_dir.join("pilune-clean.exe")).unwrap(), b"c2-new");
         assert_eq!(read_reg_sz(&sb.target.run_key, "Pilune"), None);
 
-        // Nếu trước đó đang bật và trỏ sang chỗ cũ, cập nhật phải sửa về nơi cài.
+        // If it was on and pointed to the old place, an update has to change it to the new one.
         crate::autostart::set_at(&sb.target.run_key, Path::new(r"C:\cu\pilune.exe"), true).unwrap();
         let v3 = Binaries { pilune: b"v3", clean: b"c3" };
         install(&sb.target, v3, InstallOptions { language: Some("en"), ..Default::default() }).unwrap();
@@ -1547,7 +1557,7 @@ mod tests {
         let exe = sb.target.install_dir.join("pilune.exe");
         fs::write(&exe, b"old").unwrap();
 
-        // Giữ độc quyền file trong 250 ms rồi nhả.
+        // Hold the file alone for 250 ms, then let it go.
         let held = OpenOptions::new().read(true).write(true).share_mode(0).open(&exe).unwrap();
         let dropper = thread::spawn(move || {
             thread::sleep(Duration::from_millis(250));
@@ -1562,7 +1572,7 @@ mod tests {
         dropper.join().unwrap();
         assert_eq!(fs::read(&exe).unwrap(), b"new-after-wait");
 
-        // Giữ quá hạn -> báo lỗi và không bỏ lại file .tmp.
+        // Held for too long -> an error, and no .tmp file is left behind.
         let _still_held = OpenOptions::new().read(true).write(true).share_mode(0).open(&exe).unwrap();
         let err = install(
             &sb.target,
@@ -1587,7 +1597,8 @@ mod tests {
 
         let (ready_tx, ready_rx) = mpsc::channel();
         let t = thread::spawn(move || {
-            // SAFETY: Tạo event và mutex tạm trong phiên cục bộ cho test, nhả khi nhận tín hiệu dừng.
+            // SAFETY: Makes a temporary event and mutex in the local session for the test, and releases them when the
+            // stop signal comes.
             unsafe {
                 let stop = CreateEventW(None, true, false, &stop_name).unwrap();
                 let lock = CreateMutexW(None, true, &lock_name).unwrap();
@@ -1612,7 +1623,7 @@ mod tests {
         let sb = Sandbox::new("uninstall-keep");
         install(&sb.target, Binaries { pilune: b"p", clean: b"c" }, InstallOptions::default()).unwrap();
 
-        // Tạo hook, cấu hình, dữ liệu, khoá và một file lạ nằm trong thư mục cài.
+        // Make hooks, a configuration, data, keys and an unknown file in the installation folder.
         let codex_path = &sb.target.hook_configs[1].1;
         fs::create_dir_all(codex_path.parent().unwrap()).unwrap();
         let codex_orig = r#"{"other":1}"#;
@@ -1632,13 +1643,13 @@ mod tests {
 
         assert!(!sb.target.install_dir.join("pilune.exe").exists());
         assert!(!sb.target.install_dir.join("pilune-clean.exe").exists());
-        // File lạ và thư mục chứa nó phải còn nguyên.
+        // The unknown file and its folder have to stay.
         assert_eq!(fs::read(&foreign).unwrap(), b"khong duoc xoa");
         assert!(!sb.target.start_menu_dir.join("Pilune.lnk").exists());
         assert_eq!(read_reg_sz(&sb.target.run_key, "Pilune"), None);
         assert_eq!(read_reg_sz(&sb.target.uninstall_key, "DisplayName"), None);
         assert_eq!(fs::read_to_string(codex_path).unwrap(), codex_orig);
-        // Chưa đánh dấu xoá cấu hình -> mọi dữ liệu người dùng còn nguyên.
+        // Deleting the configuration is not ticked -> all data of the user stays.
         assert!(sb.target.roaming_dir.join("config.toml").exists());
         assert!(sb.target.local_dir.join("state.json").exists());
         assert!(has_cred(&cred));
@@ -1694,7 +1705,7 @@ mod tests {
         }
 
         let sb = Sandbox::new("selfdel");
-        // Đường dẫn có dấu cách, tiếng Việt có dấu và ký tự đặc biệt của cmd.
+        // A path with spaces, Vietnamese accents and special characters of cmd.
         let special = sb.root.join("Thư mục & thử (1)").join("Pilune");
         fs::create_dir_all(&special).unwrap();
         fs::write(special.join("pilune.exe"), b"p").unwrap();
@@ -1716,7 +1727,7 @@ mod tests {
         assert!(!special.join("pilune-clean.exe").exists());
         assert_eq!(fs::read(&keep).unwrap(), b"ok", "file lạ phải còn nguyên");
 
-        // Khi không còn file lạ thì tự xoá cả thư mục rỗng.
+        // When no unknown file is left, the empty folder is deleted too.
         let empty_case = sb.root.join("Trong & (2)").join("Pilune");
         fs::create_dir_all(&empty_case).unwrap();
         fs::write(empty_case.join("pilune.exe"), b"p").unwrap();

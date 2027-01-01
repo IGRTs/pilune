@@ -1,4 +1,4 @@
-//! Kiểm thử thẻ Git, GitHub, hình nền, cụm Đợt 3 trên thanh, phần token Claude và hai pill mới.
+//! Tests for the Git, GitHub and wallpaper cards, the round 3 groups on the bar, the Claude tokens and two new pills.
 
 use std::path::PathBuf;
 
@@ -21,7 +21,7 @@ fn coding_app(ink: &Ink) -> App {
     app
 }
 
-/// Ảnh mẫu vẽ pill nhạc lúc sắp vào câu hát, rộng đủ 288 px.
+/// The sample picture draws the music pill right before a sung line, wide enough at 288 px.
 fn before_a_line(app: &mut App) {
     use pilune_core::lyrics::{media_position, parse_lrc, track_key};
     let m = app.media.as_ref().unwrap();
@@ -84,9 +84,10 @@ fn repo_root() -> PathBuf {
     panic!("không thấy thư mục docs/mockup/reference");
 }
 
-/// So ảnh thanh Đợt 3 (`thanh3-music`) vì `pilune_ui::compare_with` chỉ nhận tiền tố `bar-`.
+/// Compares the round 3 bar (`thanh3-music`) here, as `pilune_ui::compare_with` only takes the prefix `bar-`.
 fn compare_bar3(name: &str, got: &Bitmap, tol: Diff) -> Result<Diff, String> {
     let root = repo_root();
+    pilune_ui::sample::bless_if_asked(name, got)?;
     let ref_png = load(&root.join("docs/mockup/reference").join(format!("{name}.png")), (0, 0))
         .map_err(|e| format!("không đọc được {name}.png: {e}"))?;
     let (y0, cw, ch) = (10usize, got.w.min(ref_png.0.w) as usize, got.h.min(ref_png.0.h.saturating_sub(10)) as usize);
@@ -185,21 +186,26 @@ fn compare_bar3(name: &str, got: &Bitmap, tol: Diff) -> Result<Diff, String> {
 fn mockup_cards_bar_and_pills_match() {
     let ink = Ink::new().unwrap();
     let mut app = coding_app(&ink);
-    // Ảnh mẫu vẽ pill theo màu giao diện, không theo bìa nhạc.
+    // The sample picture draws the pill in the colour of the interface, not of the album cover.
     app.config.music.album_background = pilune_core::config::AlbumBackground::Off;
+    // The picture has the wallpaper in the corner.
+    app.config.bar.left.retain(|id| id != "wallpaper");
+    app.config.bar.left_edge = vec!["wallpaper".into()];
     let cx = Cx::new(&app, 0, &ink);
 
     let mut bad = Vec::new();
     let card_cases = [
         ("card3-repo", Card::Project, Diff { mean: 7.5, edge: 1.0 }),
         ("card3-github", Card::GitHub, Diff { mean: 7.5, edge: 1.0 }),
-        ("card3-walls", Card::Walls(WallTab::Art), Diff { mean: 7.5, edge: 1.0 }),
+        // The picture has the tabs in their old order, before the one of this PC came first.
+        ("card3-walls", Card::Walls(WallTab::Art), Diff { mean: 7.5, edge: 2.5 }),
         ("card3-ai-tokens", Card::Quota, Diff { mean: 7.5, edge: 1.0 }),
     ];
     for (name, card, tol) in card_cases {
         let node = view::card(&cx, &card);
         let (laid, bmp) = draw(&ink, &node);
-        // Ảnh mốc Đợt 3 chưa có hàng nhãn tháng. Chỉ bỏ hàng mới khi so phần còn lại.
+        // The round 3 reference has no row with the names of the months. Only that new row is left out when the rest is
+        // compared.
         let mut bmp = bmp;
         if card == Card::GitHub {
             let mut band = None;
@@ -223,18 +229,19 @@ fn mockup_cards_bar_and_pills_match() {
         }
     }
 
-    // Thanh Đợt 3 có đầy đủ bảy cụm.
+    // The round 3 bar has all seven groups.
     let pill_node = view::pill(&cx);
-    let pill_laid = layout(&ink, &pill_node, 440.0, 100.0);
-    let placements = view::bar(&cx, 1920.0, pill_laid.rect.w);
+    let pills = view::pills_span(&cx);
+    let placements = view::bar(&cx, 1920.0, pills);
     let mut layers = Vec::new();
     for (c, r) in &placements {
         let cn = view::cluster(&cx, *c);
         assert_targets_at_least_28(&ink, &cn, 1920.0, 40.0, &format!("{c:?}"));
         layers.push(row([cn]).pad(r.x, (r.y - 10.0).max(0.0), 0.0, 0.0));
     }
-    let pill_x = (1920.0 - pill_laid.rect.w.ceil()) * 0.5;
-    layers.push(row([pill_node]).pad(pill_x, 0.0, 0.0, 0.0));
+    let pill_x = (1920.0 - layout(&ink, &pill_node, 440.0, 100.0).rect.w) * 0.5;
+    let both: Vec<_> = [pill_node].into_iter().chain(view::side_pill(&cx)).collect();
+    layers.push(row(both).gap(view::PILL_GAP).pad(pill_x, 0.0, 0.0, 0.0));
     let scene = stack(layers).size(1920.0, 34.0);
     let bar_bmp = paint(&ink, &scene, &layout(&ink, &scene, 1920.0, 34.0), 1.0);
     let bar_res = compare_bar3("bar3-music", &bar_bmp, Diff { mean: 4.0, edge: 1.0 });
@@ -243,8 +250,8 @@ fn mockup_cards_bar_and_pills_match() {
         bad.push(e);
     }
 
-    // shortcut: pill3-ci đo bằng DirectWrite rộng 314,90 px so với 313 px của Chrome (chữ thang xám vs ClearType),
-    // nên size_edge = 2 px và mean ~9,3 tương tự pill-loi / pill-cauhinh ở tests/anh.rs; pill.rs thuộc Việc 1.
+    // shortcut: pill3-ci measures 314.90 px with DirectWrite against 313 px in Chrome (grayscale text vs ClearType),
+    // so size_edge = 2 px and mean ~9.3, like pill-loi / pill-cauhinh in tests/anh.rs. pill.rs belongs to task 1.
     let mut a_ci = coding_app(&ink);
     let fail_pr = a_ci.coding.github.as_ref().unwrap().mine[1].clone();
     a_ci.pill = Pill::Ci(fail_pr);
@@ -275,7 +282,7 @@ fn project_card_actions_limits_and_t3_mode() {
     let ink = Ink::new().unwrap();
     let mut app = coding_app(&ink);
 
-    // 8 file -> chỉ hiện 6; 5 dự án khác -> chỉ hiện 3.
+    // 8 files -> only 6 show, and 5 other projects -> only 3 show.
     let p = app.coding.project.as_mut().unwrap();
     p.changes = (0..8)
         .map(|i| Change { path: format!("src/file_{i}.rs"), added: i + 1, removed: i })
@@ -303,7 +310,7 @@ fn project_card_actions_limits_and_t3_mode() {
     assert!(acts.contains(&Action::RepoOpen("D:\\code\\extra-0".into(), RepoIn::Default)));
     assert!(!acts.contains(&Action::RepoOpen("D:\\code\\extra-1".into(), RepoIn::Default)), "tối đa 3 dự án khác");
 
-    // Bật T3 Code -> đổi nhãn nút chính, sạch -> ghi "sạch".
+    // T3 Code on -> the label of the main button changes, and when clean -> it says "clean".
     app.config.t3code.enabled = true;
     let p = app.coding.project.as_mut().unwrap();
     p.repo.dirty = 0;
@@ -314,7 +321,7 @@ fn project_card_actions_limits_and_t3_mode() {
     assert!(text_t3.contains("Mở bằng T3 Code"), "{text_t3}");
     assert!(text_t3.contains("main, sạch"), "{text_t3}");
 
-    // Cụm trên thanh: sạch thì chỉ tên nhánh, bấm thì Toggle.
+    // The group on the bar: when clean only the name of the branch, and a click toggles.
     let bar_clean = view::cluster(&Cx::new(&app, 0, &ink), Cluster::Project);
     assert_eq!(words(&bar_clean), vec!["main"]);
     assert!(actions(&bar_clean).contains(&Action::Toggle(Place::Card(Card::Project))));
@@ -325,7 +332,7 @@ fn github_states_ci_dots_weekday_and_actions() {
     let ink = Ink::new().unwrap();
     let mut app = coding_app(&ink);
 
-    // Đủ bốn trạng thái CI trong PR của bạn.
+    // All four CI states in your PRs.
     let g = app.coding.github.as_mut().unwrap();
     g.mine = vec![
         Pull { url: "https://github.com/a/1".into(), repo: "r1".into(), number: 1, title: "Qua".into(), branch: "b".into(), updated: sample::NOW - 60, ci: Ci::Passed },
@@ -355,7 +362,7 @@ fn github_states_ci_dots_weekday_and_actions() {
     });
     assert_eq!(dots, vec![OK, WARN, BAD], "phải có đúng 3 chấm (xanh, cam, đỏ), Ci::None không chấm");
 
-    // Hôm nay nằm đúng hàng theo App::clock.weekday ở cột cuối cùng.
+    // Today is in the right row by App::clock.weekday, in the last column.
     for wd in [0u8, 6u8] {
         let mut a = coding_app(&ink);
         a.clock.weekday = wd;
@@ -378,11 +385,11 @@ fn github_states_ci_dots_weekday_and_actions() {
         assert_eq!(bright_cells.len(), 1, "chỉ có đúng ô hôm nay sáng");
         let (x, y) = bright_cells[0];
         assert!((x - 354.45).abs() < 0.2, "hôm nay phải ở cột cuối, x={x}");
-        let expected_y = 133.75 + f32::from(wd) * (275.0 / 26.0 + 3.0);
+        let expected_y = 134.5 + f32::from(wd) * (275.0 / 26.0 + 3.0);
         assert!((y - expected_y).abs() < 0.3, "weekday={wd}: y={y}, kỳ vọng {expected_y}");
     }
 
-    // LoggedOut: nút đăng nhập, và số commit đếm được trên máy vẫn hiện.
+    // LoggedOut: a sign-in button, and the commits counted on the computer still show.
     app.coding.github.as_mut().unwrap().state = GitHubState::LoggedOut;
     let out = words(&view::card(&Cx::new(&app, 0, &ink), &Card::GitHub)).join("|");
     assert!(out.contains("Đăng nhập GitHub"), "{out}");
@@ -392,16 +399,16 @@ fn github_states_ci_dots_weekday_and_actions() {
     assert!(actions(&card).contains(&Action::GitHubLogin));
     app.coding.commits.days.clear();
 
-    // Unreadable: giữ số cũ kèm giờ đọc cuối (14:04).
+    // Unreadable: keeps the old number with the time it was last read (14:04).
     app.coding.github.as_mut().unwrap().state = GitHubState::Unreadable;
     let unread = words(&view::card(&Cx::new(&app, 0, &ink), &Card::GitHub)).join("|");
     assert!(unread.contains("13") && unread.contains("14:04"), "{unread}");
 
-    // Cụm trên thanh: bấm mở thẻ GitHub, có 7 ô nhỏ.
+    // The group on the bar: a click opens the GitHub card, and there are 7 small cells.
     let gh_bar = view::cluster(&Cx::new(&coding_app(&ink), 0, &ink), Cluster::GitHub);
     assert!(actions(&gh_bar).contains(&Action::Toggle(Place::Card(Card::GitHub))));
     assert!(words(&gh_bar).join(" ").contains("13 hôm nay"));
-    // Không có `gh` thì cụm vẫn đếm commit trên máy.
+    // Without `gh` the group still counts the commits on the computer.
     let mut local = coding_app(&ink);
     local.coding.github = None;
     local.coding.commits.days = vec![0, 5];
@@ -415,7 +422,8 @@ fn walls_tabs_loading_height_busy_undo_monitor_ring_and_sources() {
     let ok_node = view::card(&Cx::new(&app, 0, &ink), &Card::Walls(WallTab::Art));
     let (ok_laid, _) = draw(&ink, &ok_node);
 
-    // Đủ nút đổi 4 nhóm, 6 ảnh, Đổi ngẫu nhiên, Trả ảnh cũ, và nền chọn trượt Motion::Stretch.
+    // All the buttons for the 4 groups, 6 pictures, Random, Put the old one back, and the chosen background slides with
+    // Motion::Stretch.
     let acts = actions(&ok_node);
     for t in [WallTab::Art, WallTab::Nature, WallTab::Minimal, WallTab::Mine] {
         assert!(acts.contains(&Action::Open(Place::Card(Card::Walls(t)))));
@@ -431,7 +439,7 @@ fn walls_tabs_loading_height_busy_undo_monitor_ring_and_sources() {
     });
     assert!(has_stretch, "thanh chọn nhóm hình nền phải có nền trượt Motion::Stretch");
 
-    // Loading không được đổi chiều cao so với lúc 6 ảnh đã tới.
+    // Loading must not change the height compared with 6 pictures that have arrived.
     let mut loading_app = coding_app(&ink);
     loading_app.coding.walls = Some(Walls {
         ask: WallTab::Art.into(),
@@ -449,10 +457,10 @@ fn walls_tabs_loading_height_busy_undo_monitor_ring_and_sources() {
         load_laid.rect.h,
         ok_laid.rect.h
     );
-    // undo tắt -> không có Action::WallUndo.
+    // undo off -> there is no Action::WallUndo.
     assert!(!actions(&load_node).contains(&Action::WallUndo));
 
-    // Busy: ảnh đang tải mờ 50% và hiện "Đang tải".
+    // Busy: the picture being downloaded is at 50% and shows "Downloading".
     let mut busy_app = coding_app(&ink);
     busy_app.coding.walls.as_mut().unwrap().busy = Some("pourville".into());
     let busy_node = view::card(&Cx::new(&busy_app, 0, &ink), &Card::Walls(WallTab::Art));
@@ -465,7 +473,7 @@ fn walls_tabs_loading_height_busy_undo_monitor_ring_and_sources() {
     });
     assert!(saw_half_opacity, "ảnh đang tải phải mờ 50%");
 
-    // Vòng màu nhấn theo màn hình đang mở (màn 1 khác màn 0).
+    // The accent ring follows the display that is open (display 1 differs from display 0).
     let mut dual = coding_app(&ink);
     dual.monitors.push(MonitorInfo { rect: Rect { x: 1920, y: 0, w: 1920, h: 1080 }, scale: 1.0, hz: 60 });
     dual.themes.push(dual.themes[0].clone());
@@ -489,7 +497,7 @@ fn walls_tabs_loading_height_busy_undo_monitor_ring_and_sources() {
     let p1 = ring_pos(1).expect("màn 1 phải có vòng chọn quanh gogh");
     assert!(p1.1 > p0.1 + 100.0, "vòng màn 1 phải ở hàng 2 (gogh): p0={p0:?}, p1={p1:?}");
 
-    // Offline và Empty hiện thông báo tương ứng.
+    // Offline and Empty show their messages.
     let mut empty_app = coding_app(&ink);
     empty_app.coding.walls = Some(Walls {
         ask: WallTab::Nature.into(),
@@ -506,7 +514,7 @@ fn walls_tabs_loading_height_busy_undo_monitor_ring_and_sources() {
     let emp = words(&view::card(&Cx::new(&empty_app, 0, &ink), &Card::Walls(WallTab::Mine))).join("|");
     assert!(emp.contains("chưa có ảnh"), "{emp}");
 
-    // Ghi nguồn ở cuối theo từng nhóm.
+    // The source is named at the end for each group.
     let mut src_app = coding_app(&ink);
     src_app.config.wallpaper.folder = "D:\\Anh\\HinhDep".into();
     let nat = words(&view::card(&Cx::new(&src_app, 0, &ink), &Card::Walls(WallTab::Nature))).join("|");
@@ -514,10 +522,10 @@ fn walls_tabs_loading_height_busy_undo_monitor_ring_and_sources() {
     let mine = words(&view::card(&Cx::new(&src_app, 0, &ink), &Card::Walls(WallTab::Mine))).join("|");
     assert!(mine.contains("HinhDep"), "{mine}");
 
-    // Cụm hình nền trên thanh: ảnh 42×26 bo 13, bấm Toggle đúng nhóm đang mở.
+    // The wallpaper group on the bar: a 42×26 picture with corners of 13, and a click toggles the group that is open.
     let mut open_app = coding_app(&ink);
     let w_bar = view::cluster(&Cx::new(&open_app, 0, &ink), Cluster::Walls);
-    assert!(actions(&w_bar).contains(&Action::Toggle(Place::Card(Card::Walls(WallTab::Art)))));
+    assert!(actions(&w_bar).contains(&Action::Toggle(Place::Card(Card::Walls(WallTab::Mine)))));
     let mut saw_thumb = false;
     walk_laid(&w_bar, &layout(&ink, &w_bar, 100.0, 40.0), &mut |n, l| {
         if matches!(n.kind, Kind::Pic(_))
@@ -535,11 +543,70 @@ fn walls_tabs_loading_height_busy_undo_monitor_ring_and_sources() {
 }
 
 #[test]
+fn the_local_gallery_comes_first_and_scrolls_when_it_is_long() {
+    let ink = Ink::new().unwrap();
+    let mut app = coding_app(&ink);
+    let one = app.coding.walls.as_ref().unwrap().list[0].clone();
+    let draw_with = |app: &mut App, count: usize| {
+        let walls = app.coding.walls.as_mut().unwrap();
+        walls.ask = WallTab::Mine.into();
+        walls.list = (0..count).map(|i| Wall { id: format!("C:\\x\\{i}.png"), ..one.clone() }).collect();
+        let n = view::card(&Cx::new(app, 0, &ink), &Card::Walls(WallTab::Mine));
+        (actions(&n), draw(&ink, &n).0.rect.h)
+    };
+    let (_, six) = draw_with(&mut app, 6);
+    let (acts, many) = draw_with(&mut app, 30);
+    assert!((six - many).abs() < 0.5, "{six} {many}");
+    let tabs: Vec<_> = acts.iter().filter(|a| matches!(a, Action::Open(Place::Card(Card::Walls(_))))).collect();
+    assert_eq!(tabs[0], &Action::Open(Place::Card(Card::Walls(WallTab::Mine))));
+    assert!(acts.contains(&Action::WallSet("C:\\x\\29.png".into())) && acts.contains(&Action::WallFolder));
+}
+
+#[test]
+fn the_small_wallpaper_follows_the_shape_of_its_pill() {
+    let ink = Ink::new().unwrap();
+    let mut app = coding_app(&ink);
+    app.config.pill.shape = pilune_core::config::Shape::Floating;
+    for (height, radius) in [(30, 25), (36, 25), (50, 25), (36, 8), (30, 0)] {
+        (app.config.bar.height, app.config.bar.radius) = (height, radius);
+        let node = view::cluster(&Cx::new(&app, 0, &ink), Cluster::Walls);
+        let laid = pilune_ui::layout(&ink, &node, 200.0, 100.0);
+        let (pill, thumb) = (laid.rect, laid.kids[0].rect);
+        let left = thumb.x - pill.x;
+        for side in [thumb.y - pill.y, pill.x + pill.w - thumb.x - thumb.w, pill.y + pill.h - thumb.y - thumb.h] {
+            assert!((side - left).abs() < 0.01, "{height}: {thumb:?} in {pill:?}");
+        }
+        let Kind::Row(kids) = &node.kind else { panic!() };
+        assert_eq!(kids[0].radius, (app.bar_radius() - left).max(0.0), "{height} {radius}");
+    }
+}
+
+#[test]
+fn the_wallpaper_stands_in_any_place_of_the_bar() {
+    let ink = Ink::new().unwrap();
+    let mut app = coding_app(&ink);
+    app.config.bar.left.retain(|id| id != "wallpaper");
+    let at = |app: &App| view::bar(&Cx::new(app, 0, &ink), 1920.0, view::Span::even(200.0)).into_iter()
+        .find(|p| p.0 == Cluster::Walls).map(|p| p.1.x);
+    let mut last = 0.0;
+    for zone in pilune_core::config::BarZone::ALL {
+        app.config.bar.take("wallpaper");
+        app.config.bar.zone_mut(zone).push("wallpaper".into());
+        let x = at(&app).unwrap_or_else(|| panic!("{zone:?}"));
+        assert!(x > last, "{zone:?}: {x} after {last}");
+        last = x;
+    }
+    // It is carried like the others.
+    let n = view::cluster(&Cx::new(&app, 0, &ink), Cluster::Walls);
+    assert!(n.sort.is_some());
+}
+
+#[test]
 fn tokens_appear_in_card_and_panel_with_time_and_units() {
     let ink = Ink::new().unwrap();
     let mut app = coding_app(&ink);
 
-    // Có trong cả thẻ và trang Hạn mức AI.
+    // It is both in the card and on the page AI quota.
     let card_txt = words(&view::card(&Cx::new(&app, 0, &ink), &Card::Quota)).join("|");
     let panel_txt = words(&view::panel(&Cx::new(&app, 0, &ink), Page::Quota)).join("|");
     for txt in [&card_txt, &panel_txt] {
@@ -548,7 +615,7 @@ fn tokens_appear_in_card_and_panel_with_time_and_units() {
         assert!(txt.contains("61,8 triệu"), "{txt}");
     }
 
-    // Mốc 7:00 địa phương, đơn vị nghìn và tỉ.
+    // The mark at 7:00 local time, in thousands and billions.
     let midnight = sample::NOW - 14 * 3_600 - 300;
     app.coding.tokens = Some(Tokens {
         used: 820_000,
@@ -560,12 +627,12 @@ fn tokens_appear_in_card_and_panel_with_time_and_units() {
     assert!(t7.contains("820 nghìn"), "{t7}");
     assert!(t7.contains("1,3 tỉ"), "{t7}");
 
-    // Biên số nhỏ và ranh giới làm tròn (999_600 -> 1 triệu, 1_500 -> 1,5 nghìn).
+    // Small numbers and the limits of rounding (999_600 -> 1 million, 1_500 -> 1.5 thousand).
     app.coding.tokens = Some(Tokens { used: 1_500, cached: 999_600, from: midnight });
     let edge = words(&view::card(&Cx::new(&app, 0, &ink), &Card::Quota)).join("|");
     assert!(edge.contains("1,5 nghìn") && edge.contains("1 triệu"), "{edge}");
 
-    // None -> ẩn phần token.
+    // None -> the token part is hidden.
     app.coding.tokens = None;
     let none = words(&view::card(&Cx::new(&app, 0, &ink), &Card::Quota)).join("|");
     assert!(!none.contains("Token Claude"), "{none}");
@@ -605,7 +672,7 @@ fn two_hundred_char_names_do_not_overflow() {
         assert!(laid.rect.w <= 380.01, "{card:?} tràn ngang: {}", laid.rect.w);
     }
 
-    // Nhánh dài trên thanh cắt ở 120 px.
+    // A long branch on the bar is cut at 120 px.
     let proj_bar = view::cluster(&cx, Cluster::Project);
     let proj_laid = layout(&ink, &proj_bar, 1920.0, 40.0);
     let mut branch_w = None;

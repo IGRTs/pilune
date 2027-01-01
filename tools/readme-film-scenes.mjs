@@ -1,5 +1,5 @@
-// Kịch bản từng đoạn: canh [lúc, cảnh, nền], tro [lúc, đích, việc], phim [từ, tới, phím, các lần nhấn], nhin [x, y, rộng].
-// Tên cảnh là tên file json do bài thử ghi ra. `a+b@x,y,z` đặt cửa sổ b lên trên a.
+// The script of each film: canh [time, scene, background], tro (pointer) [time, target, action], phim (keys) [from, to, keys, presses], nhin (view) [x, y, width].
+// The name of a scene is the name of the json file that the test writes. `a+b@x,y,z` places window b above a.
 const series = (t, step, names) => names.map((n, i) => [+(t + i * step).toFixed(3), n]);
 const numbered = (pre, a, b, k = 1, digits = 2) => Array.from({ length: Math.floor((b - a) / k) + 1 }, (_, i) => pre + String(a + i * k).padStart(digits, '0'));
 const CENTER = [320, 0, 800], win = (n, r = 'f-rest') => `${r}+${n}@230,96,1`, settingsWin = (n, r = 'f-rest') => `${r}+${n}@270,100,1`;

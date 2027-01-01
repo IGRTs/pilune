@@ -304,14 +304,7 @@ Check the sign-in name.	請檢查登入名稱。
 Enter a password.	請輸入密碼。
 Overview	概觀
 Bar	工具列
-Pill and panel	動態膠囊與面板
 Appearance	外觀
-Notifications and focus	通知與專注
-Start, windows and keys	開始、視窗與按鍵
-Time, mail and weather	時間、郵件與天氣
-Files and cleanup	檔案與清理
-AI and coding	AI 與程式設計
-Plugins and services	外掛程式與服務
 System	系統
 Quick access to common settings, screen map and recent changes	快速存取常用設定、螢幕配置和最近的變更
 Position and hiding	位置與隱藏
@@ -366,7 +359,6 @@ AI usage and agents	AI 用量與代理程式
 Choose AI quota sources and get notified when coding agents finish	選擇 AI 額度來源，在程式設計代理程式完成工作時收到通知
 Ask AI	詢問 AI
 Enable quick Ask AI chat, set its shortcut and pick a provider	啟用快速 AI 聊天，設定快速鍵並選擇提供者
-GitHub, servers and dev tools	GitHub、伺服器與開發工具
 Connect GitHub, monitor server URLs, add quick commands and dev ports	連結 GitHub、監控伺服器網址、新增快速命令和開發用連接埠
 Connect web, store, finance and custom plugins to the bar or panel	將網站、商店、財經和自訂外掛程式加入工具列或面板
 Language	語言
@@ -1114,7 +1106,6 @@ Click a note to copy it	按一下記事即可複製
 Clipboard	剪貼簿
 Clipboard [button]	剪貼簿
 Last 30 items	最近 30 個項目
-File shelf	檔案架
 Drop files on the pill for later	把檔案拖到動態膠囊，留待稍後使用
 Move files into folders by rule	依規則將檔案移至資料夾
 Capture, draw, extract text and see recent shots	擷取畫面、繪圖、擷取文字和查看最近的擷取畫面
@@ -1823,22 +1814,12 @@ Delete {} worktrees?	要刪除 {} 個工作樹嗎？
 Edited {} · {size}	編輯於 {} · {size}
 Main	主螢幕
 Second [display]	第二個螢幕
-Starting…	啟動中…
-Stopping…	停止中…
-Windows denied access	Windows 拒絕存取
-Blocked by policy	已遭原則封鎖
-No connection	未連線
-Unsupported	不支援
 Unavailable	無法使用
-Hotspot	熱點
 Mobile data	行動數據
 Restricted	受限
 Mobile hotspot	行動熱點
-Network name	網路名稱
-Show	顯示
 Hide	隱藏
 Password	密碼
-Open hotspot settings	開啟熱點設定
 Connected	已連線
 View status	檢視狀態
 No devices	沒有裝置
@@ -1945,7 +1926,6 @@ Power plans	電源計畫
 More power settings	其他電源設定
 1 hour	1 小時
 Stops auto-sleep. You can still choose Sleep.	防止電腦自動睡眠。你仍可手動選擇 [睡眠]。
-On · {n} connected	已開啟 · 已連線 {n} 個
 Open {name}	開啟 {name}
 {} devices	{} 個裝置
 Until {}	直到 {}
@@ -1995,7 +1975,6 @@ No commits	沒有提交紀錄
 Art	藝術
 Nature	自然
 Minimal	極簡
-Mine	我的圖片
 Offline with no saved images	目前離線，且沒有已儲存的圖片
 No images in folder	資料夾內沒有圖片
 No images	沒有圖片
@@ -2044,7 +2023,6 @@ Loading weather…	正在載入天氣…
 Open calendar	開啟行事曆
 No events	沒有活動
 See calendar	查看行事曆
-Add: dentist at 15:00, or a task	新增：15:00 看牙醫，或輸入待辦事項
 Seek	調整播放位置
 Choose what to show here	選擇要在此顯示的內容
 No tiles yet	尚無磚
@@ -2056,7 +2034,6 @@ No agents yet	尚無代理程式
 Claude and GPT · 5h	Claude 和 GPT · 5 小時
 Claude and GPT · week	Claude 和 GPT · 本週
 Signed out	已登出
-Set a timer	設定計時器
 Start a session	開始專注時段
 Focus	專注
 No tasks yet	尚無工作
@@ -2484,7 +2461,6 @@ Windows Pictures	Windows 圖片資料夾
 Float away from edge	與邊緣保持距離
 Attach like a MacBook	像 MacBook 一樣貼齊邊緣
 appears during playback	播放時顯示
-appears after setting a location in Calendar and weather	在行事曆與天氣中設定地點後顯示
 appears when tools report agent status	工具回報代理程式狀態時顯示
 appears for active repos	有使用中的存放庫時顯示
 appears when usage is available	可取得用量時顯示
@@ -2920,7 +2896,6 @@ Initials	姓名縮寫
 Folder {}, {} apps	資料夾 {}，{} 個應用程式
 , {} uncommitted files	，{} 個未提交的檔案
 , {} unpushed commits	，{} 筆未推送的提交
-Jump to {}	跳至 {}
 Project, {}	專案，{}
 {n} min timer	{n} 分鐘計時器
 Focus for {n} min	專注 {n} 分鐘
@@ -2931,7 +2906,6 @@ Minimized	已最小化
 No matching windows	沒有符合的視窗
 Type to find a window	輸入文字以尋找視窗
 next	下一個
-jump to	跳至
 close	關閉
 {} · {}	{} · {}
 Just recorded	剛記錄
@@ -3761,3 +3735,52 @@ Windows backup	Windows 備份
 Your info	你的資訊
 Fine-tune app position	微調應用程式位置
 Anywhere in the free space of the bar	可放在工具列上任何空白處
+AI	AI
+Pill	動態膠囊
+Plugins	外掛程式
+Windows	Windows
+GitHub and dev tools	GitHub 與開發工具
+Local	本機
+Stash	檔案架
+Start one	開始計時
+jump	跳至
+Add to today: Dentist 3pm, or a thing to do	新增到今天：15:00 看牙醫，或輸入待辦事項
+beside the clock on the home page once a location is set	設定地點後顯示在首頁時鐘旁
+Find a font	尋找字型
+No fonts found	找不到字型
+Not installed in Windows. Using Figtree	Windows 未安裝，改用 Figtree
+A strip along the whole screen edge	沿整個螢幕邊緣的橫條
+Background behind the pills	動態膠囊後方的背景
+Buttons come out under the pointer	指標停留時顯示按鈕
+Change folder	變更資料夾
+Choose another folder	選擇其他資料夾
+Choose the wallpaper folder	選擇桌布資料夾
+Classic	經典
+Compact	精簡
+Everyone in the channel and the time	頻道內的所有人與時間
+From the theme, or a code like #101418	跟隨主題，或輸入 #101418 這類代碼
+Hide network from bar	在列上隱藏網路
+Hide sound from bar	在列上隱藏音效
+How much the image behind is blurred	背後影像的模糊程度
+How strong the color is	顏色的濃度
+Letter edges	文字邊緣
+Logo, time and both switches	標誌、時間與兩個開關
+Look on the bar	列上的外觀
+Name and wave of whoever speaks	說話者的名稱與聲波
+Network and sound	網路與音效
+Nothing planned today.	今天沒有安排。
+Nothing to do	沒有待辦事項
+Room	房間
+Saturation	飽和度
+Sharp	銳利
+Show less	顯示較少
+Show {more} more	再顯示 {more} 則
+Soft	柔和
+Soft uses greys only, Sharp uses ClearType	柔和僅使用灰階，銳利使用 ClearType
+Speaker	說話者
+Style	樣式
+The colors behind it, 100% leaves them as they are	背後的顏色，100% 保持原樣
+The logo turns into whoever speaks	標誌會變成說話者
+Wave	聲波
+cancel	取消
+{app} · minimized	{app} · 已最小化

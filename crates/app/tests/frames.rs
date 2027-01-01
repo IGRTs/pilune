@@ -1,4 +1,4 @@
-//! Chỗ đặt khung trên màn hình (Việc 17).
+//! Where the frames are placed on the screen (task 17).
 
 use pilune::frames;
 use pilune::view::{Cluster, Cx, LYRIC_W, lyric_room};
@@ -81,9 +81,12 @@ fn panel_and_pill_share_one_frame_with_hover_actions() {
         assert_eq!(open[0].enter, Some(Action::PillEnter));
         assert_eq!(open[0].leave, Some(Action::PillLeave));
         assert!(open[0].content.on.contains(&(Gesture::Right, Action::Open(Place::Menu(Menu::Pill)))));
-        assert!((open[0].rect.w, open[0].rect.x) == (438.0, (W - 438.0) / 2.0));
+        assert!((open[0].rect.w, open[0].rect.x) == (380.0, (W - 380.0) / 2.0));
         assert_eq!(other[0].rect, closed[0].rect, "màn hình kia vẫn là pill");
-        assert_eq!(closed.len(), if shape == Shape::Notch { 3 } else { 1 });
+        // Music is on the pill, so the clock stands beside it, and it stays there beside the open panel.
+        assert_eq!(closed.len(), if shape == Shape::Notch { 4 } else { 2 });
+        assert_eq!(open.iter().map(|f| f.id).collect::<Vec<_>>(), [open[0].id, pilune::view::SIDE_PILL]);
+        assert!(open[1].rect.x >= open[0].rect.x + open[0].rect.w && open[1].rect.y == closed[0].rect.y);
     }
 }
 
@@ -98,14 +101,16 @@ fn clusters_make_room_when_the_pill_opens_up() {
             let closed = frames::bar(&Cx::new(&app, 0, &ink), w).1;
             for place in [Place::Panel(Page::Home), Place::Panel(Page::Todos), Place::Start] {
                 app.open = Some(Open { monitor: 0, place: place.clone(), held: false });
-                let pill = frames::pill(&Cx::new(&app, 0, &ink), w)[0].rect;
+                let frames = frames::pill(&Cx::new(&app, 0, &ink), w);
+                let (first, last) = (frames[0].rect, frames.last().unwrap().rect);
+                let pill = RectF { w: last.x + last.w - first.x, ..first };
                 let spread = frames::bar(&Cx::new(&app, 0, &ink), w).1;
                 for (c, r) in &spread {
                     let clear = r.x + r.w <= pill.x - 8.0 || r.x >= pill.x + pill.w + 8.0;
                     assert!(clear, "{shape:?} {w} {place:?}: {c:?} bị che, {r:?} và {pill:?}");
                     assert!(r.x >= 0.0 && r.x + r.w <= w, "{shape:?} {w} {place:?}: {c:?} ra ngoài màn hình");
                 }
-                // Cụm sát pill và cụm trạng thái ở góc phải luôn còn chỗ.
+                // The group next to the pill and the status group in the right corner always have room.
                 assert!(spread.iter().any(|p| p.0 == frames::home(&app, &Card::Tray)));
                 if w >= W {
                     assert!(spread.iter().any(|p| p.0 == frames::home(&app, &Card::Quota)));
@@ -261,7 +266,7 @@ fn an_open_card_stays_where_it_opened() {
     assert!(!frames::same_spot(&Place::Menu(Menu::Pill), &Place::Menu(Menu::Windows)));
 }
 
-/// Các ô của Dock trên màn hình: icon trong ô, và cả ô.
+/// The cells of the Dock on the screen: the icon in the cell, and the whole cell.
 fn dock_icons(app: &App, ink: &Ink) -> (RectF, Vec<(RectF, f32)>) {
     let (frames, places) = frames::bar(&Cx::new(app, 0, ink), W);
     let cluster = places.iter().find(|p| p.0 == pilune::view::Cluster::Apps).unwrap().1;
@@ -360,7 +365,7 @@ fn dock_icons_grow_under_the_pointer_without_running_away() {
         let (at, zoom) = &grown[i];
         assert!((middle(at) - middle(icon)).abs() < 1.0, "icon {i} chạy khỏi chuột: {icon:?} -> {at:?}");
         assert!((*zoom - 1.65).abs() < 0.01, "icon {i} phóng {zoom}");
-        // Icon bên cạnh nhỏ dần đều hai phía và không đè lên nhau.
+        // The icons beside it get smaller evenly on both sides and never overlap.
         for pair in grown.windows(2) {
             let half = |(r, z): &(RectF, f32)| (middle(r), 11.0 * z);
             let ((a, ra), (b, rb)) = (half(&pair[0]), half(&pair[1]));
@@ -371,7 +376,8 @@ fn dock_icons_grow_under_the_pointer_without_running_away() {
     }
 }
 
-/// Hàng app đứng yên thì vừa, icon phóng to thì rộng ra quá chỗ còn lại: không được mất cụm nào, không được đè lên nhau.
+/// The row of apps fits while it stands still, and grows past the room that is left when icons are magnified: no group
+/// may be lost, and none may overlap.
 #[test]
 fn no_cluster_disappears_or_overlaps_while_the_dock_is_zoomed() {
     use pilune_core::msg::Msg;
@@ -391,7 +397,8 @@ fn no_cluster_disappears_or_overlaps_while_the_dock_is_zoomed() {
                 app.config.pill.edge = edge;
                 app.config.bar.left = left.iter().map(|s| s.to_string()).collect();
                 app.config.bar.right = right.iter().map(|s| s.to_string()).collect();
-                // Quét bề rộng màn hình để chỗ trống bên cạnh hàng app đi qua mọi mức, từ dư tới vừa khít.
+                // Goes through the widths of the screen, so the free room beside the row of apps passes every amount,
+                // from plenty to an exact fit.
                 for w in (1240..1700).step_by(13).map(|w| w as f32) {
                     app.monitors[0].rect.w = w as i32;
                     app.dock = None;
@@ -420,6 +427,47 @@ fn no_cluster_disappears_or_overlaps_while_the_dock_is_zoomed() {
 }
 
 #[test]
+fn the_strip_behind_the_bar_is_as_deep_as_the_space_it_keeps_and_follows_the_settings() {
+    use pilune_core::{color::Color, config::{Backdrop, Edge, Shape}};
+    use pilune_ui::node::Fill;
+    let ink = Ink::new().unwrap();
+    let mut app = app(&ink);
+    app.glass_block = None;
+    let strip = |app: &App| frames::backdrop(&Cx::new(app, 0, &ink));
+    assert!(strip(&app).is_none(), "off at first");
+    app.config.bar.backdrop = Backdrop::Glass;
+    app.config.bar.backdrop_opacity = 30;
+    app.config.bar.backdrop_color = "#102030".into();
+    let cx = Cx::new(&app, 0, &ink);
+    let (w, h) = (cx.screen_w(), cx.screen_h());
+    let tint = Fill::Color(Color::rgb(0x102030).alpha(0.3));
+    for edge in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right] {
+        app.config.bar.position = edge;
+        let deep = app.config.reserved_at(edge);
+        let f = strip(&app).unwrap();
+        assert_eq!(f.fill, Fill::Glass(Box::new(tint.clone())), "{edge:?}");
+        let r = f.rect;
+        let want = match edge {
+            Edge::Top => (0.0, 0.0, w, deep),
+            Edge::Bottom => (0.0, h - deep, w, deep),
+            Edge::Left => (0.0, 0.0, deep, h),
+            Edge::Right => (w - deep, 0.0, deep, h),
+        };
+        assert_eq!((r.x, r.y, r.w, r.h), want, "{edge:?}");
+    }
+    app.config.bar.position = Edge::Top;
+    // Without blur, or without glass on this PC, the color is left.
+    app.config.bar.backdrop_blur = 0;
+    assert_eq!(strip(&app).unwrap().fill, tint);
+    app.config.bar.backdrop_blur = 60;
+    app.glass_block = Some(pilune_core::data::GlassBlock::Transparency);
+    assert_eq!(strip(&app).unwrap().fill, tint);
+    // The notch has a band of its own.
+    app.config.pill.shape = Shape::Notch;
+    assert!(strip(&app).is_none());
+}
+
+#[test]
 fn previews_open_below_the_dock_and_keep_the_pointer() {
     let ink = Ink::new().unwrap();
     let app = app(&ink);
@@ -428,10 +476,12 @@ fn previews_open_below_the_dock_and_keep_the_pointer() {
     let f = frames::pop(&Cx::new(&app, 0, &ink), &place, W, cluster(&app, &ink, &Card::Windows("a".into()))).unwrap();
     assert_eq!((f.enter, f.leave), (Some(Action::PreviewEnter), Some(Action::PreviewLeave)));
     assert!(f.rect.w > 440.0, "hai cửa sổ xếp cạnh nhau: {:?}", f.rect);
-    assert_eq!(f.rect.y, 64.0);
+    // Close enough for the drop under the icon to reach it.
+    assert_eq!(f.rect.y, 62.25);
 }
 
-/// Thanh ở dưới là hình lật qua giữa màn hình: cùng cỡ, cùng chỗ theo chiều ngang, mọi thứ mở lên trên.
+/// The bar at the bottom is the picture mirrored at the middle of the screen: the same size, the same place sideways,
+/// and everything opens upwards.
 #[test]
 fn a_bar_at_the_bottom_mirrors_the_one_on_top() {
     let ink = Ink::new().unwrap();
@@ -463,7 +513,7 @@ fn a_bar_at_the_bottom_mirrors_the_one_on_top() {
     }
 }
 
-/// Alt+Tab là thói quen của mắt: thanh ở đâu thì nó vẫn ở một chỗ, giữa mép trên màn hình.
+/// Alt+Tab is a habit of the eye: wherever the bar is, it stays in one place, in the middle near the top of the screen.
 #[test]
 fn alt_tab_stays_on_top_wherever_the_bar_is() {
     let ink = Ink::new().unwrap();
@@ -477,7 +527,8 @@ fn alt_tab_stays_on_top_wherever_the_bar_is() {
     assert_eq!(top, bottom);
 }
 
-/// Notch ở dưới là hình lật lại: dính đáy màn hình, bo hai góc trên, vai cong ở hai bên chân.
+/// The notch at the bottom is mirrored: it touches the bottom of the screen, its two upper corners are round, and the
+/// curved shoulders are at both feet.
 #[test]
 fn the_notch_grows_out_of_the_edge_the_bar_is_on() {
     let ink = Ink::new().unwrap();
@@ -485,7 +536,7 @@ fn the_notch_grows_out_of_the_edge_the_bar_is_on() {
     app.config.pill.shape = Shape::Notch;
     app.config.bar.position = Edge::Bottom;
     let pill = frames::pill(&Cx::new(&app, 0, &ink), W);
-    assert_eq!(pill.len(), 3);
+    assert_eq!(pill.len(), 4);
     assert!(pill.iter().all(|f| f.rect.y + f.rect.h == 1080.0));
     assert_eq!(pill[0].radius, [13.0, 13.0, 0.0, 0.0]);
     app.open = Some(Open { monitor: 0, place: Place::Panel(Page::Home), held: true });
@@ -516,7 +567,7 @@ fn an_auto_hiding_bar_leaves_a_thin_strip_and_takes_no_room() {
     let ink = Ink::new().unwrap();
     let mut app = app(&ink);
     app.open = None;
-    // Dải sát mép thay cho vùng nhận chuột ở chỗ trống của thanh nổi.
+    // The strip at the very edge takes the place of the mouse area in the empty parts of the floating bar.
     let shown = frames::bar(&Cx::new(&app, 0, &ink), W).0.into_iter()
         .filter(|f| f.id != pilune_ui::node::Key::of("bar-space")).count();
     app.config.bar.auto_hide = pilune_core::config::AutoHide::Always;
@@ -543,7 +594,7 @@ fn an_auto_hiding_bar_leaves_a_thin_strip_and_takes_no_room() {
         assert!(up[1..].iter().all(|f| f.from.is_some_and(off) && f.into.is_some_and(off)), "trượt ra từ mép");
         assert_eq!(frames::bar(&Cx::new(&app, 1, &ink), W).0.len(), 1, "màn hình kia vẫn ẩn");
 
-        // Pill nằm giữa thanh thu lại còn một vạch, thanh hiện thì nó hiện theo.
+        // A pill in the middle of a bar that has tucked away leaves a thin line, and comes back together with the bar.
         app.tucked = true;
         assert!(frames::pill(&Cx::new(&app, 0, &ink), W)[0].rect.h > 20.0);
         assert!(frames::pill(&Cx::new(&app, 1, &ink), W)[0].rect.h < 5.0);
@@ -560,7 +611,7 @@ fn clusters_follow_the_order_in_the_config() {
     app.config.bar.right = ["quota", "todos", "no-such-plugin"].map(String::from).into();
     let ids = |app: &App| frames::bar(&Cx::new(app, 0, &ink), W).1.into_iter().map(|p| p.0.id()).collect::<Vec<_>>();
     assert_eq!(ids(&app), ["progress", "apps", "machine", "quota", "todos", "status"]);
-    // Cụm app ở bên trái vẫn phóng to quanh chuột và không chạm vào pill.
+    // The app group on the left still magnifies around the mouse and does not touch the pill.
     let still = frames::bar(&Cx::new(&app, 0, &ink), W).1;
     let apps = still.iter().find(|p| p.0 == Cluster::Apps).unwrap().1;
     for x in [apps.x + 10.0, apps.x + apps.w * 0.5, apps.x + apps.w - 10.0] {
@@ -572,7 +623,7 @@ fn clusters_follow_the_order_in_the_config() {
     }
 }
 
-/// Pill rộng ra cho lời bài hát thì không được làm mất cụm nào, kể cả khi hàng app đang phóng to.
+/// A pill that grows for lyrics must not make any group disappear, even while the row of apps is magnified.
 #[test]
 fn lyrics_take_only_the_free_space_beside_the_pill() {
     let ink = Ink::new().unwrap();
@@ -581,7 +632,7 @@ fn lyrics_take_only_the_free_space_beside_the_pill() {
         app.config.pill.shape = shape;
         let names = |w: f32, pointer: Option<f32>, pill: f32| {
             let cx = Cx { pointer, ..Cx::new(&app, 0, &ink) };
-            pilune::view::bar(&cx, w, pill).into_iter().map(|p| p.0).collect::<Vec<_>>()
+            pilune::view::bar(&cx, w, pilune::view::Span::even(pill)).into_iter().map(|p| p.0).collect::<Vec<_>>()
         };
         let mut widest = 0.0_f32;
         for w in [1280.0, 1536.0, 1920.0, 2560.0] {
@@ -592,7 +643,7 @@ fn lyrics_take_only_the_free_space_beside_the_pill() {
             }
             widest = widest.max(room);
         }
-        assert!(widest >= 400.0, "màn rộng thì pill phải rộng thêm được: {widest}");
+        assert_eq!(widest, 340.0, "a wide screen gives it all it may take");
     }
 }
 
@@ -639,7 +690,7 @@ fn dock_zoom_with_app_groups_keeps_all_clusters_and_group_card_stays_on_screen()
         }
     }
 
-    // Thẻ hàng nhóm chảy ra từ cụm app, giữ trong màn hình và nhận PreviewEnter/Leave.
+    // The card with the row of a group flows out of the app group, stays on the screen and gets PreviewEnter/Leave.
     app.monitors[0].rect.w = W as i32;
     app.dock = None;
     let anchor = cluster(&app, &ink, &Card::Group(0));
@@ -851,7 +902,7 @@ fn switch_close_only_on_hover_keeps_picker_open() {
         assert!(app.on(2, Msg::Do(0, Action::WindowClose(id))).contains(&Effect::CloseWindow(id)));
         assert!(app.switch.is_some());
         app.on(3, Msg::Do(0, Action::SwitchHover(None)));
-        assert!(!close_target(&pilune::view::switch(&Cx::new(&app, 0, &ink), W), id));
+        assert!(close_target(&pilune::view::switch(&Cx::new(&app, 0, &ink), W), id), "it is there without the pointer too");
     }
 }
 
@@ -908,7 +959,7 @@ notices_on = "active"
     assert!(app.slots_on(2).iter().any(|s| s.running()));
     assert!(app.notice_on(2));
     assert!(!app.notice_on(0));
-    // Màn hình chính không có thanh thì thông báo hiện ở màn hình đầu tiên có thanh.
+    // When the main display has no bar, notices show on the first display that has one.
     app.config.bar.notices_on = pilune_core::config::NoticeScreen::Main;
     app.monitors = vec![app.monitors[0].clone(); 3];
     app.config.bar.hidden_screens = vec!["1".into(), "2".into()];
@@ -1137,7 +1188,7 @@ fn empty_bar_space_yields_to_apps_on_both_edges() {
                     pill.set(frames);
                     pill.visible(true);
                     let py = y + ((r.y + r.h / 2.) * scale) as i32;
-                    assert!(inside(&pill, x + screen.w / 2, py));
+                    assert!(inside(&pill, x + ((r.x + r.w / 2.) * scale) as i32, py));
                     assert!(!inside(&pill, x + 4, py));
                     pill.visible(false);
                 }
@@ -1274,7 +1325,7 @@ fn side_bar_short_displays_keep_start_and_overflow_at_all_scales() {
                     assert!(places.iter().any(|p| p.0 == Cluster::Status));
                     assert!(places.windows(2).all(|p| p[0].1.y + p[0].1.h <= p[1].1.y + 0.01));
                     assert!(places.iter().all(|(_, r)| r.y >= 0. && r.y + r.h <= cx.screen_h()));
-                    let cap = pilune::view::apps_limit(&cx, cx.screen_w(), 0.);
+                    let cap = pilune::view::apps_limit(&cx, cx.screen_w(), pilune::view::Span::even(0.));
                     let total = app.slots_on(0).len();
                     let apps = places.iter().find(|p| p.0 == Cluster::Apps).unwrap().1;
                     assert!(apps.h >= 32. * (cap + 1 + usize::from(cap < total)) as f32);
@@ -1422,5 +1473,81 @@ fn vertical_dock_sweeps_have_one_contiguous_hit_band() {
                 previous = Some(active);
             }
         }
+    }
+}
+
+/// The light under the pointer never touches the edge of the bar, so nothing dark shows behind its corners.
+#[test]
+fn hover_lights_stay_inside_the_bar() {
+    use pilune_ui::node::{Kind, Node};
+    use pilune_ui::layout::{Laid, layout};
+    fn check(n: &Node<Action>, l: &Laid, bar: RectF, seen: &mut usize) {
+        let r = l.rect;
+        let whole = r.w >= bar.w - 1.0 && r.h >= bar.h - 1.0;
+        if n.hover.is_some() && n.fill.is_none() && !whole {
+            let [top, bottom] = n.feedback_inset;
+            let side = (r.w - n.hover_width.unwrap_or(r.w)) * 0.5;
+            let gaps = [r.y + top, bar.h - (r.y + r.h - bottom), r.x + side, bar.w - (r.x + r.w - side)];
+            assert!(gaps.iter().all(|g| *g >= frames::HOVER_GAP - 0.01), "{:?}: {gaps:?}", n.label);
+            assert!(n.radius <= (r.h - top - bottom) * 0.5 + 0.01, "{:?}", n.label);
+            *seen += 1;
+        }
+        if let Kind::Row(kids) | Kind::Col(kids) | Kind::Stack(kids) = &n.kind {
+            for (kid, laid) in kids.iter().zip(&l.kids) { check(kid, laid, bar, seen); }
+        }
+    }
+    let ink = Ink::new().unwrap();
+    let mut app = app(&ink);
+    for height in [30, 40] {
+        app.config.bar.height = height;
+        for edge in [Edge::Top, Edge::Bottom] {
+            app.config.bar.position = edge;
+            let mut seen = 0;
+            for f in frames::bar(&Cx::new(&app, 0, &ink), W).0 {
+                if !format!("{:?}", f.id).contains("drop") && f.shadow != pilune_ui::Shadow::None {
+                    check(&f.content, &layout(&ink, &f.content, f.rect.w, f.rect.h), f.rect, &mut seen);
+                }
+            }
+            assert!(seen >= 3, "{height} {edge:?}: {seen}");
+        }
+    }
+}
+
+#[test]
+fn the_main_panel_is_as_wide_as_oriel_and_its_text_stays_on_the_type_scale() {
+    use pilune_ui::node::{Kind, Node};
+    fn check(n: &Node<Action>) {
+        match &n.kind {
+            Kind::Text(s, style) if style.size > 9.5 => assert!(style.size % 2.0 == 0.0 && style.size >= 12.0, "{s}: {}", style.size),
+            Kind::Row(kids) | Kind::Col(kids) | Kind::Stack(kids) => kids.iter().for_each(check),
+            _ => {}
+        }
+    }
+    let ink = Ink::new().unwrap();
+    let mut app = app(&ink);
+    app.open = Some(Open { monitor: 0, place: Place::Panel(Page::Home), held: true });
+    let panel = &frames::pill(&Cx::new(&app, 0, &ink), W)[0];
+    assert!((panel.rect.w - 380.0).abs() < 0.5, "{}", panel.rect.w);
+    check(&panel.content);
+}
+
+/// CPU, RAM and GPU change every second, so their numbers are replaced in place without rolling.
+#[test]
+fn load_numbers_do_not_roll() {
+    use pilune_ui::node::{Kind, Motion, Node};
+    fn digits(n: &Node<Action>, out: &mut Vec<Motion>) {
+        match &n.kind {
+            Kind::Text(s, _) if n.key.is_some() && s.parse::<u8>().is_ok() => out.push(n.motion),
+            Kind::Row(kids) | Kind::Col(kids) | Kind::Stack(kids) => kids.iter().for_each(|k| digits(k, out)),
+            _ => {}
+        }
+    }
+    let ink = Ink::new().unwrap();
+    let app = app(&ink);
+    let cx = Cx::new(&app, 0, &ink);
+    for node in [pilune::view::cluster(&cx, Cluster::Machine), pilune::view::card(&cx, &Card::Machine(Tab::Cpu))] {
+        let mut found = Vec::new();
+        digits(&node, &mut found);
+        assert!(found.len() >= 2 && found.iter().all(|m| *m == Motion::Jump), "{found:?}");
     }
 }

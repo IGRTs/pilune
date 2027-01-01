@@ -1,5 +1,5 @@
-//! Các bước của từng đoạn phim ngắn trong README. Mỗi bước là một trạng thái thật của app,
-//! `tools/readme-film.mjs` nối chúng lại bằng con trỏ, phím bấm và chuyển động lò xo.
+//! The steps of each short film in the README. Every step is a real state of the app,
+//! and `tools/readme-film.mjs` joins them with the pointer, key presses and spring motion.
 use super::*;
 use pilune::view::snap::{
     ToolbarCmd, alpha_blit, compose_editing, compose_selection, render_export,
@@ -27,10 +27,10 @@ fn open(app: &mut App, place: Place) {
     });
 }
 
-/// Một máy cho mọi đoạn phim, để thanh không đổi chỗ giữa hai đoạn.
+/// One computer for all the films, so the bar does not move between two of them.
 fn stage(pic: &dyn Fn(&str) -> Pic, song: &Media) -> App {
     let mut a = rich(pic);
-    // Qua khỏi những tin ngắn mà dữ liệu mẫu vừa gửi vào.
+    // Past the short notices that the sample data has just sent.
     let later = a.now + 10_000;
     on(&mut a, later, Event::Wake);
     play(&mut a, song);
@@ -59,7 +59,7 @@ fn stage(pic: &dyn Fn(&str) -> Pic, song: &Media) -> App {
     a
 }
 
-/// Gõ dần từng chữ.
+/// Types the letters one after another.
 fn typed(text: &str) -> impl Iterator<Item = &str> {
     text.char_indices().map(|(i, c)| &text[..i + c.len_utf8()])
 }
@@ -449,7 +449,8 @@ fn files(s: &Scene, mut a: App) {
     a.sort.history = a.sort.just_done.iter().cloned().collect();
     s.shot("f-sort-done", &a);
 
-    // Dọn máy: quét dần, chọn nhóm, bấm hai lần rồi xong. Mọi con số là mẫu, không đọc ổ đĩa.
+    // Cleaning the computer: scan step by step, choose groups, click twice and it is done. Every number is a sample,
+    // and no drive is read.
     act(&mut a, 900_010, sweep::open());
     act(&mut a, 900_011, Action::Sweep(sweep::Do::Scan));
     let rows: Vec<_> = [
@@ -524,7 +525,7 @@ fn files(s: &Scene, mut a: App) {
     );
     s.shot("f-sweep-done", &a);
 
-    // Tải xuống chạy dần trong thẻ.
+    // A download goes on in the card.
     let card = Place::Card(Card::Widget("downloads"));
     a.config.bar.right.push("downloads".into());
     open(&mut a, card);
@@ -542,7 +543,7 @@ fn files(s: &Scene, mut a: App) {
 }
 
 fn themes(s: &Scene, mut a: App) {
-    // Không có nhạc thì nền bảng là màu chủ đề, không phải màu của bìa.
+    // Without music the background of the panel is the theme colour, not the colour of the cover.
     let now = a.now;
     on(&mut a, now, Event::Media(None));
     a.pill = Pill::Date;
@@ -561,7 +562,7 @@ fn themes(s: &Scene, mut a: App) {
             )],
         );
     }
-    // Màu lấy từ chính hình nền, bằng đúng hàm app dùng.
+    // The colour comes from the wallpaper itself, through the very function the app uses.
     a.config.appearance.theme = WALLPAPER_ID.into();
     for name in ["cole", "agapanthus", "bierstadt", "pourville"] {
         let art = wallpaper(name, (480, 300));
@@ -912,7 +913,7 @@ fn term(s: &Scene, pic: &dyn Fn(&str) -> Pic) {
     feed(&format!("\r\n{prompt}"));
 }
 
-/// Ghi một ảnh có sẵn thành một khung.
+/// Write a finished picture as a frame.
 fn picture(s: &Scene, name: &str, id: &str, bmp: &Bitmap, r: RectF, radius: f32) {
     let Some(dir) = &s.dir else { return };
     save_png(bmp, &dir.join(format!("{name}-0.png"))).unwrap();
@@ -923,7 +924,7 @@ fn picture(s: &Scene, name: &str, id: &str, bmp: &Bitmap, r: RectF, radius: f32)
     std::fs::write(dir.join(format!("{name}.json")), json).unwrap();
 }
 
-/// Chụp màn hình: kéo chọn vùng rồi vẽ từng nét, trên một màn hình dựng từ thẻ của chính app.
+/// Screenshot: drag to choose an area and then draw stroke by stroke, on a screen built from the app's own cards.
 fn snap(s: &Scene, mut a: App) {
     const K: i32 = 2;
     let full = Rect {
@@ -938,7 +939,7 @@ fn snap(s: &Scene, mut a: App) {
         h: full.h as u32,
         px: vec![255; (full.w * full.h * 4) as usize],
     };
-    // Phủ kín màn hình như hình nền của Windows.
+    // Fills the whole screen like the Windows wallpaper does.
     let z = (f64::from(art.0.w) / f64::from(base.w)).min(f64::from(art.0.h) / f64::from(base.h));
     let (ox, oy) = (
         (f64::from(art.0.w) - f64::from(base.w) * z) / 2.0,

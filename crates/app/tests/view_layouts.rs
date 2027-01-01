@@ -1,6 +1,6 @@
-//! Trang Bố cục và ô của nó trong bảng chính.
+//! The page Layouts and its tile in the main panel.
 //!
-//! Đặt biến môi trường `PILUNE_OUT` là một thư mục thì ảnh PNG được ghi vào đó để soi bằng mắt.
+//! When the environment variable `PILUNE_OUT` is a folder, the PNG pictures are written there to be looked at.
 
 use pilune::view::{self, Cx};
 use pilune_core::app::App;
@@ -55,7 +55,7 @@ fn layouts_page_offers_every_grid_and_every_saved_layout() {
     assert!(full.contains(&Action::Layout(Do::Undo)));
     assert_eq!(app.saved.layouts[2].name, "Bố cục 1");
 
-    // Không có cửa sổ nào thì không có gì để xếp.
+    // Without any window there is nothing to arrange.
     app.on(30, Msg::Event(Event::Apps(vec![])));
     app.saved.layouts.clear();
     assert!(!look("layouts-no-windows", &ink, &app, Page::Layouts).contains(&Action::Layout(Do::Grid(Grid::Halves))));

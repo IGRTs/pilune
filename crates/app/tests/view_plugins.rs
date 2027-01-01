@@ -1,6 +1,7 @@
-//! Dựng ảnh từng trang thiết lập, cùng ba plugin kèm sẵn (`npm`, `crates-io`, `coin`) trên thanh và trong thẻ để soi bằng mắt.
+//! Draws every page of the setup, and the three bundled plugins (`npm`, `crates-io`, `coin`) on the bar and in their
+//! cards, to look at them.
 //!
-//! Đặt `PILUNE_OUT` là thư mục nhận ảnh PNG, thêm `PLUGIN_EN=1` để dựng cả bộ bằng tiếng Anh.
+//! Set `PILUNE_OUT` to the folder for the PNG pictures, and `PLUGIN_EN=1` to draw the whole set in English.
 
 use std::collections::BTreeMap;
 

@@ -1,6 +1,7 @@
-//! Chuẩn hoá và khớp tên album/ca sĩ, đọc dữ liệu bìa động Apple Music, chọn mức HLS và kiểm tra MP4.
+//! Brings album and artist names into one form and matches them, reads the data of animated Apple Music covers, chooses
+//! an HLS level and checks MP4 files.
 //!
-//! Thuần logic, không gọi Windows hay mạng.
+//! Plain logic that does not call Windows or the network.
 
 use std::collections::VecDeque;
 
@@ -11,10 +12,10 @@ use crate::config::CoverQuality;
 use crate::data::{Media, Pic};
 use crate::search::bare;
 
-/// Số bài gần nhất nhớ trạng thái bìa động trong RAM.
+/// The number of recent tracks whose animated cover state stays in RAM.
 pub const CACHE_MAX: usize = 30;
 
-/// Khoá định danh bài hát và độ nét cần tải bìa động.
+/// The key of a track and the sharpness of the animated cover to load.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ArtKey {
     pub artist: String,
@@ -24,7 +25,7 @@ pub struct ArtKey {
 }
 
 impl ArtKey {
-    /// Chỉ đoán một cửa hàng. Ưu tiên hệ chữ riêng hơn dấu Latin dùng chung.
+    /// Guess only one store. A script of its own counts more than shared Latin accents.
     pub fn storefront(&self) -> Option<&'static str> {
         let mut vietnamese = false;
         for c in [&self.title, &self.artist, &self.album].into_iter().flat_map(|s| s.chars()) {
@@ -41,7 +42,7 @@ impl ArtKey {
         vietnamese.then_some("vn")
     }
 
-    /// Khi biết album, tên bài chỉ dùng để tìm dự phòng trên Apple.
+    /// When the album is known, the name of the track is only a fallback for the search on Apple.
     fn same_cover(&self, other: &Self) -> bool {
         self.quality == other.quality
             && self.artist.eq_ignore_ascii_case(&other.artist)
@@ -50,7 +51,7 @@ impl ArtKey {
     }
 }
 
-/// Tạo khoá tìm bìa động từ thông tin bài đang phát. Cần có ca sĩ và ít nhất album hoặc tên bài.
+/// Make the key to look up an animated cover from the current track. It needs an artist, and an album or a track name.
 pub fn art_key(media: &Media, quality: CoverQuality) -> Option<ArtKey> {
     let artist = media.artist.trim();
     let album = media.album.trim();
@@ -66,7 +67,7 @@ pub fn art_key(media: &Media, quality: CoverQuality) -> Option<ArtKey> {
     })
 }
 
-/// Bỏ dấu tiếng Việt và các dấu Latin phổ biến, chuyển thành chữ thường.
+/// Remove Vietnamese and common Latin accents, and turn it into lower case.
 fn fold_diacritics(s: &str) -> String {
     let base = bare(s);
     let mut out = String::with_capacity(base.len());
@@ -89,7 +90,8 @@ fn fold_diacritics(s: &str) -> String {
     out
 }
 
-/// Bỏ các cụm trong ngoặc tròn/vuông ở cuối chuỗi (ví dụ `(Deluxe)`, `[2019 Remastered]`, `(feat. …)`).
+/// Remove parts in round/square brackets at the end of a text (for example `(Deluxe)`, `[2019 Remastered]`, `(feat.
+/// …)`).
 pub fn strip_trailing_groups(s: &str) -> &str {
     let mut cur = s.trim();
     for _ in 0..4 {
@@ -170,7 +172,7 @@ fn strip_edition_tail(s: &str) -> String {
     cur
 }
 
-/// Bỏ cụm phiên bản/hợp tác, bỏ dấu, chuyển thường và gộp khoảng trắng.
+/// Remove versions and guest artists, remove accents, turn it into lower case and merge spaces.
 pub fn normalize(s: &str) -> String {
     let cleaned = strip_edition_tail(s);
     collapse_alnum(&fold_diacritics(&cleaned))
@@ -193,7 +195,7 @@ fn collapse_alnum(s: &str) -> String {
     out
 }
 
-/// Lấy ca sĩ chính (đoạn trước dấu phẩy / chấm phẩy / feat.) để ghép câu hỏi tìm kiếm.
+/// Take the main artist (the part before a comma / semicolon / feat.) for the search query.
 pub fn primary_artist(artist: &str) -> String {
     let mut best = artist.trim();
     for sep in [",", ";", " feat.", " ft.", " featuring ", " Feat.", " Ft.", " Featuring "] {
@@ -236,7 +238,7 @@ fn has_tribute_word(norm: &str) -> bool {
     TRIBUTE_WORDS.iter().any(|w| norm.contains(w))
 }
 
-/// Kiểm tra ca sĩ địa phương có khớp ca sĩ Apple trả về không.
+/// Check whether the local artist matches the one Apple returned.
 pub fn artist_matches(local: &str, apple: &str) -> bool {
     let loc_full = collapse_alnum(&fold_diacritics(local));
     let app_full = collapse_alnum(&fold_diacritics(apple));
@@ -276,7 +278,7 @@ fn album_colon_base(s: &str) -> String {
     norm
 }
 
-/// Kiểm tra album địa phương có khớp tên album Apple trả về không.
+/// Check whether the local album matches the album name Apple returned.
 pub fn album_matches(local: &str, apple: &str) -> bool {
     let l_full = normalize(local);
     let a_full = normalize(apple);
@@ -339,7 +341,7 @@ fn censored_words(s: &str) -> Vec<String> {
     words
 }
 
-/// Kiểm tra tên bài địa phương có khớp tên bài Apple trả về không (hỗ trợ tên bị che bằng `*`).
+/// Check whether the local track name matches the one Apple returned (also names hidden with `*`).
 pub fn track_matches(local: &str, apple: &str) -> bool {
     let l = normalize(local);
     let a = normalize(apple);
@@ -362,8 +364,8 @@ pub fn track_matches(local: &str, apple: &str) -> bool {
     false
 }
 
-/// Chỉ chấp nhận HTTPS tới các tên miền Apple cho phép:
-/// `itunes.apple.com`, `*.itunes.apple.com`, `music.apple.com`, `*.mzstatic.com`.
+/// Only accepts HTTPS to the allowed Apple domains: `itunes.apple.com`, `*.itunes.apple.com`, `music.apple.com`,
+/// `*.mzstatic.com`.
 pub fn is_allowed_apple_url(url: &str) -> bool {
     if url.is_empty() || url.bytes().any(|b| b <= 0x20 || b == 0x7f) {
         return false;
@@ -390,7 +392,7 @@ pub fn is_allowed_apple_url(url: &str) -> bool {
     is_allowed_apple_host(host)
 }
 
-/// Kiểm tra tên miền (không kèm scheme/cổng) có thuộc danh sách Apple cho phép không.
+/// Check whether a domain (without scheme/port) is on the list of allowed Apple domains.
 pub fn is_allowed_apple_host(host: &str) -> bool {
     let h = host.to_ascii_lowercase();
     if h.is_empty() || h.starts_with('.') || h.ends_with('.') || h.contains("..") {
@@ -457,7 +459,7 @@ struct ItunesItem {
     artwork_url100: Option<String>,
 }
 
-/// Chọn `collectionId` khớp nhất từ JSON phản hồi của `itunes.apple.com/search?entity=album`.
+/// Choose the best `collectionId` from the JSON answer of `itunes.apple.com/search?entity=album`.
 pub fn pick_album_result(json: &[u8], artist: &str, album: &str) -> Option<u64> {
     let reply: ItunesSearchReply = serde_json::from_slice(json).ok()?;
     let norm_album = normalize(album);
@@ -479,7 +481,7 @@ pub fn pick_album_result(json: &[u8], artist: &str, album: &str) -> Option<u64> 
     fallback
 }
 
-/// Chọn `collectionId` khớp nhất từ JSON phản hồi của `itunes.apple.com/search?entity=song`.
+/// Choose the best `collectionId` from the JSON answer of `itunes.apple.com/search?entity=song`.
 pub fn pick_song_result(json: &[u8], artist: &str, title: &str, album: &str) -> Option<u64> {
     let reply: ItunesSearchReply = serde_json::from_slice(json).ok()?;
     let has_album = !album.trim().is_empty();
@@ -497,7 +499,7 @@ pub fn pick_song_result(json: &[u8], artist: &str, title: &str, album: &str) -> 
     None
 }
 
-/// Chỉ chọn một ứng viên khác bộ. Phải so ảnh trước khi lấy trang video.
+/// Choose only one candidate from another collection. The pictures have to be compared before the video page is loaded.
 pub fn alternate_song(json: &[u8], key: &ArtKey, excluded: &[u64]) -> Option<(u64, String)> {
     let reply: ItunesSearchReply = serde_json::from_slice(json).ok()?;
     reply.results.into_iter().find_map(|item| {
@@ -509,7 +511,8 @@ pub fn alternate_song(json: &[u8], key: &ArtKey, excluded: &[u64]) -> Option<(u6
     })
 }
 
-/// So khối màu theo vị trí, chấp nhận sai số JPEG nhỏ. Từ chối ảnh trống, quá nhỏ hoặc không vuông.
+/// Compare blocks of color by their place, with room for small JPEG errors. Refuses pictures that are empty, too small
+/// or not square.
 pub fn same_thumbnail(a: &Pic, b: &Pic) -> bool {
     const SIDE: u32 = 16;
     let valid = |p: &Pic| p.0.w == p.0.h && p.0.w >= SIDE
@@ -588,13 +591,13 @@ fn find_square_video_in_json(val: &Value, allow: &dyn Fn(&str) -> bool) -> Optio
     }
 }
 
-/// Đọc trang HTML công khai của Apple Music, phân tích khối dữ liệu JSON (`<script type="application/json">`)
-/// để lấy đường dẫn video, ưu tiên bìa dọc rồi đến bìa vuông.
+/// Read the public Apple Music page and its JSON blocks (`<script type="application/json">`) to get the address of the
+/// video, the tall cover first and then the square one.
 pub fn extract_square_video_url(html: &str) -> Option<String> {
     extract_square_video_url_with(html, &is_allowed_apple_url)
 }
 
-/// Biến thể nhận hàm kiểm tra URL (dùng cho test máy chủ cục bộ).
+/// The version that takes a function to check URLs (for tests with a local server).
 pub fn extract_square_video_url_with(html: &str, allow: &dyn Fn(&str) -> bool) -> Option<String> {
     let lower = html.to_ascii_lowercase();
     let mut blocks: Vec<(bool, &str)> = Vec::new();
@@ -661,13 +664,13 @@ fn parse_hls_attrs(attrs: &str) -> Vec<(&str, &str)> {
     out
 }
 
-/// Chọn mức H.264 (`avc1`) trong danh sách `.m3u8` tổng: cỡ gần nhất từ trên so với `target_height`,
-/// bitrate thấp nhất của cỡ đó. Trả về URL đầy đủ đã kiểm tên miền Apple.
+/// Choose an H.264 (`avc1`) level from the master `.m3u8`: the nearest size from above to `target_height`, with the
+/// lowest bitrate of that size. Returns a full URL whose Apple domain was checked.
 pub fn pick_hls_variant(master_m3u8: &str, base_url: &str, target_height: u32) -> Option<String> {
     pick_hls_variant_with(master_m3u8, base_url, target_height, &is_allowed_apple_url)
 }
 
-/// Biến thể nhận hàm kiểm tra URL (dùng cho test máy chủ cục bộ).
+/// The version that takes a function to check URLs (for tests with a local server).
 pub fn pick_hls_variant_with(
     master_m3u8: &str,
     base_url: &str,
@@ -741,12 +744,12 @@ pub fn pick_hls_variant_with(
         .map(|v| v.url)
 }
 
-/// Lấy URL file `.mp4` duy nhất từ danh sách `.m3u8` của mức đã chọn (dùng `BYTERANGE`).
+/// Take the URL of the only `.mp4` file from the `.m3u8` of the chosen level (which uses `BYTERANGE`).
 pub fn extract_mp4_url(media_m3u8: &str, base_url: &str) -> Option<String> {
     extract_mp4_url_with(media_m3u8, base_url, &is_allowed_apple_url)
 }
 
-/// Biến thể nhận hàm kiểm tra URL (dùng cho test máy chủ cục bộ).
+/// The version that takes a function to check URLs (for tests with a local server).
 pub fn extract_mp4_url_with(
     media_m3u8: &str,
     base_url: &str,
@@ -778,7 +781,7 @@ pub fn extract_mp4_url_with(
 
     let chosen = if saw_byterange {
         let target = map_uri.or_else(|| segments.first().cloned())?;
-        // Mọi đoạn BYTERANGE đều phải trỏ vào cùng một file mp4 duy nhất.
+        // Every BYTERANGE part has to point to the same single mp4 file.
         if !segments.is_empty() && !segments.iter().all(|s| s == &target) {
             return None;
         }
@@ -795,7 +798,7 @@ pub fn extract_mp4_url_with(
     resolve_url_with(base_url, &chosen, allow)
 }
 
-/// Kiểm tra nhanh đầu file có phải ISO BMFF / MP4 hợp lệ (`ftyp` + hộp kế tiếp hợp lệ).
+/// Quickly check whether the start of a file is a valid ISO BMFF / MP4 (`ftyp` + a valid next box).
 pub fn is_valid_mp4(bytes: &[u8]) -> bool {
     if bytes.len() < 24 {
         return false;
@@ -807,11 +810,11 @@ pub fn is_valid_mp4(bytes: &[u8]) -> bool {
     if &bytes[4..8] != b"ftyp" {
         return false;
     }
-    // Nhãn thương hiệu chính (4 byte sau `ftyp`) phải là ASCII in được.
+    // The main brand (4 bytes after `ftyp`) has to be printable ASCII.
     if !bytes[8..12].iter().all(|&b| (0x20..=0x7E).contains(&b)) {
         return false;
     }
-    // Hộp kế tiếp sau `ftyp` phải có kích thước và tên hộp ASCII hợp lệ.
+    // The next box after `ftyp` needs a valid size and an ASCII name.
     let next = &bytes[ftyp_size..];
     let next_size = u32::from_be_bytes([next[0], next[1], next[2], next[3]]) as usize;
     let valid_size = next_size == 0 || next_size == 1 || (next_size >= 8 && ftyp_size + next_size <= bytes.len());
@@ -819,7 +822,7 @@ pub fn is_valid_mp4(bytes: &[u8]) -> bool {
     valid_size && valid_kind
 }
 
-/// Trạng thái bộ đệm bìa động trong RAM của [`crate::app::App`].
+/// The state of the animated covers in the RAM of [`crate::app::App`].
 #[derive(Default)]
 pub struct ArtworkState {
     cache: VecDeque<(ArtKey, Option<String>)>,
@@ -846,7 +849,8 @@ impl ArtworkState {
         self.cache.iter().find(|(k, _)| k.same_cover(key)).and_then(|(_, v)| v.as_deref())
     }
 
-    /// Đồng bộ khoá mong muốn. Trả `Some(Some(k))` khi cần gọi tải mới, `Some(None)` khi cần huỷ yêu cầu đang chờ.
+    /// Update the wanted key. Returns `Some(Some(k))` when a new one has to be loaded, and `Some(None)` when a waiting
+    /// request has to be cancelled.
     pub fn sync(&mut self, want: Option<ArtKey>) -> Option<Option<ArtKey>> {
         let Some(key) = want else {
             return self.pending.take().map(|_| None);
@@ -978,7 +982,7 @@ mod tests {
             ]
         }"#;
         assert_eq!(pick_album_result(album_json, "The Weeknd", "Dawn FM"), Some(1603164027));
-        // Cùng tên album nhưng khác ca sĩ -> tuyệt đối không chọn.
+        // The same album name with another artist -> never chosen.
         assert_eq!(pick_album_result(album_json, "Drake", "Dawn FM"), None);
 
         let song_json = r#"{
@@ -1052,7 +1056,7 @@ https://mvod.itunes.apple.com/avc_768.m3u8
             pick_hls_variant(master, base, 768).as_deref(),
             Some("https://mvod.itunes.apple.com/avc_768.m3u8")
         );
-        // Không có mức nào >= 1080 thì lấy mức avc1 cao nhất hiện có (768).
+        // Without a level >= 1080, take the highest avc1 level there is (768).
         assert_eq!(
             pick_hls_variant(master, base, 1080).as_deref(),
             Some("https://mvod.itunes.apple.com/avc_768.m3u8")
@@ -1094,7 +1098,7 @@ clip_486-.mp4
             assert!(!is_allowed_apple_url(bad), "phải từ chối {bad}");
         }
 
-        // MP4 tối thiểu hợp lệ: hộp ftyp (20 byte) + hộp moov (8 byte).
+        // The smallest valid MP4: an ftyp box (20 bytes) + a moov box (8 bytes).
         let mut mp4 = Vec::new();
         mp4.extend_from_slice(&20u32.to_be_bytes());
         mp4.extend_from_slice(b"ftypisom\0\0\x02\0isom");
@@ -1167,7 +1171,7 @@ clip_486-.mp4
         app.on(1_500, Msg::Event(Event::Artwork(key.clone(), Some("C:\\cache\\a.mp4".into()))));
         assert_eq!(app.current_artwork(), Some("C:\\cache\\a.mp4"));
 
-        // Tiết kiệm pin, giảm chuyển động, toàn màn hình -> chỉ hiện ảnh tĩnh.
+        // Battery saver, reduced motion, fullscreen -> only the still picture.
         app.power_saver = true;
         assert_eq!(app.current_artwork(), None);
         app.power_saver = false;
@@ -1183,7 +1187,7 @@ clip_486-.mp4
         app.on(2_300, Msg::Event(Event::Fullscreen(0, false)));
         assert_eq!(app.current_artwork(), Some("C:\\cache\\a.mp4"));
 
-        // Tắt cấu hình -> không trả đường dẫn.
+        // Turned off in the configuration -> no path is returned.
         let mut cfg = app.config.clone();
         cfg.music.motion_cover = false;
         app.on(2_400, Msg::Event(Event::Config(Box::new(cfg))));

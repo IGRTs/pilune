@@ -1,4 +1,5 @@
-//! Đặt thanh, pill, bảng, thẻ và menu vào màn hình. Hàm thuần: cùng trạng thái thì ra cùng danh sách khung.
+//! Places the bar, pill, panels, cards and menus on the screen. Pure functions: the same state gives the same list of
+//! frames.
 
 use pilune_core::t;
 use pilune_core::color::{BLACK, Color, WHITE, adjust_chroma};
@@ -8,8 +9,9 @@ use pilune_core::msg::{Action, Card, Menu, Page, Place};
 use pilune_core::settings;
 use pilune_ui::node::{Fill, Gesture, Key, Kind, Len, Motion, Node, Shape as UiShape, row, shape, stack};
 use pilune_ui::{Frame, Laid, RectF, Shadow, layout};
+use pilune_ui::win::Island;
 
-use crate::view::{self, Cluster, Cx};
+use crate::view::{self, Cluster, Cx, Span};
 
 const CLEAR: Fill = Fill::Color(BLACK.alpha(0.0));
 const EDGE: f32 = 14.0;
@@ -31,12 +33,13 @@ fn bar_shadow(cx: &Cx) -> Shadow {
     }
 }
 
-/// Mọi chỗ đứng được tính như khi thanh ở trên, thanh ở dưới thì lật lại qua giữa màn hình.
+/// Every place is worked out as if the bar were at the top. For a bar at the bottom it is mirrored across the middle of
+/// the screen.
 fn at_edge(cx: &Cx, r: RectF) -> RectF {
     if cx.below() { RectF { y: cx.screen_h() - r.y - r.h, ..r } } else { r }
 }
 
-/// Góc bo của khung dính mép màn hình: chỉ bo hai góc phía trong.
+/// The corners of a frame that touches the edge of the screen: only the two inner ones are round.
 fn against_edge(cx: &Cx, r: f32) -> [f32; 4] {
     if cx.below() { [r, r, 0.0, 0.0] } else { [0.0, 0.0, r, r] }
 }
@@ -58,14 +61,70 @@ fn frame(id: Key, rect: RectF, content: Node<Action>) -> Frame<Action> {
     }
 }
 
-/// Khi bật kính mờ, đổi nền đặc thành `Fill::Glass` phủ màu tối của theme theo ba thanh kéo kính mờ
-/// (mặc định 0,62–0,68 để chữ trắng luôn đạt tương phản >= 4,5 kể cả trên nền trắng hoàn toàn phía sau).
+/// With frosted glass on, a solid background becomes a `Fill::Glass` with the dark color of the theme over it, by the
+/// three glass sliders (by default 0.62–0.68, so white text always has a contrast of >= 4.5 even over a pure white
+/// background).
 pub fn glass_fill(cx: &Cx, fill: Fill) -> Fill {
     tinted_glass(cx, fill, None)
 }
 
+/// The least alpha from `least` up that keeps text on these colours readable over a white window.
+fn readable_alpha(least: f32, colors: [Color; 2]) -> f32 {
+    let readable = |a: f32| colors.into_iter().all(|c| {
+        pilune_core::look::bg_contrast_ok(pilune_core::look::blend_over(c.alpha(a), WHITE))
+    });
+    if readable(least) { return least; }
+    let (mut lo, mut hi) = (least, 1.);
+    for _ in 0..8 {
+        let mid = (lo + hi) * 0.5;
+        if readable(mid) { hi = mid; } else { lo = mid; }
+    }
+    hi
+}
+
+/// The background of what opens from the bar: blurred and most see-through beside the bar, solid at the far end.
+/// `beside`: it opens beside the bar and runs into it. What grows out of the bar itself does not.
+fn menu_fill(cx: &Cx, fill: Fill, beside: bool) -> Fill {
+    fading_glass(cx, fill, beside, cx.below())
+}
+
+/// Glass that is thin at the top, or at the bottom with `up`, and gets solid on the way.
+fn fading_glass(cx: &Cx, fill: Fill, beside: bool, up: bool) -> Fill {
+    if !cx.menu_glass() || is_clear(&fill) || cx.app.fullscreen.get(cx.monitor) == Some(&true) {
+        return fill;
+    }
+    let (first, last) = match &fill {
+        Fill::Color(c) => (*c, *c),
+        Fill::Down(stops) | Fill::Fade(stops) | Fill::Across(stops) => match (stops.first(), stops.last()) {
+            (Some(a), Some(b)) => (a.1, b.1),
+            _ => return fill,
+        },
+        Fill::Pic(_) | Fill::Glass(_) | Fill::Mica(..) => return fill,
+    };
+    let surface = &cx.theme().surface;
+    let thin = if surface.light {
+        0.72 + f32::from(surface.glass.opacity.min(100)) * 0.0024
+    } else {
+        readable_alpha(surface.glass.wash_alpha() - 0.12, [first, last])
+    };
+    // It starts like the bar, so the two look like one body.
+    let thin = if beside && cx.glass() && !surface.light {
+        readable_alpha(surface.glass.wash_alpha(), [first, last])
+    } else {
+        thin
+    };
+    // How far from the bar, and how much of the way to solid.
+    let stops = [(0.0, 0.0), (0.3, 0.4), (0.75, 1.0), (1.0, 1.0)].map(|(away, solid)| {
+        let y = if up { 1.0 - away } else { away };
+        (y, pilune_core::color::mix_color(first, last, y).alpha(thin + (1.0 - thin) * solid))
+    });
+    let mut stops = stops.to_vec();
+    if up { stops.reverse(); }
+    Fill::Glass(Box::new(Fill::Fade(stops)))
+}
+
 fn tinted_glass(cx: &Cx, fill: Fill, album: Option<(Color, Color)>) -> Fill {
-    // Tránh yêu cầu DWM lấy mẫu nền game khi vừa chuyển từ independent flip sang ghép hình.
+    // Do not make DWM sample the picture of a game right after it went from independent flip to composition.
     if !cx.glass() || is_clear(&fill) || cx.app.fullscreen.get(cx.monitor) == Some(&true) {
         return fill;
     }
@@ -88,17 +147,7 @@ pub(crate) fn glass_tint(t: &pilune_core::color::Theme, fill: Fill, album: Optio
     } else if album.is_none() {
         // Dark glass must still work on a white document. Leave the previous
         // opacity untouched whenever both endpoints already meet the target.
-        let readable = |a: f32| [top_c, deep_c].into_iter().all(|c| {
-            pilune_core::look::bg_contrast_ok(pilune_core::look::blend_over(c.alpha(a), WHITE))
-        });
-        if !readable(base_a) {
-            let mut hi = 1.;
-            for _ in 0..8 {
-                let mid = (base_a + hi) * 0.5;
-                if readable(mid) { hi = mid; } else { base_a = mid; }
-            }
-            base_a = hi;
-        }
+        base_a = readable_alpha(base_a, [top_c, deep_c]);
     } else {
         // Bound every sRGB channel against white so the entire gradient, not just
         // its stops, stays dark enough for white text even on a bright desktop.
@@ -116,13 +165,13 @@ pub(crate) fn glass_tint(t: &pilune_core::color::Theme, fill: Fill, album: Optio
             (0.0, top_c.alpha((base_a + 0.04).min(1.0))),
             (1.0, deep_c.alpha(base_a)),
         ]),
-        Fill::Color(_) | Fill::Pic(_) => Fill::Color(deep_c.alpha(base_a)),
+        Fill::Color(_) | Fill::Pic(_) | Fill::Across(_) => Fill::Color(deep_c.alpha(base_a)),
         Fill::Glass(_) | Fill::Mica(..) => return fill,
     };
     Fill::Glass(Box::new(tint))
 }
 
-/// Nhân hệ số bo góc khung; hình tròn và viên thuốc (`r >= min(w, h) / 2`) luôn giữ tròn.
+/// Multiply the corner factor of the frame. Circles and capsules (`r >= min(w, h) / 2`) always stay round.
 pub fn scale_frame_radius(r: RectF, rad: [f32; 4], factor: f32) -> [f32; 4] {
     if (factor - 1.0).abs() < 0.001 {
         return rad;
@@ -274,7 +323,7 @@ fn dark_ink<A>(node: &mut Node<A>, light_theme: bool, accent: Color) {
                 *area = area.map(fill);
             }
             // Decorative outlines should remain subtler than glyphs.
-            Kind::Shape(UiShape::Edge { color, .. }) => {
+            Kind::Shape(UiShape::Edge { color, .. } | UiShape::Rim { color, .. }) => {
                 let mapped = ink(*color);
                 *color = if light_theme { mapped.alpha(color.a) } else { mapped };
             }
@@ -285,7 +334,7 @@ fn dark_ink<A>(node: &mut Node<A>, light_theme: bool, accent: Color) {
     resolve(node, LIGHT_INK, false, light_theme, accent);
 }
 
-/// Áp hệ số bo góc chung và viền mảnh 1 px tại một điểm duy nhất khi dựng khung.
+/// The one place where the common corner factor and the thin 1 px outline are applied to a frame.
 fn decorate(cx: &Cx, f: Frame<Action>, allow_border: bool) -> Frame<Action> {
     decorate_frame(cx, f, allow_border, cx.theme().surface.light)
 }
@@ -335,14 +384,15 @@ fn decorate_frame(cx: &Cx, mut f: Frame<Action>, allow_border: bool, light: bool
     f
 }
 
-/// Điểm trượt ra từ mép màn hình khi thanh tự ẩn, hoặc khi nó hiện đè lên app toàn màn hình (`cham_mep`).
+/// The point a frame slides out from at the edge of the screen, when the bar hides itself or shows over a fullscreen
+/// app (`cham_mep`).
 fn off_edge(cx: &Cx, r: RectF) -> Option<RectF> {
     let peeking = cx.app.fullscreen.get(cx.monitor).copied().unwrap_or(false);
     (peeking || cx.app.config.bar.auto_hide.enabled()).then(|| beyond(cx, r))
 }
 
-/// Dải nhận chuột của thanh tự ẩn. Thanh đang ẩn thì chỉ là một vạch trong suốt sát mép; đang hiện thì phủ hết
-/// chiều cao của thanh, để chuột đi qua khoảng trống giữa các cụm vẫn tính là còn ở trên thanh.
+/// The strip that takes the mouse for an auto-hidden bar. While hidden it is a clear line at the edge. While shown it
+/// covers the full height of the bar, so passing the gaps between the clusters still counts as being on the bar.
 fn edge_strip(cx: &Cx, screen_w: f32, tucked: bool) -> Frame<Action> {
     let h = if tucked { 2.0 } else { cx.app.config.reserved_at(cx.edge) + 6.0 };
     let rect = if cx.edge.vertical() { side_band(cx, h) } else { at_edge(cx, RectF { x: 0., y: 0., w: screen_w, h }) };
@@ -354,6 +404,28 @@ fn edge_strip(cx: &Cx, screen_w: f32, tucked: bool) -> Frame<Action> {
 }
 
 /// The frames that hold the empty parts of the bar: floating, notch and auto-hiding.
+/// The strip behind the floating bar. It is in a window of its own, under the panels that open from the bar.
+pub const BACKDROP: &str = "bar-backdrop";
+
+/// The strip along the whole edge of the screen, as deep as the space the bar keeps free.
+pub fn backdrop(cx: &Cx) -> Option<Frame<Action>> {
+    use pilune_core::config::Backdrop;
+    let bar = &cx.app.config.bar;
+    if bar.backdrop == Backdrop::None || cx.notch() || cx.app.bar_tucked(cx.monitor) { return None; }
+    let depth = cx.app.config.reserved_at(cx.edge);
+    let rect = if cx.edge.vertical() { side_band(cx, depth) } else { at_edge(cx, RectF { x: 0., y: 0., w: cx.screen_w(), h: depth }) };
+    let color = pilune_core::color::hex(&bar.backdrop_color).unwrap_or(cx.theme().deep);
+    let fill = Fill::Color(color.alpha(f32::from(bar.backdrop_opacity) / 100.));
+    let glass = bar.backdrop == Backdrop::Glass && bar.backdrop_blur > 0 && cx.app.glass_block.is_none();
+    let slide = off_edge(cx, rect);
+    Some(Frame {
+        fill: if glass { Fill::Glass(Box::new(fill)) } else { fill },
+        from: slide,
+        into: slide,
+        ..frame(Key::of(BACKDROP), rect, blank_area(cx, row([]).size(rect.w, rect.h)))
+    })
+}
+
 pub const BAR_SPACE: [&str; 3] = ["bar-space", "notch-band", "bar-edge"];
 
 /// Empty gestures belong below app windows. The painted notch band stays on top.
@@ -386,7 +458,7 @@ fn blank_area(cx: &Cx, mut n: Node<Action>) -> Node<Action> {
     n
 }
 
-/// Chỗ của `r` khi đã trượt hẳn ra ngoài mép màn hình.
+/// The place of `r` once it has slid past the edge of the screen.
 fn beyond(cx: &Cx, r: RectF) -> RectF {
     match cx.edge {
         Edge::Left => RectF { x: -r.w - 4., ..r },
@@ -396,7 +468,7 @@ fn beyond(cx: &Cx, r: RectF) -> RectF {
     }
 }
 
-/// Nền và góc bo của nút gốc chuyển sang cho khung, để khung tự co giãn mà không phải vẽ lại.
+/// The background and corners of the root node go to the frame, so the frame can stretch without being drawn again.
 fn lift(content: &mut Node<Action>) -> (Fill, f32) {
     // A clickable root still paints its own hover after the background moves to the frame.
     let radius = content.radius;
@@ -410,11 +482,11 @@ fn centered(screen_w: f32, y: f32, (w, h): (f32, f32)) -> RectF {
     RectF { x: (screen_w - w) * 0.5, y, w, h }
 }
 
-fn cluster_key(c: Cluster) -> Key {
+pub(crate) fn cluster_key(c: Cluster) -> Key {
     Key::at("cluster", c.id())
 }
 
-/// Nơi đang mở trên màn hình này.
+/// The place that is open on this screen.
 fn open_place<'a>(cx: &Cx<'a>) -> Option<&'a Place> {
     cx.app.open.as_ref().filter(|o| o.monitor == cx.monitor).map(|o| &o.place)
 }
@@ -425,36 +497,57 @@ pub fn tucked_strip(cx: &Cx, screen_w: f32) -> Frame<Action> {
     strip
 }
 
-pub(crate) fn bar_pill_width(cx: &Cx, screen_w: f32) -> f32 {
-    match open_place(cx) {
-        _ if cx.apart() => 0.0,
-        Some(Place::Panel(Page::Home)) => view::drawer::panel_width(cx),
-        Some(Place::Panel(_)) => view::PANEL_W,
-        Some(Place::Chat) => view::ask::width(cx),
-        Some(Place::Start) => view::start_width(cx),
-        _ => layout(cx.ink, &view::pill(cx), screen_w, 100.0).rect.w,
-    }
+pub(crate) fn bar_pill_span(cx: &Cx) -> Span {
+    if cx.apart() { return Span::even(0.0); }
+    let Some(w) = open_width(cx) else { return view::pills_span(cx) };
+    Span::beside(w, beside_open(cx, w, cx.screen_w()).map_or(0.0, |cx| view::pill::side_room(&cx)))
 }
 
-/// Các khung của cửa sổ thanh, và chỗ của từng cụm.
+/// How wide the pill is while it has grown into something.
+fn open_width(cx: &Cx) -> Option<f32> {
+    Some(match open_place(cx)? {
+        Place::Panel(Page::Home) => view::drawer::panel_width(cx) * view::panel_scale(cx),
+        Place::Panel(_) => view::PANEL_W * view::panel_scale(cx),
+        Place::Chat => view::ask::width(cx),
+        Place::Start => view::start_width(cx),
+        _ => return None,
+    })
+}
+
+/// How the small pill stands beside something `w` wide: with the date, unless a cluster or an app would have to leave
+/// the bar for it. `None` when the screen ends before it.
+fn beside_open<'a>(cx: &Cx<'a>, w: f32, screen_w: f32) -> Option<Cx<'a>> {
+    let short = Cx { short_clock: true, ..*cx };
+    let fits = |cx: &Cx| (screen_w + w) * 0.5 + view::pill::side_room(cx) + view::SHOULDER_SZ <= screen_w;
+    if !fits(&short) { return None; }
+    let left = |cx: &Cx| {
+        let span = Span::beside(w, view::pill::side_room(cx));
+        let cx = view::bar::make_room(cx, screen_w, span);
+        (view::bar(&Cx { pointer: None, apps_cap: None, ..cx }, screen_w, span).len(), view::apps_limit(&cx, screen_w, span))
+    };
+    let whole = Cx { short_clock: false, ..*cx };
+    Some(if fits(&whole) && (cx.edge.vertical() || left(&whole) >= left(&short)) { whole } else { short })
+}
+
+/// The frames of the bar window, and the place of each cluster.
 pub fn bar(cx: &Cx, screen_w: f32) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>) {
-    // Pill bung ra tới đâu thì các cụm hai bên dạt ra tới đó.
-    let pill_w = bar_pill_width(cx, screen_w);
-    let cx = &view::bar::make_room(cx, screen_w, pill_w);
+    // The clusters on both sides move out exactly as far as the pill expands.
+    let pill = bar_pill_span(cx);
+    let cx = &view::bar::make_room(cx, screen_w, pill);
     if cx.edge.vertical() { return side_bar(cx); }
-    let cap = view::apps_limit(cx, screen_w, pill_w);
+    let cap = view::apps_limit(cx, screen_w, pill);
     let sized = Cx { apps_cap: Some(cap), ..*cx };
-    let dock = view::dock_pointer(&sized, screen_w, pill_w);
+    let dock = view::dock_pointer(&sized, screen_w, pill);
     let cx = &Cx { pointer: dock.map(|d| d.0), zoom: dock.map_or(sized.zoom, |d| d.1), ..sized };
-    let mut places = view::bar(cx, screen_w, pill_w);
+    let mut places = view::bar(cx, screen_w, pill);
     let mut zones = vec![];
     let carried = cx.app.sorting.as_ref().filter(|s| s.bar == Some(cx.monitor));
     if let Some(s) = carried {
         let (y, h) = places.last().map_or((0.0, 0.0), |p| (p.1.y, p.1.h));
         let c = Cluster::of(s.id);
-        zones = drop_zones(cx, &places, s.id, screen_w, pill_w, (y, h));
+        zones = drop_zones(cx, &places, s.id, screen_w, pill, (y, h));
         if !places.iter().any(|p| p.0 == c) {
-            // Đã ra khỏi hàng, hoặc nơi định thả không đủ chỗ: cụm vẫn nằm dưới chuột.
+            // Out of the row, or without enough room where it would be dropped: the cluster stays under the pointer.
             let w = layout(cx.ink, &view::cluster(cx, c), screen_w, h).rect.w;
             places.push((c, RectF { x: cx.side_gap(), y, w, h }));
         }
@@ -480,7 +573,8 @@ pub fn bar(cx: &Cx, screen_w: f32) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>
         frames.push(bar_background(cx, Frame { fill, from: slide, into: slide, ..frame(Key::of("notch-band"), rect, band) }));
     }
     let places: Vec<_> = places.into_iter().map(|(c, r)| (c, at_edge(cx, r))).collect();
-    // Thanh đang ẩn vẫn cho biết chỗ của từng cụm, để thẻ mở bằng phím biết chảy ra từ đâu.
+    // A hidden bar still tells the place of each cluster, so a card opened with the keyboard knows where to flow out
+    // from.
     let spread = cx.pointer.and_then(|_| {
         places.iter().find(|p| p.0 == Cluster::Apps)?;
         Some(((cx.app.dock?.x?, cx.app.dock_progress().to_bits()), view::bar::beside_apps(cx)))
@@ -490,7 +584,8 @@ pub fn bar(cx: &Cx, screen_w: f32) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>
         let mut content = view::cluster(cx, c);
         let (fill, radius) = lift(&mut content);
         if cx.app.background_opacity() < 100 { bar_contrast(&mut content); }
-        // Icon phóng to thò ra ngoài cụm, nên hàng icon có khung riêng nằm trên nền của cụm.
+        // Magnified icons hang out of the cluster, so the icon row has a frame of its own over the background of the
+        // cluster.
         let dock = (c == Cluster::Apps).then(|| {
             let mut icons = std::mem::replace(&mut content, view::movable(cx, row([]), c.id()));
             if bar_dark_ink(cx, rect) { dark_ink(&mut icons, cx.theme().surface.light, cx.theme().accent); }
@@ -506,6 +601,7 @@ pub fn bar(cx: &Cx, screen_w: f32) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>
         let away = carried.is_some_and(|s| s.away && s.id == c.id());
         let mut f = cluster_frame(cx, c, rect, content, fill, radius);
         f.content.pointer_x = pointer_x;
+        if c == Cluster::Apps { f.content.swell = view::bar::swell(cx, rect.w).map(Box::new); }
         if away { f.opacity = 0.5; }
         frames.push(f);
         frames.extend(dock.map(|d| Frame { opacity: if away { 0.5 } else { 1.0 }, from: off_edge(cx, d.rect), into: off_edge(cx, d.rect), ..d }));
@@ -532,24 +628,23 @@ pub fn bar(cx: &Cx, screen_w: f32) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>
 }
 
 /// A visible slot in each of the four places that has nothing in it, while a cluster is being dragged.
-fn drop_zones(cx: &Cx, places: &[(Cluster, RectF)], carried: pilune_core::widget::WidgetId, screen_w: f32, pill_w: f32, (y, h): (f32, f32)) -> Vec<Frame<Action>> {
+fn drop_zones(cx: &Cx, places: &[(Cluster, RectF)], carried: pilune_core::widget::WidgetId, screen_w: f32, pill: Span, (y, h): (f32, f32)) -> Vec<Frame<Action>> {
     use pilune_core::settings::{STATUS_ID, Zone, zone_mark, zone_name};
     const W: f32 = 46.0;
     let bar = &cx.app.config.bar;
-    let (edge, half) = (cx.side_gap(), pill_w * 0.5 + 14.0);
-    let filled = |zone| places.iter().any(|p| p.0 != Cluster::Walls && bar.zone_of(p.0.id()) == Some(zone));
-    let walls = places.iter().find(|p| p.0 == Cluster::Walls).map_or(edge, |p| p.1.x + p.1.w + 6.0);
+    let (edge, pill) = (cx.side_gap(), pill.wider(14.0));
+    let filled = |zone| places.iter().any(|p| bar.zone_of(p.0.id()) == Some(zone));
     // The status cluster stands in the corner when no list has it.
     let corner = places.iter().find(|p| p.0 == Cluster::Status && !bar.has(STATUS_ID)).map(|p| p.1.x);
     let mut out: Vec<Frame<Action>> = vec![];
     for zone in Zone::ALL {
         let x = match zone {
-            Zone::LeftEdge => walls,
+            Zone::LeftEdge => edge,
             // Without the pill in the middle there is one row there, so one slot is enough.
             Zone::Left if cx.apart() => (screen_w - W) * 0.5,
             Zone::Right if cx.apart() => continue,
-            Zone::Left => screen_w * 0.5 - half - W,
-            Zone::Right => screen_w * 0.5 + half,
+            Zone::Left => screen_w * 0.5 - pill.left - W,
+            Zone::Right => screen_w * 0.5 + pill.right,
             Zone::RightEdge => corner.map_or(screen_w - edge, |x| x - 6.0) - W,
         };
         let taken = filled(zone) || cx.apart() && zone == Zone::Left && filled(Zone::Right);
@@ -654,7 +749,7 @@ fn side_bar(cx: &Cx) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>) {
             if s.away && c.id() == s.id { continue; }
             let upper = matches!(bar.zone_of(c.id()), Some(settings::Zone::LeftEdge | settings::Zone::Left));
             if upper { top = top.max(r.y + r.h); } else { bottom = bottom.min(r.y); }
-            if c != Cluster::Walls && (c != Cluster::Status || cx.app.side_of(c.id()).is_some()) {
+            if c != Cluster::Status || cx.app.side_of(c.id()).is_some() {
                 taken[usize::from(!upper)] = true;
             }
         }
@@ -784,10 +879,55 @@ fn cluster_frame(cx: &Cx, c: Cluster, rect: RectF, mut content: Node<Action>, fi
     });
     let dark_ink = bar_dark_ink(cx, rect);
 
-    decorate_frame(cx, f, !cx.notch(), dark_ink)
+    let mut f = decorate_frame(cx, f, !cx.notch(), dark_ink);
+    let laid = layout(cx.ink, &f.content, rect.w, rect.h);
+    inset_hover(&mut f.content, &laid, (rect.w, rect.h), f.radius[0]);
+    if c == Cluster::Widget("discord") && !cx.notch() && view::voice::outlined(cx) { discord_outline(f) } else { f }
 }
 
-/// Nếu cụm đổi bề rộng (ví dụ CPU lên 100%) thì cần tính lại cả hàng.
+/// The blue of the Discord brand.
+pub const DISCORD_BLUE: Color = Color::rgb(0x5865f2);
+
+/// A line in Discord's blue around its item, so it stands out from the other ones on the bar.
+fn discord_outline(mut f: Frame<Action>) -> Frame<Action> {
+    let (w, h) = (f.rect.w, f.rect.h);
+    let line = shape(UiShape::Rim { width: 1.56, color: DISCORD_BLUE }, Len::Px(w), Len::Px(h)).radius(f.radius[0]);
+    f.content = stack([f.content, line]).size(w, h);
+    f
+}
+
+/// Space between the light under the pointer and the edge of the bar behind it.
+pub const HOVER_GAP: f32 = 4.0;
+
+/// Keep the hover light of the buttons in a cluster [`HOVER_GAP`] away from its edges, with corners that follow the
+/// corners of the cluster. The place to click stays as large as before.
+fn inset_hover(n: &mut Node<Action>, l: &Laid, (w, h): (f32, f32), radius: f32) {
+    let r = l.rect;
+    // A light as large as the cluster has the very shape of the cluster.
+    let whole = r.w >= w - 1.0 && r.h >= h - 1.0;
+    if n.hover.is_some() && n.fill.is_none() && !whole {
+        let [top, bottom] = n.feedback_inset;
+        n.feedback_inset = [top.max(HOVER_GAP - r.y), bottom.max(r.y + r.h - (h - HOVER_GAP))];
+        let side = (HOVER_GAP - r.x).max(r.x + r.w - (w - HOVER_GAP)).max(0.0);
+        let mut width = n.hover_width.unwrap_or(r.w).min(r.w - 2.0 * side).max(0.0);
+        let height = r.h - n.feedback_inset.iter().sum::<f32>();
+        // What was a circle stays one when the bar is too low for all of it.
+        if n.radius >= r.w * 0.5 - 0.01 { width = width.min(height); }
+        n.hover_width = Some(width);
+        if radius > 0.0 {
+            n.radius = (radius - HOVER_GAP).max(4.0).min(width.min(height) * 0.5);
+        }
+    }
+    if let Kind::Row(kids) | Kind::Col(kids) | Kind::Stack(kids) = &mut n.kind {
+        // What scrolls moves away from where it was laid out, and its own frame already cuts it.
+        if n.scroll { return; }
+        for (kid, laid) in kids.iter_mut().zip(&l.kids) {
+            inset_hover(kid, laid, (w, h), radius);
+        }
+    }
+}
+
+/// When a cluster changes its width (for example, the CPU reaches 100%), the whole row has to be worked out again.
 pub(crate) fn update_machine(cx: &Cx, screen_w: f32, bar: &pilune_ui::Win<Action>, cache: &mut [Frame<Action>]) -> bool {
     let c = Cluster::Machine;
     if !cx.app.cluster_enabled(cx.monitor, c.id()) || cx.app.bar_tucked(cx.monitor) {
@@ -798,7 +938,10 @@ pub(crate) fn update_machine(cx: &Cx, screen_w: f32, bar: &pilune_ui::Win<Action
 
 pub(crate) fn update_clock(cx: &Cx, screen_w: f32, bar: &pilune_ui::Win<Action>, cache: &mut [Frame<Action>]) -> bool {
     if cx.app.bar_tucked(cx.monitor) { return true; }
-    !cx.edge.vertical() && update_cluster(cx, screen_w, bar, cache, Cluster::Status)
+    if cx.edge.vertical() || !update_cluster(cx, screen_w, bar, cache, Cluster::Status) { return false; }
+    // The time of a call runs on the same tick.
+    let call = Cluster::Widget("discord");
+    !cache.iter().any(|f| f.id == cluster_key(call)) || update_cluster(cx, screen_w, bar, cache, call)
 }
 
 fn update_cluster(cx: &Cx, screen_w: f32, bar: &pilune_ui::Win<Action>, cache: &mut [Frame<Action>], c: Cluster) -> bool {
@@ -819,16 +962,18 @@ fn update_cluster(cx: &Cx, screen_w: f32, bar: &pilune_ui::Win<Action>, cache: &
     true
 }
 
-/// Chỗ cho pill hiện lời bài hát. Các cụm hai bên to nhỏ vài pixel theo số liệu, nên chỉ đổi khi không còn đủ chỗ
-/// hoặc dư ra hẳn, để pill khỏi co giãn liên tục.
+/// The room for the pill to show lyrics. The clusters beside it change by a few pixels with their numbers, so it
+/// changes only when the room is too small or much too large, to keep the pill from stretching all the time.
 pub fn steady_room(old: f32, room: f32) -> f32 {
     if (old..=old + 48.0).contains(&room) { old } else { ((room / 8.0).floor() * 8.0 - 8.0).max(view::LYRIC_W) }
 }
 
-/// Các khung của cửa sổ pill: pill, hoặc bảng chính khi đang mở trên màn hình này. Khung đầu là pill.
+/// The frames of the pill window: the pill, or the main panel when it is open on this screen. The first frame is the
+/// pill.
 pub fn pill(cx: &Cx, screen_w: f32) -> Vec<Frame<Action>> {
     if cx.apart() && matches!(open_place(cx), Some(Place::Start)) {
-        // Pill ở xa nút Windows, nên Start trượt lên từ thanh, còn pill nhường chỗ cho tới khi đóng.
+        // The pill is far from the Windows button, so Start slides up from the bar, and the pill gives way until it
+        // closes.
         let y = cx.app.bar_height() + 8. + cx.bar_gap();
         let mut start = grown(cx, view::start(cx), screen_w, y);
         if cx.edge.vertical() {
@@ -842,7 +987,7 @@ pub fn pill(cx: &Cx, screen_w: f32) -> Vec<Frame<Action>> {
     }
     let cx = &cx.for_pill();
     if cx.app.pill_tucked(cx.monitor) && cx.app.terminal_alert.is_none() {
-        // Thu lại còn một vạch sát mép: chạm vào là pill hiện ra, mà gần như không chắn gì của app bên dưới.
+        // Shrunk to a line at the edge: a touch brings the pill out, and it covers almost nothing of the app below.
         let rect = at_edge(cx, centered(screen_w, 0.0, view::TUCKED));
         let handle = row([])
             .size(rect.w, rect.h)
@@ -862,13 +1007,15 @@ pub fn pill(cx: &Cx, screen_w: f32) -> Vec<Frame<Action>> {
         Some(Place::Panel(page)) => {
             // Opened by hovering, the panel covers the pill, so it takes the pill's right-click too.
             let panel = view::panel(cx, *page).on(Gesture::Right, Action::Open(Place::Menu(Menu::Pill)));
-            vec![grown(cx, panel, screen_w, y)]
+            let k = view::panel_scale(cx);
+            vec![grown(cx, if k < 1.0 { panel.shrink(k).crisp_text() } else { panel }, screen_w, y)]
         }
         Some(Place::Chat) => vec![grown(cx, view::ask::panel(cx), screen_w, y)],
         Some(Place::Start) => vec![grown(cx, view::start(cx), screen_w, y)],
         _ => {
             let mut body = view::pill_body(cx).wheel(view::bar_wheel);
             let size = layout(cx.ink, &body, screen_w, 100.0).rect;
+            // The main pill keeps the very middle, whatever the small one beside it shows.
             let rect = at_edge(cx, centered(screen_w, y, (size.w, size.h)));
             let (fill, radius) = lift(&mut body);
             let mut main = frame(Key::of("pill"), rect, body);
@@ -895,10 +1042,40 @@ pub fn pill(cx: &Cx, screen_w: f32) -> Vec<Frame<Action>> {
     };
     out[0].enter = Some(Action::PillEnter);
     out[0].leave = Some(Action::PillLeave);
+    out.extend(side_pill(cx, out[0].rect, screen_w));
     out
 }
 
-/// Pill đã giãn ra thành bảng chính hoặc Start.
+/// The small pill to the right of the main one, or of the panel the main one has grown into.
+fn side_pill(cx: &Cx, main: RectF, screen_w: f32) -> Option<Frame<Action>> {
+    let cx = &match open_width(cx) {
+        Some(w) if view::pill::grown(cx) => beside_open(cx, w, screen_w)?,
+        _ => Cx { ..*cx },
+    };
+    let notch = cx.notch();
+    let mut body = view::side_pill(cx)?;
+    let size = layout(cx.ink, &body, screen_w, 100.0).rect;
+    let after = main.x + main.w + view::PILL_GAP + if notch && !view::pill::grown(cx) { view::SHOULDER_SZ } else { 0.0 };
+    let rect = at_edge(cx, RectF { x: after, y: cx.bar_gap(), w: size.w, h: size.h });
+    let (fill, radius) = lift(&mut body);
+    let mut f = frame(view::SIDE_PILL, rect, body);
+    (f.from, f.into) = (off_edge(cx, rect), off_edge(cx, rect));
+    if notch {
+        let bg = Fill::Color(cx.theme().surface.notch);
+        (f.fill, f.radius) = (tinted_glass(cx, bg, None), against_edge(cx, view::NOTCH_RADIUS));
+    } else {
+        (f.fill, f.radius, f.shadow) = (tinted_glass(cx, fill, None), [radius; 4], bar_shadow(cx));
+    }
+    if view::pill::grown(cx) {
+        // On the way to the clock the panel beside it stays open.
+        (f.enter, f.leave) = (Some(Action::PillEnter), Some(Action::PillLeave));
+    } else if cx.app.config.bar.auto_hide.enabled() && !cx.apart() {
+        (f.enter, f.leave) = (Some(Action::BarNear(true)), Some(Action::BarNear(false)));
+    }
+    Some(decorate(cx, f, !notch))
+}
+
+/// The pill has expanded into the main panel or Start.
 fn grown(cx: &Cx, mut content: Node<Action>, screen_w: f32, y: f32) -> Frame<Action> {
     let max_w = if matches!(open_place(cx), Some(Place::Start)) {
         view::start_width(cx)
@@ -910,7 +1087,7 @@ fn grown(cx: &Cx, mut content: Node<Action>, screen_w: f32, y: f32) -> Frame<Act
     let size = layout(cx.ink, &content, max_w, f32::INFINITY).rect;
     let (_, _) = lift(&mut content);
     let r = view::PANEL_RAD;
-    let fill = glass_fill(cx, view::panel::panel_fill(cx, 1.0));
+    let fill = menu_fill(cx, view::panel::panel_fill(cx, 1.0), false);
     let radius = if cx.notch() { against_edge(cx, r) } else { [r; 4] };
     decorate_overlay(
         cx,
@@ -924,7 +1101,7 @@ fn grown(cx: &Cx, mut content: Node<Action>, screen_w: f32, y: f32) -> Frame<Act
     )
 }
 
-/// Cụm trên thanh mà thẻ này thuộc về.
+/// The cluster of the bar that this card belongs to.
 pub fn home(app: &pilune_core::app::App, c: &Card) -> Cluster {
     match c {
         Card::Machine(_) => Cluster::Machine,
@@ -939,7 +1116,8 @@ pub fn home(app: &pilune_core::app::App, c: &Card) -> Cluster {
     }
 }
 
-/// Vẫn là thẻ đang mở, chỉ đổi trang hay số liệu. Khi đó thẻ giữ chỗ cũ dù cụm trên thanh có xê dịch.
+/// It is still the open card, only its page or numbers change. Then the card keeps its place even if the cluster moves
+/// a little.
 pub fn same_spot(a: &Place, b: &Place) -> bool {
     match (a, b) {
         (Place::Card(Card::Windows(a)), Place::Card(Card::Windows(b))) => a == b,
@@ -958,7 +1136,7 @@ pub fn voice_float(cx: &Cx) -> Frame<Action> {
     let theme = cx.theme();
     // Any window can be behind it, so it is solid even when the bar is see-through or a notch.
     let fill = Fill::Fade(vec![(0.0, theme.top), (1.0, theme.deep)]);
-    decorate(cx, Frame { fill, radius: [radius; 4], shadow: Shadow::Small, ..frame(Key::of("voice-float"), rect, content) }, true)
+    discord_outline(decorate(cx, Frame { fill, radius: [radius; 4], shadow: Shadow::Small, ..frame(Key::of("voice-float"), rect, content) }, true))
 }
 
 pub fn pinned_todo(cx: &Cx, pin: TodoPin, width: f32, max_h: f32) -> Option<Frame<Action>> {
@@ -974,9 +1152,9 @@ pub fn pinned_todo(cx: &Cx, pin: TodoPin, width: f32, max_h: f32) -> Option<Fram
     Some(decorate_overlay(cx, frame, true))
 }
 
-/// Khung của thẻ hoặc menu, chảy ra từ `anchor` và nằm trọn trong màn hình.
+/// The frame of a card or menu, which flows out of `anchor` and stays fully on the screen.
 pub fn pop(cx: &Cx, place: &Place, screen_w: f32, anchor: RectF) -> Option<Frame<Action>> {
-    // Pill và thanh ở hai mép khác nhau thì thẻ đi theo thứ nó chảy ra.
+    // When the pill and the bar are at different edges, the card goes with the one it flows out of.
     let low = anchor.y + anchor.h * 0.5 > cx.screen_h() * 0.5;
     let floats = matches!(place, Place::Card(Card::Widget("discord"))) && cx.app.voice_floating();
     let side = !floats && cx.edge.vertical() && !matches!(place, Place::Menu(Menu::Pill | Menu::StartApp(_)));
@@ -984,7 +1162,7 @@ pub fn pop(cx: &Cx, place: &Place, screen_w: f32, anchor: RectF) -> Option<Frame
     let (id, mut content, grows) = match place {
         Place::Card(c) => {
             let key = match c {
-                // Lướt sang app hoặc nhóm khác thì nội dung mờ chéo sang nhau.
+                // Passing on to another app or group cross-fades the content.
                 Card::Windows(id) if !id.is_empty() => Key::at("card", id.as_str()),
                 Card::Group(i) => Key::at("card-group", *i),
                 Card::Machine(_) => Key::at("card", "machine"),
@@ -998,7 +1176,8 @@ pub fn pop(cx: &Cx, place: &Place, screen_w: f32, anchor: RectF) -> Option<Frame
                 Card::Walls(_) => Key::at("card", "walls"),
                 Card::Widget(id) => Key::at("card", id),
             };
-            // Cùng một khung cho mọi thẻ, nên bấm sang cụm khác thì thẻ trượt sang và mờ chéo nội dung.
+            // Every card uses the same frame, so a click on another cluster slides the card there and cross-fades its
+            // content.
             ("card", view::card(cx, c).key(key, Motion::Slide), true)
         }
         Place::Menu(m) => {
@@ -1032,13 +1211,13 @@ pub fn pop(cx: &Cx, place: &Place, screen_w: f32, anchor: RectF) -> Option<Frame
         () => anchor.x - size.w - 8.0,
     };
     let y = match place {
-        // Menu của app trong Start nằm sát ô của app đó.
+        // The menu of an app in Start is right beside its slot.
         Place::Menu(Menu::StartApp(_)) => {
             (anchor.y + anchor.h - 12.0).min(cx.screen_h() - EDGE - size.h).max(EDGE)
         }
-        // Dưới một icon trên Dock thì chừa chỗ cho icon phóng to.
+        // Below an icon on the Dock, leave room for the magnified icon.
         Place::Card(Card::Windows(_) | Card::Group(_)) | Place::Menu(Menu::App(_) | Menu::Group(_)) => {
-            view::dock_height(cx) + cx.bar_gap()
+            view::dock_reach(cx) + cx.bar_gap()
         }
         // Beside the floating item, and off a bar at the top or bottom.
         _ if floats => {
@@ -1056,7 +1235,8 @@ pub fn pop(cx: &Cx, place: &Place, screen_w: f32, anchor: RectF) -> Option<Frame
         Frame {
             enter,
             leave,
-            fill: glass_fill(cx, fill),
+            // Over Start itself there is only Start to see through.
+            fill: if in_start { glass_fill(cx, fill) } else { menu_fill(cx, fill, true) },
             radius: [radius; 4],
             shadow: Shadow::Large,
             from: (grows || !cx.app.reduced_motion).then_some(anchor),
@@ -1077,18 +1257,35 @@ pub fn pop(cx: &Cx, place: &Place, screen_w: f32, anchor: RectF) -> Option<Frame
     ))
 }
 
-/// Khung Alt+Tab, giữa mép trên màn hình, kể cả khi thanh ở dưới.
+/// The parts of the bar that what opens beside them runs into like water.
+pub fn islands<'a>(frames: impl IntoIterator<Item = &'a Frame<Action>>, edge: Edge) -> Vec<Island> {
+    frames.into_iter().filter(|f| f.rect.w.min(f.rect.h) >= 16.).filter_map(|f| Island::of(f, edge)).collect()
+}
+
+/// The Alt+Tab frame, in the middle of the top edge of the screen, even with the bar at the bottom.
 pub fn switch(cx: &Cx, screen_w: f32) -> Frame<Action> {
-    // Chừa chỗ cho bóng để bảng không lấn sang màn hình chạy trên GPU khác.
+    // Leave room for the shadow, so the panel does not reach a screen that runs on another GPU.
     let margin = Shadow::Large.margin();
     let room = screen_w - (2.0 * EDGE).max(margin[0] + margin[2]);
-    let mut content = view::switch(cx, room);
-    let size = layout(cx.ink, &content, room, f32::INFINITY).rect;
+    switch_frame(cx, screen_w, view::switch(cx, room))
+}
+
+/// Numbers, close buttons and the ring for the window that lies over [`switch`], in a clear frame that moves with it.
+pub fn switch_marks(cx: &Cx, screen_w: f32, under: &Frame<Action>) -> Frame<Action> {
+    let margin = Shadow::Large.margin();
+    let room = screen_w - (2.0 * EDGE).max(margin[0] + margin[2]);
+    Frame { rect: under.rect, from: under.from, into: under.into, fill: CLEAR, shadow: Shadow::None,
+        ..switch_frame(cx, screen_w, view::switch_marks(cx, room)) }
+}
+
+fn switch_frame(cx: &Cx, screen_w: f32, mut content: Node<Action>) -> Frame<Action> {
+    let size = layout(cx.ink, &content, screen_w, f32::INFINITY).rect;
     let (fill, radius) = lift(&mut content);
+    let under_bar = !cx.below() && !cx.edge.vertical();
     decorate_overlay(
         cx,
         Frame {
-            fill: glass_fill(cx, fill),
+            fill: if under_bar { menu_fill(cx, fill, true) } else { glass_fill(cx, fill) },
             radius: [radius; 4],
             shadow: Shadow::Large,
             ..frame(Key::of("switch"), centered(screen_w, 10.0, (size.w, size.h)), content)
@@ -1097,7 +1294,21 @@ pub fn switch(cx: &Cx, screen_w: f32) -> Frame<Action> {
     )
 }
 
-/// Khung duy nhất của cửa sổ Cài đặt. Bóng và góc bo do Windows lo.
+/// Give the frame of an ordinary window the corners of the Start menu, and a hairline in place of a shadow.
+/// A maximized window fills the screen, so it stays square.
+pub fn window(cx: &Cx, mut f: Frame<Action>, maximized: bool) -> Frame<Action> {
+    if !maximized {
+        let r = view::PANEL_RAD * cx.theme().surface.corners.factor();
+        let line = if cx.theme().surface.light { BLACK } else { WHITE };
+        let edge = shape(UiShape::Edge { width: 1.0, value: 1.0, color: line.alpha(0.14) }, Len::Px(f.rect.w), Len::Px(f.rect.h))
+            .radius(r);
+        f.radius = [r; 4];
+        f.content = stack([f.content, edge]).size(f.rect.w, f.rect.h);
+    }
+    f
+}
+
+/// The only frame of the Settings window. [`window`] adds the corners.
 pub fn settings(cx: &Cx, s: &pilune_core::settings::Settings) -> Frame<Action> {
     let mut content = view::settings::settings(cx, s);
     let (fill, _) = lift(&mut content);
@@ -1105,20 +1316,22 @@ pub fn settings(cx: &Cx, s: &pilune_core::settings::Settings) -> Frame<Action> {
     decorate(cx, Frame { fill, ..frame(Key::of("settings"), RectF { x: 0.0, y: 0.0, w, h }, content) }, false)
 }
 
-/// Khung duy nhất của cửa sổ Trình quản lý tác vụ. Bóng và góc bo do Windows lo.
+/// The only frame of the Task Manager window. Windows makes its shadow and corners.
 pub fn taskmgr(cx: &Cx, tm: &pilune_core::taskmgr::TaskMgrState) -> Frame<Action> {
     let mut content = view::taskmgr::taskmgr(cx, tm);
     let (fill, _) = lift(&mut content);
     let (w, h) = view::taskmgr::window_size(cx);
+    // The same glass as what opens from the bar.
+    let fill = fading_glass(cx, fill, false, false);
     decorate(cx, Frame { fill, ..frame(Key::of("taskmgr"), RectF { x: 0.0, y: 0.0, w, h }, content) }, false)
 }
 
-/// Kính lúp lúc lấy màu.
+/// The magnifier while a color is picked.
 pub fn loupe(rect: RectF, content: Node<Action>) -> Frame<Action> {
     frame(Key::of("loupe-frame"), rect, content)
 }
 
-/// Màu trong suốt vẫn là nền hợp lệ, dùng cho khung không có nền riêng.
+/// A clear color is still a valid background, for frames without one of their own.
 pub fn is_clear(f: &Fill) -> bool {
     matches!(f, Fill::Color(Color { a, .. }) if *a == 0.0)
 }

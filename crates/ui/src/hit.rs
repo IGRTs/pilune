@@ -1,20 +1,22 @@
-//! Thử điểm bấm chuột (nới vùng < 28 px, cắt theo vùng cuộn) và điều hướng bàn phím.
+//! Finding what the mouse is on (areas < 28 px are made larger, and scrolled areas are cut), and moving with the
+//! keyboard.
 
 use std::collections::HashMap;
 
 use pilune_core::color::Color;
 
 use crate::layout::{Laid, RectF};
-use crate::node::{Drag, Drop, Gesture, Key, Kind, Live, Node, Sort, TextStyle};
+use crate::node::{Drag, Drop, Gesture, Key, Kind, Live, Node, Sort, TextStyle, Place};
 
-/// Vùng bấm tối thiểu theo tiêu chuẩn hình ảnh mục 4.6.
+/// The smallest click area, from section 4.6 of the visual standard.
 pub const MIN_HIT_PX: f32 = 28.0;
 
 pub(crate) fn grip_height(h: f32, max: f32) -> f32 {
     (h * h / (h + max).max(1.)).max(22.).min(h)
 }
 
-/// Quãng cuộn được của khung. Khung tự lo con lăn là danh sách ảo: chỉ cắt mép, không tự cuộn hay vẽ thanh cuộn.
+/// How far a frame can scroll. A frame that handles the wheel itself is a virtual list: it is only cut at its edges,
+/// and does not scroll by itself or draw a scroll bar.
 pub(crate) fn scroll_limit<A>(n: &Node<A>, l: &Laid) -> f32 {
     if n.wheel.is_some() {
         return 0.;
@@ -41,9 +43,13 @@ pub struct Target<A> {
     pub depth: usize,
     pub radius: f32,
     pub hover: Option<Color>,
+    pub glow: Option<Color>,
     pub hover_width: Option<f32>,
     pub feedback_inset: [f32; 2],
     pub press: f32,
+    /// The icon that goes up while the pointer is here, and by how much.
+    pub rise: Option<(Key, f32)>,
+    pub swipe: Option<A>,
     pub on: Vec<(Gesture, A)>,
     pub hold: Option<A>,
     pub wheel: Option<crate::node::Wheel<A>>,
@@ -65,11 +71,14 @@ pub struct Target<A> {
     pub scroll_key: Option<Key>,
     pub spring_wheel: bool,
     pub scroll_max: f32,
+    /// The app keeps the place of this scroll node and wants to hear this instead.
+    pub scrolled: Option<Place<A>>,
 }
 
 pub(crate) fn is_target<A>(n: &Node<A>) -> bool {
     !n.on.is_empty()
         || n.hold.is_some()
+        || n.swipe.is_some()
         || n.wheel.is_some()
         || n.drag.is_some()
         || n.carry.is_some()
@@ -153,7 +162,7 @@ pub fn rect_intersect(a: RectF, b: RectF) -> Option<RectF> {
     }
 }
 
-/// Nới vùng bấm về tối thiểu 28×28 px quanh tâm của nút.
+/// Make the click area at least 28×28 px around the center of the node.
 pub fn expanded_rect(r: RectF) -> RectF {
     let w = r.w.max(MIN_HIT_PX);
     let h = r.h.max(MIN_HIT_PX);
@@ -248,17 +257,21 @@ fn collect<A: Clone>(
 
     if is_target(n) {
         let id = out.len();
+        let icon = lively(n);
         out.push(Target {
             id,
-            key: n.key.or_else(|| zoomed(n)),
+            key: n.key.or(icon.map(|i| i.0)),
             rect,
             clip,
             depth,
             radius: n.radius,
-            hover: n.hover,
+            hover: veil(n),
+            glow: n.glow,
             hover_width: n.hover_width,
             feedback_inset: n.feedback_inset,
             press: n.press,
+            rise: icon.filter(|i| i.1 != 0.),
+            swipe: n.swipe.clone(),
             on: n.on.clone(),
             hold: n.hold.clone(),
             wheel: n.wheel.clone(),
@@ -280,6 +293,7 @@ fn collect<A: Clone>(
             scroll_key,
             spring_wheel: n.spring_wheel,
             scroll_max,
+            scrolled: n.place.clone(),
         });
     }
 
@@ -292,7 +306,7 @@ fn collect<A: Clone>(
         clip
     };
 
-    // Nếu vùng cuộn hoàn toàn ngoài vùng cắt cha thì con bên trong cũng không nhìn thấy.
+    // When a scrolled area is completely outside the cut area of its parent, its children cannot be seen either.
     if n.scroll && child_clip.is_none() {
         return;
     }
@@ -325,9 +339,10 @@ fn visible_in_clip(rect: RectF, clip: Option<RectF>) -> bool {
     }
 }
 
-/// Trả nút sâu nhất có cử chỉ tại `(x, y)`. Vùng nhỏ hơn 28 px được nới ra 28; con ngoài vùng cuộn bị bỏ qua.
+/// Returns the deepest node with a gesture at `(x, y)`. Areas smaller than 28 px are made 28. Children outside the
+/// scrolled area are skipped.
 pub fn at<'a, A>(tree: &'a HitTree<A>, x: f32, y: f32) -> Option<&'a Target<A>> {
-    // Duyệt ngược thứ tự vẽ: nút vẽ sau (nằm trên trong Stack) và sâu hơn được ưu tiên.
+    // Goes against the drawing order: nodes drawn later (on top in a Stack) and deeper ones come first.
     let mut best_exact: Option<&'a Target<A>> = None;
     let mut best_expanded: Option<(&'a Target<A>, f32)> = None;
 
@@ -371,7 +386,7 @@ pub fn at<'a, A>(tree: &'a HitTree<A>, x: f32, y: f32) -> Option<&'a Target<A>> 
     best_exact.or_else(|| best_expanded.map(|(t, _)| t))
 }
 
-/// Nút sâu nhất chứa `(x, y)` mà `want` nhận, kể cả khi trên nó còn nút con khác.
+/// The deepest node at `(x, y)` that `want` accepts, even when another child node lies over it.
 pub fn holding<A>(tree: &HitTree<A>, x: f32, y: f32, want: impl Fn(&Target<A>) -> bool) -> Option<&Target<A>> {
     let seen = |t: &&Target<A>| rect_contains(t.rect, x, y) && t.clip.is_none_or(|c| rect_contains(c, x, y));
     tree.targets.iter().filter(|t| want(t)).filter(seen).max_by_key(|t| t.depth)
@@ -390,7 +405,7 @@ pub(crate) fn grip_at<A>(tree: &HitTree<A>, scrolls: &HashMap<Key, f32>, x: f32,
     Some((key, if inside { offset } else { h / 2. }))
 }
 
-/// Tìm nút sâu nhất nhận cuộn chuột (`wheel` hoặc `scroll`) tại `(x, y)`.
+/// Find the deepest node that takes the wheel (`wheel` or `scroll`) at `(x, y)`.
 pub fn at_wheel<'a, A>(tree: &'a HitTree<A>, x: f32, y: f32) -> Option<&'a Target<A>> {
     let mut best: Option<&'a Target<A>> = None;
     for t in tree.targets.iter().rev() {
@@ -415,7 +430,7 @@ pub fn at_wheel<'a, A>(tree: &'a HitTree<A>, x: f32, y: f32) -> Option<&'a Targe
     best
 }
 
-/// Tìm nút sâu nhất nhận thả (`accept`) tại `(x, y)`.
+/// Find the deepest node that takes a drop (`accept`) at `(x, y)`.
 pub fn at_accept<'a, A>(tree: &'a HitTree<A>, x: f32, y: f32) -> Option<&'a Target<A>> {
     let mut best: Option<&'a Target<A>> = None;
     for t in tree.targets.iter().rev() {
@@ -440,7 +455,7 @@ pub fn at_accept<'a, A>(tree: &'a HitTree<A>, x: f32, y: f32) -> Option<&'a Targ
     best
 }
 
-/// Danh sách chỉ số các nút nhận tiêu điểm bàn phím theo thứ tự duyệt cây.
+/// The indexes of the nodes that take the keyboard focus, in the order of the tree.
 pub fn focusables<A>(tree: &HitTree<A>) -> Vec<usize> {
     tree.targets
         .iter()
@@ -450,7 +465,7 @@ pub fn focusables<A>(tree: &HitTree<A>) -> Vec<usize> {
         .collect()
 }
 
-/// `Tab` / `Shift+Tab` đi lần lượt qua các nút.
+/// `Tab` / `Shift+Tab` go through the nodes one by one.
 pub fn next_tab<A>(tree: &HitTree<A>, current: Option<usize>, reverse: bool) -> Option<usize> {
     let list = focusables(tree);
     if list.is_empty() {
@@ -474,7 +489,7 @@ pub fn next_tab<A>(tree: &HitTree<A>, current: Option<usize>, reverse: bool) -> 
     Some(list[next_pos])
 }
 
-/// Phím mũi tên đi tới nút gần nhất theo hướng `dir`.
+/// An arrow key goes to the nearest node in the direction `dir`.
 pub fn next_arrow<A>(tree: &HitTree<A>, current: Option<usize>, dir: Dir) -> Option<usize> {
     let list = focusables(tree);
     if list.is_empty() {
@@ -515,7 +530,7 @@ pub fn next_arrow<A>(tree: &HitTree<A>, current: Option<usize>, dir: Dir) -> Opt
     best.map(|(id, _)| id).or(Some(cur_id))
 }
 
-/// Nhấn `Enter` vào nút đang chọn thì trả hành động bấm của nút đó.
+/// `Enter` on the selected node returns the click action of that node.
 pub fn activate<A: Clone>(tree: &HitTree<A>, current: usize) -> Option<A> {
     tree.targets
         .get(current)
@@ -523,14 +538,26 @@ pub fn activate<A: Clone>(tree: &HitTree<A>, current: usize) -> Option<A> {
         .cloned()
 }
 
-/// Ô trên Dock không có lớp riêng, thứ lún xuống khi nhấn là icon phóng to nằm trong nó.
-fn zoomed<A>(n: &Node<A>) -> Option<Key> {
+/// A slot on the Dock has no layer of its own. What sinks when pressed and lifts when hovered is the icon in it.
+fn lively<A>(n: &Node<A>) -> Option<(Key, f32)> {
     match &n.kind {
         Kind::Row(kids) | Kind::Col(kids) | Kind::Stack(kids) => {
-            kids.iter().find_map(|k| k.zoom.and(k.key).or_else(|| zoomed(k)))
+            kids.iter().find_map(|k| k.key.filter(|_| k.zoom.is_some() || k.rise != 0.).map(|key| (key, k.rise)).or_else(|| lively(k)))
         }
         _ => None,
     }
+}
+
+/// The hover colour lies over the button, so over a text or an icon it must let them through.
+const VEIL: f32 = 0.4;
+
+fn veil<A>(n: &Node<A>) -> Option<Color> {
+    let bare = match &n.kind {
+        Kind::Row(kids) | Kind::Col(kids) | Kind::Stack(kids) => kids.is_empty(),
+        Kind::Space | Kind::Shape(_) => true,
+        _ => false,
+    };
+    n.hover.map(|c| if bare { c } else { c.alpha(c.a.min(VEIL)) })
 }
 
 #[cfg(test)]
@@ -556,6 +583,17 @@ mod tests {
 
         let outer = at(&h, 4.0, 4.0).expect("phải trúng nút cha ở phần lề");
         assert_eq!(outer.on[0].1, "parent");
+    }
+
+    #[test]
+    fn the_hover_colour_never_hides_what_a_button_says() {
+        let red = Color::rgb(0xff5f57);
+        let label = || text("Leave", 13.0, 600);
+        assert_eq!(veil::<()>(&row([label()]).hover(red)), Some(red.alpha(VEIL)));
+        assert_eq!(veil::<()>(&label().hover(red)), Some(red.alpha(VEIL)));
+        assert_eq!(veil::<()>(&row([label()]).hover(red.alpha(0.15))), Some(red.alpha(0.15)));
+        assert_eq!(veil::<()>(&Node::new(Kind::Space).hover(red)), Some(red), "nothing to hide");
+        assert_eq!(veil::<()>(&label()), None);
     }
 
     #[test]
@@ -589,7 +627,7 @@ mod tests {
         let laid = layout(&ink, &tree, 200.0, 200.0);
         let h = build(&tree, &laid, (0.0, 0.0), &HashMap::new());
 
-        // Nút ở [20..32, 20..32], tâm (26, 26), nới 28x28 thành [12..40, 12..40].
+        // A node at [20..32, 20..32] with its center at (26, 26), made 28x28, becomes [12..40, 12..40].
         assert_eq!(at(&h, 14.0, 26.0).map(|t| t.on[0].1), Some("small"));
         assert_eq!(at(&h, 38.0, 26.0).map(|t| t.on[0].1), Some("small"));
         assert!(at(&h, 8.0, 26.0).is_none());
@@ -609,10 +647,10 @@ mod tests {
         let h = build(&tree, &laid, (0.0, 0.0), &HashMap::new());
 
         assert_eq!(at(&h, 50.0, 20.0).map(|t| t.on[0].1), Some("one"));
-        // Mục thứ 3 nằm ở y=[80..120], ngoài vùng cuộn max_h=50.
+        // The 3rd item is at y=[80..120], outside the scrolled area with max_h=50.
         assert!(at(&h, 50.0, 95.0).is_none());
 
-        // Cuộn xuống 70 px thì mục thứ 3 đi vào vùng nhìn thấy [10..50].
+        // Scrolled down by 70 px, the 3rd item comes into the visible area [10..50].
         let mut scrolls = HashMap::new();
         scrolls.insert(k, 70.0);
         let h2 = build(&tree, &laid, (0.0, 0.0), &scrolls);
@@ -648,7 +686,7 @@ mod tests {
         let back = next_tab(&h, Some(f0), true).unwrap();
         assert_eq!(activate(&h, back), Some("d"));
 
-        // Mũi tên từ A sang phải -> B, từ A xuống dưới -> C, từ B xuống dưới -> D, từ D lên -> B.
+        // Arrows: from A right -> B, from A down -> C, from B down -> D, from D up -> B.
         let right = next_arrow(&h, Some(f0), Dir::Right).unwrap();
         assert_eq!(activate(&h, right), Some("b"));
         let down = next_arrow(&h, Some(f0), Dir::Down).unwrap();
@@ -675,13 +713,13 @@ mod tests {
         let h = build(&island, &laid, (0.0, 0.0), &HashMap::new());
         let movable = |t: &Target<A>| t.sort.as_ref().is_some_and(|s| s.make.is_some());
 
-        // Phần lề trống và logo Windows trả về nhóm cụm (0, id 99).
+        // The empty margin and the Windows logo return the cluster group (0, id 99).
         let at_pad = holding(&h, 3.0, 17.0, movable).unwrap().sort.as_ref().unwrap();
         assert_eq!((at_pad.group, at_pad.id), (0, 99));
         let at_logo = holding(&h, 20.0, 17.0, movable).unwrap().sort.as_ref().unwrap();
         assert_eq!((at_logo.group, at_logo.id), (0, 99));
 
-        // Icon app trả về nhóm app (1, id 11).
+        // An app icon returns the app group (1, id 11).
         let at_app = holding(&h, 50.0, 17.0, movable).unwrap().sort.as_ref().unwrap();
         assert_eq!((at_app.group, at_app.id), (1, 11));
     }

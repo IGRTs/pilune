@@ -1,4 +1,4 @@
-//! Dự án: các repo dùng gần nhất, trạng thái git, và mở bằng công cụ.
+//! Projects: the repos used last, their git state, and opening them with a tool.
 
 use pilune_core::t;
 use std::cmp::Reverse;
@@ -38,9 +38,9 @@ use crate::worker::{PollHandle, Worker};
 
 const MAX_REPOS: usize = 40;
 const STATUS_LIMIT: usize = 8;
-/// Số worktree được xét khi tìm dự án đang làm. Một repo có thể có vài chục worktree bỏ đó.
+/// How many worktrees are looked at to find the current project. One repo may have dozens of abandoned worktrees.
 const WORKTREE_LIMIT: usize = 4;
-// Thử tích hợp chạy nhiều git thật cùng lúc. Bài kiểm tra quá hạn truyền riêng 250 ms.
+// The integration tests run many real git processes at once. The test of the time limit passes its own 250 ms.
 pub(crate) const fn git_timeout(seconds: u64) -> Duration {
     Duration::from_secs(if cfg!(test) && seconds < 30 { 30 } else { seconds })
 }
@@ -53,14 +53,14 @@ const CANCEL_POLL_MS: u64 = 20;
 const MAX_CHANGES: usize = 6;
 const MAX_UNTRACKED_BYTES: u64 = 1024 * 1024;
 const WATCH_DEBOUNCE_MS: u32 = 2_000;
-/// 30 giây theo nhịp 2 giây chung.
+/// 30 seconds on the shared 2-second beat.
 const PROJECT_POLL_TICKS: u32 = 15;
-/// Đếm lại commit mỗi 5 phút, và khi dự án đang làm vừa đổi, cách nhau ít nhất 20 giây.
+/// Count the commits again every 5 minutes, and when the current project has just changed, at least 20 seconds apart.
 const COMMIT_POLL_TICKS: u32 = 150;
 const COMMIT_GAP: Duration = Duration::from_secs(120);
-/// Giữa hai lượt so hết mọi dự án, chỉ đọc dự án đang làm và dự án vừa có thay đổi trong `.git`.
+/// Between two rounds over every project, only the current project and those with a recent change in `.git` are read.
 const FULL_SCAN_GAP: Duration = Duration::from_secs(300);
-/// Bằng số ngày của lưới 27 tuần trong thẻ GitHub.
+/// The number of days in the grid of 27 weeks on the GitHub card.
 const COMMIT_DAYS: usize = 27 * 7;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -76,20 +76,20 @@ struct State {
     running: bool,
     repos: Vec<Repo>,
     active_path: Option<String>,
-    /// Lần gần nhất đã so hết mọi dự án để chọn dự án đang làm.
+    /// The last time every project was compared to choose the current one.
     scanned: Option<SystemTime>,
     look_project: bool,
     look_changes: bool,
     project_running: bool,
     project_pending: Option<ReadReason>,
-    /// `None` là chưa gửi lần nào.
+    /// `None` means nothing was sent yet.
     last_project: Option<Option<Project>>,
     poll: Option<PollHandle>,
     watcher: Option<GitWatcher>,
     commits: Commits,
 }
 
-/// Đếm commit của người dùng cho cụm GitHub. Tắt thì không chạy `git log`.
+/// Counts the user's commits for the GitHub group. When it is off `git log` does not run.
 #[derive(Default)]
 struct Commits {
     poll: Option<PollHandle>,
@@ -115,7 +115,8 @@ impl Drop for Repos {
 }
 
 impl Repos {
-    /// `folders` là các thư mục chứa dự án trong cấu hình. Trống thì tìm từ lịch sử của VS Code và T3 Code.
+    /// `folders` are the folders with projects from the configuration. When empty they are found from the history of VS
+    /// Code and T3 Code.
     pub fn start(worker: &Worker, folders: Vec<String>, emit: Emit) -> Self {
         let this = Self {
             worker: worker.clone(),
@@ -141,7 +142,7 @@ impl Repos {
         this
     }
 
-    /// Có cần đếm commit mỗi ngày không: chỉ khi GitHub đang bật.
+    /// Whether the commits of each day have to be counted: only while GitHub is on.
     pub fn count_commits(&self, on: bool) {
         let old = self.state.lock().unwrap().commits.poll.take();
         drop(old);
@@ -152,7 +153,7 @@ impl Repos {
         }
     }
 
-    /// Nơi nào đang hiện dự án: `project` thì giữ `Event::Project` luôn mới, `changes` thì kèm danh sách file.
+    /// Where the project is shown: `project` keeps `Event::Project` up to date, and `changes` adds the list of files.
     pub fn look(&self, project: bool, changes: bool) {
         let (trigger_now, old_poll) = {
             let mut st = self.state.lock().unwrap();
@@ -180,7 +181,7 @@ impl Repos {
         }
     }
 
-    /// Đọc lại ở luồng nền, gửi `Event::Repos` và cập nhật dự án đang làm.
+    /// Read again on a background thread, send `Event::Repos` and update the current project.
     pub fn refresh(&self) {
         self.refresh_at(Instant::now());
     }
@@ -217,10 +218,12 @@ impl Repos {
             emit(Event::Repos(repos));
             trigger_commits(&weak);
             if has_repos && open {
-                // Đang có thẻ mở: để luồng đọc của thẻ làm, không ghi đè danh sách file nó vừa đọc.
+                // A card is open: leave it to the card's reading thread, and do not overwrite the list of files it has
+                // just read.
                 trigger_project_read(&weak, ReadReason::Look);
             } else if has_repos && active.is_none() {
-                // Có repo mà không đọc được cái nào: máy đang bận, `git` quá hạn. Đọc lại một lần với hạn dài hơn.
+                // There are repos but none could be read: the computer is busy and `git` took too long. Read once more
+                // with a longer limit.
                 trigger_project_read(&weak, ReadReason::Watch);
             } else {
                 apply_project_result(&weak, active.map(|repo| Project { repo, changes: Vec::new() }), false);
@@ -355,7 +358,7 @@ fn apply_project_result(weak: &Weak<Mutex<State>>, mut project: Option<Project>,
         (emit_event, old_watcher, need_watch)
     };
 
-    // Dừng watcher cũ ngoài khoá để tránh khoá chéo khi join luồng.
+    // The old watcher is stopped outside the lock, so joining its thread cannot cause a deadlock.
     drop(old_watcher);
     if let Some(dir) = need_watch {
         let weak_watch = weak.clone();
@@ -410,16 +413,16 @@ fn trigger_commits(weak: &Weak<Mutex<State>>) {
     }
 }
 
-/// Commit của người dùng theo ngày trên máy này, ở mọi nhánh, không tính commit gộp. Phần tử cuối là hôm nay.
+/// The user's commits per day on this computer, on every branch, without merges. The last item is today.
 fn commit_days(git: &Path, repos: &[PathBuf], cancel: &dyn Fn() -> bool) -> pilune_core::data::LocalCommits {
-    // SAFETY: hàm chỉ trả giờ hiện tại, không nhận con trỏ.
+    // SAFETY: the function only returns the current time and takes no pointer.
     let t = unsafe { GetLocalTime() };
     let number = |y, m, d| pilune_core::widget::time::day_number(y, m, d);
     let today = number(i32::from(t.wYear), t.wMonth as u8, t.wDay as u8);
     let mut stats = pilune_core::data::LocalCommits {
         days: vec![0; COMMIT_DAYS], last_day: Some(today), ..Default::default()
     };
-    // Các worktree của một kho dùng chung lịch sử: mỗi kho chỉ đếm một lần, mỗi commit cũng vậy.
+    // The worktrees of one repo share its history: each repo is only counted once, and so is each commit.
     let (mut stores, mut seen) = (HashSet::new(), HashSet::new());
     for repo in repos {
         if cancel() {
@@ -476,7 +479,7 @@ struct OpenPlan {
     hide_window: bool,
 }
 
-/// `t3`: T3 Code đang bật, nên `RepoIn::Default` mở T3 Code.
+/// `t3`: T3 Code is on, so `RepoIn::Default` opens T3 Code.
 pub fn open(path: &str, how: RepoIn, t3: bool) -> io::Result<()> {
     let plan = resolve_open_plan(path, how, t3)?;
     let mut cmd = Command::new(&plan.exe);
@@ -545,7 +548,7 @@ fn resolve_terminal_plan(path: &str) -> io::Result<OpenPlan> {
         exe: ps,
         args: vec!["-NoExit".into()],
         cwd: Some(PathBuf::from(path)),
-        // PowerShell là cửa sổ terminal cần mở ra cho người dùng.
+        // PowerShell is a terminal window that has to open for the user.
         hide_window: false,
     })
 }
@@ -560,12 +563,12 @@ pub(crate) fn find_t3() -> Option<PathBuf> {
 }
 
 fn find_code() -> Option<PathBuf> {
-    // Ưu tiên đăng ký App Paths của Windows trước (mở thẳng Code.exe, không bật cửa sổ đen).
+    // The App Paths of Windows come first (they open Code.exe directly, without a black window).
     if let Some(exe) = app_path_from_registry("Code.exe") {
         return Some(exe);
     }
     let found = find_in_path("code", &["exe", "cmd"])?;
-    // Nếu PATH trỏ vào `bin\code.cmd`, thử lấy `..\Code.exe` cùng gói để tránh qua cmd.exe.
+    // When PATH points to `bin\code.cmd`, try `..\Code.exe` of the same package, to avoid cmd.exe.
     if found
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("cmd"))
@@ -624,13 +627,13 @@ fn read_reg_string(root: HKEY, subkey: &str) -> Option<String> {
     let subkey_w = HSTRING::from(subkey);
     let flags = RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ;
     let mut size = 0u32;
-    // SAFETY: Đọc kích thước chuỗi đăng ký chỉ đọc; subkey_w sống hết lời gọi.
+    // SAFETY: Reads the size of a registry string, only for reading, and subkey_w lives through the call.
     let err = unsafe { RegGetValueW(root, &subkey_w, PCWSTR::null(), flags, None, None, Some(&mut size)) };
     if err != ERROR_SUCCESS || size < 2 {
         return None;
     }
     let mut buf = vec![0u16; (size as usize).div_ceil(2)];
-    // SAFETY: buf đủ lớn để chứa đúng `size` byte dữ liệu UTF-16 từ RegGetValueW.
+    // SAFETY: buf is large enough for exactly the `size` bytes of UTF-16 from RegGetValueW.
     let err = unsafe {
         RegGetValueW(
             root,
@@ -650,7 +653,7 @@ fn read_reg_string(root: HKEY, subkey: &str) -> Option<String> {
 }
 
 pub(crate) fn file_exists(path: &Path) -> bool {
-    // App Execution Alias (như wt.exe) có thể cần symlink_metadata.
+    // An App Execution Alias (like wt.exe) may need symlink_metadata.
     fs::metadata(path)
         .map(|m| m.is_file())
         .unwrap_or_else(|_| fs::symlink_metadata(path).is_ok_and(|m| !m.is_dir()))
@@ -669,7 +672,7 @@ pub(crate) fn find_in_path(name: &str, exts: &[&str]) -> Option<PathBuf> {
     None
 }
 
-// ---- Tìm repo và trạng thái git ----
+// ---- Finding repos and their git state ----
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct GitStatus {
@@ -699,7 +702,7 @@ fn load_repos(
         }
     }
 
-    // Lọc trùng theo đường dẫn gốc (giữ riêng từng worktree), tính thời điểm dùng gần nhất.
+    // Remove duplicates by the root path (each worktree stays on its own), and work out when each was used last.
     let mut seen: HashMap<String, usize> = HashMap::new();
     let mut repos: Vec<Repo> = Vec::new();
     for (dir, hint_ts) in candidates {
@@ -734,7 +737,7 @@ fn load_repos(
     repos.sort_by_key(|a| std::cmp::Reverse(a.used));
     repos.truncate(MAX_REPOS);
 
-    // Agent hay làm trong worktree riêng, mà worktree không nằm trong danh sách dự án của công cụ nào.
+    // Agents often work in a worktree of their own, which is in no tool's list of projects.
     let mut worktrees: Vec<Repo> = vec![];
     for dir in repos.iter().flat_map(|r| linked_worktrees(Path::new(&r.path))) {
         let path = normalize_repo_path(&dir);
@@ -787,12 +790,12 @@ fn is_git_repo(dir: &Path) -> bool {
     if !dir.is_dir() {
         return false;
     }
-    // Worktree dùng file `.git`, repo thường dùng thư mục `.git`.
+    // A worktree has a `.git` file, while a repo usually has a `.git` folder.
     let dot_git = dir.join(".git");
     dot_git.is_dir() || dot_git.is_file()
 }
 
-/// Tìm thư mục git thật của một repo hoặc worktree (đọc `gitdir:` khi `.git` là file).
+/// Find the real git folder of a repo or worktree (reading `gitdir:` when `.git` is a file).
 pub(crate) fn git_dir_of(repo: &Path) -> Option<PathBuf> {
     let dot_git = repo.join(".git");
     if dot_git.is_dir() {
@@ -811,7 +814,7 @@ pub(crate) fn git_dir_of(repo: &Path) -> Option<PathBuf> {
     None
 }
 
-/// Các worktree khác của một repo, theo sổ của chính git trong `.git/worktrees`.
+/// The other worktrees of a repo, from git's own records in `.git/worktrees`.
 fn linked_worktrees(repo: &Path) -> Vec<PathBuf> {
     let Ok(list) = fs::read_dir(repo.join(".git").join("worktrees")) else {
         return vec![];
@@ -825,7 +828,8 @@ fn linked_worktrees(repo: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Tên repo gốc của một worktree. Thư mục của worktree thường mang tên nhánh, đứng một mình thì không biết là dự án nào.
+/// The name of the repo a worktree belongs to. The folder of a worktree is often named after its branch, which alone
+/// does not tell the project.
 fn main_repo_name(worktree: &Path) -> Option<String> {
     let list = git_dir_of(worktree)?.parent()?.to_path_buf();
     if list.file_name()? != "worktrees" {
@@ -957,7 +961,8 @@ fn read_vscode_history(db_path: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// Chỉ nhận `file:///C:/...` cục bộ, bỏ qua mọi `vscode-remote://`, `vscode-vfs://`, UNC `file://server/...`.
+/// Only a local `file:///C:/...` is taken, and every `vscode-remote://`, `vscode-vfs://` and UNC `file://server/...` is
+/// skipped.
 fn parse_local_file_uri(uri: &str) -> Option<PathBuf> {
     if uri.len() < 10 || !uri.get(..8).is_some_and(|p| p.eq_ignore_ascii_case("file:///")) {
         return None;
@@ -968,7 +973,7 @@ fn parse_local_file_uri(uri: &str) -> Option<PathBuf> {
     }
     let decoded = percent_decode(rest)?;
     let bytes = decoded.as_bytes();
-    // Phải bắt đầu bằng ổ đĩa Windows `X:` theo sau là `/`, `\` hoặc hết chuỗi.
+    // It has to start with a Windows drive `X:`, followed by `/`, `\` or the end of the text.
     if bytes.len() < 2
         || !bytes[0].is_ascii_alphabetic()
         || bytes[1] != b':'
@@ -1047,7 +1052,7 @@ fn read_t3_projects(db_path: &Path) -> Vec<(PathBuf, Unix)> {
         .collect()
 }
 
-// ---- Chạy tiến trình ẩn có giới hạn thời gian và dọn cả cây tiến trình qua Job Object ----
+// ---- Running a hidden process with a time limit, and cleaning up its whole tree through a Job Object ----
 
 pub(crate) struct Output {
     pub code: Option<i32>,
@@ -1135,7 +1140,7 @@ fn run_hidden_inner(
     };
 
     let Some(stdout_bytes) = out else {
-        // Đóng Job Object để huỷ ngay cả tiến trình con lẫn tiến trình cháu.
+        // Closing the Job Object ends child processes and their children at once.
         drop(job);
         let _ = child.wait();
         let _ = reader.join();
@@ -1188,7 +1193,7 @@ pub(crate) fn run_hidden_with_timeout(
     (out.code == Some(0)).then_some(out.stdout)
 }
 
-// ---- Dự án đang làm, danh sách file thay đổi và theo dõi thư mục .git ----
+// ---- The current project, the list of changed files, and watching the .git folder ----
 
 struct StatusFile {
     path: String,
@@ -1246,7 +1251,7 @@ fn parse_porcelain_v2_z(bytes: &[u8]) -> ParsedStatus {
             let _ = cols.next();
             let xy = cols.next().unwrap_or("").as_bytes();
             let Some(path) = cols.nth(7) else { continue };
-            // Với `-z`, bản ghi đổi tên luôn có thêm đường dẫn cũ sau byte NUL kế tiếp.
+            // With `-z`, a renamed entry always has its old path after the next NUL byte.
             let _orig = parts.next();
             dirty = dirty.saturating_add(1);
             entries.push(StatusFile {
@@ -1324,7 +1329,7 @@ fn parse_numstat_z(bytes: &[u8]) -> HashMap<String, (u32, u32)> {
         let added = a.parse::<u32>().unwrap_or(0);
         let removed = r.parse::<u32>().unwrap_or(0);
         let path = if path_part.is_empty() {
-            // Đổi tên/chép trong `--numstat -z`: rỗng rồi lần lượt là đường dẫn cũ và mới.
+            // A rename or copy in `--numstat -z`: empty, and then the old and the new path.
             let _old = parts.next();
             let Some(new_path) = parts.next() else { break };
             String::from_utf8_lossy(new_path).into_owned()
@@ -1470,7 +1475,7 @@ fn read_repo_parsed(
     Some((info, parsed))
 }
 
-/// Dự án đang làm, cộng những dự án có `.git` đổi sau lượt so đầy đủ gần nhất.
+/// The current project, and those whose `.git` changed after the last complete round.
 fn worth_reading(repos: &[Repo], active: &str, since: SystemTime) -> Vec<Repo> {
     let read = |r: &&Repo| r.path == active || repo_active_time(Path::new(&r.path), &[]) > since;
     repos.iter().filter(read).cloned().collect()
@@ -1544,7 +1549,7 @@ pub(crate) fn is_remote_or_wsl(path: &Path) -> bool {
     let b = s.as_bytes();
     if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
         let root = HSTRING::from(format!("{}:\\", (b[0] as char).to_ascii_uppercase()));
-        // SAFETY: `root` là chuỗi gốc ổ đĩa kết thúc NUL hợp lệ.
+        // SAFETY: `root` is a valid string with the root of a drive that ends with NUL.
         return unsafe { GetDriveTypeW(&root) == DRIVE_REMOTE };
     }
     false
@@ -1554,7 +1559,7 @@ struct ChangeHandle(HANDLE);
 
 impl Drop for ChangeHandle {
     fn drop(&mut self) {
-        // SAFETY: Handle được tạo bởi FindFirstChangeNotificationW, chỉ đóng một lần.
+        // SAFETY: The handle was made by FindFirstChangeNotificationW and is closed only once.
         unsafe {
             let _ = FindCloseChangeNotification(self.0);
         }
@@ -1569,7 +1574,7 @@ struct GitWatcher {
 
 impl Drop for GitWatcher {
     fn drop(&mut self) {
-        // SAFETY: `stop` là sự kiện hợp lệ còn sống đến khi luồng kết thúc.
+        // SAFETY: `stop` is a valid event that lives until the thread ends.
         unsafe {
             let _ = SetEvent(HANDLE(self.stop.as_raw_handle()));
         }
@@ -1585,7 +1590,7 @@ impl GitWatcher {
         debounce_ms: u32,
         mut on_change: impl FnMut() + Send + 'static,
     ) -> Option<Self> {
-        // SAFETY: Tạo sự kiện vô danh reset thủ công, chuyển quyền đóng duy nhất cho OwnedHandle.
+        // SAFETY: Makes an unnamed event that is reset by hand, and OwnedHandle alone gets the right to close it.
         let stop = Arc::new(unsafe {
             OwnedHandle::from_raw_handle(CreateEventW(None, true, false, None).ok()?.0)
         });
@@ -1599,7 +1604,7 @@ impl GitWatcher {
                 let filter = FILE_NOTIFY_CHANGE_FILE_NAME
                     | FILE_NOTIFY_CHANGE_LAST_WRITE
                     | FILE_NOTIFY_CHANGE_SIZE;
-                // SAFETY: `dir_w` là chuỗi UTF-16 hợp lệ kết thúc NUL.
+                // SAFETY: `dir_w` is a valid UTF-16 string that ends with NUL.
                 let Ok(raw) = (unsafe { FindFirstChangeNotificationW(&dir_w, true, filter) }) else {
                     let _ = ready_tx.send(false);
                     return;
@@ -1610,12 +1615,12 @@ impl GitWatcher {
                 let handles = [HANDLE(stop_bg.as_raw_handle()), change.0];
                 let mut timeout = INFINITE;
                 loop {
-                    // SAFETY: Cả hai handle còn sống suốt lời gọi WaitForMultipleObjects.
+                    // SAFETY: Both handles live through the call to WaitForMultipleObjects.
                     let r = unsafe { WaitForMultipleObjects(&handles, false, timeout) };
                     if r == WAIT_OBJECT_0 {
                         break;
                     } else if r.0 == WAIT_OBJECT_0.0 + 1 {
-                        // SAFETY: `change.0` là handle theo dõi hợp lệ.
+                        // SAFETY: `change.0` is a valid handle for watching.
                         if unsafe { FindNextChangeNotification(change.0) }.is_err() {
                             break;
                         }
@@ -1686,21 +1691,21 @@ mod tests {
         let tmp = TempDir::new("depth");
         let root = &tmp.0;
 
-        // Cấp 1: repo thường và worktree (file .git).
+        // Level 1: an ordinary repo and a worktree (a .git file).
         let r1 = root.join("project-1");
         make_fake_repo(&r1);
         let wt = root.join("side-branch");
         make_fake_worktree(&wt, &r1.join(".git"));
 
-        // Cấp 2: repo nằm trong thư mục nhóm.
+        // Level 2: a repo within a group folder.
         let r2 = root.join("group").join("project-2");
         make_fake_repo(&r2);
 
-        // Cấp 3: quá sâu, phải bỏ qua.
+        // Level 3: too deep, has to be skipped.
         let r3 = root.join("group").join("deep").join("project-3");
         make_fake_repo(&r3);
 
-        // Không phải repo.
+        // Not a repo.
         fs::create_dir_all(root.join("not-a-repo")).unwrap();
 
         let found = scan_folders(&[root.clone(), root.join("missing")]);
@@ -1725,7 +1730,7 @@ mod tests {
         for dir in [&work, &gone] {
             let book = main.join(".git/worktrees").join(dir.file_name().unwrap());
             fs::create_dir_all(&book).unwrap();
-            // git ghi đường dẫn bằng dấu `/` và xuống dòng ở cuối.
+            // git writes the path with `/` and a line break at the end.
             fs::write(book.join("gitdir"), format!("{}/.git\n", dir.display().to_string().replace('\\', "/"))).unwrap();
         }
         make_fake_worktree(&work, &main.join(".git/worktrees/bug-fix"));
@@ -1738,7 +1743,7 @@ mod tests {
 
     #[test]
     fn reads_branch_dirty_and_ahead() {
-        // Nhánh thường có remote, 4 file bẩn (sửa, đổi tên, xung đột, chưa theo dõi) + 1 file bị bỏ qua.
+        // An ordinary branch with a remote, 4 dirty files (changed, renamed, conflicted, untracked) + 1 ignored file.
         let normal = b"\
 # branch.oid 1a2b3c4d5e6f7890abcdef1234567890abcdef12\0\
 # branch.head feat/start\0\
@@ -1758,7 +1763,7 @@ u UU N... 100644 100644 100644 100644 aaa bbb ccc src/conflict.rs\0\
             }
         );
 
-        // Nhánh rời (detached HEAD): hiện mã commit ngắn 7 ký tự.
+        // A detached HEAD: the short commit id of 7 characters is shown.
         let detached = b"\
 # branch.oid 9f8e7d6c5b4a3210fedcba9876543210fedcba98\0\
 # branch.head (detached)\0\
@@ -1772,7 +1777,7 @@ u UU N... 100644 100644 100644 100644 aaa bbb ccc src/conflict.rs\0\
             }
         );
 
-        // Chưa có remote (không có branch.upstream và branch.ab).
+        // Without a remote (no branch.upstream and no branch.ab).
         let no_remote = b"# branch.oid (initial)\0# branch.head main\0? README.md\0";
         assert_eq!(
             parse_porcelain_v2_z(no_remote).status,
@@ -1790,7 +1795,7 @@ u UU N... 100644 100644 100644 100644 aaa bbb ccc src/conflict.rs\0\
         let repo = tmp.0.join("slow-repo");
         make_fake_repo(&repo);
 
-        // Script giả lập git chạy treo quá hạn mức.
+        // A script that stands in for a git that hangs beyond the time limit.
         let fake_git = tmp.0.join("slow-git.cmd");
         fs::write(
             &fake_git,
@@ -1924,7 +1929,7 @@ u UU N... 100644 100644 100644 100644 aaa bbb ccc src/conflict.rs\0\
 
         let tmp = TempDir::new("open-plan");
         let dir = tmp.0.to_string_lossy().into_owned();
-        // Chỉ kiểm tra lập kế hoạch lệnh, không gọi `open` thật.
+        // Only checks how the command is planned, without really calling `open`.
         let term = resolve_open_plan(&dir, RepoIn::Terminal, false).expect("phải tìm được wt hoặc PowerShell");
         if term.exe.file_name().is_some_and(|n| n.eq_ignore_ascii_case("wt.exe")) {
             assert_eq!(term.args, vec!["-d", dir.as_str()]);
@@ -1962,11 +1967,12 @@ u UU N... 100644 100644 100644 100644 aaa bbb ccc src/conflict.rs\0\
         let repos = Repos::start(&worker, vec![tmp.0.to_string_lossy().into_owned()], emit);
         let first = rx.recv_timeout(Duration::from_secs(75)).expect("phải gửi lần đầu");
         assert!(matches!(first, Event::Repos(ref list) if list.len() == 1));
-        // Thư mục giả không phải repo thật: phải nói rõ là không có dự án, để dự án của cấu hình cũ biến mất.
+        // The made-up folder is no real repo: it has to say clearly that there is no project, so the project of the old
+        // configuration goes away.
         assert!(matches!(rx.recv_timeout(Duration::from_secs(75)), Ok(Event::Project(None))));
 
-        // Đồng hồ giả sát hai phía của mốc 5 giây. Chặn hàng đợi để kiểm tra
-        // trạng thái ngay khi yêu cầu được nhận, không đo tốc độ thực thi git.
+        // A made-up clock right on both sides of the 5 seconds. The queue is blocked to check
+        // the state as soon as the request is received, and not how fast git runs.
         let last = repos.state.lock().unwrap().last.unwrap();
         let (release, gate) = mpsc::channel::<()>();
         worker.slow(move || { let _ = gate.recv(); });
@@ -2079,7 +2085,7 @@ u UU N... 100644 100644 100644 100644 aaa bbb ccc src/conflict.rs\0\
         let repo = tmp.0.join("real-project");
         init_real_repo(&git, &repo);
 
-        // 1. Repo chưa có commit nào: file chưa theo dõi có dấu, file đã stage, file nhị phân.
+        // 1. A repo without any commit: an untracked file with accents, a staged file and a binary file.
         fs::write(repo.join("ghi chú mới.txt"), "dòng 1\ndòng 2\ndòng 3\n").unwrap();
         fs::write(repo.join("đã thêm.txt"), "a\nb\n").unwrap();
         fs::write(repo.join("ảnh.bin"), [0u8, 1, 2, 3]).unwrap();
@@ -2104,7 +2110,7 @@ u UU N... 100644 100644 100644 100644 aaa bbb ccc src/conflict.rs\0\
             Some(pilune_core::data::Change { path: "ảnh.bin".into(), added: 0, removed: 0 })
         );
 
-        // 2. Sau khi commit: đổi tên file có dấu cách, thêm file nhị phân, thêm file chữ mới và file > 1 MB.
+        // 2. After a commit: rename a file with spaces, add a binary file, a new text file and a file > 1 MB.
         git_ok(&git, &repo, &["add", "ghi chú mới.txt"]);
         git_ok(&git, &repo, &["commit", "-m", "dau tien"]);
         let _ = fs::remove_file(repo.join("ảnh.bin"));
@@ -2160,7 +2166,7 @@ u UU N... 100644 100644 100644 100644 aaa bbb ccc src/conflict.rs\0\
         let p = pick_active_project(&git, &list, false, None).expect("phải chọn được dự án");
         assert_eq!(p.repo.name, "new-project");
 
-        // Sửa file chưa commit trong `old-project`: phải chuyển sang `old-project`.
+        // Change a file without a commit in `old-project`: it has to move to `old-project`.
         thread::sleep(Duration::from_millis(40));
         fs::write(r1.join("a.txt"), "1\nsua\n").unwrap();
         let p = pick_active_project(&git, &list, true, None).expect("phải chuyển sang dự án vừa sửa");
@@ -2203,7 +2209,7 @@ u UU N... 100644 100644 100644 100644 aaa bbb ccc src/conflict.rs\0\
         let cpu = || {
             let mut t = [windows::Win32::Foundation::FILETIME::default(); 4];
             let [a, b, k, u] = &mut t;
-            // SAFETY: Bốn con trỏ hợp lệ, handle giả của chính tiến trình.
+            // SAFETY: Four valid pointers, and the pseudo handle of this very process.
             unsafe { GetProcessTimes(GetCurrentProcess(), a, b, k, u).unwrap() };
             [t[2], t[3]].iter().map(|f| (u64::from(f.dwHighDateTime) << 32 | u64::from(f.dwLowDateTime)) / 10_000).sum::<u64>()
         };
@@ -2253,7 +2259,7 @@ u UU N... 100644 100644 100644 100644 aaa bbb ccc src/conflict.rs\0\
             }),
         );
 
-        // Khởi động phải gửi Event::Repos và Event::Project (chưa có changes).
+        // The start has to send Event::Repos and Event::Project (without changes yet).
         let mut saw_project = false;
         for _ in 0..2 {
             if let Ok(Event::Project(Some(p))) = rx.recv_timeout(Duration::from_secs(5)) {
@@ -2265,7 +2271,7 @@ u UU N... 100644 100644 100644 100644 aaa bbb ccc src/conflict.rs\0\
         }
         assert!(saw_project, "khởi động phải gửi Event::Project");
 
-        // Mở thẻ Git -> phải gửi Event::Project kèm danh sách file.
+        // Open the Git card -> Event::Project has to be sent with the list of files.
         repos.look(true, true);
         let ev = rx.recv_timeout(Duration::from_secs(5)).expect("look(true, true) phải gửi changes");
         assert!(matches!(ev, Event::Project(Some(p)) if p.changes.len() == 1 && p.changes[0].path == "hello.rs"));
@@ -2287,7 +2293,7 @@ u UU N... 100644 100644 100644 100644 aaa bbb ccc src/conflict.rs\0\
         commit(&repo, "test@example.com", "now");
         commit(&repo, "nguoi-khac@example.com", "now");
         commit(&repo, "test@example.com", "2 days ago");
-        // Nhánh khác, chưa gộp, trong một worktree của cùng kho.
+        // Another branch, not merged yet, in a worktree of the same repo.
         git_ok(&git, &repo, &["worktree", "add", "-b", "other", tree.to_str().unwrap()]);
         commit(&tree, "test@example.com", "now");
 

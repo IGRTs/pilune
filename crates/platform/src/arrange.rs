@@ -1,5 +1,6 @@
-//! Đọc và đặt chỗ đứng của cửa sổ app khác. Mọi lệnh đổi chỗ đều gửi không chờ, nên app bị treo không kéo theo Pilune.
-//! Gọi từ luồng riêng: có lúc phải chờ cửa sổ thôi phóng to.
+//! Reads and sets the places of other apps' windows. Every move is sent without waiting, so an app that hangs does not
+//! take Pilune with it.
+//! Call it from its own thread: sometimes it has to wait until a window is no longer maximized.
 
 use std::ffi::c_void;
 use std::mem::size_of;
@@ -17,19 +18,19 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SendMessageTimeoutW, WINDOWPLACEMENT, WM_GETMINMAXINFO, WPF_ASYNCWINDOWPLACEMENT, WS_CAPTION, WS_THICKFRAME,
 };
 
-/// Màn hình theo đúng thứ tự của `Event::Monitors`: khung và tỉ lệ.
+/// The displays in the order of `Event::Monitors`: frame and scale.
 pub type Screens = Vec<(Rect, f32)>;
 
 enum Was {
-    /// Khung đầy đủ, kể cả viền tàng hình.
+    /// The full frame, with the invisible border.
     Normal(WindowId, RECT),
-    /// Đang phóng to hoặc thu nhỏ: nhớ nguyên bản ghi của Windows, trong đó có cả cỡ lúc thường.
+    /// Maximized or minimized: keep the whole record of Windows, which also has the normal size.
     Placement(WindowId, WINDOWPLACEMENT),
 }
 
 #[derive(Default)]
 pub struct Arrange {
-    /// Chỗ cũ của các cửa sổ trong lần xếp gần nhất.
+    /// Where the windows of the last arrangement were before.
     undo: Mutex<Vec<Was>>,
 }
 
@@ -72,7 +73,7 @@ impl Arrange {
         }
         for &(id, spot) in list {
             if crate::desks::in_drawer(id) || crate::recovery::wanted(id) || crate::cloak::is_hidden(id) { continue; }
-            // Màn hình đã rút thì về màn hình đầu tiên.
+            // A display that was unplugged falls back to the first one.
             if let Some(work) = works.get(spot.monitor).or(works.first()) {
                 put(hwnd(id), rect_of(spot.cell, *work), spot.max, &mut undo);
             }
@@ -110,7 +111,7 @@ pub fn to_displays(list: &[(WindowId, MonitorId)], screens: &Screens) {
 }
 
 fn special(h: HWND) -> bool {
-    // SAFETY: Chỉ đọc trạng thái, handle cũ trả về false.
+    // SAFETY: Only reads a state, and an old handle returns false.
     zoomed(h) || unsafe { IsIconic(h).as_bool() }
 }
 
@@ -118,7 +119,7 @@ fn remember(h: HWND) -> Option<Was> {
     let id = h.0 as WindowId;
     if special(h) {
         let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
-        // SAFETY: Bản ghi đủ cỡ và ghi được.
+        // SAFETY: The record has the right size and can be written.
         unsafe { GetWindowPlacement(h, &mut p) }.ok()?;
         Some(Was::Placement(id, p))
     } else {
@@ -130,14 +131,14 @@ fn hwnd(id: WindowId) -> HWND {
     HWND(id as *mut c_void)
 }
 
-/// Vùng làm việc thật của từng màn hình, đã trừ chỗ của thanh.
+/// The real work area of each display, without the room of the bar.
 fn works(screens: &Screens) -> Vec<Rect> {
     screens
         .iter()
         .map(|&(r, _)| {
             let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
             let mid = POINT { x: r.x + r.w / 2, y: r.y + r.h / 2 };
-            // SAFETY: `info` có kích thước đúng và là vùng ghi hợp lệ.
+            // SAFETY: `info` has the right size and is valid memory to write to.
             let ok = unsafe { GetMonitorInfoW(MonitorFromPoint(mid, MONITOR_DEFAULTTOPRIMARY), &mut info) }.as_bool();
             work_area(r, ok.then_some(info.rcWork))
         })
@@ -160,21 +161,21 @@ pub(crate) fn from_win(r: RECT) -> Rect {
 }
 
 pub(crate) fn zoomed(h: HWND) -> bool {
-    // SAFETY: Chỉ hỏi trạng thái, handle cũ thì Windows trả `false`.
+    // SAFETY: Only asks for a state, and Windows returns `false` for an old handle.
     unsafe { IsZoomed(h).as_bool() }
 }
 
-/// Khung đầy đủ của cửa sổ, kể cả viền tàng hình để kéo giãn.
+/// The full frame of a window, with the invisible border for resizing.
 fn frame(h: HWND) -> Option<RECT> {
     let mut r = RECT::default();
-    // SAFETY: `r` là vùng ghi hợp lệ. Cửa sổ đã đóng thì trả lỗi.
+    // SAFETY: `r` is valid memory to write to. A window that was closed returns an error.
     unsafe { (IsWindow(Some(h)).as_bool() && !IsIconic(h).as_bool() && GetWindowRect(h, &mut r).is_ok()).then_some(r) }
 }
 
-/// Phần mắt thấy của cửa sổ.
+/// The part of the window that can be seen.
 fn bounds(h: HWND) -> Option<RECT> {
     let mut r = RECT::default();
-    // SAFETY: Thuộc tính này trả về đúng một `RECT`.
+    // SAFETY: This attribute returns exactly one `RECT`.
     unsafe {
         DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, (&raw mut r).cast(), size_of::<RECT>() as u32).ok()?;
     }
@@ -186,22 +187,23 @@ pub(crate) fn visible(h: HWND) -> Option<Rect> {
     bounds(h).map(from_win)
 }
 
-/// Cửa sổ kéo giãn được và không phải app đang toàn màn hình.
+/// The window can be resized and is not an app in full screen.
 fn resizable(h: HWND, monitor: Rect) -> bool {
-    // SAFETY: Chỉ đọc kiểu của cửa sổ.
+    // SAFETY: Only reads the style of the window.
     let style = unsafe { GetWindowLongPtrW(h, GWL_STYLE) } as u32;
     let full = frame(h).is_none_or(|r| from_win(r) == monitor && style & WS_CAPTION.0 != WS_CAPTION.0);
     style & WS_THICKFRAME.0 != 0 && !full
 }
 
 pub(crate) fn show(h: HWND, how: SHOW_WINDOW_CMD) {
-    // SAFETY: Gửi không chờ. Cửa sổ quyền quản trị thì Windows từ chối và không có gì đổi.
+    // SAFETY: Sent without waiting. Windows refuses for a window with administrator rights, and nothing changes.
     unsafe {
         let _ = ShowWindowAsync(h, how);
     }
 }
 
-/// Đang phóng to hoặc thu nhỏ thì đưa về cỡ thường và chờ cho xong, vì viền lúc phóng to khác lúc thường.
+/// Bring a maximized or minimized window to its normal size and wait until that is done, as the border of a maximized
+/// window is different.
 fn unzoom(h: HWND) {
     if !special(h) {
         return;
@@ -225,7 +227,7 @@ fn unzoom(h: HWND) {
 
 pub(crate) fn set(h: HWND, r: RECT) -> bool {
     let flags = SWP_ASYNCWINDOWPOS | SWP_NOACTIVATE | SWP_NOZORDER;
-    // SAFETY: Chỉ gửi yêu cầu, handle cũ hoặc khác quyền thì Windows từ chối.
+    // SAFETY: Only sends a request, and Windows refuses an old handle or one with other rights.
     unsafe { SetWindowPos(h, None, r.left, r.top, r.right - r.left, r.bottom - r.top, flags).is_ok() }
 }
 
@@ -259,9 +261,9 @@ fn put(h: HWND, to: Rect, max: bool, undo: &mut Vec<Was>) {
     use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromRect, MonitorFromWindow};
     let Some(was) = remember(h) else { return };
     unzoom(h);
-    // SAFETY: Chỉ tra màn hình gần nhất, khung đích hợp lệ trong lời gọi.
+    // SAFETY: Only looks up the nearest display, and the target frame is valid during the call.
     let target = unsafe { MonitorFromRect(&crate::screens::rect_to_win(to), MONITOR_DEFAULTTONEAREST) };
-    // SAFETY: Windows kiểm tra handle khi tra màn hình.
+    // SAFETY: Windows checks the handle when it looks up the display.
     let monitor = || unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) };
     let crossing = monitor() != target;
     if special(h) || !fit(h, to).is_some_and(|r| set(h, r)) {
@@ -272,7 +274,7 @@ fn put(h: HWND, to: Rect, max: bool, undo: &mut Vec<Was>) {
     }
     undo.push(was);
     if crossing {
-        // Đợi app xử lý đổi DPI rồi đo lại viền trên màn hình đích.
+        // Wait until the app has handled the change of DPI, then measure the border on the target display again.
         for _ in 0..30 {
             std::thread::sleep(Duration::from_millis(10));
             if monitor() == target {
@@ -290,7 +292,7 @@ fn put(h: HWND, to: Rect, max: bool, undo: &mut Vec<Was>) {
 
 fn restore(h: HWND, mut p: WINDOWPLACEMENT) {
     p.flags |= WPF_ASYNCWINDOWPLACEMENT;
-    // SAFETY: Bản ghi do Windows trả về cho chính cửa sổ này.
+    // SAFETY: The record came from Windows for this very window.
     unsafe {
         let _ = SetWindowPlacement(h, &p);
     }
@@ -309,11 +311,12 @@ mod tests {
     };
     use windows::core::w;
 
-    /// Các cửa sổ thật của chính bài thử, trong suốt và bấm xuyên qua được, chạy vòng tin ở luồng riêng như app khác.
+    /// Real windows of the test itself, transparent and open to clicks, with their message loop on a thread of their
+    /// own like other apps.
     fn test_windows(count: i32) -> (Vec<WindowId>, u32, std::thread::JoinHandle<()>) {
         let (tx, rx) = mpsc::channel();
         let thread = std::thread::spawn(move || {
-            // SAFETY: Cửa sổ của luồng này, tự huỷ khi luồng kết thúc.
+            // SAFETY: A window of this thread, destroyed by itself when the thread ends.
             unsafe {
                 SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
                 use windows::Win32::System::StationsAndDesktops::{CreateDesktopW, SetThreadDesktop};
@@ -361,7 +364,7 @@ mod tests {
         let arrange = Arrange::default();
         let screens = vec![(Rect { x: 0, y: 0, w: 1200, h: 800 }, 1.0)];
         arrange.grid(Grid::Halves, 0, &ids, &screens);
-        // SAFETY: Kết thúc vòng tin của luồng thử.
+        // SAFETY: Ends the message loop of the test thread.
         unsafe { PostThreadMessageW(tid, WM_QUIT, Default::default(), Default::default()).unwrap() };
         thread.join().unwrap();
         assert_eq!(arrange.undo.lock().unwrap().len(), 2);
@@ -369,7 +372,7 @@ mod tests {
 
     #[test]
     fn windows_go_into_the_grid_and_back() {
-        // SAFETY: Chỉ đổi cách tính toạ độ của luồng này và đọc cỡ màn hình.
+        // SAFETY: Only changes how this thread counts coordinates, and reads the size of the display.
         let full = unsafe {
             SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
             Rect { x: 0, y: 0, w: GetSystemMetrics(SM_CXSCREEN), h: GetSystemMetrics(SM_CYSCREEN) }
@@ -409,7 +412,7 @@ mod tests {
         wait("grid after minimize", &|| visible(hwnd(ids[1])) == want[1]);
         arrange.undo();
         wait("undo minimize", &|| frame(hwnd(ids[1])).is_none());
-        // SAFETY: Kết thúc vòng tin của luồng thử.
+        // SAFETY: Ends the message loop of the test thread.
         unsafe { PostThreadMessageW(tid, WM_QUIT, Default::default(), Default::default()).unwrap() };
         thread.join().unwrap();
     }

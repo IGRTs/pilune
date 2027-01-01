@@ -1,4 +1,4 @@
-//! Giao diện và vòng chạy của Pilune.
+//! The interface and the main loop of Pilune.
 
 mod check;
 pub mod frames;

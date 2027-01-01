@@ -304,14 +304,7 @@ Check the sign-in name.	Vérifiez l’identifiant de connexion.
 Enter a password.	Saisissez un mot de passe.
 Overview	Vue d’ensemble
 Bar	Barre
-Pill and panel	Capsule et panneau
 Appearance	Apparence
-Notifications and focus	Notifications et concentration
-Start, windows and keys	Démarrer, fenêtres et touches
-Time, mail and weather	Heure, courrier et météo
-Files and cleanup	Fichiers et nettoyage
-AI and coding	IA et programmation
-Plugins and services	Extensions et services
 System	Système
 Quick access to common settings, screen map and recent changes	Accès rapide aux paramètres courants, au plan des écrans et aux dernières modifications
 Position and hiding	Position et masquage
@@ -366,7 +359,6 @@ AI usage and agents	Utilisation de l’IA et agents
 Choose AI quota sources and get notified when coding agents finish	Choisissez les sources des quotas d’IA et recevez une alerte lorsque les agents de programmation terminent
 Ask AI	Interroger l’IA
 Enable quick Ask AI chat, set its shortcut and pick a provider	Activez la discussion rapide avec l’IA, définissez son raccourci et choisissez un fournisseur
-GitHub, servers and dev tools	GitHub, serveurs et développement
 Connect GitHub, monitor server URLs, add quick commands and dev ports	Connectez GitHub, surveillez les URL des serveurs et ajoutez des commandes rapides et des ports de développement
 Connect web, store, finance and custom plugins to the bar or panel	Ajoutez à la barre ou au panneau des extensions web, commerciales, financières ou personnalisées
 Language	Langue
@@ -1114,7 +1106,6 @@ Click a note to copy it	Cliquez sur une note pour la copier
 Clipboard	Presse-papiers
 Clipboard [button]	Copies
 Last 30 items	30 derniers éléments
-File shelf	Étagère de fichiers
 Drop files on the pill for later	Déposez des fichiers sur la capsule pour plus tard
 Move files into folders by rule	Déplacez les fichiers dans des dossiers selon des règles
 Capture, draw, extract text and see recent shots	Capturez, dessinez, extrayez du texte et consultez les dernières captures
@@ -1823,22 +1814,12 @@ Delete {} worktrees?	Supprimer les arbres de travail ({}) ?
 Edited {} · {size}	Modifié {} · {size}
 Main	Principal
 Second [display]	Secondaire
-Starting…	Démarrage…
-Stopping…	Arrêt…
-Windows denied access	Windows a refusé l’accès
-Blocked by policy	Bloqué par une stratégie
-No connection	Aucune connexion
-Unsupported	Non pris en charge
 Unavailable	Indisponible
-Hotspot	Point d’accès
 Mobile data	Données mobiles
 Restricted	Limité
 Mobile hotspot	Point d’accès sans fil mobile
-Network name	Nom du réseau
-Show	Afficher
 Hide	Masquer
 Password	Mot de passe
-Open hotspot settings	Ouvrir les paramètres du point d’accès
 Connected	Connecté
 View status	Voir l’état
 No devices	Aucun appareil
@@ -1945,7 +1926,6 @@ Power plans	Modes d’alimentation
 More power settings	Autres paramètres d’alimentation
 1 hour	1 heure
 Stops auto-sleep. You can still choose Sleep.	Empêche la mise en veille automatique. Vous pouvez toujours choisir Mettre en veille.
-On · {n} connected	Activé · connectés : {n}
 Open {name}	Ouvrir {name}
 {} devices	Appareils : {}
 Until {}	Jusqu’à {}
@@ -1995,7 +1975,6 @@ No commits	Aucun commit
 Art	Art
 Nature	Nature
 Minimal	Minimaliste
-Mine	Mes images
 Offline with no saved images	Hors connexion, aucune image enregistrée
 No images in folder	Aucune image dans le dossier
 No images	Aucune image
@@ -2044,7 +2023,6 @@ Loading weather…	Chargement de la météo…
 Open calendar	Ouvrir le calendrier
 No events	Aucun événement
 See calendar	Voir le calendrier
-Add: dentist at 15:00, or a task	Ajoutez un rendez-vous, par exemple dentiste à 15:00, ou une tâche
 Seek	Avancer ou reculer
 Choose what to show here	Choisissez quoi afficher ici
 No tiles yet	Aucune vignette
@@ -2056,7 +2034,6 @@ No agents yet	Aucun agent pour le moment
 Claude and GPT · 5h	Claude et GPT · 5 h
 Claude and GPT · week	Claude et GPT · semaine
 Signed out	Déconnecté
-Set a timer	Régler un minuteur
 Start a session	Démarrer une session
 Focus	Concentration
 No tasks yet	Aucune tâche
@@ -2484,7 +2461,6 @@ Windows Pictures	Images Windows
 Float away from edge	Flotter à distance du bord
 Attach like a MacBook	Fixer au bord comme sur un MacBook
 appears during playback	apparaît pendant la lecture
-appears after setting a location in Calendar and weather	apparaît après le choix d’un lieu dans Calendrier et météo
 appears when tools report agent status	apparaît quand les outils signalent l’état des agents
 appears for active repos	apparaît pour les dépôts actifs
 appears when usage is available	apparaît quand les données d’utilisation sont disponibles
@@ -2920,7 +2896,6 @@ Initials	Initiales
 Folder {}, {} apps	Dossier {}, applis : {}
 , {} uncommitted files	, fichiers non validés : {}
 , {} unpushed commits	, commits non envoyés : {}
-Jump to {}	Aller à {}
 Project, {}	Projet, {}
 {n} min timer	Minuteur de {n} min
 Focus for {n} min	Se concentrer {n} min
@@ -2931,7 +2906,6 @@ Minimized	Réduite
 No matching windows	Aucune fenêtre correspondante
 Type to find a window	Tapez pour rechercher une fenêtre
 next	suivant
-jump to	aller à
 close	fermer
 {} · {}	{} · {}
 Just recorded	À l’instant
@@ -3761,3 +3735,52 @@ Windows backup	Sauvegarde Windows
 Your info	Vos informations
 Fine-tune app position	Ajuster la position des applis
 Anywhere in the free space of the bar	N'importe où dans l'espace libre de la barre
+AI	IA
+Pill	Capsule
+Plugins	Extensions
+Windows	Windows
+GitHub and dev tools	GitHub et développement
+Local	Locales
+Stash	Étagère de fichiers
+Start one	En lancer un
+jump	aller
+Add to today: Dentist 3pm, or a thing to do	Ajouter à aujourd’hui : dentiste à 15:00, ou une tâche
+beside the clock on the home page once a location is set	à côté de l’horloge sur l’accueil après le choix d’un lieu
+Find a font	Rechercher une police
+No fonts found	Aucune police trouvée
+Not installed in Windows. Using Figtree	Non installée dans Windows. Figtree est utilisée
+A strip along the whole screen edge	Une bande sur tout le bord de l’écran
+Background behind the pills	Arrière-plan derrière les capsules
+Buttons come out under the pointer	Les boutons apparaissent sous le pointeur
+Change folder	Changer de dossier
+Choose another folder	Choisir un autre dossier
+Choose the wallpaper folder	Choisir le dossier des fonds d’écran
+Classic	Classique
+Compact	Compact
+Everyone in the channel and the time	Tous les membres du salon et la durée
+From the theme, or a code like #101418	Celle du thème, ou un code comme #101418
+Hide network from bar	Masquer le réseau de la barre
+Hide sound from bar	Masquer le son de la barre
+How much the image behind is blurred	Intensité du flou de l’image derrière
+How strong the color is	Intensité de la couleur
+Letter edges	Contours des lettres
+Logo, time and both switches	Logo, durée et les deux boutons
+Look on the bar	Apparence dans la barre
+Name and wave of whoever speaks	Nom et onde de la personne qui parle
+Network and sound	Réseau et son
+Nothing planned today.	Rien de prévu aujourd’hui.
+Nothing to do	Rien à faire
+Room	Salle
+Saturation	Saturation
+Sharp	Nets
+Show less	Afficher moins
+Show {more} more	Afficher {more} de plus
+Soft	Doux
+Soft uses greys only, Sharp uses ClearType	Doux n’utilise que des gris, Nets utilise ClearType
+Speaker	Orateur
+Style	Style
+The colors behind it, 100% leaves them as they are	Les couleurs derrière, 100 % les laisse telles quelles
+The logo turns into whoever speaks	Le logo devient la personne qui parle
+Wave	Onde
+cancel	annuler
+{app} · minimized	{app} · réduite

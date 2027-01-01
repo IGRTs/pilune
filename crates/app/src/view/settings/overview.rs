@@ -7,47 +7,54 @@ pub(super) fn hello(cx: &Cx, s: &Settings) -> Vec<N> {
 
     use pilune_core::config::AutoHide;
     let hide = |name, value, key| (name, c.bar.auto_hide == value, choose("bar", "auto_hide", key));
+    let wide = (full_w() - GAP) * 0.5;
+    // The light on a name keeps one margin to the card, and its corners follow those of the card.
+    const LIGHT: f32 = 7.;
+    const LINE: f32 = 28.;
+    const CONTROL: f32 = 32.;
+    const TILE_H: f32 = LIGHT + LINE + 4. + CONTROL + EDGE;
+    let inner = wide - 2. * EDGE;
     let size = |name, value, key| (name, c.appearance.size == value, choose("appearance", "size", key));
     let jump_row = |id, label: &str| {
         let r = spec(id);
         row([ellipsis(label, 13., 600).grow(), icon("f-chevron-right", 13.)])
-            .size((full_w() - GAP) * 0.5 - 20., 28.)
-            .radius(6.)
+            .pad(EDGE - LIGHT, 0., EDGE - LIGHT, 0.)
+            .size(wide - 2. * LIGHT, LINE)
+            .radius(BOX_RAD - LIGHT)
             .hover(HOVER)
             .button(label, act(Do::Jump { tab: r.tab, row: (r.title)().into() }))
             .tip(r.tab.path())
     };
-    let tile = |id, label: &str, control: N| {
-        col([jump_row(id, label), control]).size((full_w() - GAP) * 0.5, 78.).pad(10., 5., 10., 8.).radius(12.).bg(TILE)
+    let card = |jump: N, rest: Vec<N>| {
+        let rest = col(rest).w(Len::Px(wide)).pad(EDGE, 4., EDGE, 0.);
+        col([row([jump]).pad(LIGHT, 0., LIGHT, 0.), rest]).w(Len::Px(wide)).pad(0., LIGHT, 0., EDGE).radius(BOX_RAD).bg(TILE)
     };
+    let tile = |id, label: &str, control: N| card(jump_row(id, label), vec![control]).h(Len::Px(TILE_H));
     let lang_tile = {
         let label = Tab::Language.name();
-        let jump = jump_row(175, label);
-        let trigger = language_trigger(label, c.appearance.language, s.language_menu);
+        let trigger = language_trigger(label, c.appearance.language, s.language_menu).size(inner, CONTROL);
         if s.language_menu {
-            col([jump, trigger, language_menu_items(cx, label, c.appearance.language).pad(0., 6., 0., 2.)])
-                .w(Len::Px((full_w() - GAP) * 0.5))
-                .pad(10., 5., 10., 8.)
-                .radius(12.)
-                .bg(TILE)
+            card(jump_row(175, label), vec![trigger, language_menu_items(cx, label, c.appearance.language).pad(0., 6., 0., 0.)])
         } else {
-            col([jump, trigger]).size((full_w() - GAP) * 0.5, 78.).pad(10., 5., 10., 8.).radius(12.).bg(TILE)
+            tile(175, label, trigger)
         }
     };
+    let open = |label: &str, to| button(label, act(Do::Open(to))).size(inner, CONTROL).radius(10.);
+    // The choices share the whole width of the card, each with the same margin around its light.
     let compact = |label, options: &[(&str, bool, Action)]| {
-        let n = options.len() as f32;
+        const AROUND: f32 = 2.;
+        let each = (inner - 2. * AROUND) / options.len() as f32;
         row(options
             .iter()
             .map(|(name, on, action)| {
-                row([text(*name, 12., 500)])
-                    .size(288. / n, 30.)
-                    .center()
-                    .radius(7.)
-                    .bg(WHITE.alpha(if *on { 0.21 } else { 0.05 }))
-                    .hover(HOVER)
-                    .button(format!("{label} {name}"), action.clone())
+                let cell = row([text(*name, 12., 600).color(if *on { WHITE } else { MUTED })]).size(each, CONTROL - 2. * AROUND).center().radius(8.);
+                if *on { cell.bg(WHITE.alpha(0.22)) } else { cell.hover(HOVER) }.button(format!("{label}: {name}"), action.clone())
             })
             .collect::<Vec<_>>())
+        .pad(AROUND, AROUND, AROUND, AROUND)
+        .size(inner, CONTROL)
+        .radius(10.)
+        .bg(WHITE.alpha(0.08))
     };
     let quick = vec![
         lang_tile,
@@ -72,9 +79,9 @@ pub(super) fn hello(cx: &Cx, s: &Settings) -> Vec<N> {
         tile(
             36,
             (spec(36).title)(),
-            segments(cx, "Pill", &[shape(t!("Nổi", "Floating"), BarShape::Floating, "floating"), shape("Notch", BarShape::Notch, "notch")]),
+            compact("Pill", &[shape(t!("Nổi", "Floating"), BarShape::Floating, "floating"), shape("Notch", BarShape::Notch, "notch")]),
         ),
-        tile(49, t!("Chủ đề", "Theme"), button(look::preset(&c.appearance.theme).map_or(Tab::Look.name(), |p| p.name), act(Do::Open(Tab::Look)))),
+        tile(49, t!("Chủ đề", "Theme"), open(look::preset(&c.appearance.theme).map_or(Tab::Look.name(), |p| p.name), Tab::Look)),
         tile(
             65,
             (spec(65).title)(),
@@ -88,11 +95,11 @@ pub(super) fn hello(cx: &Cx, s: &Settings) -> Vec<N> {
                 ],
             ),
         ),
-        tile(176, (spec(176).title)(), onoff(cx, (spec(176).title)(), app.autostart, Action::Autostart(!app.autostart))),
+        tile(176, (spec(176).title)(), row([onoff(cx, (spec(176).title)(), app.autostart, Action::Autostart(!app.autostart)).w(Len::Px(42.))])),
         tile(
             135,
             (spec(135).title)(),
-            button(if c.weather.place.is_empty() { t!("Chọn", "Choose") } else { &c.weather.place }, act(Do::Open(Tab::Weather))),
+            open(if c.weather.place.is_empty() { t!("Chọn", "Choose") } else { &c.weather.place }, Tab::Weather),
         ),
     ];
     let done = row([text(t!("Xong", "Done"), 14.0, 600).color(BLACK)])
@@ -119,7 +126,7 @@ pub(super) fn hello(cx: &Cx, s: &Settings) -> Vec<N> {
     if !status.is_empty() {
         out.push(group("", status));
     }
-    out.push(title(t!("Hay chỉnh nhất", "Most asked")).pad(4., 0., 0., 8.));
+    out.push(title(t!("Hay chỉnh nhất", "Most asked")).pad(EDGE, 0., 0., 8.));
     out.push(tiles(quick));
     let recent: Vec<_> = app
         .recent_settings
@@ -152,7 +159,7 @@ pub(super) fn hello(cx: &Cx, s: &Settings) -> Vec<N> {
     out
 }
 
-/// Màn hình thu nhỏ theo đúng cấu hình đang dùng: bấm vào phần nào thì tới trang chỉnh phần đó.
+/// A small screen that shows the current configuration: a click on a part goes to the page that changes it.
 fn screen_map(cx: &Cx) -> N {
     const H: f32 = 172.0;
     const BAR: f32 = 36.0;

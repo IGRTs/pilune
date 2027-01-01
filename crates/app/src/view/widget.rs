@@ -1,4 +1,5 @@
-//! Vẽ mặt chung của mọi tiện ích: cụm trên thanh và thẻ. Cỡ chữ và khoảng cách theo mục 4.6 của bản thiết kế.
+//! Draws the common look of all widgets: the cluster on the bar and the card. Text sizes and spacing are from section
+//! 4.6 of the design.
 
 use pilune_core::{t, tf};
 use pilune_core::color::{BAD, BLACK, Color, MUTED, OK, TILE2, WARN, WHITE};
@@ -20,9 +21,9 @@ use pilune_ui::node::{
 use super::cards::{blank, heading, meter, note, switch, title};
 use super::{Cx, digits, ellipsis};
 
-/// Bề rộng phần trong của thẻ.
+/// The width of the inside of a card.
 pub const W: f32 = 350.0;
-const GAP: f32 = 8.0;
+const GAP: f32 = 10.0;
 const HOVER: Color = WHITE.alpha(0.07);
 const CHIP: Color = WHITE.alpha(0.12);
 const CHIP_HOVER: Color = WHITE.alpha(0.18);
@@ -40,7 +41,7 @@ fn tone(cx: &Cx, t: Tone) -> Color {
 
 pub(super) fn glyph(cx: &Cx, g: &Glyph, size: f32) -> Node<Action> {
     match g {
-        // Icon đặc một màu mang màu nhấn, để cụm tiện ích không chìm giữa các icon màu.
+        // A filled icon in the accent color, so the cluster of a widget does not get lost between colored icons.
         Glyph::Icon(name) if name.starts_with("f-") => icon(name, size).color(cx.theme().accent_light),
         Glyph::Icon(name) if name.starts_with("m-") => icon(name, size).color(WHITE),
         Glyph::Icon(name) => icon(name, size),
@@ -49,9 +50,9 @@ pub(super) fn glyph(cx: &Cx, g: &Glyph, size: f32) -> Node<Action> {
     }
 }
 
-// ---- Trên thanh ----
+// ---- On the bar ----
 
-/// Phần trong của cụm. `None` khi không còn tiện ích này, ví dụ plugin vừa bị xoá.
+/// The inside of a cluster. `None` when the widget is gone, for example a plugin that was just deleted.
 pub(super) fn cluster(cx: &Cx, id: WidgetId) -> Option<Node<Action>> {
     if id == "discord" {
         return Some(super::voice::cluster(cx));
@@ -74,14 +75,14 @@ pub(super) fn cluster(cx: &Cx, id: WidgetId) -> Option<Node<Action>> {
     if face.chip.is_empty()
         && let Some(p) = plugin
     {
-        let dim = |s: &str| text(s, 14.5, 500).color(MUTED);
+        let dim = |s: &str| super::exact::text(s, super::BAR_TEXT, 500).color(MUTED);
         match p.state {
             PluginState::NeedsSetup => kids.push(dim(t!("Bấm để thiết lập", "Click to set up"))),
             PluginState::Failed(_) => kids.push(dim(t!("lỗi", "error"))),
             _ => {}
         }
     }
-    kids.extend(face.chip.iter().enumerate().map(|(i, b)| bit(cx, id, i, b)));
+    kids.extend(face.chip.iter().enumerate().map(|(i, b)| bit(cx, id, i, b, super::BAR_TEXT)));
     let place = find(id).and_then(|i| i.page).map_or(Place::Card(pilune_core::msg::Card::Widget(id)), Place::Panel);
     let click = if plugin.is_some_and(|p| p.state == PluginState::NeedsSetup) {
         Action::Settings(pilune_core::settings::Do::Plugin(Some(id)))
@@ -109,7 +110,7 @@ pub(super) fn cluster(cx: &Cx, id: WidgetId) -> Option<Node<Action>> {
     Some(row(kids).gap(7.0).button(name, click))
 }
 
-/// Icon của một tiện ích, một ô của pill hay một plugin.
+/// The icon of a widget, a tile of the pill or a plugin.
 pub(super) fn badge(cx: &Cx, id: &str, size: f32) -> Node<Action> {
     if id == "subscriptions"
         && let Some(mark) = super::billing::next_logo(cx, size)
@@ -125,11 +126,11 @@ pub(super) fn badge(cx: &Cx, id: &str, size: f32) -> Node<Action> {
     }
 }
 
-/// Phần số liệu của cụm, không có icon đầu cụm, cho ô trong bảng chính.
+/// The numbers of a cluster without its icon, for a tile of the main panel.
 pub(super) fn chip_bits(cx: &Cx, id: WidgetId) -> Node<Action> {
     let chip = cx.app.face(id).map(|f| f.chip).unwrap_or_default();
     let skip = usize::from(matches!(chip.first(), Some(Bit::Glyph(_))));
-    let mut kids: Vec<_> = chip.iter().enumerate().skip(skip).map(|(i, b)| bit(cx, id, i, b)).collect();
+    let mut kids: Vec<_> = chip.iter().enumerate().skip(skip).map(|(i, b)| bit(cx, id, i, b, 16.0)).collect();
     if kids.is_empty() {
         let plugin = cx.app.widgets.plugins.iter().find(|p| p.id == id);
         let about = match plugin.map(|p| &p.state) {
@@ -138,26 +139,26 @@ pub(super) fn chip_bits(cx: &Cx, id: WidgetId) -> Node<Action> {
             Some(_) => t!("Đang đọc…", "Loading…"),
             None => find_tile(id).map_or("", |i| i.about),
         };
-        kids.push(ellipsis(about, 14.5, 500).color(MUTED).grow());
+        kids.push(ellipsis(about, 16.0, 500).color(MUTED).grow());
     }
     row(kids).gap(7.0)
 }
 
-fn bit(cx: &Cx, id: WidgetId, i: usize, b: &Bit) -> Node<Action> {
+fn bit(cx: &Cx, id: WidgetId, i: usize, b: &Bit, size: f32) -> Node<Action> {
     let theme = cx.theme();
     let key = |what: &str| Key::at(what, format!("{id}/{i}"));
     match b {
-        Bit::Glyph(g) => glyph(cx, g, 17.0),
-        Bit::New(g, n) => super::with_count_beside(glyph(cx, g, 17.0), 17.0, *n),
+        Bit::Glyph(g) => glyph(cx, g, 16.0),
+        Bit::New(g, n) => super::with_count_beside(glyph(cx, g, 16.0), 16.0, *n),
         Bit::Text(s, t) => {
             let weight = if *t == Tone::Muted { 500 } else { 600 };
-            ellipsis(s, 14.5, weight).color(tone(cx, *t)).max_w(170.0)
+            super::exact::ellipsis(s, size, weight).color(tone(cx, *t)).max_w(170.0)
         }
-        Bit::Number(s) => digits(&format!("chip-{id}-{i}"), s, 14.5, 600, WHITE),
+        Bit::Number(s) => digits(&format!("chip-{id}-{i}"), s, size, 600, WHITE),
         Bit::Meter(v) => shape(
             Shape::Bar { value: v.clamp(0.0, 1.0), color: theme.accent_light, track: WHITE.alpha(0.2) },
-            Len::Px(32.0),
-            Len::Px(6.0),
+            Len::Px(30.0),
+            Len::Px(5.0),
         )
         .key(key("chip-meter"), Motion::Value),
         Bit::Ring(v) => shape(
@@ -177,13 +178,13 @@ fn bit(cx: &Cx, id: WidgetId, i: usize, b: &Bit) -> Node<Action> {
     }
 }
 
-/// Một cột cao `v` phần của `h`, đứng trên đáy.
+/// A column with the share `v` of the height `h`, standing on the bottom.
 fn bar(color: Color, w: f32, h: f32, v: f32) -> Node<Action> {
     let on = (h * v.clamp(0.0, 1.0)).max(2.0);
     col([blank(Len::Px(w), h - on), blank(Len::Px(w), on).bg(color).radius((w * 0.5).min(3.0))]).size(w, h)
 }
 
-// ---- Thẻ ----
+// ---- Cards ----
 
 pub(super) fn card(cx: &Cx, id: WidgetId) -> Vec<Node<Action>> {
     let name = cx.app.cluster_name(id).to_string();
@@ -312,7 +313,7 @@ fn wrapped(s: &str) -> Node<Action> {
 fn blocks(cx: &Cx, id: WidgetId, face: &Face) -> Vec<Node<Action>> {
     let tab = cx.app.tab(id);
     let motion = if cx.app.back { Motion::PageBack } else { Motion::PageForward };
-    // Từ hàng chọn trang con trở xuống trượt cùng nhau khi đổi trang.
+    // Everything below the row of subpages slides together when the page changes.
     let split = face.card.iter().position(|b| matches!(b, Block::Choices(_))).map_or(0, |i| i + 1);
     let draw = |range: &[Block], from: usize| -> Vec<Node<Action>> {
         let mut out = Vec::new();
@@ -345,7 +346,7 @@ fn blocks(cx: &Cx, id: WidgetId, face: &Face) -> Vec<Node<Action>> {
 fn space_before(before: Option<&Block>, b: &Block) -> f32 {
     match (before, b) {
         (None, _) => 0.0,
-        // Tên phần đã có lề riêng ở trên và dưới.
+        // The name of a section has its own margin above and below.
         (_, Block::Section(_)) | (Some(Block::Section(_)), _) => 0.0,
         (Some(Block::Tiles(_)), Block::Tiles(_)) => GAP,
         (_, Block::Note(_)) => 10.0,
@@ -425,7 +426,7 @@ fn hero(cx: &Cx, at: &str, h: &Hero) -> Node<Action> {
     }
 }
 
-/// Nửa vòng cung bằng các chấm, chấm sáng là chỗ hiện tại.
+/// Half a circle of dots, where the lit one is the current place.
 fn arc(cx: &Cx, v: f32) -> Node<Action> {
     const N: usize = 23;
     const R: f32 = 44.0;
@@ -460,10 +461,10 @@ fn tiles(list: &[Tile]) -> Node<Action> {
                 if !t.note.is_empty() {
                     kids.push(ellipsis(&t.note, 12.0, 500).color(WHITE.alpha(0.55)));
                 }
-                col(kids).pad(12.0, 9.0, 12.0, 9.0).bg(TILE2).radius(13.0).grow()
+                col(kids).pad(12.0, 10.0, 12.0, 10.0).bg(TILE2).radius(15.0).grow()
             })
             .collect();
-        // Hàng cuối thiếu ô thì các ô vẫn rộng bằng hàng trên.
+        // When the last row has fewer cells, they are still as wide as in the row above.
         cells.extend((chunk.len()..per_row).map(|_| space()));
         row(cells).gap(GAP).align(Align::Stretch)
     });
@@ -543,7 +544,7 @@ fn line(cx: &Cx, at: &str, l: &Line) -> Node<Action> {
         ellipsis(s, 14.0, weight).color(tone(cx, l.tone)).max_w(210.0)
     };
     match l.track {
-        // Thấp bên trái, cao bên phải, khoảng ở giữa.
+        // Low on the left, high on the right, and the range between them.
         Track::Span(a, b) => {
             let (low, high) = l.value.split_once('/').unwrap_or((l.value.as_str(), ""));
             let (a, b) = (a.clamp(0.0, 1.0), b.clamp(0.0, 1.0));
@@ -637,7 +638,8 @@ fn chart(cx: &Cx, c: &Chart) -> Node<Action> {
     };
     let mut out = vec![stack([back, plot]).size(W, H)];
     if !c.labels.is_empty() {
-        // Mỗi cột một nhãn thì nhãn nằm giữa cột. Ít hơn thì rải từ mép này sang mép kia.
+        // With a label for every column, each is under the middle of its column. With fewer they are spread from edge
+        // to edge.
         let each = c.labels.len() == c.points.len();
         let mut cells = vec![];
         for (i, s) in c.labels.iter().enumerate() {
@@ -664,7 +666,7 @@ fn strip(cx: &Cx, cells: &[Cell]) -> Node<Action> {
         }
         if !c.bottom.is_empty() {
             let bottom = text(&c.bottom, 14.0, 600);
-            // Ngày đang chọn nằm trong vòng tròn, như lịch tuần.
+            // The chosen day is in a circle, as in the week calendar.
             kids.push(if c.on && c.mark.is_none() {
                 row([bottom.color(BLACK)]).size(30.0, 30.0).center().bg(accent).radius(15.0)
             } else {
@@ -750,7 +752,7 @@ fn clock(cx: &Cx, h: u8, m: u8) -> Node<Action> {
         let big = i % 3 == 0;
         dot(at(i as f32 / 12.0, mid - 12.0), if big { 7.0 } else { 4.0 }, if big { dark } else { dark.alpha(0.35) })
     }));
-    // Kim là một hàng chấm sát nhau: bộ vẽ không có nét nghiêng.
+    // A hand is a row of dots close together: the drawing code has no slanted lines.
     let hand = |turn: f32, long: f32, size: f32, c: Color| {
         let n = (long / 1.5) as usize;
         (0..=n).map(move |i| (turn, long * i as f32 / n as f32, size, c)).collect::<Vec<_>>()
@@ -764,7 +766,7 @@ fn clock(cx: &Cx, h: u8, m: u8) -> Node<Action> {
     stack(kids).size(SIZE, SIZE)
 }
 
-/// Các mục nối nhau, hết chỗ thì xuống hàng.
+/// Items one after another that wrap when there is no more space.
 fn wrap(cx: &Cx, items: Vec<Node<Action>>, gap: f32) -> Node<Action> {
     let mut rows: Vec<Vec<Node<Action>>> = vec![vec![]];
     let mut used = 0.0;
@@ -814,7 +816,7 @@ fn field(_cx: &Cx, at: &str, f: &Field) -> Node<Action> {
     input(at, &f.hint, W, f.make)
 }
 
-/// Ô gõ một dòng, dùng chung cho thẻ và cửa sổ Cài đặt.
+/// A text box with one line, shared by the cards and the Settings window.
 pub(super) fn input(at: &str, hint: &str, w: f32, make: fn(String) -> Action) -> Node<Action> {
     let field = Node::new(Kind::Input { hint: hint.into(), style: TextStyle::new(14.0, 500), make, live: None, secret: false })
         .color(MUTED)
@@ -839,7 +841,7 @@ pub(super) fn has(cx: &Cx, id: WidgetId) -> bool {
     find(id).is_some() || cx.app.widgets.plugins.iter().any(|p| p.id == id)
 }
 
-// ---- Thẻ Tải xuống ----
+// ---- The Downloads card ----
 
 fn dl_submit(s: String) -> Action {
     Action::Widget(WidgetDo::Downloads(DlDo::Submit(s)))
@@ -910,11 +912,10 @@ fn downloads_card(cx: &Cx) -> Vec<Node<Action>> {
     out.push(gap(12.0));
     let list = col(rows)
         .gap(GAP)
-        .w(Len::Px(W))
         .max_h(380.0)
         .scroll()
         .key(Key::of("dl-list"), Motion::Slide);
-    out.push(list);
+    out.push(super::cards::beside_scrollbar(list, 0.0));
     out
 }
 

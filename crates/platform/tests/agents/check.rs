@@ -24,7 +24,7 @@ fn states_and_schema() {
         rows.iter().map(|r| r.state).collect::<Vec<_>>(),
         [WaitingCommand, WaitingInput, Running, Done, Failed]
     );
-    // Người dùng tự dừng thì không báo lỗi, nên thread đó không có trong danh sách.
+    // When the user stopped it there is no error, so that thread is not in the list.
     assert!(rows.iter().all(|r| r.child && r.tool == Tool::Codex && r.project == "web-app"));
     db.execute_batch("ALTER TABLE orchestration_v2_projection_threads DROP COLUMN title")
         .unwrap();

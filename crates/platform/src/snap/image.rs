@@ -1,4 +1,4 @@
-//! Bộ giải/mã WIC qua Windows.Graphics.Imaging. Tạo khung mới để không mang theo EXIF/GPS.
+//! The WIC decoder and encoder through Windows.Graphics.Imaging. A new frame is made, so no EXIF/GPS comes along.
 use pilune_core::{
     snap::{Preset, SnapEvent, Source},
     t, tf,

@@ -1,4 +1,5 @@
-//! Tách và làm sạch tên file tải về, chống thoát thư mục, đổi tên không ghi đè và gắn Mark of the Web.
+//! Takes out and cleans the name of a downloaded file: it cannot leave the folder, is renamed without overwriting, and
+//! gets the Mark of the Web.
 
 use pilune_core::t;
 use std::ffi::OsString;
@@ -14,7 +15,8 @@ use windows::Win32::Storage::FileSystem::{
 };
 
 const DEFAULT_NAME: &str = "download";
-/// Giới hạn theo đơn vị UTF-16 để còn chỗ cho hậu tố đánh số ` (9999)` và đuôi `.pilune-part.json` (< 255 của NTFS).
+/// The limit counts UTF-16 units, to leave room for a number like ` (9999)` and the ending `.pilune-part.json` (< the
+/// 255 of NTFS).
 const MAX_NAME_UTF16: usize = 180;
 
 const RESERVED_DEVICES: &[&str] = &[
@@ -85,7 +87,7 @@ fn hex_val(b: u8) -> Option<u8> {
     }
 }
 
-/// Lấy tên file từ tiêu đề `Content-Disposition` (ưu tiên `filename*` theo RFC 5987 trước `filename`).
+/// Get the file name from the `Content-Disposition` header (`filename*` of RFC 5987 comes before `filename`).
 pub fn parse_content_disposition(header: &str) -> Option<String> {
     let mut ext_name = None;
     let mut plain_name = None;
@@ -97,7 +99,7 @@ pub fn parse_content_disposition(header: &str) -> Option<String> {
         let val = v.trim();
         if key.eq_ignore_ascii_case("filename*") {
             let unquoted = strip_quotes(val);
-            // Định dạng RFC 5987: charset'language'value
+            // The format of RFC 5987: charset'language'value
             let encoded = unquoted.split_once('\'').and_then(|(_, rest)| rest.split_once('\'').map(|(_, v)| v));
             let decoded = percent_decode(encoded.unwrap_or(&unquoted));
             if !decoded.trim().is_empty() {
@@ -158,7 +160,7 @@ fn strip_quotes(val: &str) -> String {
     out
 }
 
-/// Lấy tên file từ đoạn cuối đường dẫn URL (có giải mã phần trăm UTF-8).
+/// Get the file name from the last part of the URL path (with percent decoding as UTF-8).
 pub fn from_url(url: &str) -> Option<String> {
     let no_frag = url.split('#').next().unwrap_or(url);
     let no_query = no_frag.split('?').next().unwrap_or(no_frag);
@@ -169,13 +171,14 @@ pub fn from_url(url: &str) -> Option<String> {
     (!decoded.trim().is_empty()).then_some(decoded)
 }
 
-/// Loại bỏ ký tự cấm của Windows, đường dẫn đi ngược, dấu chấm cuối và tên thiết bị (`CON`, `NUL`, `COM¹`...).
+/// Remove the characters that Windows forbids, paths that go up, dots at the end and device names (`CON`, `NUL`,
+/// `COM¹`...).
 pub fn sanitize(raw: &str) -> String {
     sanitize_with_budget(raw, MAX_NAME_UTF16)
 }
 
 fn sanitize_with_budget(raw: &str, max_utf16: usize) -> String {
-    // Chỉ giữ phần cuối sau dấu phân cách đường dẫn để chặn tuyệt đối `../` và đường dẫn tuyệt đối.
+    // Only the part after the last path separator is kept, which rules out `../` and absolute paths.
     let tail = raw
         .split(['/', '\\'])
         .rfind(|s| !s.trim().is_empty())
@@ -206,7 +209,7 @@ fn sanitize_with_budget(raw: &str, max_utf16: usize) -> String {
     if cleaned.is_empty() || cleaned.chars().all(|c| c == '.') {
         return DEFAULT_NAME.into();
     }
-    // Kiểm tra lại tên thiết bị sau khi rút gọn để tên rút gọn không tình cờ thành CON/NUL/COM¹...
+    // Check for device names again after shortening, so a shortened name does not become CON/NUL/COM¹ by chance.
     let stem = cleaned.split('.').next().unwrap_or("");
     if is_reserved_device(stem) {
         if utf16_len(&cleaned) + 1 > max_utf16 {
@@ -225,7 +228,8 @@ fn sanitize_with_budget(raw: &str, max_utf16: usize) -> String {
     if cleaned.is_empty() { DEFAULT_NAME.into() } else { cleaned }
 }
 
-/// Tạo tên đã đánh số ` ({n})` và gắn hậu tố phụ (như `.pilune-part`) trong giới hạn UTF-16 để hậu tố không bị cắt mất.
+/// Make a name with the number ` ({n})` and an extra ending (like `.pilune-part`) within the UTF-16 limit, so the
+/// ending is not cut off.
 pub(crate) fn numbered_name(safe_name: &str, n: u32, extra_suffix: &str) -> String {
     let safe = sanitize(safe_name);
     let (stem, ext) = split_ext(&safe);
@@ -246,7 +250,7 @@ pub(crate) fn numbered_name(safe_name: &str, n: u32, extra_suffix: &str) -> Stri
     format!("{short_stem}{num}{ext}{extra_suffix}")
 }
 
-/// Tách `(tên gốc, phần mở rộng kèm dấu chấm)` với đuôi ngắn hợp lệ.
+/// Split into `(base name, extension with its dot)` when the extension is short and valid.
 pub(crate) fn split_ext(name: &str) -> (&str, &str) {
     if let Some(dot) = name.rfind('.')
         && dot > 0
@@ -257,7 +261,7 @@ pub(crate) fn split_ext(name: &str) -> (&str, &str) {
     (name, "")
 }
 
-/// Chọn tên file an toàn từ `Content-Disposition` rồi đến URL, mặc định `"download"`.
+/// Choose a safe file name from `Content-Disposition` and then the URL, with `"download"` as the default.
 pub fn choose(content_disposition: Option<&str>, final_url: &str) -> String {
     let raw = content_disposition
         .and_then(parse_content_disposition)
@@ -266,7 +270,7 @@ pub fn choose(content_disposition: Option<&str>, final_url: &str) -> String {
     sanitize(&raw)
 }
 
-/// Ghép tên đã làm sạch vào `dir` và bảo đảm đích luôn nằm trực tiếp bên trong `dir`.
+/// Join the cleaned name to `dir`, and make sure that the target always lies directly in `dir`.
 pub fn safe_child_path(dir: &Path, safe_name: &str) -> io::Result<PathBuf> {
     safe_child_path_with_budget(dir, safe_name, MAX_NAME_UTF16)
 }
@@ -285,7 +289,8 @@ pub(crate) fn safe_child_path_with_budget(dir: &Path, safe_name: &str, max_utf16
     Ok(path)
 }
 
-/// Đổi tên trực tiếp qua handle đang giữ bằng `FileRenameInfoEx` (cờ 0, không ghi đè, không TOCTOU theo đường dẫn).
+/// Rename straight through the handle that is held, with `FileRenameInfoEx` (flags 0, no overwriting, no TOCTOU through
+/// a path).
 pub(crate) fn rename_handle_unique(file: &File, dir: &Path, safe_name: &str) -> io::Result<PathBuf> {
     for n in 0..10_000u32 {
         let candidate = numbered_name(safe_name, n, "");
@@ -296,7 +301,8 @@ pub(crate) fn rename_handle_unique(file: &File, dir: &Path, safe_name: &str) -> 
         let total_bytes = (header_off + name_bytes + 2).max(std::mem::size_of::<FILE_RENAME_INFO>());
         let words = total_bytes.div_ceil(std::mem::size_of::<u64>());
         let mut buf = vec![0u64; words];
-        // SAFETY: `buf` căn theo `u64` đủ cho `FILE_RENAME_INFO` kèm tên đích UTF-16 kết thúc NUL; `file` đang mở quyền `DELETE`.
+        // SAFETY: `buf` is aligned to `u64` and has room for `FILE_RENAME_INFO` with the UTF-16 target name that ends
+        // with NUL. `file` is open with the `DELETE` right.
         let res = unsafe {
             let info = buf.as_mut_ptr().cast::<FILE_RENAME_INFO>();
             (*info).Anonymous.Flags = 0;
@@ -330,7 +336,7 @@ pub(crate) fn rename_handle_unique(file: &File, dir: &Path, safe_name: &str) -> 
     Err(io::Error::new(io::ErrorKind::AlreadyExists, t!("không tìm được tên file trống", "No free filename")))
 }
 
-/// Gắn luồng thay thế `:Zone.Identifier` (`ZoneId=3`) đánh dấu file tải từ mạng.
+/// Add the alternate stream `:Zone.Identifier` (`ZoneId=3`), which marks a file from the internet.
 pub fn write_motw(path: &Path, source_url: &str) -> io::Result<()> {
     let mut ads = OsString::from(path.as_os_str());
     ads.push(":Zone.Identifier");
@@ -522,12 +528,12 @@ mod tests {
         assert_eq!(fs::read(dir.0.join(&first_name)).unwrap(), b"existing");
         assert_eq!(fs::read(&dest).unwrap(), b"second");
 
-        // Tên thiết bị có chữ số mũ COM¹ / LPT² phải bị chặn.
+        // Device names with raised digits, COM¹ / LPT², have to be blocked.
         assert!(sanitize("COM¹.txt").starts_with('_'));
         assert!(sanitize("LPT².txt").starts_with('_'));
         assert!(sanitize("com³").starts_with('_'));
 
-        // Chuỗi emoji dài phải giới hạn theo đơn vị UTF-16 để không vượt giới hạn 255 của NTFS.
+        // A long row of emoji has to be limited in UTF-16 units, so it stays below the 255 of NTFS.
         let emoji_safe = sanitize(&format!("{}.png", "🚀".repeat(180)));
         assert!(emoji_safe.encode_utf16().count() <= 200, "UTF-16 quá dài: {}", emoji_safe.encode_utf16().count());
     }

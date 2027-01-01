@@ -1,4 +1,4 @@
-//! Kiểm tra ngoại tuyến với dữ liệu mẫu. Đặt PILUNE_OUT để xuất các trạng thái.
+//! An offline check with sample data. Set PILUNE_OUT to write out the states.
 use pilune::{frames, view::{self, Cx}};
 use pilune_core::{app::App, config::{Edge, PillPage, Shape}, lang, msg::{Action, Msg, Page, Place}, sample, settings::Do};
 use pilune_ui::{Frame, Ink, Laid, Ui, Win, hit, layout, node::{Node, stack}, paint, sample_pic, save_png};
@@ -49,7 +49,7 @@ fn check(ink: &Ink, name: &str, n: &Node<Action>) {
     assert!(checked > 0);
 }
 
-// Dùng hai cây đã bố trí, dịch gốc theo đúng khoảng kéo, cắt trong khung nội suy.
+// Uses two trees that are already laid out, moves the root by the dragged distance, and cuts to the frame in between.
 fn halfway(ink: &Ink, name: &str, a: Frame<Action>, b: Frame<Action>) {
     fn shift(l: &mut Laid, dx: f32) {
         l.rect.x += dx;
@@ -66,7 +66,7 @@ fn halfway(ink: &Ink, name: &str, a: Frame<Action>, b: Frame<Action>) {
     save(ink, name, &n, &l);
 }
 
-/// Trang lời gắn vào pill phải chạy theo nhạc y như khi mở từ thẻ nhạc.
+/// The lyrics page opened from the pill has to follow the music just as when it is opened from the music card.
 #[test]
 fn a_lyrics_page_follows_the_music() {
     use pilune_core::{lyrics::{parse_lrc, track_key}, msg::Effect};

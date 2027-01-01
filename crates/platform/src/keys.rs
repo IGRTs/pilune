@@ -1,8 +1,8 @@
-//! Phím Pilune giành từ Windows: Win, `Win`+số, Alt+Tab. Mọi phím khác đi qua nguyên vẹn.
+//! The keys Pilune takes from Windows: Win, `Win`+number, Alt+Tab. All other keys pass through untouched.
 //!
-//! Hook chỉ chuyển phím cho [`Machine`] rồi gửi kết quả qua kênh, vì Windows sẽ lặng lẽ bỏ hook nào trả lời chậm.
-//! Trạng thái Win, Alt, Shift, Ctrl luôn đọc từ Windows lúc phím tới, không tự nhớ: khoá máy, đổi desktop hay app quyền
-//! quản trị lên trước đều làm mất tin nhả phím.
+//! The hook only hands keys to the [`Machine`] and sends the result through a channel, because Windows silently drops a
+//! hook that answers slowly. The state of Win, Alt, Shift and Ctrl is always read from Windows when a key comes and
+//! never remembered: locking the PC, changing the desktop or an elevated app in front all lose key releases.
 use std::{
     cell::RefCell,
     io,
@@ -24,9 +24,9 @@ use windows::Win32::{
     UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
 
-/// Ngưỡng trả lời của luồng giao diện (1 giây) trước khi hook nhường `Ctrl+Shift+Esc` cho Windows.
+/// How long the UI thread may take to answer (1 second) before the hook leaves `Ctrl+Shift+Esc` to Windows.
 const UI_ALIVE_MS: u64 = 1_000;
-/// Chỉ gửi ping kiểm tra luồng giao diện nếu lần trả lời gần nhất đã cũ hơn mốc này.
+/// The UI thread is only pinged when its last answer is older than this.
 const UI_PING_GAP_MS: u64 = 400;
 
 #[derive(Debug)]
@@ -35,7 +35,7 @@ struct Shared {
     admin_key: HeldKey,
 }
 
-/// Nhịp sống của luồng giao diện để hook biết nó còn trả lời hay đã treo.
+/// The heartbeat of the UI thread, so the hook knows whether it still answers or hangs.
 #[derive(Clone, Debug)]
 pub struct UiHealth {
     shared: Arc<Shared>,
@@ -86,12 +86,12 @@ impl UiHealth {
     }
 
     pub fn alive_at(&self, at_ms: u64) -> bool {
-        // Trợ thủ nhận nhịp sống qua pipe, chậm hơn một nhịp.
+        // The helper gets the heartbeat through a pipe, one beat later.
         let limit = if self.foreground.is_some() { UI_ALIVE_MS * 3 / 2 } else { UI_ALIVE_MS };
         at_ms.saturating_sub(self.shared.last_pong.load(Ordering::Acquire)) <= limit
     }
 
-    /// Giao diện vừa trả lời, chưa cần hỏi lại.
+    /// The interface just answered, so there is no need to ask again.
     pub(crate) fn just_ponged(&self) -> bool {
         now().saturating_sub(self.shared.last_pong.load(Ordering::Acquire)) < UI_PING_GAP_MS
     }
@@ -107,7 +107,7 @@ impl UiHealth {
         }
         let last = self.shared.last_pong.load(Ordering::Acquire);
         if at_ms.saturating_sub(last) >= UI_PING_GAP_MS {
-            // SAFETY: `PostMessageW` không chặn hook; nếu cửa sổ đã đóng thì Windows bỏ qua.
+            // SAFETY: `PostMessageW` does not block the hook. When the window is closed, Windows ignores it.
             unsafe {
                 let _ = PostMessageW(Some(HWND(self.ping_hwnd as _)), self.ping_msg, WPARAM(0), LPARAM(0));
             }
@@ -115,21 +115,22 @@ impl UiHealth {
     }
 }
 
-/// Phím chưa có chức năng. Bấm kèm Win hoặc Alt để Windows không mở Start hay thanh menu.
+/// A key without a function. It is pressed together with Win or Alt so Windows does not open Start or the menu bar.
 const MASK: VIRTUAL_KEY = VIRTUAL_KEY(0xe8);
-/// Nhịp kiểm tra Windows có lặng lẽ bỏ hook hay không.
+/// How often to check whether Windows silently dropped the hook.
 const CHECK_MS: u32 = 6_000;
-/// Nhịp xem Alt còn giữ không, chỉ chạy trong lúc đang chọn cửa sổ.
+/// How often to check whether Alt is still held, only while a window is being picked.
 const CHOOSING_MS: u32 = 250;
-/// Hook báo vòng lặp của luồng phím rằng vừa bắt đầu hoặc thôi chọn cửa sổ.
+/// The hook tells the loop of the key thread that picking a window has started or ended.
 const WM_CHOOSING: u32 = WM_APP + 1;
-/// Giữ Win lâu hơn thì là đang nghĩ tới một tổ hợp, không phải bấm mở Start.
+/// When Win is held longer, a shortcut is meant and not a press that opens Start.
 const TAP_MS: u64 = 500;
-/// Giữ phím thì Windows lặp lại tin nhấn. Cách nhau lâu hơn thì là lần nhấn mới, tin nhả đã mất.
-/// Windows cho chỉnh thời gian chờ trước khi lặp tới 2 giây.
+/// Windows repeats the press of a held key. With a longer gap it is a new press, and the release was lost. Windows
+/// allows a delay before the repeat of up to 2 seconds.
 const REPEAT_MS: u64 = 2_100;
 
-// Windows chỉ lặp phím vừa nhấn. Gộp mã phím và mốc cuối để hook không phải chờ luồng pipe.
+// Windows repeats only the key pressed last. The key code and its last time are kept together, so the hook does not
+// wait for the pipe thread.
 #[derive(Debug, Default)]
 struct HeldKey(AtomicU64);
 
@@ -143,7 +144,7 @@ impl HeldKey {
         if held == 0 || held as u8 != vk {
             return false;
         }
-        // Chỉ dùng thời hạn khi mất tin nhả. Mỗi tin lặp thật gia hạn lần giữ này.
+        // The time limit is only for a lost release. Every real repeat makes this hold last longer.
         let active = ms.saturating_sub(held >> 8) <= REPEAT_MS;
         let next = if down && active { ms << 8 | u64::from(vk) } else { 0 };
         self.0.compare_exchange(held, next, Ordering::AcqRel, Ordering::Acquire).is_ok() && active
@@ -157,7 +158,7 @@ pub(crate) enum KeyEvent {
     Up(u8),
 }
 
-/// Những phím người dùng cho Pilune nhận. `numbers` là `Win`+số khi taskbar bị ẩn.
+/// The keys the user lets Pilune take. `numbers` is `Win`+number while the taskbar is hidden.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Want {
     pub terminal: u16,
@@ -219,7 +220,7 @@ impl Want {
     }
 }
 
-/// Các phím phụ đang giữ lúc một phím tới, không tính chính phím đó.
+/// The modifier keys held when a key comes, without that key itself.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Mods {
     win: bool,
@@ -238,19 +239,19 @@ impl Mods {
 enum Mask {
     #[default]
     No,
-    /// Gửi phím che.
+    /// Send the mask key.
     Key,
-    /// Gửi phím che rồi nhả Win thay cho tin nhả vừa chặn.
+    /// Send the mask key and then release Win, in place of the release that was just blocked.
     KeyThenWinUp,
 }
 
-/// Phải làm gì với một phím.
+/// What to do with a key.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Out {
     block: bool,
     hot: Option<Hot>,
     mask: Mask,
-    /// Trước hết chốt lần chọn cũ, vì tin nhả Alt đã mất.
+    /// Finish the old selection first, because the release of Alt was lost.
     commit: bool,
 }
 
@@ -267,28 +268,29 @@ enum WinTap {
     Ignore,
 }
 
-/// Máy trạng thái thuần, không gọi Windows.
+/// A plain state machine that does not call Windows.
 struct Machine {
     want: Want,
     layout_picker: bool,
-    /// Lúc bắt đầu nhấn Win, và tới giờ có còn là một lần bấm riêng hay không.
+    /// When Win was pressed, and whether it is still a press of its own.
     win: Option<(u64, WinTap)>,
-    /// Đang giữ Alt để chọn cửa sổ.
+    /// Alt is held to pick a window.
     choosing: bool,
     /// Keys without Alt resize the window now.
     resizing: bool,
-    /// Alt vật lý vừa đến nhưng Windows chưa cập nhật trạng thái phím.
+    /// The physical Alt just came, but Windows has not updated its key state yet.
     alt_at: [Option<u64>; 2],
-    /// Phím nào đang giữ và lần nhấn đó đã chặn hay đã cho qua. Quyết định một lần lúc nhấn: tin lặp và tin nhả theo
-    /// đúng quyết định đó, dù lúc ấy bảng đã mở hay đã đóng. Nếu không, app nhận tin nhấn mà không có tin nhả.
+    /// Which keys are held, and whether that press was blocked or passed on. It is decided once, when a key is pressed:
+    /// repeats and the release follow that decision, even when the panel has opened or closed since. Otherwise an app
+    /// would get a press without a release.
     eaten: Keyset,
     passed: Keyset,
-    /// Thời điểm nhấn gần nhất của từng mã phím.
+    /// When each key code was pressed last.
     last: [u64; 256],
     last_vk: VIRTUAL_KEY,
 }
 
-/// Mỗi phím một bit.
+/// One bit per key.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 struct Keyset([u64; 4]);
 
@@ -303,7 +305,7 @@ impl Keyset {
         let (i, bit) = Self::at(vk);
         self.0[i] & bit != 0
     }
-    /// Trả trạng thái trước đó.
+    /// Returns the state before.
     fn set(&mut self, vk: VIRTUAL_KEY, on: bool) -> bool {
         let (i, bit) = Self::at(vk);
         let was = self.0[i] & bit != 0;
@@ -335,7 +337,7 @@ fn is_modifier(vk: VIRTUAL_KEY) -> bool {
         || matches!(vk, VK_SHIFT | VK_LSHIFT | VK_RSHIFT | VK_CONTROL | VK_LCONTROL | VK_RCONTROL | VK_CAPITAL | VK_NUMLOCK)
 }
 
-/// Phím số ở hàng chính, đếm từ 0.
+/// A number key of the main row, counted from 0.
 fn digit(vk: VIRTUAL_KEY) -> Option<usize> {
     (0x31..=0x39).contains(&vk.0).then(|| usize::from(vk.0 - 0x31))
 }
@@ -375,8 +377,8 @@ impl Machine {
         }
     }
 
-    /// `full` cho biết app đang dùng có chiếm trọn màn hình không, `audio` cho biết máy có nơi phát tiếng không,
-    /// `ui_alive` cho biết luồng giao diện có trả lời trong 1 giây gần nhất không, `char` đổi phím thành chữ.
+    /// `full` tells whether the app in use fills the whole screen, `audio` whether the PC has somewhere to play sound,
+    /// `ui_alive` whether the UI thread answered within the last second, and `char` turns a key into its letter.
     #[allow(clippy::too_many_arguments)]
     fn on(
         &mut self,
@@ -390,8 +392,8 @@ impl Machine {
         char: impl FnOnce() -> Option<char>,
     ) -> Out {
         let last = &mut self.last[usize::from(vk.0 & 255)];
-        // Phím đã cho qua vẫn thuộc app khi Win xen vào. Phím đã chặn có thể mất tin nhả
-        // khi đổi desktop, nên vẫn nhận tổ hợp mới sau một phím khác.
+        // A key that was passed on still belongs to the app when Win comes in between. The release of a blocked key can
+        // be lost when the desktop changes, so a new shortcut is still accepted after another key.
         let repeat = down && (self.passed.has(vk) || self.last_vk == vk) && ms.saturating_sub(*last) <= REPEAT_MS;
         if down {
             *last = ms;
@@ -407,10 +409,10 @@ impl Machine {
             }
             return PASS;
         }
-        // Tin nhả Alt đã mất: chốt như thể vừa thả, phím này thì xét như thường.
+        // The release of Alt was lost: finish as if it was just released, and treat this key as usual.
         let mut mods = mods;
         if vk == VK_TAB && down && mods.alt {
-            // Windows đã thấy Alt, mất cờ từ đây là dấu hiệu đã nhả.
+            // Windows has seen Alt, so from here on a missing flag means it was released.
             self.alt_at = [None; 2];
         } else if vk == VK_TAB && !mods.alt && self.want.tab {
             mods.alt = self.alt_at.iter().flatten().any(|&at| ms.saturating_sub(at) <= 200);
@@ -431,7 +433,7 @@ impl Machine {
         Out { commit: lost, ..out }
     }
 
-    /// Phím thường.
+    /// A normal key.
     #[allow(clippy::too_many_arguments)]
     fn plain(
         &mut self,
@@ -451,8 +453,8 @@ impl Machine {
             if self.passed.has(vk) {
                 return PASS;
             }
-            // Giữ Tab hay mũi tên thì vẫn đi tiếp, miễn là bảng còn mở. Giữ phím tăng/giảm âm lượng thì lặp lại.
-            // Phím khác chỉ tính một lần: giữ Del hay tắt tiếng không được lặp liên tục.
+            // Holding Tab or an arrow keeps moving while the panel is open. Holding volume up/down repeats. Other keys
+            // count once: holding Del or mute must not repeat.
             let walks = matches!(vk, VK_TAB | VK_LEFT | VK_UP | VK_RIGHT | VK_DOWN | VK_BACK);
             let vol_repeat = !self.choosing && matches!(vk, VK_VOLUME_UP | VK_VOLUME_DOWN);
             if self.eaten.has(vk) {
@@ -477,9 +479,9 @@ impl Machine {
                 }
             }
         }
-        // Lần nhấn mới. Còn dấu của lần trước nghĩa là tin nhả đã mất.
-        // Windows owns layout cycling and IME switching even with a conflicting
-        // custom shortcut or while our Alt+Tab overlay is on screen.
+        // A new press. A mark left from the last one means its release was lost.
+        // Windows owns layout cycling and IME switching even with a conflicting custom shortcut or while our Alt+Tab
+        // overlay is on screen.
         let out = if vk == VK_SPACE && (mods.win || (mods.ctrl && !mods.alt)) {
             PASS
         } else if self.choosing {
@@ -492,7 +494,7 @@ impl Machine {
         out
     }
 
-    /// Lần nhấn mới khi chưa chọn cửa sổ.
+    /// A new press while no window is being picked.
     fn first(
         &mut self,
         vk: VIRTUAL_KEY,
@@ -504,7 +506,7 @@ impl Machine {
             && self.want.ctrl_shift_esc
             && mods == (Mods { ctrl: true, shift: true, ..Mods::default() })
         {
-            // Giao diện treo thì trả cho Windows.
+            // The interface hangs, so it is left to Windows.
             return if ui_alive() { block(Hot::TaskManager) } else { PASS };
         }
         if self.resizing && mods == Mods::default() {
@@ -516,7 +518,7 @@ impl Machine {
                 None => Out { hot: Some(leave), ..PASS },
             };
         }
-        // Phím người dùng tự đặt thắng phím có sẵn.
+        // A shortcut of the user wins over a built-in one.
         for (shortcut, hot) in [(self.want.snap, Hot::Snap), (self.want.chat, Hot::Chat)] {
             if let Some(sc) = shortcut
                 && vk.0 == sc.vk
@@ -645,14 +647,14 @@ impl Machine {
         }
     }
 
-    /// Có phím hay nút chuột khác bấm kèm, nên Win không còn là một lần bấm riêng.
+    /// Another key or mouse button was pressed with it, so Win is no longer a press of its own.
     fn spoil(&mut self) {
         if let Some(win) = &mut self.win {
             win.1 = WinTap::Pass;
         }
     }
 
-    /// Đang chọn cửa sổ: mọi phím thường là của bảng.
+    /// While a window is being picked, all normal keys belong to the panel.
     fn choose(&mut self, vk: VIRTUAL_KEY, mods: Mods, char: impl FnOnce() -> Option<char>) -> Out {
         let hot = match vk {
             VK_TAB => Some(Hot::Switch { back: mods.shift }),
@@ -671,7 +673,7 @@ impl Machine {
         Out { hot, ..BLOCK }
     }
 
-    /// Windows không nhận phím che: trả phím về cho Windows, coi như Pilune chưa giành.
+    /// Windows did not accept the mask key: give the key back to Windows, as if Pilune had not taken it.
     fn give_back(&mut self, vk: VIRTUAL_KEY) {
         if self.eaten.set(vk, false) {
             self.passed.set(vk, true);
@@ -679,13 +681,13 @@ impl Machine {
         self.choosing = false;
     }
 
-    /// Còn chờ tin nhả của phím nào không.
+    /// Whether the release of a key is still expected.
     #[cfg(test)]
     fn busy(&self) -> bool {
         self.choosing || self.win.is_some() || self.eaten != Keyset::default()
     }
 
-    /// Chuột bấm lúc này sẽ làm Win không còn là một lần bấm riêng.
+    /// A mouse click now would make Win no longer a press of its own.
     fn cares_about_clicks(&self, ms: u64) -> bool {
         match &self.win {
             Some((since, WinTap::Start)) => ms.saturating_sub(*since) <= TAP_MS,
@@ -695,11 +697,11 @@ impl Machine {
 }
 
 fn pressed(vk: VIRTUAL_KEY) -> bool {
-    // SAFETY: mã phím ảo hợp lệ, chỉ đọc bit cao.
+    // SAFETY: a valid virtual key code, and only the high bit is read.
     unsafe { GetAsyncKeyState(vk.0.into()) < 0 }
 }
 
-/// Gửi phím che, và nhả `win_up` nếu có. Trả `false` khi Windows không nhận.
+/// Send the mask key, and release `win_up` when there is one. Returns `false` when Windows does not accept it.
 fn send(win_up: Option<VIRTUAL_KEY>) -> bool {
     let input = |vk, flags| INPUT {
         r#type: INPUT_KEYBOARD,
@@ -711,25 +713,26 @@ fn send(win_up: Option<VIRTUAL_KEY>) -> bool {
         input(win_up.unwrap_or(MASK), KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY),
     ];
     let n = if win_up.is_some() { 3 } else { 2 };
-    // SAFETY: mỗi INPUT chứa KEYBDINPUT, đúng kích thước, không giữ mượn TLS khi gọi lại hook.
+    // SAFETY: each INPUT holds a KEYBDINPUT with the right size, and no TLS borrow is held when the hook is called
+    // again.
     unsafe {
         let sent = SendInput(&keys[..n], size_of::<INPUT>() as i32) as usize;
         if sent == 1 {
-            // Phím che đã nhấn mà chưa nhả.
+            // The mask key was pressed and not released yet.
             let _ = SendInput(&keys[1..2], size_of::<INPUT>() as i32);
         }
         sent == n
     }
 }
 
-/// Chữ của phím theo bàn phím đang dùng, bỏ qua Alt đang giữ.
+/// The letter of a key on the current keyboard, without the held Alt.
 fn letter(k: &KBDLLHOOKSTRUCT) -> Option<char> {
     let mut state = [0u8; 256];
     if pressed(VK_SHIFT) {
         state[usize::from(VK_SHIFT.0)] = 0x80;
     }
     let mut out = [0u16; 4];
-    // SAFETY: Mảng trạng thái đủ 256 phần tử. Cờ 4: không đổi trạng thái phím dấu của Windows.
+    // SAFETY: The state array has all 256 items. Flag 4: do not change the dead key state of Windows.
     unsafe {
         let layout = GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), None));
         let n = ToUnicodeEx(k.vkCode, k.scanCode, &state, &mut out, 4, Some(layout));
@@ -739,23 +742,24 @@ fn letter(k: &KBDLLHOOKSTRUCT) -> Option<char> {
 
 struct State {
     machine: Machine,
-    /// Mốc của phím gần nhất hook nhận được.
+    /// The time of the last key the hook got.
     seen: u32,
     tx: mpsc::SyncSender<KeyEvent>,
-    /// Chốt hoặc huỷ chưa gửi được vì kênh đầy, sẽ gửi lại. Mất nó thì bảng Alt+Tab không bao giờ đóng.
+    /// A confirm or cancel that could not be sent because the channel was full, to be sent again. If it were lost, the
+    /// Alt+Tab panel would never close.
     owed: Option<Hot>,
-    /// Không còn ai nhận phím nữa: trả mọi phím về cho Windows.
+    /// Nobody receives keys any more: give every key back to Windows.
     dead: bool,
-    /// Chỉ gắn khi vừa nhấn Win, để biết có bấm chuột kèm hay không.
+    /// Set only right after Win is pressed, to know whether the mouse is clicked with it.
     mouse: Option<Hook>,
-    /// Kiểm tra luồng giao diện còn trả lời trong 1 giây gần nhất hay không (chỉ dùng cho `Ctrl+Shift+Esc`).
+    /// Check whether the UI thread answered within the last second (only used for `Ctrl+Shift+Esc`).
     health: Option<UiHealth>,
 }
 thread_local! {static STATE: RefCell<Option<State>> = const { RefCell::new(None) };}
 
 impl State {
     fn tell(&mut self, hot: Hot) {
-        // Tin còn nợ phải tới trước, nếu không nó sẽ đóng nhầm lần chọn mới.
+        // What is still owed has to arrive first, or it would close the next selection by mistake.
         if let Some(owed) = self.owed.take() {
             self.push(owed);
         }
@@ -779,7 +783,8 @@ impl State {
         }
     }
 
-    /// Gửi phím qua kênh. Với âm lượng và lệnh một lần, hàng chờ đầy hoặc bên nhận đóng thì trả `false` để nhường lại cho Windows.
+    /// Send a key through the channel. For the volume and one-time commands, returns `false` when the queue is full or
+    /// the receiver is closed, to leave it to Windows.
     fn finish(&mut self, vk: VIRTUAL_KEY, out: Out, masked: bool) -> bool {
         // The mask only prevents menu activation. UIPI can reject it even
         // when the hook received Tab and can still suppress the switcher.
@@ -815,7 +820,7 @@ impl State {
     }
 
     fn release_admin(&mut self, vk: u8) {
-        // Không gửi ký tự nhập khi chọn cửa sổ, chỉ báo nhả chính phím tắt đã gửi.
+        // No characters are sent while a window is picked, only the release of the shortcut that was sent.
         if let Some(h) = &self.health && h.foreground.is_some() && h.admin_held(vk) {
             h.reset_admin_key();
             let _ = self.try_send_now(KeyEvent::Up(vk));
@@ -840,7 +845,7 @@ impl State {
         }
     }
 
-    /// Còn việc phải xem lại theo nhịp hay không.
+    /// Whether there is still something to look at on the next tick.
     fn waiting(&self) -> bool {
         self.machine.choosing || self.owed.is_some()
     }
@@ -851,7 +856,7 @@ fn with<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
 }
 
 fn now() -> u64 {
-    // SAFETY: Không có tham số.
+    // SAFETY: It has no parameters.
     unsafe { GetTickCount64() }
 }
 
@@ -861,7 +866,7 @@ fn skips_injected(vk: VIRTUAL_KEY, injected: bool) -> bool {
     injected && volume_key(vk).is_none()
 }
 
-/// Trả `true` là chặn phím.
+/// Returning `true` blocks the key.
 fn handle(k: &KBDLLHOOKSTRUCT, down: bool) -> bool {
     let vk = VIRTUAL_KEY(k.vkCode as u16);
     let before = with(|s| s.waiting());
@@ -871,14 +876,14 @@ fn handle(k: &KBDLLHOOKSTRUCT, down: bool) -> bool {
             return PASS;
         }
         let at = now();
-        // Bảng vừa lên trước: hook thường nhận phần còn lại, kể cả khi Win đã nhả.
+        // The panel just came to the front: the normal hook takes the rest, also when Win was already released.
         if let Some(h) = &s.health && h.foreground.is_none() && h.shared.admin_key.consume(vk.0 as u8, down, at) {
             s.machine.spoil();
             return BLOCK;
         }
         if let Some(h) = &s.health && let Some(hwnd) = h.foreground {
-            // SAFETY: So sánh với cửa sổ đã kiểm tra quyền, không truy cập bộ nhớ của app.
-            // Đang chọn cửa sổ thì bảng của Pilune ở trước thay cho app đó.
+            // SAFETY: Compared with a window whose rights were checked, without touching the memory of the app.
+            // While a window is being picked, the panel of Pilune is in front instead of that app.
             if !h.alive_at(at) || !s.machine.choosing && unsafe { GetForegroundWindow() }.0 as isize != hwnd {
                 return PASS;
             }
@@ -922,7 +927,8 @@ fn handle(k: &KBDLLHOOKSTRUCT, down: bool) -> bool {
             at,
             mods,
             crate::apps::foreground_is_fullscreen,
-            // Trợ thủ quyền quản trị không theo dõi loa, Pilune đã xét trước khi gửi cấu hình sang.
+            // The administrator helper does not watch the speakers. Pilune checked them before it sent the
+            // configuration.
             || {
                 let helper = health.is_some_and(|h| h.foreground.is_some());
                 if helper {
@@ -953,7 +959,7 @@ fn handle(k: &KBDLLHOOKSTRUCT, down: bool) -> bool {
         if !down && out.block {
             s.release_admin(vk.0 as u8);
         }
-        // Báo ngay, vì phím mới có thể bị trả lại ở dưới.
+        // Told at once, because the new key can still be given back below.
         if out.commit {
             s.tell(Hot::Commit);
         }
@@ -961,7 +967,7 @@ fn handle(k: &KBDLLHOOKSTRUCT, down: bool) -> bool {
     }) else {
         return false;
     };
-    // Không giữ mượn khi gửi phím, vì hook được gọi lại ngay bên trong.
+    // No borrow is held while keys are sent, because the hook is called again right inside.
     let masked = match out.mask {
         Mask::No => true,
         Mask::Key => send(None),
@@ -970,7 +976,7 @@ fn handle(k: &KBDLLHOOKSTRUCT, down: bool) -> bool {
     let block = with(|s| s.finish(vk, out, masked)).unwrap_or(false);
     watch_clicks(vk);
     if before != with(|s| s.waiting()) {
-        // SAFETY: gửi vào hàng đợi của chính luồng này.
+        // SAFETY: posted to the queue of this same thread.
         let _ = unsafe { PostThreadMessageW(GetCurrentThreadId(), WM_CHOOSING, WPARAM(0), LPARAM(0)) };
     }
     block
@@ -994,13 +1000,13 @@ fn watch_clicks(vk: VIRTUAL_KEY) {
 
 unsafe extern "system" fn keyboard(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     if code == HC_ACTION as i32 {
-        // SAFETY: WH_KEYBOARD_LL gửi KBDLLHOOKSTRUCT còn hiệu lực trong HC_ACTION.
+        // SAFETY: WH_KEYBOARD_LL sends a KBDLLHOOKSTRUCT that is valid during HC_ACTION.
         let k = unsafe { *(l.0 as *const KBDLLHOOKSTRUCT) };
         if handle(&k, matches!(w.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN)) {
             return LRESULT(1);
         }
     }
-    // SAFETY: chuyển nguyên tin không chặn cho hook sau.
+    // SAFETY: passes a message that is not blocked on to the next hook as it is.
     unsafe { CallNextHookEx(None, code, w, l) }
 }
 
@@ -1013,7 +1019,7 @@ fn spoils_win(msg: u32, flags: u32) -> bool {
 
 unsafe extern "system" fn mouse(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     if code == HC_ACTION as i32 {
-        // SAFETY: WH_MOUSE_LL cung cấp MSLLHOOKSTRUCT hợp lệ trong HC_ACTION.
+        // SAFETY: WH_MOUSE_LL gives a valid MSLLHOOKSTRUCT during HC_ACTION.
         let click = spoils_win(w.0 as u32, unsafe { (*(l.0 as *const MSLLHOOKSTRUCT)).flags });
         let done = with(|s| {
             if click {
@@ -1021,10 +1027,10 @@ unsafe extern "system" fn mouse(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
             }
             if s.machine.cares_about_clicks(now()) { None } else { s.mouse.take() }
         });
-        // Gỡ hook ngay trong chính nó là hợp lệ, miễn là không còn giữ mượn.
+        // It is allowed to remove a hook inside itself, as long as no borrow is held.
         drop(done);
     }
-    // SAFETY: chuột luôn đi tiếp.
+    // SAFETY: the mouse always passes on.
     unsafe { CallNextHookEx(None, code, w, l) }
 }
 
@@ -1105,13 +1111,13 @@ impl Hook {
         kind: WINDOWS_HOOK_ID,
         callback: unsafe extern "system" fn(i32, WPARAM, LPARAM) -> LRESULT,
     ) -> io::Result<Self> {
-        // SAFETY: callback tĩnh đúng loại, luồng hiện tại có hàng đợi tin.
+        // SAFETY: a static callback of the right kind, and the current thread has a message queue.
         unsafe { Ok(Self(SetWindowsHookExW(kind, Some(callback), Some(GetModuleHandleW(None)?.into()), 0)?)) }
     }
 }
 impl Drop for Hook {
     fn drop(&mut self) {
-        // SAFETY: handle do luồng này gắn và chỉ gỡ một lần.
+        // SAFETY: the handle was made by this thread and is removed only once.
         unsafe {
             let _ = UnhookWindowsHookEx(self.0);
         }
@@ -1120,18 +1126,18 @@ impl Drop for Hook {
 
 fn last_input() -> Option<u32> {
     let mut info = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, ..Default::default() };
-    // SAFETY: kích thước và vùng ghi đúng kiểu LASTINPUTINFO.
+    // SAFETY: the size and the buffer match the LASTINPUTINFO type.
     unsafe { GetLastInputInfo(&mut info) }.as_bool().then_some(info.dwTime)
 }
 
 fn cursor() -> POINT {
     let mut at = POINT::default();
-    // SAFETY: at là vùng ghi hợp lệ.
+    // SAFETY: at is a valid place to write to.
     let _ = unsafe { GetCursorPos(&mut at) };
     at
 }
 
-/// Xem hook còn sống không, và gắn lại khi Windows đã bỏ nó.
+/// See whether the hook is still alive, and set it again when Windows dropped it.
 struct Watchdog {
     hook: Option<Hook>,
     previous: u32,
@@ -1141,7 +1147,8 @@ struct Watchdog {
 impl Watchdog {
     fn check(&mut self) {
         let Some(now) = last_input() else { return };
-        // Mốc này tính cả chuột. Chuột vừa di chuyển thì chưa biết có phím nào bị lỡ không, chờ nhịp sau.
+        // This time counts the mouse too. When the mouse just moved, it is not known whether a key was missed, so wait
+        // for the next tick.
         let at = cursor();
         if std::mem::replace(&mut self.mouse, at) != at {
             self.previous = now;
@@ -1154,14 +1161,14 @@ impl Watchdog {
             {
                 return;
             }
-            // Không phím nào đang giữ, nên mọi thứ máy trạng thái còn chờ đều là tin nhả đã mất.
+            // No key is held, so everything the state machine still waits for is a lost release.
             with(|s| {
                 let want = s.machine.want;
                 if std::mem::replace(&mut s.machine, Machine::new(want)).choosing {
                     s.tell(Hot::Commit);
                 }
             });
-            // Gắn thành công rồi mới bỏ hook cũ.
+            // The old hook is removed only after the new one is in place.
             let Ok(new) = Hook::install(WH_KEYBOARD_LL, keyboard) else { return };
             self.hook = Some(new);
         }
@@ -1169,7 +1176,8 @@ impl Watchdog {
     }
 }
 
-/// Alt đã thả mà hook không thấy, ví dụ khi hộp thoại xin quyền quản trị hiện lên: chốt ngay, không để bảng treo.
+/// Alt was released without the hook seeing it, for example when the administrator prompt came up: finish at once and
+/// do not leave the panel hanging.
 fn release_choosing() {
     let held = pressed(VK_MENU);
     with(|s| {
@@ -1186,13 +1194,13 @@ fn release_choosing() {
 const WM_REFRESH_KEYS: u32 = WM_APP + 2;
 
 fn refresh_keys(message: u32, event: u32) -> bool {
-    // RESUMESUSPEND có thể theo ngay sau RESUMEAUTOMATIC của cùng một lần thức.
+    // RESUMESUSPEND can come right after the RESUMEAUTOMATIC of the same wake-up.
     matches!((message, event),
         (WM_POWERBROADCAST, PBT_APMRESUMEAUTOMATIC) | (WM_WTSSESSION_CHANGE, WTS_SESSION_UNLOCK))
 }
 
 unsafe extern "system" fn wake_proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
-    // SAFETY: Chỉ báo cho vòng tin cùng luồng, không gỡ hook trong callback lồng.
+    // SAFETY: Only tells the message loop of the same thread, and does not remove the hook in a nested callback.
     unsafe {
         if refresh_keys(msg, w.0 as u32) {
             let _ = PostThreadMessageW(GetCurrentThreadId(), WM_REFRESH_KEYS, WPARAM(0), LPARAM(0));
@@ -1206,7 +1214,7 @@ struct WakeWindow(HWND);
 impl WakeWindow {
     fn listen() -> windows::core::Result<Self> {
         use windows::Win32::System::RemoteDesktop::{WTSRegisterSessionNotification, NOTIFY_FOR_THIS_SESSION};
-        // SAFETY: Lớp riêng có callback tĩnh. Cửa sổ ẩn cấp cao mới nhận được tin nguồn.
+        // SAFETY: A class of its own with a static callback. Only a hidden top-level window gets power messages.
         unsafe {
             let class = windows::core::w!("Pilune.Keys.Wake");
             let instance = GetModuleHandleW(None)?.into();
@@ -1223,7 +1231,7 @@ impl WakeWindow {
 
 impl Drop for WakeWindow {
     fn drop(&mut self) {
-        // SAFETY: Luồng tạo cửa sổ tự huỷ đăng ký và đóng cửa sổ.
+        // SAFETY: The thread that made the window unregisters it and closes it.
         unsafe {
             let _ = windows::Win32::System::RemoteDesktop::WTSUnRegisterSessionNotification(self.0);
             let _ = DestroyWindow(self.0);
@@ -1238,7 +1246,7 @@ pub struct Keys {
 }
 
 impl Keys {
-    /// `on` chạy trên luồng riêng, không phải trong hook.
+    /// `on` runs on a thread of its own, not inside the hook.
     pub fn start(want: Want, on: impl Fn(Hot) + Send + 'static) -> io::Result<Self> {
         Self::start_with_health(want, None, on)
     }
@@ -1263,13 +1271,13 @@ impl Keys {
         if !want.any() {
             return Ok(Self { id: 0, hook: None, dispatch: None });
         }
-        // Kênh có sẵn chỗ, nên gửi từ hook không phải cấp phát.
+        // The channel has its space already, so sending from the hook does not allocate.
         let (tx, rx) = mpsc::sync_channel(64);
         let dispatch = thread::Builder::new().name("keys-send".into()).spawn(move || rx.into_iter().for_each(on))?;
         let (ready, start) = mpsc::sync_channel(1);
         let hook = thread::Builder::new().name("keys".into()).spawn(move || {
             let mut msg = MSG::default();
-            // SAFETY: tạo hàng đợi trước khi báo sẵn sàng, msg còn sống trên luồng này.
+            // SAFETY: makes the queue before it says it is ready, and msg lives on this thread.
             let id = unsafe {
                 let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
                 GetCurrentThreadId()
@@ -1295,13 +1303,13 @@ impl Keys {
             if ready.send(Ok(id)).is_err() {
                 return;
             }
-            // SAFETY: hẹn giờ gắn với luồng này, tự mất khi luồng thoát.
+            // SAFETY: the timer belongs to this thread and goes away when the thread ends.
             let check = unsafe { SetCoalescableTimer(None, 0, CHECK_MS, None, 100) };
             let mut choosing = 0;
-            // SAFETY: msg là vùng ghi hợp lệ, GetMessageW phân phối hook trong khi chờ.
+            // SAFETY: msg is a valid place to write to, and GetMessageW runs the hooks while it waits.
             while unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 > 0 {
                 if !msg.hwnd.is_invalid() {
-                    // SAFETY: Tin lấy từ hàng đợi của chính luồng này.
+                    // SAFETY: The message comes from the queue of this same thread.
                     unsafe { DispatchMessageW(&msg); }
                     continue;
                 }
@@ -1324,7 +1332,7 @@ impl Keys {
                     _ => continue,
                 }
                 let on = with(|s| s.waiting()).unwrap_or_default();
-                // SAFETY: hẹn giờ của chính luồng này.
+                // SAFETY: a timer of this same thread.
                 unsafe {
                     if on && choosing == 0 {
                         choosing = SetTimer(None, 0, CHOOSING_MS, None);
@@ -1334,8 +1342,8 @@ impl Keys {
                 }
             }
             drop(watchdog);
-            // Đổi cấu hình giữa lúc đang chọn cửa sổ: người thay thế không biết bảng còn mở, nên đóng bảng trước khi đi.
-            // Hook đã gỡ, nên ở đây được phép chờ kênh có chỗ.
+            // The configuration changed while a window was being picked: the next one does not know the panel is open,
+            // so close it before leaving. The hook is removed, so here it is fine to wait for space in the channel.
             if let Some(s) = STATE.take()
                 && s.waiting()
             {
@@ -1350,7 +1358,7 @@ impl Keys {
 impl Drop for Keys {
     fn drop(&mut self) {
         if self.id != 0 {
-            // SAFETY: chỉ gửi mã tin, không truyền con trỏ giữa các luồng.
+            // SAFETY: only a message code is sent, and no pointer goes between threads.
             crate::worker::post_shutdown(|| unsafe { PostThreadMessageW(self.id, WM_QUIT, WPARAM(0), LPARAM(0)) });
         }
         for handle in [self.hook.take(), self.dispatch.take()].into_iter().flatten() {
@@ -1528,7 +1536,7 @@ mod tests {
         use windows::Win32::System::{Threading::GetCurrentThread, WindowsProgramming::QueryThreadCycleTime};
         fn cycles() -> u64 {
             let mut n = 0;
-            // SAFETY: Đọc bộ đếm của chính luồng này.
+            // SAFETY: Reads the counter of this same thread.
             unsafe { QueryThreadCycleTime(GetCurrentThread(), &mut n).unwrap() };
             n
         }
@@ -1560,7 +1568,7 @@ mod tests {
     const E: VIRTUAL_KEY = VIRTUAL_KEY(0x45);
     const ONE: VIRTUAL_KEY = VIRTUAL_KEY(0x31);
 
-    /// Bàn phím giả: tự nhớ phím phụ nào đang giữ thật.
+    /// A fake keyboard that remembers which modifiers are really held.
     struct Board {
         m: Machine,
         mods: Mods,
@@ -1619,7 +1627,8 @@ mod tests {
         }
     }
 
-    /// Phím mở overlay của Steam (`Shift+Tab` mặc định, `Shift+\\` do người dùng đặt), Xbox và Discord phải tới game.
+    /// The keys that open the overlay of Steam (`Shift+Tab` by default, `Shift+\\` set by a user), Xbox and Discord
+    /// have to reach the game.
     #[test]
     fn overlay_shortcuts_reach_the_game() {
         let want = Want {
@@ -1635,7 +1644,7 @@ mod tests {
         let combos = |b: &mut Board, when: &str| {
             for (held, vk) in [(VK_LSHIFT, VK_TAB), (VK_LSHIFT, backslash), (VK_LSHIFT, backquote), (VK_LWIN, VIRTUAL_KEY(0x47))] {
                 assert!(!b.down(held).block, "{when}");
-                // Giữ phím thì Windows lặp lại tin nhấn.
+                // Windows repeats the press while a key is held.
                 for _ in 0..3 {
                     let out = b.down(vk);
                     assert!(!out.block && out.hot.is_none(), "{when}: {vk:?}");
@@ -1645,13 +1654,13 @@ mod tests {
             }
         };
         combos(&mut b, "vừa vào game");
-        // Rời game rồi quay lại bằng Alt+Tab.
+        // Leave the game and come back with Alt+Tab.
         b.down(VK_LMENU);
         b.down(VK_TAB);
         b.up(VK_TAB);
         b.up(VK_LMENU);
         combos(&mut b, "sau Alt+Tab");
-        // Tin nhả Alt mất, ví dụ lúc đổi desktop: bảng chọn đóng ngay ở phím kế tiếp.
+        // The release of Alt is lost, for example when the desktop changes: the panel closes with the next key.
         b.down(VK_LMENU);
         b.down(VK_TAB);
         b.mods.alt = false;
@@ -1706,7 +1715,7 @@ mod tests {
             b.ms += wait;
             assert_eq!(b.up(VK_LWIN) != PASS, tap, "giữ thêm {wait} ms");
         }
-        // Giữ lâu thì Windows lặp lại tin nhấn, vẫn là một lần giữ.
+        // Windows repeats the press during a long hold, and it is still one hold.
         let mut b = Board::new(ALL);
         for _ in 0..40 {
             b.down(VK_LWIN);
@@ -1770,21 +1779,22 @@ mod tests {
             let out = Out { mask: Mask::Key, ..block(Hot::Number(n.into())) };
             assert_eq!(b.down(vk), out);
             assert_eq!(b.down(vk), BLOCK);
-            // Thả Win trước, phím số vẫn không được lọt vào app.
+            // Win is released first, and the number key still must not reach the app.
             assert_eq!(b.up(VK_LWIN), PASS);
             assert_eq!(b.down(vk), BLOCK);
             assert_eq!(b.up(vk), BLOCK);
             b.idle();
             assert_eq!(b.down(vk), PASS);
             b.up(vk);
-            // Tin nhả của phím số mất ở desktop khác: lần gõ sau vẫn tới app.
+            // The release of the number key was lost on another desktop: the next press still reaches the app.
             b.down(VK_LWIN);
             assert_eq!(b.down(vk), out);
             b.up(VK_LWIN);
             b.ms += 20_000;
             assert_eq!((b.down(vk), b.up(vk)), (PASS, PASS));
             b.idle();
-            // Mất tin nhả rồi bấm lại ngay: nhấn Win xen giữa nên đó là lần nhấn mới, không phải tin lặp.
+            // The release was lost and it is pressed again at once: Win was pressed in between, so it is a new press
+            // and not a repeat.
             b.down(VK_LWIN);
             assert_eq!(b.down(vk), out);
             b.up(VK_LWIN);
@@ -1807,7 +1817,7 @@ mod tests {
         let mut b = Board::new(ALL);
         assert_eq!(b.down(VK_LMENU), PASS);
         assert_eq!(b.down(VK_TAB), Out { hot: NEXT, mask: Mask::Key, ..BLOCK });
-        // Giữ Tab thì đi tiếp.
+        // Holding Tab keeps moving.
         assert_eq!(b.down(VK_TAB), Out { hot: NEXT, ..BLOCK });
         assert_eq!(b.up(VK_TAB), BLOCK);
         assert_eq!(b.down(VK_LSHIFT), PASS);
@@ -1815,7 +1825,7 @@ mod tests {
         assert_eq!(b.up(VK_LSHIFT), PASS);
         assert_eq!(b.up(VK_LMENU), Out { hot: Some(Hot::Commit), ..PASS });
         b.idle();
-        // Thả Alt trước Tab: tin nhả Tab vẫn bị chặn.
+        // Alt is released before Tab: the release of Tab is still blocked.
         b.down(VK_LMENU);
         b.down(VK_TAB);
         b.up(VK_LMENU);
@@ -1844,12 +1854,12 @@ mod tests {
         }
         assert_eq!(b.down(VK_LCONTROL), PASS);
         b.up(VK_LCONTROL);
-        // Giữ Del chỉ đóng một cửa sổ, giữ mũi tên thì đi tiếp.
+        // Holding Del closes only one window, holding an arrow keeps moving.
         assert_eq!((b.down(VK_DELETE).hot, b.down(VK_DELETE)), (Some(Hot::Close), BLOCK));
         b.up(VK_DELETE);
         assert_eq!((b.down(VK_LEFT).hot, b.down(VK_LEFT).hot), (PREV, PREV));
         b.up(VK_LEFT);
-        // Thả Alt khi còn giữ một chữ: chữ đó không được lọt.
+        // Alt is released while a letter is held: that letter must not get through.
         b.down(E);
         b.up(VK_LMENU);
         assert_eq!(b.up(E), BLOCK);
@@ -1858,7 +1868,7 @@ mod tests {
 
     #[test]
     fn a_held_key_keeps_its_owner() {
-        // Đang giữ E trong app rồi mới Alt+Tab: E là của app tới lúc nhả.
+        // E is held in the app before Alt+Tab: E belongs to the app until it is released.
         let mut b = Board::new(ALL);
         assert_eq!(b.down(E), PASS);
         b.down(VK_LMENU);
@@ -1868,7 +1878,7 @@ mod tests {
         assert_eq!(b.hot(E), Some(Hot::Type('e')));
         b.up(VK_LMENU);
         b.idle();
-        // Phím bấm trong bảng rồi giữ tiếp sau khi chốt hay huỷ: không được lọt vào app.
+        // A key pressed in the panel and still held after a confirm or cancel must not get through to the app.
         for vk in [VK_DELETE, VK_TAB, VK_BACK, VK_RETURN, VK_ESCAPE, E, ONE] {
             for release_lost in [false, true] {
                 let mut b = Board::new(ALL);
@@ -1901,13 +1911,13 @@ mod tests {
         s.tell(Hot::Commit);
         assert!(s.waiting());
         assert_eq!(rx.try_recv(), Ok(KeyEvent::Hot(Hot::Switch { back: false })));
-        // Kênh vừa có chỗ mà người dùng đã Alt+Tab lần nữa: lần chốt cũ phải tới trước.
+        // The channel just got space and the user pressed Alt+Tab again: the old confirm has to come first.
         s.tell(Hot::Switch { back: true });
         assert_eq!(rx.try_recv(), Ok(KeyEvent::Hot(Hot::Commit)));
         s.tell(Hot::Switch { back: true });
         assert_eq!(rx.try_recv(), Ok(KeyEvent::Hot(Hot::Switch { back: true })));
         assert!(!s.waiting());
-        // Bên nhận đã chết thì thôi giành phím.
+        // The receiver is gone, so no more keys are taken.
         drop(rx);
         s.machine.choosing = true;
         s.tell(Hot::Switch { back: false });
@@ -1931,14 +1941,14 @@ mod tests {
         let mut b = Board::new(ALL);
         b.down(VK_LMENU);
         b.hot(VK_TAB);
-        // Hộp thoại quyền quản trị nuốt mất tin nhả.
+        // The administrator prompt swallowed the release.
         b.mods.alt = false;
         assert_eq!(b.down(E), Out { commit: true, ..PASS });
         assert_eq!(b.up(E), PASS);
         assert_eq!(b.down(VK_TAB), PASS);
         b.up(VK_TAB);
         b.idle();
-        // Phím tới sau cũng là phím của Pilune: cả hai việc đều phải làm.
+        // The key that comes later is also one for Pilune: both things have to be done.
         b.down(VK_LMENU);
         b.hot(VK_TAB);
         b.mods = Mods { win: true, ..Mods::default() };
@@ -1948,14 +1958,14 @@ mod tests {
     #[test]
     fn lost_win_release_does_not_open_start() {
         let mut b = Board::new(ALL);
-        // Win+L: khoá máy, cả hai tin nhả đều mất.
+        // Win+L: the PC is locked, and both releases are lost.
         b.down(VK_LWIN);
         b.down(VIRTUAL_KEY(0x4c));
         b.mods.win = false;
         b.ms += 60_000;
         assert_eq!(b.down(E), PASS);
         assert_eq!(b.up(E), PASS);
-        // Lần bấm Win sau đó vẫn mở được Start.
+        // The next press of Win still opens Start.
         b.down(VK_LWIN);
         assert_eq!(b.up(VK_LWIN).hot, Some(Hot::Win));
         b.idle();
@@ -1996,7 +2006,8 @@ mod tests {
                 assert_eq!(b.up(VK_LWIN), PASS);
             }
             b.down(VK_LWIN);
-            // Bấm chuột trong game lúc lỡ chạm Win: đã tắt Win thì vẫn phải che, không để Windows mở Start.
+            // A mouse click in a game after touching Win by accident: with Win turned off it still has to be masked, so
+            // Windows does not open Start.
             assert_eq!(b.m.cares_about_clicks(b.ms), !disable);
             if disable {
                 assert_eq!(b.up(VK_LWIN), Out { mask: Mask::KeyThenWinUp, ..BLOCK });
@@ -2115,17 +2126,17 @@ mod tests {
             assert_eq!(b.down(VK_LWIN), PASS);
             let want = Out { mask: Mask::Key, ..block(hot) };
             assert_eq!(b.down(vk), want, "{vk:?}");
-            // Giữ phím không lặp bật tắt liên tục, và không lọt sang app.
+            // Holding the key does not switch on and off all the time, and does not get through to the app.
             assert_eq!(b.down(vk), BLOCK);
-            // Thả Win trước rồi mới thả A/B: không mở Start, không lọt tin nhả.
+            // Win is released before A/B: Start does not open, and no release gets through.
             assert_eq!(b.up(VK_LWIN), PASS);
             assert_eq!(b.down(vk), BLOCK);
             assert_eq!(b.up(vk), BLOCK);
             b.idle();
-            // Nhấn bình thường sau đó vẫn tới app.
+            // A normal press after that still reaches the app.
             assert_eq!((b.down(vk), b.up(vk)), (PASS, PASS));
 
-            // Kèm Ctrl, Alt hoặc Shift -> trả cho Windows.
+            // With Ctrl, Alt or Shift -> left to Windows.
             for m in [VK_LCONTROL, VK_LMENU, VK_LSHIFT] {
                 let mut b = Board::new(ALL);
                 b.down(VK_LWIN);
@@ -2136,7 +2147,7 @@ mod tests {
                 b.idle();
             }
 
-            // Toàn màn hình vẫn nhận tổ hợp.
+            // With a fullscreen app the shortcut still works.
             let mut b = Board::new(ALL);
             b.full = true;
             b.down(VK_LWIN);
@@ -2148,7 +2159,7 @@ mod tests {
 
     #[test]
     fn volume_keys_repeat_ignore_fullscreen_respect_mods_audio_and_full_channel() {
-        // Tăng / giảm: nhấn, giữ lặp, thả đều bị nuốt. Toàn màn hình vẫn nhận.
+        // Up / down: press, repeat and release are all swallowed. With a fullscreen app it still works.
         for (vk, hot) in [(VK_VOLUME_UP, Hot::VolumeUp), (VK_VOLUME_DOWN, Hot::VolumeDown)] {
             let mut b = Board::new(ALL);
             b.full = true;
@@ -2157,7 +2168,7 @@ mod tests {
             assert_eq!(b.up(vk), BLOCK);
             b.idle();
         }
-        // Tắt tiếng: chỉ gửi một lần khi giữ, toàn màn hình vẫn nhận.
+        // Mute: sent only once while held, and it still works with a fullscreen app.
         let mut b = Board::new(ALL);
         b.full = true;
         assert_eq!(b.down(VK_VOLUME_MUTE), block(Hot::VolumeMute));
@@ -2165,7 +2176,7 @@ mod tests {
         assert_eq!(b.up(VK_VOLUME_MUTE), BLOCK);
         b.idle();
 
-        // Kèm Ctrl/Alt/Shift/Win -> trả cho Windows.
+        // With Ctrl/Alt/Shift/Win -> left to Windows.
         for m in [VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN] {
             for vk in [VK_VOLUME_UP, VK_VOLUME_DOWN, VK_VOLUME_MUTE] {
                 let mut b = Board::new(ALL);
@@ -2176,7 +2187,7 @@ mod tests {
             }
         }
 
-        // Không có nơi phát tiếng -> trả cho Windows.
+        // Nowhere to play sound -> left to Windows.
         let mut b = Board::new(ALL);
         b.audio = false;
         for vk in [VK_VOLUME_UP, VK_VOLUME_DOWN, VK_VOLUME_MUTE] {
@@ -2184,7 +2195,7 @@ mod tests {
         }
         b.idle();
 
-        // Hàng chờ đầy -> trả phím âm lượng về Windows, kể cả tin nhả sau đó.
+        // The queue is full -> the volume key goes back to Windows, with its release after it.
         let (tx, rx) = mpsc::sync_channel(1);
         let mut s = State { machine: Machine::new(ALL), seen: 0, tx, owed: None, dead: false, mouse: None, health: None };
         let out1 = s.machine.on(VK_VOLUME_UP, true, 100, Mods::default(), || false, || true, || true, || None);
@@ -2210,7 +2221,7 @@ mod tests {
     fn empty_want_skips_installing_hook() {
         assert!(!Want::default().any());
         assert!(Want { win_a: true, ..Want::default() }.any());
-        // Không cài hook thật khi Want rỗng.
+        // No real hook is set when Want is empty.
         let keys = Keys::start(Want::default(), |_| {}).unwrap();
         assert_eq!(keys.id, 0);
         assert!(keys.hook.is_none());
@@ -2231,17 +2242,17 @@ mod tests {
             assert_eq!(b.up(vk), BLOCK);
             assert_eq!(b.up(VK_LWIN), PASS, "không được mở thêm Start");
             b.idle();
-            // Tắt trong Cài đặt thì Windows nhận như cũ.
+            // Turned off in Settings, Windows gets it as before.
             let mut off = Board::new(Want { win: true, ..Want::default() });
             off.down(VK_LWIN);
             assert_eq!((off.down(vk), off.up(vk)), (PASS, PASS), "{vk:?}");
         }
-        // Win+Shift+số mở thêm cửa sổ của app đó.
+        // Win+Shift+number opens another window of that app.
         let mut b = Board::new(ALL);
         b.down(VK_LWIN);
         b.down(VK_LSHIFT);
         assert_eq!(b.down(VIRTUAL_KEY(0x32)), Out { mask: Mask::Key, ..block(Hot::NewWindow(1)) });
-        // Phím người dùng tự đặt thắng phím có sẵn.
+        // A shortcut of the user wins over a built-in one.
         let mut own = Board::new(Want { chat: pilune_core::snap::parse_shortcut("Win+N"), ..ALL });
         own.down(VK_LWIN);
         assert_eq!(own.down(VK_N), Out { mask: Mask::Key, ..block(Hot::Chat) });
@@ -2364,25 +2375,25 @@ mod tests {
 
     #[test]
     fn print_screen_and_custom_snap_shortcut_trigger_hot_snap() {
-        // Khi prtsc tắt, Print Screen đi qua nguyên vẹn.
+        // With prtsc off, Print Screen passes through untouched.
         let mut off = Board::new(ALL);
         assert_eq!((off.down(VK_SNAPSHOT), off.up(VK_SNAPSHOT)), (PASS, PASS));
         off.idle();
 
-        // Khi prtsc bật, nhấn Print Screen riêng lẻ chặn và gửi Hot::Snap.
+        // With prtsc on, Print Screen alone is blocked and sends Hot::Snap.
         let mut on = Board::new(Want { prtsc: true, ..Want::default() });
         assert_eq!(on.down(VK_SNAPSHOT), block(Hot::Snap));
         assert_eq!(on.down(VK_SNAPSHOT), BLOCK);
         assert_eq!(on.up(VK_SNAPSHOT), BLOCK);
         on.idle();
 
-        // Alt+PrintScreen vẫn đi qua cho Windows.
+        // Alt+PrintScreen still goes to Windows.
         on.down(VK_LMENU);
         assert_eq!((on.down(VK_SNAPSHOT), on.up(VK_SNAPSHOT)), (PASS, PASS));
         on.up(VK_LMENU);
         on.idle();
 
-        // Phím tắt tuỳ chỉnh Ctrl+Shift+S.
+        // The custom shortcut Ctrl+Shift+S.
         let sc = pilune_core::snap::parse_shortcut("Ctrl+Shift+S").unwrap();
         let mut custom = Board::new(Want { snap: Some(sc), ..Want::default() });
         let s = VIRTUAL_KEY(0x53);
@@ -2395,7 +2406,7 @@ mod tests {
         custom.up(VK_LCONTROL);
         custom.idle();
 
-        // Phím tắt có Win kèm Mask::Key để không bật Start.
+        // A shortcut with Win comes with Mask::Key, so Start does not open.
         let sc_win = pilune_core::snap::parse_shortcut("Win+Shift+S").unwrap();
         let mut with_win = Board::new(Want { snap: Some(sc_win), ..Want::default() });
         with_win.down(VK_LWIN);
@@ -2409,7 +2420,7 @@ mod tests {
 
     #[test]
     fn ctrl_shift_esc_safety_hung_ui_full_queue_fullscreen_and_normal() {
-        // 1. Bình thường (giao diện trả lời trong 1 giây, không toàn màn hình): chặn và gửi Hot::TaskManager.
+        // 1. Normal (the interface answered within 1 second, no fullscreen app): blocked, and sends Hot::TaskManager.
         let mut b = Board::new(ALL);
         b.down(VK_LCONTROL);
         b.down(VK_LSHIFT);
@@ -2420,7 +2431,7 @@ mod tests {
         b.up(VK_LCONTROL);
         b.idle();
 
-        // 2. Luồng giao diện treo (> 1 giây chưa trả lời) -> trả phím cho Windows.
+        // 2. The UI thread hangs (no answer for > 1 second) -> the key goes to Windows.
         let mut hung = Board::new(ALL);
         hung.ui_alive = false;
         hung.down(VK_LCONTROL);
@@ -2430,13 +2441,13 @@ mod tests {
         hung.up(VK_LCONTROL);
         hung.idle();
 
-        // Kiểm tra ngưỡng 1 giây của UiHealth.
+        // Check the 1 second limit of UiHealth.
         let h = UiHealth::with_pong(10_000);
         assert!(h.alive_at(10_500));
         assert!(h.alive_at(11_000));
         assert!(!h.alive_at(11_001));
 
-        // 3. Toàn màn hình, giao diện còn phản hồi.
+        // 3. A fullscreen app, and the interface still answers.
         let mut fs = Board::new(ALL);
         fs.full = true;
         fs.down(VK_LCONTROL);
@@ -2446,7 +2457,7 @@ mod tests {
         fs.up(VK_LCONTROL);
         fs.idle();
 
-        // 4. Hàng đợi đầy -> trả phím cho Windows (kể cả tin nhả).
+        // 4. The queue is full -> the key goes to Windows (with its release).
         let (tx, _rx) = mpsc::sync_channel(0);
         let mut s = State { machine: Machine::new(ALL), seen: 0, tx, owed: None, dead: false, mouse: None, health: None };
         let mods = Mods { ctrl: true, shift: true, ..Mods::default() };
@@ -2455,7 +2466,7 @@ mod tests {
         assert!(!s.deliver(VK_ESCAPE, out), "hàng đợi đầy phải trả phím cho Windows");
         assert_eq!(s.machine.on(VK_ESCAPE, false, 120, mods, || false, || true, || true, || None), PASS);
 
-        // 5. Tắt trong cấu hình -> trả phím cho Windows.
+        // 5. Turned off in the configuration -> the key goes to Windows.
         let mut off = Board::new(Want { ctrl_shift_esc: false, ..ALL });
         off.down(VK_LCONTROL);
         off.down(VK_LSHIFT);
@@ -2464,7 +2475,7 @@ mod tests {
         off.up(VK_LCONTROL);
         off.idle();
 
-        // 6. Thêm Alt hoặc thiếu Shift -> trả phím cho Windows.
+        // 6. With Alt added or Shift missing -> the key goes to Windows.
         let mut alt = Board::new(ALL);
         alt.down(VK_LCONTROL);
         alt.down(VK_LSHIFT);

@@ -1,4 +1,4 @@
-//! Kho tạm: các phép biến đổi chữ. Dữ liệu sai thì trả lỗi nói rõ, không đụng bản gốc.
+//! Clipboard: the text transformations. Bad data returns an error that says why, and the original is not touched.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fix {
@@ -8,13 +8,13 @@ pub enum Fix {
     B64Encode,
     UrlDecode,
     UrlEncode,
-    /// Bỏ khoảng trắng thừa.
+    /// Remove extra whitespace.
     Squeeze,
     Upper,
     Lower,
-    /// Sắp dòng theo chữ cái, không phân biệt dấu.
+    /// Sort the lines alphabetically, ignoring accents.
     Sort,
-    /// Bỏ dòng trùng, giữ lần gặp đầu.
+    /// Remove duplicate lines, keeping the first one met.
     Dedup,
 }
 
@@ -307,7 +307,7 @@ mod tests {
         assert_eq!(apply(B64Decode, "TWE=").unwrap(), "Ma");
         let s = "Tiếng Việt có dấu: ắ ằ ẳ ẵ ặ đ 👍";
         assert_eq!(apply(B64Decode, &apply(B64Encode, s).unwrap()).unwrap(), s);
-        // Bảng chữ cho URL: 0xFB 0xFF -> "+/8" hoặc "-_8".
+        // The URL alphabet: 0xFB 0xFF -> "+/8" or "-_8".
         assert_eq!(apply(B64Decode, "-_8").unwrap_err(), apply(B64Decode, "+/8").unwrap_err());
         for bad in ["abc$", "A", "TQ=a", "T===", "===="] {
             assert!(apply(B64Decode, bad).is_err(), "{bad:?}");

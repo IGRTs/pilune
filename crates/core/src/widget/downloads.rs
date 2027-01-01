@@ -1,4 +1,5 @@
-//! Tiện ích Tải xuống (`downloads`): trạng thái lượt tải của Pilune và hyperdownload, cụm trên thanh và hành động thẻ.
+//! The Downloads widget (`downloads`): the state of the downloads of Pilune and hyperdownload, the cluster on the bar
+//! and the card actions.
 
 use crate::app::App;
 use crate::data::{ActiveDownload, DownloadDone, Ms};
@@ -63,26 +64,27 @@ impl Item {
 pub struct State {
     pub items: Vec<Item>,
     pub hyper_running: bool,
-    /// Nội dung ô dán liên kết trong thẻ. Có thể được điền sẵn từ clipboard khi mở thẻ nhưng không tự tải.
+    /// The text of the box where a link is pasted in the card. It may be filled in from the clipboard when the card
+    /// opens, but never downloads by itself.
     pub draft: String,
-    /// Tăng mỗi khi `core` chủ động đặt lại nội dung ô gõ (điền từ clipboard hoặc xoá sau khi gửi).
+    /// Goes up each time `core` resets the text of the input box (filled from the clipboard or cleared after sending).
     pub draft_turn: u32,
-    /// Thông báo ngắn trong thẻ (ví dụ thiếu hyperdownload cho liên kết magnet/.torrent).
+    /// A short notice in the card (for example hyperdownload is missing for a magnet/.torrent link).
     pub notice: Option<String>,
 }
 
 impl State {
-    /// Có lượt đang tải thật sự (dùng để nối lên pill).
+    /// Something is really downloading (used to connect it to the pill).
     pub fn has_active(&self) -> bool {
         self.items.iter().any(Item::is_active)
     }
 
-    /// Hiện cụm trên thanh khi còn lượt đang tải hoặc đang tạm dừng.
+    /// Show the cluster on the bar while a download is running or paused.
     pub fn show_on_bar(&self) -> bool {
         self.items.iter().any(Item::is_in_progress)
     }
 
-    /// Tổng phần trăm các lượt chưa hoàn tất; `None` khi chưa rõ tổng dung lượng.
+    /// The total percentage of the unfinished downloads; `None` while the total size is unknown.
     pub fn overall_percent(&self) -> Option<u8> {
         let mut done = 0u128;
         let mut total = 0u128;
@@ -95,7 +97,7 @@ impl State {
         (total > 0).then(|| ((done * 100) / total).min(100) as u8)
     }
 
-    /// Danh sách lượt đang tải để dùng chung phần pill với trình duyệt (`crates/platform/src/downloads.rs`).
+    /// The list of running downloads, to share the pill part with the browser (`crates/platform/src/downloads.rs`).
     pub fn active_for_pill(&self) -> Vec<ActiveDownload> {
         self.items
             .iter()
@@ -134,7 +136,7 @@ pub enum Ask {
     OpenFolder,
 }
 
-/// Kiểm tra chuỗi clipboard có phải liên kết `http`, `https` hoặc `magnet:` hợp lệ để điền sẵn vào ô dán không.
+/// Checks whether the clipboard text is a valid `http`, `https` or `magnet:` link to fill in the paste box.
 pub fn clipboard_link(raw: &str) -> Option<String> {
     let s = raw.trim();
     if s.is_empty() || s.chars().any(char::is_whitespace) {
@@ -179,7 +181,7 @@ pub(crate) fn event(app: &mut App, now: Ms, data: Data, _fx: &mut Vec<Effect>) {
         }
         Data::Finished(done) => app.download_finished(now, done),
         Data::Clipboard(link) => {
-            // Chỉ điền sẵn khi ô đang trống và không bao giờ tự bắt đầu tải.
+            // Only fills the box when it is empty, and never starts a download by itself.
             if app.widgets.downloads.draft.trim().is_empty()
                 && let Some(url) = link.as_deref().and_then(clipboard_link)
             {
@@ -258,7 +260,7 @@ fn submit_link(app: &mut App, raw: &str, fx: &mut Vec<Effect>) {
     fx.push(Effect::Widget(WidgetAsk::Downloads(Ask::Start(trimmed.to_string()))));
 }
 
-/// Viết tốc độ tải sang tiếng Việt dùng dấu phẩy thập phân, ví dụ `"12,4 MB/s"`.
+/// Writes the download speed with a decimal comma, for example `"12,4 MB/s"`.
 pub fn format_speed(bps: u64) -> String {
     const KB: f64 = 1_024.0;
     const MB: f64 = 1_048_576.0;
@@ -275,7 +277,7 @@ pub fn format_speed(bps: u64) -> String {
     }
 }
 
-/// Viết thời gian còn lại ngắn gọn, ví dụ `"còn 45 giây"`, `"còn 3 phút"`, `"còn 1 giờ 12 phút"`.
+/// Writes the time left in a short form, for example `"còn 45 giây"`, `"còn 3 phút"`, `"còn 1 giờ 12 phút"`.
 pub fn format_eta(secs: u64) -> String {
     if secs < 60 {
         crate::tf!("còn {} giây", "{}s left", secs.max(1))
@@ -375,7 +377,7 @@ mod tests {
         assert_eq!(app.face("downloads").unwrap().chip, vec![Bit::Number("25%".into())]);
         assert!(matches!(&app.pill, Pill::Download(list) if list.len() == 1 && list[0].name == "a.iso"));
 
-        // Hoàn tất một lượt: dùng chung Pill::DownloadDone của Việc 5.
+        // A download finishes: it shares Pill::DownloadDone from Task 5.
         app.on(
             2_000,
             Msg::Event(Event::Widget(WidgetData::Downloads(Data::Snapshot {
@@ -394,7 +396,7 @@ mod tests {
         assert!(matches!(&app.pill, Pill::DownloadDone(d) if d.name == "a.iso"));
         assert_eq!(app.coding.recent_downloads[0].path, r"C:\Downloads\a.iso");
 
-        // Nút Mở và Mở thư mục phát đúng Effect.
+        // The Open and Open folder buttons send the right Effect.
         let open = || Msg::Do(0, Action::Widget(WidgetDo::Downloads(Do::Open("a".into()))));
         for ext in ["exe", "cmd", "ps1", "lnk", "iso", "unknown"] {
             app.widgets.downloads.items[0].path = Some(format!(r"C:\Downloads\a.{ext}"));

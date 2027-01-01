@@ -1,9 +1,10 @@
-//! Ảnh cho README: mọi bảng và mọi tiện ích, vẽ bằng bộ vẽ thật của Pilune.
+//! Pictures for the README: every panel and every widget, drawn by Pilune's real renderer.
 //!
-//! Tiện ích hỏi dịch vụ công khai (thời tiết, tỷ giá, tin, npm, crates.io, PyPI, tiền số, tình trạng
-//! dịch vụ) lấy số thật qua mạng. Phần có thể là chuyện riêng của người dùng thì dùng dữ liệu mẫu.
+//! Widgets that ask public services (weather, exchange rates, news, npm, crates.io, PyPI, crypto, the state of
+//! services) take real numbers from the network. Whatever may be private to the user comes from sample data.
 //!
-//! `PILUNE_SCENES=<thư mục> cargo test -p pilune --test scenes -- --ignored readme`, rồi `node tools/readme-stills.mjs <thư mục>`.
+//! `PILUNE_SCENES=<folder> cargo test -p pilune --test scenes -- --ignored readme`, and then `node
+//! tools/readme-stills.mjs <folder>`.
 use super::*;
 
 mod film;
@@ -40,7 +41,7 @@ fn machine_data(d: machine::Data) -> Event {
 }
 
 impl Scene<'_> {
-    /// Một thẻ hay một cụm đứng riêng, có nền và góc bo như khi mở thật.
+    /// A card or a group by itself, with the background and the corners it has when really open.
     fn node(&self, name: &str, n: Node<Action>, max: f32) {
         let r = layout(self.ink, &n, max, f32::INFINITY).rect;
         self.save(name, vec![frames::loupe(r, n)]);
@@ -49,7 +50,7 @@ impl Scene<'_> {
         let cx = Cx::new(app, 0, self.ink);
         self.node(&format!("w-{id}"), view::card(&cx, &Card::Widget(id)), 440.0);
     }
-    /// Bảng chính đứng riêng, bỏ thanh.
+    /// The main panel by itself, without the bar.
     fn panel(&self, app: &App, name: &str) {
         let mut a = frames_of(self.ink, app, None);
         a.retain(|f| f.rect.w > 300.0 && f.rect.h > 80.0);
@@ -57,7 +58,7 @@ impl Scene<'_> {
     }
 }
 
-/// Số thật từ mạng: đồng hồ là giờ thật để "đọc 2 phút trước" và "giờ tới" vẫn đúng.
+/// Real numbers from the network: the clock is the real time, so "read 2 minutes ago" and "next hour" are still right.
 fn online(s: &Scene, pic: &dyn Fn(&str) -> Pic) {
     let unix = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64;
     let (y, m, d) = pilune_core::widget::time::date_of(unix.div_euclid(86_400));
@@ -84,7 +85,7 @@ fn online(s: &Scene, pic: &dyn Fn(&str) -> Pic) {
     let mut plugins = Plugins::start(&worker, dir.join("plugin"), &app.config, emit, Box::new(|_, why| eprintln!("plugin: {why}")));
     widgets.want(&LIVE, None);
     plugins.want(&LIVE_PLUGINS, None);
-    // Đủ số thì dừng ngay, quá 40 giây thì bài báo mục còn thiếu ở dưới.
+    // It stops as soon as every number is there, and after 40 seconds the check below names what is missing.
     for tick in 0..160 {
         std::thread::sleep(Duration::from_millis(250));
         for e in got.lock().unwrap().drain(..) {
@@ -153,7 +154,7 @@ fn rich(pic: &dyn Fn(&str) -> Pic) -> App {
         hours,
     });
 
-    // Lịch, giờ thế giới, hẹn, gói đăng ký.
+    // Calendar, world clock, appointments, subscriptions.
     app.config.calendar.sources = vec!["Work".into()];
     app.config.world_clock.places = ["San Francisco", "London", "Tokyo", "New York"].map(String::from).into();
     let event = |title: &str, place: &str, from: i64, mins: i64| {
@@ -190,7 +191,7 @@ fn rich(pic: &dyn Fn(&str) -> Pic) -> App {
         on(&mut app, 700_000 + i as u64, machine_data(machine::Data::Ping(Some(ms))));
     }
 
-    // Đồ nghề.
+    // Tools.
     let tool = |d| Action::Widget(widget::Do::Tools(d));
     act(&mut app, 700_001, tool(Tool_::UnitInput("72 F".into())));
     for n in ["Ideas\nReading corner by the window", "The museum closes at 6 pm on Sunday", "Train leaves at 08:40, platform 4"] {
@@ -202,7 +203,7 @@ fn rich(pic: &dyn Fn(&str) -> Pic) -> App {
     act(&mut app, 700_004, Action::Widget(widget::Do::Tab("dev_tools", 0)));
     act(&mut app, 700_005, tool(Tool_::DevInput(r#"{"name": "Pilune", "language": "Rust", "webview": false}"#.into())));
 
-    // Tải xuống, kệ file, ảnh chụp.
+    // Downloads, file shelf, screenshots.
     app.widgets.downloads.hyper_running = true;
     let item = |id: &str, origin, name: &str, status, done: u64, total: u64, speed, eta| dl::Item {
         id: id.into(), origin, name: name.into(), status, done: done * MB, total: Some(total * MB), speed, eta_secs: eta, path: None, dir: r"C:\Users\demo\Downloads".into(), seeding: false,
@@ -218,7 +219,7 @@ fn rich(pic: &dyn Fn(&str) -> Pic) -> App {
         path: format!(r"C:\tmp\{i}.png"), name: ["Mount Starr King.png", "The Large Plane Trees.png", "Low Tide at Pourville.png"][i].into(), w: 1920, h: 1080, at: sample::NOW - 45 - 600 * i as i64, thumb: Some(pic(p)),
     }).collect();
 
-    // Thư và tin nhắn.
+    // Mail and messages.
     let note = |uid, from: &str, subject: &str, mins: i64| mail::MailItem { uid, box_email: "alex@example.com".into(), from: from.into(), subject: subject.into(), date: sample::NOW - mins * 60 };
     app.config.mail.accounts = vec!["alex@example.com".into()];
     on(&mut app, 700_010, Event::Widget(widget::Data::Mail(mail::Data::Report(Some(mail::MailReport { boxes: vec![mail::BoxReport {
@@ -230,7 +231,7 @@ fn rich(pic: &dyn Fn(&str) -> Pic) -> App {
     app
 }
 
-/// Kế hoạch sắp xếp thật cho một thư mục mẫu, dựng bằng đúng bộ luật "Theo loại".
+/// A real sorting plan for a sample folder, made with the very "By type" rules.
 fn sort_files(app: &mut App) {
     use pilune_core::sort::*;
     let now = app.unix();
@@ -362,7 +363,7 @@ fn terminal(s: &Scene) {
     }
 }
 
-/// Bài hát thật, bìa lấy từ Apple ngay lúc chạy nên kho mã không chứa file bìa.
+/// A real song, with its cover fetched from Apple during the run, so the repository holds no cover file.
 fn real_song(app: &App, id: u32) -> (Media, Pic) {
     let get = |url: &str| pilune_platform::http::get(url, 8 << 20, Duration::from_secs(20)).unwrap().body;
     let found: serde_json::Value = serde_json::from_slice(&get(&format!("https://itunes.apple.com/lookup?id={id}&country=us"))).unwrap();
@@ -374,10 +375,10 @@ fn real_song(app: &App, id: u32) -> (Media, Pic) {
     (media, cover)
 }
 
-/// Câu được để rõ trong ảnh.
+/// The line that is left sharp in the picture.
 const LINE: usize = 8;
 
-/// Lời thật từ LRCLIB, chỉ nằm trong thư mục khung.
+/// Real lyrics from LRCLIB, which only go into the folder of frames.
 fn real_lyrics() -> pilune_core::lyrics::Lyrics {
     let reply = pilune_platform::http::get("https://lrclib.net/api/get?artist_name=The%20Weeknd&track_name=Blinding%20Lights&album_name=After%20Hours&duration=200", 1 << 20, Duration::from_secs(20)).unwrap();
     let found: serde_json::Value = serde_json::from_slice(&reply.body).unwrap();
@@ -394,7 +395,8 @@ fn find_key(n: &mut Node<Action>, key: Key) -> Option<&mut Node<Action>> {
     }
 }
 
-/// Trang lời đang chạy với bìa động. Lượt đầu chỉ tải `cover.mp4`, script tách khung vào `cover/` rồi chạy lại.
+/// The lyrics page playing with an animated cover. The first run only downloads `cover.mp4`, the script splits it into
+/// frames in `cover/`, and then it runs again.
 fn moving(s: &Scene, pic: &dyn Fn(&str) -> Pic) {
     let dir = s.dir.clone().unwrap();
     let mut app = rich(pic);
@@ -428,7 +430,8 @@ fn moving(s: &Scene, pic: &dyn Fn(&str) -> Pic) {
         app.now = zero + i * 1_000 / FPS;
         let mut all = frames_of(s.ink, &app, s.art.borrow().as_ref());
         all.retain(|f| f.rect.h > 200.0);
-        // App trượt dòng bằng hiệu ứng của Windows. Ở đây vẽ từng khung nên tự tính chỗ đứng.
+        // The app slides the lines with a Windows effect. Here every frame is drawn, so the position is worked out by
+        // itself.
         let since = (from + app.now - zero) as f32 + 180.0 - change as f32;
         if (0.0..450.0).contains(&since) {
             let left = (1.0 - since / 450.0).powi(3);
@@ -442,7 +445,7 @@ fn moving(s: &Scene, pic: &dyn Fn(&str) -> Pic) {
     }
 }
 const FPS: u64 = 15;
-/// Bìa động này đứng một màu đỏ 11 giây đầu rồi mới đổi màu.
+/// This animated cover stays plain red for the first 11 seconds before its colours change.
 const SKIP: usize = 11 * FPS as usize;
 
 fn play(app: &mut App, song: &Media) {
@@ -454,7 +457,7 @@ fn play(app: &mut App, song: &Media) {
     app.pill = Pill::Media(song);
 }
 
-/// Cả màn hình: thanh, pill và bảng đang mở, đúng vị trí như khi chạy.
+/// The whole screen: the bar, the pill and the open panel, in the same places as in a real run.
 fn desktop(s: &Scene, pic: &dyn Fn(&str) -> Pic) {
     let open = |place| Some(Open { monitor: 0, place, held: true });
     let page = |name: &str, p: Page, app: &mut App| {
@@ -471,7 +474,7 @@ fn desktop(s: &Scene, pic: &dyn Fn(&str) -> Pic) {
     *s.art.borrow_mut() = Some(Surface::cover(8, None).with_preview(Some(song_cover)));
     page("d-home", Page::Home, &mut app);
 
-    // Script ghép ảnh làm mờ mọi câu trừ câu đang hát.
+    // The script that joins the pictures blurs every line except the one being sung.
     let lyrics = real_lyrics();
     let (at, next_at) = (lyrics.lines[LINE].at, lyrics.lines[LINE + 1].at);
     let singing = Media { position: at + (next_at - at) / 2 - 700, ..song };
@@ -494,7 +497,7 @@ fn desktop(s: &Scene, pic: &dyn Fn(&str) -> Pic) {
         page(name, p, &mut app);
     }
 
-    // Trả lời tin nhắn ngay trên pill.
+    // Answering a message right on the pill.
     let button = |label: &str, style: &str, input: Option<&str>| ToastButton { label: label.into(), style: style.into(), input: input.map(Into::into), target: Activation::Callback { clsid: 0, args: String::new(), background: false } };
     let mut n = app.notices[0].clone();
     n.id = 900;
@@ -507,7 +510,7 @@ fn desktop(s: &Scene, pic: &dyn Fn(&str) -> Pic) {
     act(&mut app, 801, Action::NoticeEdit(0, "Yes! I will book the table by the window.".into(), false));
     s.shot("d-reply", &app);
 
-    // Dọn máy.
+    // Cleaning the computer.
     for (group, name, mb, default) in [(0, "Your temp files", 2_530u64, true), (0, "Thumbnails", 226, true), (0, "Recycle bin", 520, false), (2, "Cargo", 3_800, false), (2, "VS Code", 860, true), (3, "Edge", 1_500, true), (4, "old-prototype", 462, false)] {
         app.sweep.rows.push(pilune_core::sweep::Row {
             id: name.into(), group, name: name.into(), bytes: mb << 20, default,

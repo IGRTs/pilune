@@ -1,4 +1,4 @@
-//! Bộ máy plugin thuần: đọc `plugin.toml`, chạy mẫu và bộ lọc, dựng [`Face`], kiểm tra an toàn.
+//! The pure plugin engine: reads `plugin.toml`, runs templates and filters, builds a [`Face`], checks safety.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -20,12 +20,12 @@ const MAX_CHART_POINTS: usize = 64;
 const MAX_DAYS: usize = 1_000;
 const SECRET_MASK: &str = "••••";
 
-/// Tối đa số trang cho một bước `[[request]]` có phân trang.
+/// The most pages for a `[[request]]` step with paging.
 pub const MAX_PAGES: usize = 10;
-/// Số ngày tối đa giữ lại cho mỗi mục `[[remember]]`.
+/// The most days kept for each `[[remember]]` entry.
 pub const MAX_HISTORY_DAYS: usize = 90;
 
-/// Mốc thời gian hiện tại và độ lệch múi giờ của máy (giây, dương về phía đông UTC, ví dụ `+25200` cho UTC+7).
+/// The current time and the UTC offset of the computer (seconds, positive east of UTC, for example `+25200` for UTC+7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Now {
     pub unix: Unix,
@@ -76,7 +76,7 @@ pub struct Login {
     pub resource: String,
 }
 
-/// Chỉ rút mã ở đường dẫn đã biết. Không suy đoán từ miền lạ hoặc từ ô khoá.
+/// Only take the code out of known paths. Nothing is guessed from an unknown domain or from a key field.
 pub fn clean_input(id: &str, key: &str, raw: &str) -> String {
     let value = raw.trim();
     if id == "x" && key == "username" && let Some(name) = value.strip_prefix('@') {
@@ -150,7 +150,7 @@ pub struct HistoryPoint {
     pub value: f64,
 }
 
-/// Lịch sử số liệu theo ngày của một plugin, lưu thành file JSON ở `%LOCALAPPDATA%\Pilune\plugin-history\<tên>.json`.
+/// The daily number history of a plugin, saved as a JSON file at `%LOCALAPPDATA%\Pilune\plugin-history\<name>.json`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct History {
     #[serde(default)]
@@ -184,7 +184,7 @@ pub struct RequestSpec {
     pub page_array: Option<String>,
     pub page_more: Option<String>,
     pub page_append: Option<String>,
-    /// Tên miền viết sẵn, hoặc tên ô có `la_ten_mien = true`.
+    /// A domain written in the file, or the name of a field with `la_ten_mien = true`.
     host_rule: HostRule,
 }
 
@@ -220,7 +220,7 @@ pub enum IconRef<'a> {
     File(&'a str),
 }
 
-// ---- Định dạng TOML / JSON ----
+// ---- The TOML / JSON format ----
 
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
@@ -331,11 +331,11 @@ struct BlockSpec {
     ring_text: Option<String>,
     bars: Option<ScalarInput>,
     arc: Option<ScalarInput>,
-    // ten_phan / nut đơn
+    // ten_phan / a single nut
     name: Option<String>,
     // ghi_chu
     text: Option<String>,
-    // dong (lặp hoặc đơn)
+    // dong (repeated or single)
     repeat: Option<String>,
     limit: Option<usize>,
     title: Option<String>,
@@ -353,10 +353,10 @@ struct BlockSpec {
     labels: Option<StringOrList>,
     // o_nhiet
     days: Option<SeriesInput>,
-    // nut đơn
+    // a single nut
     url: Option<String>,
     primary: bool,
-    // muc dùng chung cho o_nho, dong tĩnh, nut
+    // items are shared by small tiles, fixed rows and buttons
     items: Vec<ItemSpec>,
 }
 
@@ -413,12 +413,14 @@ enum BoolOrTemplate {
     Text(String),
 }
 
-// ---- Tên tiếng Anh cho chữ trong plugin kèm sẵn ----
+// ---- English names for the text in the bundled plugins ----
 
-/// Mỗi dòng một câu: tiếng Việt, dấu tab, tiếng Anh. Câu trong mẫu `{…}` tra từng đoạn chữ ngoài ngoặc.
+/// One sentence per line: Vietnamese, a tab, English. In a template `{…}`, each piece of text outside the braces is
+/// looked up.
 const ENGLISH: &str = include_str!("plugin-en.tsv");
 
-/// Chép `plugin.toml` với các câu có trong bảng dịch đổi sang tiếng Anh. Câu lạ giữ nguyên.
+/// Copies `plugin.toml` with the sentences found in the translation table turned into English. Unknown sentences stay
+/// as they are.
 pub fn to_english(toml: &str) -> Option<String> {
     let table: std::collections::HashMap<&str, &str> = ENGLISH.lines().filter_map(|l| l.split_once('\t')).collect();
     fn walk(item: &mut toml_edit::Value, table: &std::collections::HashMap<&str, &str>) {
@@ -446,7 +448,7 @@ pub fn to_english(toml: &str) -> Option<String> {
 
 fn english_text(s: &str, table: &std::collections::HashMap<&str, &str>) -> String {
     let look = |s: &str| table.get(s).map_or_else(|| s.to_string(), |t| t.to_string());
-    // Giữ khoảng trắng hai đầu của đoạn chữ.
+    // Keep the whitespace at both ends of the piece of text.
     let words = |s: &str| {
         s.split(" · ")
             .map(|part| {
@@ -484,7 +486,7 @@ fn english_text(s: &str, table: &std::collections::HashMap<&str, &str>) -> Strin
     out + &words(rest)
 }
 
-// ---- Phân tích & kiểm tra an toàn ----
+// ---- Parsing & safety checks ----
 
 impl Spec {
     pub fn parse(id: &str, toml: &str) -> Result<Self, String> {
@@ -538,7 +540,7 @@ impl Spec {
             });
         }
 
-        // Ô bí mật và {google.token} chỉ được xuất hiện trong headers, body và url của [[request]].
+        // Secret fields and {google.token} may only appear in the headers, body and url of a [[request]].
         for arg in &raw.command {
             if uses_any_secret(arg, &secret_keys) {
                 return Err(crate::t!("ô bí mật không được đặt trong lệnh", "secrets cannot appear in commands").into());
@@ -606,7 +608,7 @@ impl Spec {
         let mut seen_req = BTreeSet::new();
         for mut r in raw.request {
             let mcp = if let Some(url) = r.mcp {
-                // Chỉ các cặp máy chủ và công cụ đã kiểm tra có quyền đọc.
+                // Only checked pairs of server and tool have the right to read.
                 if url != "https://datafa.st/api/mcp"
                     || !matches!(r.tool.as_str(), "datafast_analytics_overview" | "datafast_analytics_timeseries" | "datafast_websites_list")
                     || r.items.is_some() || google.is_some()
@@ -629,7 +631,7 @@ impl Spec {
                 None
             };
             let rname = r.name.trim().to_string();
-            // Hai bước trùng tên thì mỗi lần chỉ được chạy một, nên cả hai phải có điều kiện.
+            // Two steps with the same name: only one may run each time, so both must have a condition.
             if rname.is_empty() || (!seen_req.insert(rname.clone()) && r.when.is_none()) {
                 return Err(crate::t!("tên bước hỏi mạng không hợp lệ", "invalid request step name").into());
             }
@@ -750,7 +752,7 @@ impl Spec {
         self.command.join(" ")
     }
 
-    /// Trả về danh sách ô để hiện trong Cài đặt và cờ `needs_setup` (còn ô bắt buộc bị trống).
+    /// Returns the list of fields to show in Settings and the `needs_setup` flag (a required field is still empty).
     pub fn effective_fields(
         &self,
         cfg: &BTreeMap<String, String>,
@@ -887,7 +889,8 @@ impl Spec {
         self.build_prepared(req, &root, None, now).map(Some)
     }
 
-    /// Tạo yêu cầu cho trang kế tiếp (`page_num` từ 2 tới [`MAX_PAGES`]). Trả `Ok(None)` khi đã hết trang.
+    /// Builds the request for the next page (`page_num` from 2 to [`MAX_PAGES`]). Returns `Ok(None)` when there are no
+    /// more pages.
     #[allow(clippy::too_many_arguments)]
     pub fn next_page_request(
         &self,
@@ -1004,7 +1007,7 @@ impl Spec {
     }
 
     pub fn render(&self, data: &Map<String, Value>, cfg: &BTreeMap<String, String>, now: Now) -> Face {
-        // Không bao giờ đưa ô bí mật hoặc token Google vào ngữ cảnh dựng giao diện.
+        // Never put secret fields or the Google token in the context that builds the interface.
         let mut root_map = data.clone();
         root_map.remove("google");
         let pub_fields = self
@@ -1039,7 +1042,7 @@ impl Spec {
         Face { chip, card }
     }
 
-    /// Tiện cho kiểm thử dựng ảnh: nhận trực tiếp cặp `(tên bước, chuỗi JSON)`.
+    /// Handy for the image tests: takes the pairs `(step name, JSON string)` directly.
     pub fn render_json(&self, entries: &[(&str, &str)], cfg: &BTreeMap<String, String>, now: Now) -> Result<Face, String> {
         let mut data = Map::new();
         for &(name, json_src) in entries {
@@ -1064,8 +1067,9 @@ impl Spec {
 }
 
 impl History {
-    /// Ghi lại số hôm nay cho từng mục `[[remember]]`. Đổi `sig` (đổi tài khoản/ô nhập) thì bỏ lịch sử cũ.
-    /// Trả về `true` nếu có thay đổi cần lưu xuống đĩa.
+    /// Records today's number for each `[[remember]]` entry. When `sig` changes (another account/field value) the old
+    /// history is dropped.
+    /// Returns `true` if something changed and must be saved to disk.
     pub fn record(
         &mut self,
         spec: &Spec,
@@ -1142,7 +1146,7 @@ impl History {
         changed
     }
 
-    /// Đổi sang giá trị JSON để đưa vào mẫu tại `nho.<tên>` (mảng `{ngay, so}` cũ trước).
+    /// Turns it into a JSON value for the template at `nho.<name>` (an array of `{ngay, so}`, oldest first).
     pub fn to_value(&self) -> Value {
         let mut out = Map::new();
         for (name, points) in &self.day {
@@ -1161,7 +1165,8 @@ impl History {
     }
 }
 
-/// Nối mảng ở đường dẫn `array_path` (vd `"data"` hoặc `"a.b"`) từ `next_page` vào `merged`. Trả về số phần tử đã nối.
+/// Appends the array at `array_path` (e.g. `"data"` or `"a.b"`) from `next_page` to `merged`. Returns how many items
+/// were added.
 pub fn merge_page(merged: &mut Value, next_page: &Value, array_path: &str) -> usize {
     let items = match eval_path(array_path, next_page, None) {
         Value::Array(arr) if !arr.is_empty() => arr,
@@ -1182,7 +1187,7 @@ pub fn merge_page(merged: &mut Value, next_page: &Value, array_path: &str) -> us
     count
 }
 
-// ---- Kiểm tra an toàn URL, đường dẫn icon, lỗi và giãn cách ----
+// ---- Safety checks for URLs, icon paths, errors and spacing ----
 
 fn split_url_parts(url: &str) -> Result<(&str, &str, &str), String> {
     if url.is_empty() || url.bytes().any(|b| b <= 0x20 || b == 0x7f) {
@@ -1295,7 +1300,7 @@ fn expand_request_url(req: &RequestSpec, root: &Value, append: Option<&str>, now
         return Err(crate::t!("đường dẫn không hợp lệ", "invalid path").into());
     }
     let full = format!("{}://{authority}{expanded_tail}", if secure { "https" } else { scheme });
-    // Kiểm tra lại địa chỉ sau khi thay mẫu và nối phân trang: tên miền không được thay đổi.
+    // Check the address again after filling the template and adding the page: the domain must not change.
     let (final_scheme, final_auth, _) = split_url_parts(&full)?;
     let scheme_ok = if secure {
         final_scheme.eq_ignore_ascii_case("https")
@@ -1318,7 +1323,7 @@ fn render_url_tail(tail: &str, root: &Value, now: Now) -> String {
     })
 }
 
-/// Mã hoá nghiêm ngặt toàn bộ ký tự ngoài nhóm không dành riêng của RFC 3986 (dùng cho một đoạn đường dẫn hay tham số).
+/// Strictly encodes every character outside the unreserved set of RFC 3986 (for one path segment or parameter).
 fn percent_encode_strict(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
@@ -1331,13 +1336,13 @@ fn percent_encode_strict(s: &str) -> String {
     out
 }
 
-/// Chữ đặt giữa hai dấu nháy của một chuỗi JSON.
+/// Text placed between the two quotes of a JSON string.
 fn json_inner(s: &str) -> String {
     let quoted = Value::from(s).to_string();
     quoted[1..quoted.len() - 1].to_string()
 }
 
-/// Mã hoá giá trị điền vào phần sau tên miền, để `&`, `=`, `+` trong ô không thành tham số mới.
+/// Encodes values filled in after the domain, so `&`, `=`, `+` in a field do not become new parameters.
 fn percent_encode_url_part(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
@@ -1437,7 +1442,7 @@ pub fn is_safe_icon_path(rel: &str) -> bool {
     rel.split(['/', '\\']).all(|part| !part.is_empty() && part != "." && part != "..")
 }
 
-/// Bỏ mọi giá trị bí mật và địa chỉ web đầy đủ trước khi đưa lỗi ra giao diện hoặc nhật ký.
+/// Removes every secret value and full web address before an error goes to the interface or the log.
 pub fn sanitize_error(reason: &str, secrets: &[&str]) -> String {
     let mut out = reason.replace(['\r', '\n'], " ");
     for secret in secrets {
@@ -1468,7 +1473,7 @@ fn find_url_start(s: &str) -> Option<usize> {
     }
 }
 
-/// Thời gian chờ tới lần đọc tiếp theo. Khi lỗi thì giãn gấp đôi, tối đa 1 giờ.
+/// How long to wait for the next read. On errors the wait doubles, up to 1 hour.
 pub fn next_delay(base_secs: u64, consecutive_errors: u32) -> u64 {
     let base = base_secs.max(MIN_INTERVAL);
     if consecutive_errors == 0 {
@@ -1479,7 +1484,7 @@ pub fn next_delay(base_secs: u64, consecutive_errors: u32) -> u64 {
     }
 }
 
-// ---- Quét ô bí mật trong cấu hình hiển thị ----
+// ---- Looking for secret fields in the display configuration ----
 
 fn uses_any_secret(text: &str, secrets: &BTreeSet<String>) -> bool {
     let mut found = false;
@@ -1606,7 +1611,7 @@ fn blocks_use_secret(blocks: &[BlockSpec], secrets: &BTreeSet<String>) -> bool {
     })
 }
 
-// ---- Bộ chạy mẫu và bộ lọc ----
+// ---- The template runner and the filters ----
 
 fn scan_placeholders(tpl: &str, mut on_expr: impl FnMut(&str)) {
     let bytes = tpl.as_bytes();
@@ -1623,8 +1628,9 @@ fn scan_placeholders(tpl: &str, mut on_expr: impl FnMut(&str)) {
     }
 }
 
-/// Chỉ coi `{...}` là chỗ mẫu khi ký tự ngay sau `{` là chữ cái ASCII hoặc `_` và không chứa `{`, `"`, xuống dòng.
-/// Nhờ vậy thân JSON như `{"query":"{field.q}"}` không bị cắt nhầm.
+/// `{...}` only counts as a template place when the character right after `{` is an ASCII letter or `_` and it holds no
+/// `{`, `"` or newline.
+/// That way a JSON body like `{"query":"{field.q}"}` is not cut by mistake.
 fn find_placeholder_end(tpl: &str, start: usize) -> Option<usize> {
     let bytes = tpl.as_bytes();
     let first = *bytes.get(start + 1)?;
@@ -2084,7 +2090,7 @@ fn filter_map_value(val: Value, arg: &str) -> Value {
     if let Value::Array(all) = val {
         return Value::Array(all.into_iter().map(|v| filter_map_value(v, arg)).collect());
     }
-    // Thiếu dữ liệu cũng là "phần còn lại", để một dịch vụ không trả lời thì hiện là không rõ.
+    // Missing data is "the rest" too, so a service that does not answer shows as unknown.
     let text = value_to_text(&val);
     let mut fallback = None;
     for pair in arg.split(',') {
@@ -2291,7 +2297,7 @@ fn parse_iso_unix(s: &str) -> Option<Unix> {
     Some(days * 86_400 + hh * 3_600 + mm * 60 + ss - offset_secs)
 }
 
-// ---- Dựng Bit và Block ----
+// ---- Building Bits and Blocks ----
 
 fn eval_text(s: &str, root: &Value, item: Option<&Value>, now: Now, interpolate: bool) -> String {
     if interpolate { render_template(s, root, item, now) } else { s.to_string() }
@@ -2873,9 +2879,9 @@ mod tests {
         assert_eq!(render_template("{stats.positive|sign}", &root, None, NOW), "good");
         assert_eq!(render_template("{stats.negative|sign}", &root, None, NOW), "bad");
         assert_eq!(render_template("{stats.zero|sign}", &root, None, NOW), "muted");
-        // Thiếu dữ liệu ra chuỗi rỗng, không sập.
+        // Missing data gives an empty string and does not crash.
         assert_eq!(render_template("{a.b[99].c|sum|short}", &root, None, NOW), "");
-        // JSON body giữ nguyên dấu ngoặc nhọn ngoài chỗ mẫu.
+        // A JSON body keeps its braces outside the template places.
         assert_eq!(render_template(r#"{"query":"{letters|upper}"}"#, &root, None, NOW), r#"{"query":"BTC"}"#);
     }
 
@@ -2911,14 +2917,14 @@ mod tests {
             "vnd_cur": "vnd"
         });
 
-        // 1. {now}, days_ago, iso, iso:date (theo giờ máy UTC+7).
+        // 1. {now}, days_ago, iso, iso:date (in the computer's time, UTC+7).
         assert_eq!(render_template("{now}", &root, None, NOW_VN), NOW_VN.unix.to_string());
         assert_eq!(render_template("{now|days_ago:30}", &root, None, NOW_VN), (NOW_VN.unix - 30 * 86_400).to_string());
         assert_eq!(render_template("{now|iso}", &root, None, NOW_VN), "2026-12-25T22:00:00Z");
         assert_eq!(render_template("{now|iso:date}", &root, None, NOW_VN), "2026-12-26");
         assert_eq!(render_template("{now|days_ago:1|iso:date}", &root, None, NOW_VN), "2026-12-25");
 
-        // 2. by_day: nhiều tầng, bỏ trống khoá số thì đếm, và trên đối tượng sau |json.
+        // 2. by_day: several levels, an empty number key counts, and on an object after |json.
         assert_eq!(
             eval_pipeline("orders|by_day:attributes.created_at:attributes.total:3", &root, None, NOW_VN),
             json!([0, 50, 350])
@@ -2932,7 +2938,7 @@ mod tests {
             json!([0, 3, 2, 5])
         );
 
-        // 3. where (= nhiều giá trị và !=), json, map (có *=), of_max, truncate.
+        // 3. where (= several values and !=), json, map (with *=), of_max, truncate.
         assert_eq!(render_template("{emails.data|where:status=paid/succeeded|count}", &root, None, NOW_VN), "3");
         assert_eq!(render_template("{orders|where:attributes.state!=closed/draft|count}", &root, None, NOW_VN), "2");
         assert_eq!(
@@ -2951,7 +2957,7 @@ mod tests {
         assert!(cut.ends_with('…') && cut.chars().count() <= 20, "{cut}");
         assert_eq!(render_template("{status|truncate:20}", &root, None, NOW_VN), "major");
 
-        // 4. tien:=... và xu:... / xu:=... (chia 100 trừ tiền không có số lẻ như VND, JPY, CLP).
+        // 4. tien:=... and xu:... / xu:=... (divided by 100 except for money without decimals such as VND, JPY, CLP).
         assert_eq!(render_template("{emails.data[0].amount|cents:=emails.data[0].currency}", &root, None, NOW_VN), "$12,50");
         assert_eq!(render_template("{emails.data[3].amount|cents:=emails.data[3].currency}", &root, None, NOW_VN), "50.000 ₫");
         assert_eq!(render_template("{emails.data[3].amount|money:=vnd_cur}", &root, None, NOW_VN), "50.000 ₫");
@@ -3000,13 +3006,13 @@ pieces = [{ number = "{emails.data|count}" }]
         assert_eq!(merge_page(&mut merged, &page2, "data"), 1);
         assert_eq!(merged["data"].as_array().unwrap().len(), 3);
 
-        // has_more = false -> dừng.
+        // has_more = false -> stop.
         assert!(
             spec.next_page_request(0, 3, &page2, &Map::new(), &BTreeMap::new(), &secrets, NOW)
                 .unwrap()
                 .is_none()
         );
-        // Vượt quá 10 trang -> dừng dù has_more = true.
+        // Past 10 pages -> stop even with has_more = true.
         assert!(
             spec.next_page_request(0, MAX_PAGES + 1, &merged, &Map::new(), &BTreeMap::new(), &secrets, NOW)
                 .unwrap()
@@ -3414,12 +3420,12 @@ columns = false
         let spec = Spec::parse("twelve", toml).unwrap();
         assert!(!spec.requests[0].allow_error);
         assert!(spec.requests[1].allow_error);
-        // symbol2 trống -> bước 2 trả Ok(None) (bỏ qua, không lỗi).
+        // symbol2 empty -> step 2 returns Ok(None) (skipped, not an error).
         assert!(spec.prepare_request(1, &Map::new(), &BTreeMap::new(), &BTreeMap::new(), NOW).unwrap().is_none());
         let cfg = BTreeMap::from([("symbol2".into(), "MSFT".into())]);
         assert!(spec.prepare_request(1, &Map::new(), &cfg, &BTreeMap::new(), NOW).unwrap().is_some());
 
-        // Mảng chuỗi số vẽ được biểu đồ đường sau |reverse.
+        // An array of numbers as strings can be drawn as a line chart after |reverse.
         let mut data = Map::new();
         data.insert("a".into(), json!({"values": [{"close": "40.0"}, {"close": "20.0"}, {"close": "10.0"}]}));
         let face = spec.render(&data, &BTreeMap::new(), NOW);
@@ -3428,7 +3434,7 @@ columns = false
 
     #[test]
     fn daily_history_records_overwrites_trims_90_days_and_resets_on_input_change() {
-        // Ô bí mật không được đưa vào [[remember]].
+        // Secret fields may not go in [[remember]].
         let bad = r#"
 name = "X"
 [[field]]
@@ -3469,7 +3475,7 @@ labels = ["{remember.followers[0].date|date}", "Hôm nay"]
         let mut hist = History::default();
         let cfg = BTreeMap::new();
 
-        // Ngày 1: ghi 100, sau đó đọc lại trong cùng ngày -> ghi đè thành 120.
+        // Day 1: 100 is recorded, then read again on the same day -> overwritten with 120.
         let mut d1 = Map::new();
         d1.insert("u".into(), json!({"followers": 100}));
         assert!(hist.record(&spec, &d1, &cfg, 111, NOW));
@@ -3480,10 +3486,10 @@ labels = ["{remember.followers[0].date|date}", "Hôm nay"]
         assert!(hist.record(&spec, &d1, &cfg, 111, Now { unix: NOW.unix + 3_600, tz: 0 }));
         assert_eq!(hist.day["followers"].len(), 1);
         assert_eq!(hist.day["followers"][0].value, 120.0);
-        // Giá trị không đổi trong ngày thì không cần ghi lại.
+        // A value that did not change during the day does not need to be written again.
         assert!(!hist.record(&spec, &d1, &cfg, 111, Now { unix: NOW.unix + 7_200, tz: 0 }));
 
-        // Qua ngày 2: giữ ngày 1 (cũ trước) và thêm ngày 2.
+        // Day 2: keep day 1 (oldest first) and add day 2.
         let day2 = Now::utc(NOW.unix + 86_400);
         let mut d2 = Map::new();
         d2.insert("u".into(), json!({"followers": 170}));
@@ -3492,13 +3498,13 @@ labels = ["{remember.followers[0].date|date}", "Hôm nay"]
         assert_eq!(hist.day["followers"][0].date, "2026-12-25");
         assert_eq!(hist.day["followers"][1].date, "2026-12-26");
 
-        // Dựng giao diện dùng `remember.followers` để tính chênh lệch và vẽ biểu đồ.
+        // Building the interface uses `remember.followers` for the difference and the chart.
         d2.insert("remember".into(), hist.to_value());
         let face = spec.render(&d2, &cfg, day2);
         assert_eq!(face.chip[1], Bit::Text("+50".into(), Tone::Good));
         assert!(matches!(&face.card[0], Block::Chart(c) if c.points == [0.0, 1.0] && c.labels == ["25/12", "Hôm nay"]));
 
-        // 95 ngày liên tiếp -> chỉ giữ đúng 90 ngày gần nhất.
+        // 95 days in a row -> only the latest 90 are kept.
         let mut hist90 = History::default();
         for i in 0..95_i64 {
             let mut d = Map::new();
@@ -3509,7 +3515,7 @@ labels = ["{remember.followers[0].date|date}", "Hôm nay"]
         assert_eq!(hist90.day["followers"].first().unwrap().value, 1005.0);
         assert_eq!(hist90.day["followers"].last().unwrap().value, 1094.0);
 
-        // Đổi tài khoản (sig khác) -> bỏ toàn bộ lịch sử cũ.
+        // Another account (a different sig) -> the whole old history is dropped.
         let mut d_new = Map::new();
         d_new.insert("u".into(), json!({"followers": 50}));
         assert!(hist90.record(&spec, &d_new, &cfg, 222, Now::utc(NOW.unix + 95 * 86_400)));
@@ -3544,7 +3550,7 @@ headers = { Authorization = "Bearer {field.k}" }
 
     #[test]
     fn google_service_account_spec_isolates_token_and_url_filter_encodes_segment() {
-        // Ô khoá Google phải là ô bí mật.
+        // A Google key field must be a secret field.
         let non_secret = r#"
 name = "GSC"
 [[field]]
@@ -3558,7 +3564,7 @@ url = "https://searchconsole.googleapis.com/webmasters/v3/sites/a/searchAnalytic
 "#;
         assert!(Spec::parse("gsc-bad", non_secret).is_err());
 
-        // Không được đưa {google.token} lên thanh, thẻ hay [[remember]].
+        // {google.token} may not go on the bar, a card or in [[remember]].
         let leak_bar = r#"
 name = "GSC"
 [[field]]
@@ -3642,7 +3648,7 @@ items = [{ name = "Mở", url = "https://search.google.com/search-console?resour
         );
         assert!(req.headers.contains(&("Authorization".into(), "Bearer ya29.tok_secret".into())));
 
-        // Kiểm tra lọc url trong nút và chiếu khoá qua mảng lồng nhau cho GA4.
+        // Check the url filter in a button and mapping a key through nested arrays for GA4.
         let mut data = Map::new();
         data.insert("google".into(), json!({"token": "ya29.tok_secret"}));
         data.insert("totals".into(), json!({"rows": [{"clicks": 42}]}));

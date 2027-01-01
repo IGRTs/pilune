@@ -1,6 +1,6 @@
-//! Ảnh kiểm tra cửa sổ bộ cài ở mọi trạng thái và trang Bắt đầu trong Cài đặt.
+//! Pictures of the installer window in every state and of the page Get started in Settings.
 //!
-//! Đặt biến môi trường `PILUNE_OUT` là một thư mục thì ảnh PNG được ghi vào đó để soi bằng mắt.
+//! When the environment variable `PILUNE_OUT` is a folder, the PNG pictures are written there to be looked at.
 
 #[path = "../../setup/src/view.rs"]
 mod setup_view;
@@ -164,7 +164,7 @@ fn hello_settings_tab_renders_with_all_first_run_items() {
         assert!(texts.iter().any(|t| t == must), "thiếu `{must}` trong trang Bắt đầu: {texts:?}");
     }
 
-    // Trạng thái chưa chọn thời tiết và chưa có công cụ AI nào.
+    // No weather chosen yet, and no AI tool.
     app.quotas.clear();
     app.config.weather.place.clear();
     let f2 = pilune::frames::settings(&Cx::new(&app, 0, &ink), &s);
@@ -172,14 +172,14 @@ fn hello_settings_tab_renders_with_all_first_run_items() {
     let laid2 = look("settings-start-empty", &ink, &node2, false);
     assert_eq!((laid2.rect.w, laid2.rect.h), view::settings::SIZE);
 
-    // Ảnh tham khảo trang Thanh (không có trang Bắt đầu) để đặt cạnh soi bằng mắt.
+    // The page Bar as a reference (without a page Get started), to look at side by side.
     let ref_s = Settings { tab: Tab::Widgets, arrange: true, hello: false, ..Settings::default() };
     let ref_f = pilune::frames::settings(&Cx::new(&app, 0, &ink), &ref_s);
     let ref_node = ref_f.content.fill(ref_f.fill);
     let ref_laid = look("settings-reference-bar", &ink, &ref_node, false);
     assert_eq!((ref_laid.rect.w, ref_laid.rect.h), view::settings::SIZE);
 
-    // Trang Start và phím có đủ 3 công tắc mới của bảng [phim].
+    // The page Start and keys has all 3 new switches of the table [phim].
     let startup = Settings { tab: Tab::Startup, advanced: true, ..Settings::default() };
     let startup_node = pilune::frames::settings(&Cx::new(&app, 0, &ink), &startup).content;
     let mut startup_texts = vec![];
@@ -307,7 +307,8 @@ fn settings_window_fits_high_dpi_and_small_screens() {
             bx0 >= room.x && by0 >= room.y && bx1 <= room.x + room.w && by1 <= room.y + room.h,
             "{name}: nút Đóng nằm ngoài màn hình: ({bx0},{by0})..({bx1},{by1}) trong {room:?}"
         );
-        // Toạ độ chuột tâm nút Đóng đổi ngược về logic theo cùng tỉ lệ phải rơi đúng vào nút.
+        // The mouse position at the centre of the Close button, turned back to logical units with the same scale, has
+        // to hit that very button.
         let mx = (bx0 + bx1) / 2;
         let my = (by0 + by1) / 2;
         let lx = (mx - ox) as f32 / win_scale;

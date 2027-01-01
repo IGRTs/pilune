@@ -1,4 +1,4 @@
-//! Cấu hình chuyển vùng, trạng thái và nhật ký riêng từng máy.
+//! The roaming configuration, and the state and the log of each computer.
 use pilune_core::{t, tf};
 use pilune_core::{
     config::{self, Config, Edit},
@@ -51,7 +51,8 @@ fn wide_nul(path: &Path) -> Vec<u16> {
     path.as_os_str().encode_wide().chain(Some(0)).collect()
 }
 
-/// Khoá ghi độc quyền cho một file kho dữ liệu (dùng chung giữa nhiều luồng và nhiều phiên Windows cùng hồ sơ).
+/// An exclusive write lock for a data file (shared by several threads and by several Windows sessions with the same
+/// profile).
 pub(crate) struct FileLock(#[allow(dead_code)] File);
 
 pub(crate) fn lock_store(path: &Path) -> io::Result<FileLock> {
@@ -61,7 +62,7 @@ pub(crate) fn lock_store(path: &Path) -> io::Result<FileLock> {
     let lock_path = path.with_added_extension("lock");
     let file = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(lock_path)?;
     let mut ov = OVERLAPPED::default();
-    // SAFETY: `file` đang mở hợp lệ suốt lời gọi khoá; `ov` nằm trên stack tới khi `LockFileEx` trả về.
+    // SAFETY: `file` is open and valid during the locking call, and `ov` is on the stack until `LockFileEx` returns.
     unsafe {
         LockFileEx(
             HANDLE(file.as_raw_handle()),
@@ -76,7 +77,8 @@ pub(crate) fn lock_store(path: &Path) -> io::Result<FileLock> {
     Ok(FileLock(file))
 }
 
-/// Tạo mới file tạm độc quyền trong cùng thư mục, ghi đủ, `sync_all` rồi đổi tên nguyên tử sang `path`.
+/// Make a new temporary file of our own in the same folder, write everything, call `sync_all` and then rename it to
+/// `path` in one step.
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     replace(path, bytes, None)
 }
@@ -110,13 +112,13 @@ pub(crate) fn save_setup_language(roaming: &Path, code: &str) -> io::Result<()> 
     }
 }
 
-/// Khoá theo file đích và ghi nguyên tử an toàn (dùng cho các file cấu hình phụ như `themes.toml`).
+/// Lock by the target file and write in one safe step (used for the smaller configuration files like `themes.toml`).
 pub fn write_atomic_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let _lock = lock_store(path)?;
     write_atomic(path, bytes)
 }
 
-/// Di chuyển file hỏng sang tên sao lưu không ghi đè bất kỳ bản `.broken` nào đã có trước đó.
+/// Move a broken file to a backup name without overwriting any `.broken` copy that was there before.
 pub(crate) fn quarantine_unique(path: &Path) -> io::Result<PathBuf> {
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("data");
@@ -137,7 +139,8 @@ pub(crate) fn quarantine_unique(path: &Path) -> io::Result<PathBuf> {
         };
         let dst = dir.join(name);
         let dst_w = wide_nul(&dst);
-        // SAFETY: Hai chuỗi UTF-16 kết thúc NUL sống hết lời gọi; cờ 0 cấm ghi đè file đích có sẵn.
+        // SAFETY: Both UTF-16 strings end with NUL and live through the call, and the flags 0 forbid overwriting an
+        // existing target.
         match unsafe { MoveFileExW(PCWSTR(src_w.as_ptr()), PCWSTR(dst_w.as_ptr()), MOVE_FILE_FLAGS(0)) } {
             Ok(()) => return Ok(dst),
             Err(e)
@@ -178,7 +181,7 @@ fn file_identity(path: &Path) -> Option<(u32, u32, u32)> {
         .open(path)
         .ok()?;
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
-    // SAFETY: Handle còn mở hợp lệ và `info` đúng kích thước cấu trúc đầu ra.
+    // SAFETY: The handle is open and valid, and `info` has the right size for the output.
     unsafe { GetFileInformationByHandle(HANDLE(f.as_raw_handle()), &mut info) }.ok()?;
     Some((info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow))
 }
@@ -188,7 +191,7 @@ fn same_file_id(a: &Path, b: &Path) -> bool {
 }
 
 fn folder(id: &GUID) -> PathBuf {
-    // SAFETY: Shell cấp chuỗi kết thúc NUL, sao chép trước khi giải phóng.
+    // SAFETY: The Shell allocates a string that ends with NUL, which is copied before it is freed.
     unsafe {
         let ptr = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None)
             .expect("Không tìm thấy thư mục dữ liệu");
@@ -198,11 +201,12 @@ fn folder(id: &GUID) -> PathBuf {
     }
 }
 
-/// Thư mục riêng của từng người dùng. Thư mục con đứng trước thư mục cha.
+/// The own folders of each user. A subfolder comes before its parent.
 const USER_FOLDERS: [&str; 3] = ["LOCALAPPDATA", "APPDATA", "USERPROFILE"];
 
-/// Mã của app không có AppUserModelID là đường dẫn exe viết thường. Trong file, phần đầu được thay bằng tên biến
-/// để không ghi tên người dùng và chép sang máy khác vẫn chạy.
+/// The id of an app without an AppUserModelID is its exe path in lowercase. In the file the start is replaced by the
+/// name of a variable,
+/// so the user name is not written and a copy on another computer still works.
 fn portable(id: &str) -> String {
     USER_FOLDERS
         .iter()
@@ -327,7 +331,7 @@ impl Files {
                 input.log("config", &e.to_string());
             }
         }).expect("Không tạo được luồng doi-cau-hinh");
-        // Đọc lần đầu sau khi Windows đã bắt đầu theo dõi, kể cả khi vừa mở đã lưu.
+        // Read for the first time after Windows has started to watch, also when it is saved right after opening.
         let _ = ready.recv();
         data.reload(false);
         let config = data.current.lock().unwrap().clone();
@@ -346,7 +350,7 @@ impl Files {
         )
     }
 
-    /// `true` khi lần mở này vừa tạo mới file `config.toml` (lần chạy đầu).
+    /// `true` when this start has just made a new `config.toml` (the first run).
     pub fn config_created(&self) -> bool {
         self.config_created
     }
@@ -365,7 +369,7 @@ impl Files {
         self.data.log(source, error);
     }
 
-    /// Như [`Self::log`], dùng được từ luồng khác.
+    /// Like [`Self::log`], and can be used on another thread.
     pub fn logger(&self) -> impl Fn(&str, &str) + Send + 'static {
         let data = self.data.clone();
         move |source, error| data.log(source, error)
@@ -373,8 +377,8 @@ impl Files {
 
     pub fn edit(&self, e: &Edit) {
         let mut queue = self.edits.lock().unwrap();
-        // Mỗi lệnh chỉ sửa một phần cấu hình. Giữ lệnh mới nhất cho từng khoá.
-        // Không gộp hai lần sửa nằm hai bên mốc đặt lại hoặc hoàn tác.
+        // Each command only changes a part of the configuration. The latest command for each key is kept.
+        // Two changes on either side of a reset or an undo are not joined.
         let boundary = queue.pending.iter().rposition(|item| matches!(item, Edit::Page(..) | Edit::Change(..))).map_or(0, |i| i + 1);
         let mut index = 0;
         queue.pending.retain(|prev| {
@@ -405,7 +409,7 @@ impl Files {
                         changed = false;
                         continue;
                     }
-                    // Hạ cờ dưới cùng khoá với bên thêm lệnh để không bỏ sót lần sửa cuối.
+                    // The flag is cleared under the same lock that adds commands, so the last change is not missed.
                     queue.writer = None;
                     return;
                 }
@@ -434,23 +438,25 @@ impl Files {
         }
     }
 
-    /// Xuất cấu hình hiện tại ra file `.pilune` tại `dest`, bỏ thông tin riêng của máy.
+    /// Export the current configuration to a `.pilune` file at `dest`, without what belongs to this computer only.
     pub fn export_to(&self, dest: &Path) -> Result<config::ExportReport, String> {
         self.data.export_to(dest)
     }
 
-    /// Nhập cấu hình từ file `.pilune` tại `src`: kiểm tra, sao lưu bản cũ và áp dụng ngay.
+    /// Import the configuration from the `.pilune` file at `src`: check it, back up the old one and apply it at once.
     pub fn import_from(&self, src: &Path) -> Result<Config, String> {
         self.data.import_from(src)
     }
 
-    /// Trả bộ thực thi xuất cấu hình dùng được trên luồng nền (không khoá giao diện).
+    /// Returns a function that exports the configuration and can run on a background thread (without blocking the
+    /// interface).
     pub fn exporter(&self) -> impl FnOnce(&Path) -> Result<config::ExportReport, String> + Send + 'static {
         let data = self.data.clone();
         move |dest| data.export_to(dest)
     }
 
-    /// Trả bộ thực thi nhập cấu hình dùng được trên luồng nền (không khoá giao diện).
+    /// Returns a function that imports the configuration and can run on a background thread (without blocking the
+    /// interface).
     pub fn resetter(&self) -> impl FnOnce() -> Result<Config,String> + Send + 'static {
         let data=self.data.clone();
         move || data.apply_text(config::DEFAULT.to_owned(),None)
@@ -468,11 +474,11 @@ pub fn glaze_config() -> Option<PathBuf> {
     set.or_else(|| Some(Path::new(&std::env::var_os("USERPROFILE")?).join(r".glzr\glazewm\config.yaml")))
 }
 
-/// Cửa sổ chủ ẩn cùng luồng giữ hộp thoại hệ thống trên các khung luôn nổi.
-/// Không mượn cửa sổ giao diện vì nó có thể biến mất khi mất tiêu điểm.
+/// A hidden owner window on the same thread keeps the system dialog above the frames that are always on top.
+/// No window of the interface is borrowed, as it may disappear when it loses the focus.
 pub(crate) fn with_dialog_owner<T>(show: impl FnOnce(Option<windows::Win32::Foundation::HWND>) -> T) -> T {
     use windows::Win32::UI::WindowsAndMessaging::*;
-    // SAFETY: Lớp STATIC của hệ thống. Tạo và huỷ cửa sổ trên cùng luồng gọi Show.
+    // SAFETY: The STATIC class of the system. The window is made and destroyed on the same thread that calls Show.
     unsafe {
         let owner = CreateWindowExW(
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW, w!("STATIC"), w!("Pilune"), WS_POPUP,
@@ -486,10 +492,11 @@ pub(crate) fn with_dialog_owner<T>(show: impl FnOnce(Option<windows::Win32::Foun
     }
 }
 
-/// Mở hộp thoại lưu file `.pilune` của Windows. Chạy ngoài luồng giao diện.
+/// Open the Windows dialog to save a `.pilune` file. Runs outside the UI thread.
 pub fn pick_export_file() -> Option<PathBuf> {
     let _com = crate::icons::ComGuard::init();
-    // SAFETY: COM STA đã khởi tạo; chuỗi bộ lọc sống suốt lời gọi SetFileTypes và Show; PWSTR giải phóng bằng CoTaskMemFree.
+    // SAFETY: COM is set up as STA, the filter strings live through SetFileTypes and Show, and CoTaskMemFree frees the
+    // PWSTR.
     unsafe {
         let dialog: IFileSaveDialog =
             CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER).ok()?;
@@ -513,10 +520,11 @@ pub fn pick_export_file() -> Option<PathBuf> {
     }
 }
 
-/// Mở hộp thoại chọn file `.pilune` để nhập cấu hình. Chạy ngoài luồng giao diện.
+/// Open the dialog to choose a `.pilune` file to import. Runs outside the UI thread.
 pub fn pick_import_file() -> Option<PathBuf> {
     let _com = crate::icons::ComGuard::init();
-    // SAFETY: COM STA đã khởi tạo; chuỗi bộ lọc sống suốt lời gọi SetFileTypes và Show; PWSTR giải phóng bằng CoTaskMemFree.
+    // SAFETY: COM is set up as STA, the filter strings live through SetFileTypes and Show, and CoTaskMemFree frees the
+    // PWSTR.
     unsafe {
         let dialog: IFileOpenDialog =
             CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
@@ -539,13 +547,14 @@ pub fn pick_import_file() -> Option<PathBuf> {
 }
 
 impl Shared {
-    /// Báo cho app cấu hình đang dùng.
+    /// Tell the app which configuration is in use.
     fn tell(&self) {
         let current = self.current.lock().unwrap().clone();
         (self.emit)(Event::Config(Box::new(current)));
     }
 
-    /// Ghi một thay đổi. `None` là không ghi được, `Some(true)` là cấu hình đang dùng đã khác.
+    /// Write a change. `None` means it could not be written, and `Some(true)` that the configuration in use is a
+    /// different one now.
     fn edit(&self, make_edit: impl FnOnce(&Config) -> Edit) -> Option<bool> {
         let mut current = self.current.lock().unwrap();
         let path = &self.path;
@@ -559,7 +568,7 @@ impl Shared {
         let Ok(src) = fs::read_to_string(path) else {
             return None;
         };
-        // edit giữ cả khoá lạ, nên phải kiểm tra ngữ nghĩa trước khi ghi.
+        // edit keeps unknown keys too, so the meaning has to be checked before writing.
         if src.trim().is_empty() {
             return None;
         }
@@ -598,7 +607,7 @@ impl Shared {
             self.log("config", &err.to_string());
             return None;
         }
-        // Nếu người dùng vừa sửa mục khác, để luồng theo dõi gửi cả bản mới.
+        // If the user has just changed something else, the watching thread sends the whole new version.
         let changed = old == *current && new != *current;
         if changed {
             *current = new;
@@ -677,7 +686,7 @@ impl Drop for Files {
     fn drop(&mut self) {
         drop(self.tx.take());
         let config_writer = self.edits.lock().unwrap().writer.take();
-        // SAFETY: tín hiệu còn sống đến khi luồng theo dõi kết thúc.
+        // SAFETY: the signal lives until the watching thread has ended.
         unsafe {
             let _ = SetEvent(HANDLE(self.stop.as_raw_handle()));
         }
@@ -711,7 +720,7 @@ impl Shared {
                 return;
             }
         };
-        // Trình soạn thảo có thể vừa cắt file về 0 byte và chưa ghi nội dung mới.
+        // An editor may just have cut the file to 0 bytes without writing the new content yet.
         if text.trim().is_empty() {
             drop(current);
             if !notify {
@@ -942,7 +951,7 @@ fn write_state(
 }
 
 fn signal() -> io::Result<OwnedHandle> {
-    // SAFETY: sự kiện không tên, chuyển quyền đóng handle duy nhất cho OwnedHandle.
+    // SAFETY: an unnamed event, and OwnedHandle alone gets the right to close it.
     unsafe {
         Ok(OwnedHandle::from_raw_handle(
             CreateEventW(None, true, false, None)?.0,
@@ -951,11 +960,11 @@ fn signal() -> io::Result<OwnedHandle> {
 }
 
 fn config_changed(mut words: &[u32]) -> bool {
-    // FILE_NOTIFY_INFORMATION có ba DWORD rồi tới tên UTF-16 không có NUL.
+    // FILE_NOTIFY_INFORMATION has three DWORDs and then the UTF-16 name without a NUL.
     while let [next, _, len, tail @ ..] = words {
         const NAME: &str = "config.toml";
         if *len as usize == NAME.len() * 2 && size_of_val(tail) >= *len as usize {
-            // SAFETY: DWORD căn đủ cho u16, mọi mẫu bit hợp lệ, chiều dài đã kiểm tra.
+            // SAFETY: DWORDs are aligned enough for u16, every bit pattern is valid, and the length was checked.
             let name =
                 unsafe { std::slice::from_raw_parts(tail.as_ptr().cast::<u16>(), NAME.len()) };
             if String::from_utf16_lossy(name).eq_ignore_ascii_case(NAME) {
@@ -970,7 +979,7 @@ fn config_changed(mut words: &[u32]) -> bool {
         }
         words = &words[*next as usize / 4..];
     }
-    // Windows trả 0 byte nếu bộ đệm tràn.
+    // Windows returns 0 bytes when the buffer overflowed.
     true
 }
 
@@ -1173,7 +1182,7 @@ mod tests {
         assert_eq!(cfg.apps.order, ids);
         assert_eq!(cfg.apps.hidden, vec![ids[0].clone()]);
         assert_eq!(cfg.apps.icons.get(&ids[0]).map(String::as_str), Some("abc.png"));
-        // Bản đang giữ trùng với file, nên không báo như người dùng vừa sửa.
+        // The version in use is the same as the file, so it is not reported as a change by the user.
         quiet(&rx);
     }
     #[test]
@@ -1244,7 +1253,8 @@ mod tests {
         drop(f);
         assert_eq!(dir.open().2, Saved::default());
     }
-    /// Đổi liền nhiều thứ thì bản cấu hình gửi về sau cùng phải có đủ cả, không phải bản ghi dở ở giữa.
+    /// When several things change in a row, the last configuration that is sent has to have them all, not a
+    /// half-written one from the middle.
     #[test]
     fn quick_edits_end_with_a_config_that_has_all_of_them() {
         let dir = Temp::new();
@@ -1371,7 +1381,7 @@ folder = \"D:\\\\Anh\\\\Nen\"
         fs::write(f.config_path(), original).unwrap();
         assert!(matches!(next(&rx), Event::Config(c) if c.appearance.size == config::UiSize::Large));
 
-        // 1. Xuất ra file `.pilune`: bỏ email và đường dẫn riêng, giữ cài đặt chung.
+        // 1. Export to a `.pilune` file: leave out the email and private paths, and keep the general settings.
         let exported_path = dir.0.join("new-computer.pilune");
         let report = f.export_to(&exported_path).expect("xuất phải thành công");
         let exported_text = fs::read_to_string(&exported_path).unwrap();
@@ -1380,7 +1390,7 @@ folder = \"D:\\\\Anh\\\\Nen\"
         assert_eq!(config::parse(&exported_text).unwrap().appearance.size, config::UiSize::Large);
         assert!(report.stripped.len() >= 2, "{:?}", report.stripped);
 
-        // 2. File nhập lỗi -> từ chối, không sửa config.toml và không tạo bản sao lưu.
+        // 2. The imported file is broken -> it is refused, config.toml does not change and no backup is made.
         let bad_path = dir.0.join("broken.pilune");
         fs::write(&bad_path, "[appearance]\nsize = \"sai_co\"\n").unwrap();
         let err = f.import_from(&bad_path).unwrap_err();
@@ -1389,7 +1399,8 @@ folder = \"D:\\\\Anh\\\\Nen\"
         assert!(!backup_path.exists(), "file lỗi không được ghi đè hay sao lưu");
         assert_eq!(fs::read_to_string(f.config_path()).unwrap(), original);
 
-        // 3. File nhập hợp lệ -> giữ bản cũ thành config.before-import.toml và áp dụng ngay.
+        // 3. The imported file is valid -> the old one is kept as config.before-import.toml, and the new one applies at
+        //    once.
         let good_path = dir.0.join("import.pilune");
         let incoming = "[appearance]\nsize = \"extra_large\"\nglass = true\n";
         fs::write(&good_path, incoming).unwrap();
@@ -1484,7 +1495,7 @@ folder = \"D:\\\\Anh\\\\Nen\"
         let p = dir.0.join("state.json");
         let (f, _, mut s, _) = dir.open();
         fs::write(&p, serde_json::to_vec(&s).unwrap()).unwrap();
-        // Giữ mở không chia sẻ xoá để lượt rename đầu thất bại.
+        // Hold it open without sharing the right to delete, so the first rename fails.
         let lock = OpenOptions::new().read(true).share_mode(1).open(&p).unwrap();
         s.todos.push(Todo { id: 9, text: "khong mat".into(), done: false });
         f.save(&s);

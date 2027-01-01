@@ -1,4 +1,4 @@
-//! So ảnh Start với mockup, và các trường hợp nhiều app, màn thấp, thiếu dữ liệu.
+//! Compares the pictures of Start with the mockup, and the cases with many apps, a low screen and missing data.
 
 use pilune::frames;
 use pilune::view::{self, Cx};
@@ -190,7 +190,7 @@ fn pages_match_the_mockup() {
             act(&mut app, a);
         }
         let (mut node, laid) = view(&ink, &app);
-        // Nền và góc bo do khung của pill đặt.
+        // The frame of the pill sets the background and the corners.
         let frame = &frames::pill(&Cx::new(&app, 0, &ink), 1920.0)[0];
         (node.fill, node.radius) = (Some(frame.fill.clone()), frame.radius[0]);
         let result = compare_with(name, &paint(&ink, &node, &laid, 1.0), Diff { mean: 7.5, edge: 1.0 });
@@ -253,7 +253,6 @@ fn sections_without_data_disappear() {
 fn every_target_is_at_least_28_px_and_named() {
     let ink = Ink::new().unwrap();
     let mut app = app(&ink);
-    // Đủ 28 nhóm chữ cái là trường hợp cột chữ chật nhất.
     for (page, picked) in [
         (Action::StartGo(View::Home), 13),
         (Action::StartGo(View::All), 3),
@@ -269,10 +268,7 @@ fn every_target_is_at_least_28_px_and_named() {
             }
             let name = n.label.clone().unwrap_or_default();
             assert!(!name.is_empty(), "{page:?}: có nút không tên");
-            // Cột chữ cái là lối tắt, danh sách vẫn cuộn được, nên hẹp hơn như mockup.
-            if !name.starts_with("Tới chữ") {
-                assert!(r.w >= 28.0 && r.h >= 27.99, "{page:?}: '{name}' chỉ {}x{}", r.w, r.h);
-            }
+            assert!(r.w >= 28.0 && r.h >= 27.99, "{page:?}: '{name}' chỉ {}x{}", r.w, r.h);
         }
     }
 }
@@ -304,7 +300,7 @@ fn picked_row_is_highlighted() {
     let rows: Vec<_> = nodes.iter().filter(|(n, _)| n.on.iter().any(|(_, a)| matches!(a, Action::StartRun(_)))).collect();
     assert!(rows.len() >= 2);
     assert_eq!((mark.x, mark.y, mark.h), (rows[1].1.x, rows[1].1.y, rows[1].1.h));
-    // Đổi dòng đang chọn thì chỉ khung chi tiết vẽ lại; danh sách kết quả và gợi ý phím giữ nguyên.
+    // When another row is chosen only the details are drawn again, while the list of results and the key hints stay.
     let ops = changes(&ink, &before_node, &node, before_laid.rect.w, before_laid.rect.h.max(laid.rect.h));
     let repainted = |k: Key| ops.iter().any(|op| matches!(op, LayerOp::Repaint { key, .. } if *key == k));
     assert!(repainted(Key::of("start-detail")), "khung chi tiết phải vẽ lại khi đổi dòng: {ops:?}");
@@ -373,7 +369,8 @@ fn start_event_and_todo_rows_render_cleanly() {
         }
     };
 
-    // 24/12/2026 là thứ 5 -> "họp nhóm t6 14h" là Thứ 6, 25/12 lúc 14:00; "họp đầu năm 1/1 14h" là Thứ 6, 1/1 lúc 14:00.
+    // 24/12/2026 is a Thursday -> "họp nhóm t6 14h" is Friday, 25/12 at 14:00, and "họp đầu năm 1/1 14h" is Friday, 1/1
+    // at 14:00.
     let mut a = app(&ink);
     act(&mut a, Action::StartType("họp đầu năm 1/1 14h".into()));
     let (node, laid) = view(&ink, &a);
@@ -403,7 +400,7 @@ fn dot6_search_mixed_detail_and_pinned_only_render_cleanly() {
         }
     };
 
-    // 1. Trang tìm có app, game Steam và trang cài đặt Windows.
+    // 1. The search page with an app, a Steam game and a Windows settings page.
     let mut mixed = app(&ink);
     mixed.start.apps.push(Installed {
         id: "steam:1145360".into(),
@@ -429,7 +426,7 @@ fn dot6_search_mixed_detail_and_pinned_only_render_cleanly() {
     assert!((laid.rect.w - view::START_SEARCH_W).abs() < 0.1);
     save("dot6-mixed-search", &mixed, &node, &laid);
 
-    // 2. Khung chi tiết của app (đủ việc làm được và phím Ctrl ⇧ ↵).
+    // 2. The details of an app (everything it can do and the keys Ctrl ⇧ ↵).
     let mut app_det = app(&ink);
     act(&mut app_det, Action::StartType("vsc".into()));
     let (node, laid) = view(&ink, &app_det);
@@ -439,7 +436,7 @@ fn dot6_search_mixed_detail_and_pinned_only_render_cleanly() {
     }
     save("dot6-detail-app", &app_det, &node, &laid);
 
-    // 3. Khung chi tiết của dự án (nhánh git và các cách mở kèm phím).
+    // 3. The details of a project (its git branch and the ways to open it, with their keys).
     let mut repo_det = app(&ink);
     act(&mut repo_det, Action::StartType("api".into()));
     let (node, laid) = view(&ink, &repo_det);
@@ -449,7 +446,7 @@ fn dot6_search_mixed_detail_and_pinned_only_render_cleanly() {
     }
     save("dot6-detail-project", &repo_det, &node, &laid);
 
-    // 4. Trang chính chỉ có app ghim (`pinned_only = true`).
+    // 4. The main page with only the pinned apps (`pinned_only = true`).
     let mut pinned = app(&ink);
     pinned.config.start.pinned_only = true;
     pinned.start.pinned_only = true;
@@ -459,12 +456,12 @@ fn dot6_search_mixed_detail_and_pinned_only_render_cleanly() {
     assert!((laid.rect.w - view::START_W).abs() < 0.1);
     save("dot6-pinned-only", &pinned, &node, &laid);
 
-    // 5. Trang chính bình thường (tham khảo cỡ chữ và lề).
+    // 5. The usual main page (as a reference for text sizes and margins).
     let normal = app(&ink);
     let (node, laid) = view(&ink, &normal);
     save("dot6-home-reference", &normal, &node, &laid);
 
-    // 6. Trang Start trong Cài đặt có app ẩn và nút Hiện lại.
+    // 6. The page Start in Settings with hidden apps and the button to show them again.
     let mut with_hidden = app(&ink);
     with_hidden.config.start.hidden = vec!["i-app-discord".into(), "i-app-spotify".into()];
     with_hidden.config.start.pinned_only = true;
@@ -561,7 +558,7 @@ fn white_folder_icons_have_contrast_on_light_surfaces() {
     a.config.start.pinned = Some(a.start.pinned.clone());
     act(&mut a, Action::Settings(Do::SetBrightness(Brightness::Light)));
     act(&mut a, Action::StartFolder(Folder::Join(7, 0)));
-    for size in [14., 34.] {
+    for size in [11., 28.] {
         let (n, l) = view(&ink, &a);
         let github = &a.start.icons["m-github"];
         let (icon, _) = all(&n, &l).into_iter().find(|(node, r)| {

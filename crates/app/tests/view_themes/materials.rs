@@ -70,7 +70,7 @@ fn material_contrast_cache_and_fallback() {
                     }
                     Fill::Glass(tint) if mat == Material::Acrylic => match *tint {
                         Fill::Color(c) => check(blend_over(c, bg)),
-                        Fill::Down(v) => for (_, c) in v { check(blend_over(c, bg)); },
+                        Fill::Down(v) | Fill::Fade(v) => for (_, c) in v { check(blend_over(c, bg)); },
                         _ => panic!(),
                     },
                     _ => panic!("{mat:?}"),

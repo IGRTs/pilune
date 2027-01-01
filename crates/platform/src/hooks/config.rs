@@ -1,4 +1,5 @@
-//! Chỉ sửa các đoạn thuộc Pilune. Vị trí RawValue tính trên bản che ghi chú cùng số byte.
+//! Only the parts that belong to Pilune are changed. The places of the RawValue are counted on a copy with masked
+//! comments and the same number of bytes.
 use super::EVENTS;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json, value::RawValue};
@@ -189,7 +190,7 @@ fn ours(raw: &str, tool: &str) -> bool {
     v == serde_json::from_str::<Value>(&expected).unwrap()
 }
 
-// Dấu cách và tab sau dấu hai chấm nhận biết khoá do Pilune tạo khi gỡ mục cuối.
+// The space and the tab after the colon mark a key that Pilune made, for when the last entry is removed.
 fn member(key: &str) -> String {
     format!("\"{key}\": \t")
 }
@@ -332,10 +333,10 @@ pub(super) fn update_with(
         let has = edit(&mut s, key, tool, &command, on)?;
         (all, any) = (all && has, any || has);
     }
-    // Chỉ đọc: còn một dòng của Pilune là công cụ vẫn đang gửi tin, nên coi là đang bật.
+    // Only reads: with a single line of Pilune left the tool still sends messages, so it counts as turned on.
     let all = if on.is_none() { any } else { all };
-    // Đánh dấu tệp mới ngay sau khoá do Pilune chèn. Không dựa vào việc
-    // bản sao còn tồn tại để quyết định có được xoá tệp hay không.
+    // Marks a new file right after the key that Pilune inserted. Whether the file may be deleted
+    // is not decided by whether the backup still exists.
     const CREATED: &str = "{\"hooks\": \t\t";
     if old.is_none() {
         s.insert(1 + member("hooks").len(), '\t');

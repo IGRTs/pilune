@@ -1,23 +1,25 @@
-//! Hàng app kiểu Dock: icon phóng to theo chuột, và hình xem trước các cửa sổ khi rê chuột vào một app.
+//! The Dock-style app row: icons grow with the mouse, and a preview of the windows shows when hovering an app.
 
 use crate::app::{App, Open};
 use crate::data::{MonitorId, Ms};
 use crate::msg::{Action, Card, Effect, Place};
 
-/// Đứng trên icon chừng này thì hiện hình xem trước.
-const OPEN_MS: Ms = 350;
-/// Đang xem app này mà lướt sang app khác thì đổi gần như ngay, chỉ đủ để không nháy khi lướt ngang nhiều icon.
+/// Resting on an icon for this long shows the preview.
+const OPEN_MS: Ms = 140;
+/// While previewing one app, sliding to another changes almost at once, with just enough delay not to flicker when
+/// passing over many icons.
 const SWITCH_MS: Ms = 70;
-/// Đủ để chuột đi thong thả qua khe giữa icon và thẻ xem trước.
+/// Enough for the mouse to cross the gap between the icon and the preview card without hurry.
 const CLOSE_MS: Ms = 400;
-/// Đủ để icon co hết về cỡ thường.
+/// Enough for the icons to shrink all the way back to their usual size.
 const SHRINK_MS: Ms = 500;
 
-/// Chuột đang ở trên hàng app của một màn hình.
+/// The mouse is over the app row of a screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Dock {
     pub monitor: MonitorId,
-    /// Chỗ của chuột theo chiều ngang trên màn hình đó. `None` khi chuột vừa rời đi và icon đang co về.
+    /// The horizontal place of the mouse on that screen. `None` when the mouse has just left and the icons are
+    /// shrinking back.
     pub x: Option<i32>,
 }
 
@@ -45,8 +47,9 @@ pub(crate) struct Timers {
     shrunk: Option<Ms>,
     group_preview_open: Option<(String, Ms)>,
     group_preview_close: Option<Ms>,
-    /// Chuột đang ở trên icon, đang ở trong thẻ. Hai cửa sổ khác nhau: Windows báo "đã vào" bên này trước rồi mới báo
-    /// "đã rời" bên kia, nên tin rời một bên không có nghĩa là chuột đã đi mất.
+    /// The mouse is over the icon, or inside the card. They are two different windows: Windows reports "entered" on
+    /// this side first and only then
+    /// "left" on the other, so the news of leaving one side does not mean the mouse is gone.
     on_icon: bool,
     on_card: bool,
 }
@@ -71,7 +74,7 @@ impl App {
         now.saturating_sub((t * ENTRY_MS as f32).round() as Ms)
     }
 
-    /// App đang được xem trước nhờ rê chuột, không phải do bấm mở.
+    /// The app previewed because of hovering, not because it was clicked open.
     pub fn previewing(&self) -> Option<&str> {
         match &self.open {
             Some(Open { place: Place::Card(Card::Windows(id)), held: false, .. }) => Some(id),
@@ -125,7 +128,7 @@ impl App {
             Action::AppEnter(id) => {
                 self.state.dock.open = None;
                 self.state.dock.close = None;
-                // Thẻ, menu hay Start đang được giữ mở thì lướt qua icon không được đóng mất nó.
+                // When a card, a menu or Start is being kept open, passing over an icon must not close it.
                 if self.open.as_ref().is_some_and(|o| o.held) || self.previewing() == Some(id.as_str()) {
                     return;
                 }
@@ -157,7 +160,7 @@ impl App {
                 }
             }
             Action::PreviewLeave => {
-                // Về lại icon thì thẻ còn mở, và lệnh đổi sang app khác vừa hẹn cũng còn nguyên.
+                // Back on the icon, the card is still open, and the pending switch to another app is still there too.
                 if !self.state.dock.on_icon {
                     self.state.dock.open = None;
                     self.state.dock.close = leaving;
@@ -214,7 +217,8 @@ impl App {
 
     pub(crate) fn dock_tick(&mut self, now: Ms, fx: &mut Vec<Effect>) {
         if let Some((monitor, target, _)) = self.state.dock.open.take_if(|(.., at)| now >= *at) {
-            // Thẻ mở ra là vì chuột đang ở trên icon. Thẻ cũ có thể đã đóng mà không kịp báo chuột rời nó.
+            // The card opened because the mouse is over the icon. The old card may have closed without reporting that
+            // the mouse left it.
             self.state.dock.on_card = false;
             match target {
                 DockTarget::DragWindow(id) => {
@@ -283,7 +287,7 @@ impl App {
         .min()
     }
 
-    /// Người dùng đã bấm vào đâu đó, nên thôi chờ mở hay đóng hình xem trước.
+    /// The user clicked somewhere, so stop waiting to open or close the preview.
     pub(crate) fn dock_forget(&mut self) {
         self.state.dock.open = None;
         self.state.dock.close = None;
@@ -350,12 +354,12 @@ mod tests {
     fn resting_on_an_app_shows_its_windows_and_gliding_switches_at_once() {
         let mut app = app();
         enter(&mut app, 0, "one");
-        assert_eq!(wake(&mut app, 349), None);
-        assert_eq!(wake(&mut app, 350).as_deref(), Some("one"));
+        assert_eq!(wake(&mut app, 139), None);
+        assert_eq!(wake(&mut app, 140).as_deref(), Some("one"));
         enter(&mut app, 1_000, "two");
         assert_eq!(wake(&mut app, 1_069).as_deref(), Some("one"), "chưa nháy tắt lúc lướt qua");
         assert_eq!(wake(&mut app, 1_070).as_deref(), Some("two"));
-        // App chưa mở thì không có gì để xem.
+        // An app that is not open has nothing to show.
         enter(&mut app, 2_000, "closed");
         assert_eq!(wake(&mut app, 2_400), None);
         assert_eq!(wake(&mut app, 3_000), None);
@@ -374,7 +378,7 @@ mod tests {
         assert_eq!(wake(&mut app, 6_400), None);
     }
 
-    /// Chuột đi nhanh thì tin "đã vào" tới trước tin "đã rời".
+    /// With a fast mouse, "entered" arrives before "left".
     #[test]
     fn a_late_goodbye_does_not_close_the_preview() {
         let mut app = app();
@@ -383,20 +387,21 @@ mod tests {
         app.on(400, Msg::Do(0, Action::PreviewEnter));
         app.on(401, Msg::Do(0, Action::AppLeave));
         assert!(wake(&mut app, 9_000).is_some(), "chuột đang ở trong thẻ");
-        // Về lại đúng icon đó.
+        // Back on the very same icon.
         app.on(9_100, Msg::Do(0, Action::AppEnter("two".into())));
         app.on(9_101, Msg::Do(0, Action::PreviewLeave));
         assert!(wake(&mut app, 12_000).is_some(), "chuột đang ở trên icon");
-        // Từ thẻ sang icon khác thì đổi thẻ.
+        // Going from the card to another icon changes the card.
         app.on(12_000, Msg::Do(0, Action::PreviewEnter));
         app.on(12_001, Msg::Do(0, Action::AppLeave));
         app.on(12_100, Msg::Do(0, Action::AppEnter("one".into())));
         app.on(12_101, Msg::Do(0, Action::PreviewLeave));
         assert_eq!(wake(&mut app, 12_200).as_deref(), Some("one"));
-        // Đi hẳn thì đóng.
+        // Leaving altogether closes it.
         app.on(13_000, Msg::Do(0, Action::AppLeave));
         assert_eq!(wake(&mut app, 13_400), None);
-        // Thẻ đóng lúc chuột còn ở trong nó (bấm chọn cửa sổ): lần mở sau vẫn đóng được như thường.
+        // The card closes while the mouse is still in it (a window was clicked): the next opening still closes as
+        // usual.
         enter(&mut app, 14_000, "two");
         assert!(wake(&mut app, 14_350).is_some());
         app.on(14_400, Msg::Do(0, Action::PreviewEnter));
@@ -424,7 +429,7 @@ mod tests {
         enter(&mut app, 0, "one");
         app.on(100, Msg::Do(0, Action::AppClick("one".into())));
         assert_eq!(wake(&mut app, 2_000), None);
-        // App nhiều cửa sổ: bấm lúc đang xem trước thì giữ lại, bấm lần nữa mới đóng.
+        // An app with several windows: a click while previewing keeps it open, only another click closes it.
         enter(&mut app, 3_000, "two");
         assert!(wake(&mut app, 3_350).is_some());
         app.on(3_400, Msg::Do(0, Action::AppClick("two".into())));
@@ -500,7 +505,7 @@ mod tests {
         app.on(50, Msg::Do(0, Action::Dock(Some(100))));
         assert!(app.dock.is_some());
 
-        // Bắt đầu kéo icon: tắt phóng to và huỷ hình xem trước đang chờ.
+        // An icon starts being dragged: turn the magnifier off and cancel the pending preview.
         let id = crate::settings::code("one");
         app.on(100, Msg::Do(0, Action::AppSort(id, crate::msg::Sorted::Start)));
         assert_eq!(app.dock, None);
@@ -517,27 +522,27 @@ mod tests {
         let mut app = App::new(cfg, Default::default());
         app.on(0, Msg::Event(Event::Apps(vec![entry("one", &[1]), entry("two", &[2, 3])])));
 
-        // Trỏ vào nhóm 0 -> sau 350 ms bung hàng nhóm (không giữ tay).
+        // Pointing at group 0 -> the group row opens after 140 ms (nothing held down).
         app.on(10, Msg::Do(0, Action::GroupEnter(0)));
-        app.on(359, Msg::Event(Event::Wake));
+        app.on(149, Msg::Event(Event::Wake));
         assert_eq!(app.open, None);
-        app.on(360, Msg::Event(Event::Wake));
+        app.on(150, Msg::Event(Event::Wake));
         assert_eq!(app.open, Some(Open { monitor: 0, place: Place::Card(Card::Group(0)), held: false }));
 
-        // Đi chuột từ icon nhóm xuống hàng nhóm -> vẫn mở.
+        // Moving the mouse from the group icon down to the group row -> stays open.
         app.on(400, Msg::Do(0, Action::AppLeave));
         app.on(550, Msg::Do(0, Action::PreviewEnter));
         app.on(2_000, Msg::Event(Event::Wake));
         assert_eq!(app.open, Some(Open { monitor: 0, place: Place::Card(Card::Group(0)), held: false }));
 
-        // Trỏ vào app `hai` bên trong hàng nhóm -> sau 350 ms hiện hình xem trước cửa sổ.
+        // Pointing at the app `hai` inside the group row -> the window preview shows after 140 ms.
         app.on(2_010, Msg::Do(0, Action::GroupAppEnter("two".into())));
-        app.on(2_359, Msg::Event(Event::Wake));
+        app.on(2_149, Msg::Event(Event::Wake));
         assert_eq!(app.group_preview, None);
-        app.on(2_360, Msg::Event(Event::Wake));
+        app.on(2_150, Msg::Event(Event::Wake));
         assert_eq!(app.group_preview.as_deref(), Some("two"));
 
-        // Di chuột sang hình xem trước rồi rời đi -> đóng xem trước sau 400 ms.
+        // Moving the mouse to the preview and then away -> the preview closes after 400 ms.
         app.on(2_400, Msg::Do(0, Action::GroupAppLeave));
         app.on(2_500, Msg::Do(0, Action::GroupPreviewEnter));
         app.on(4_000, Msg::Event(Event::Wake));
@@ -546,7 +551,7 @@ mod tests {
         app.on(4_500, Msg::Event(Event::Wake));
         assert_eq!(app.group_preview, None);
 
-        // Rời khỏi hàng nhóm -> đóng hàng nhóm sau 400 ms.
+        // Leaving the group row -> the group row closes after 400 ms.
         app.on(5_000, Msg::Do(0, Action::PreviewLeave));
         app.on(5_399, Msg::Event(Event::Wake));
         assert!(app.open.is_some());

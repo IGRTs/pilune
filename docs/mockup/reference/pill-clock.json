@@ -1,5 +1,1 @@
-{"width":149,"height":34,"parts":[
-{"class":"pill shrink","x":0,"y":0,"w":149,"h":34,"gradient":"linear-gradient(rgb(45, 28, 18), rgb(0, 0, 0) 210px)","radius":"17px"},
-{"class":"v","x":0.14,"y":0,"w":148.72,"h":34},
-{"class":"s","x":0.14,"y":0,"w":148.72,"h":34,"text":"Thứ 5, 24 tháng 12","size":14.5,"weight":600,"color":"rgb(255, 255, 255)"}
-]}
+{"height":34,"parts":[{"class":"pill shrink","gradient":"linear-gradient(rgb(45, 28, 18), rgb(0, 0, 0) 210px)","h":34,"radius":"17px","w":149,"x":0,"y":0},{"class":"v","h":34,"w":148.72,"x":0.14,"y":0},{"class":"s","color":"rgb(255, 255, 255)","h":34,"size":14.5,"text":"Thứ 5, 24 tháng 12","w":148.72,"weight":600,"x":0.14,"y":0}],"width":184}

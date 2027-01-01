@@ -1,8 +1,8 @@
-// Chụp mockup làm ảnh mẫu và xuất icon cho bộ vẽ. Cần Node 22 trở lên và Chrome hoặc Edge.
-//   node tools/mockup-capture.mjs            chụp mọi trạng thái vào docs/mockup/reference/
-//   node tools/mockup-capture.mjs viec bao   chỉ chụp các trạng thái này
-//   node tools/mockup-capture.mjs --logo     xuất crates/app/pilune.res và crates/clean/pilune-clean.res: icon và tên của file chạy
-//   node tools/mockup-capture.mjs --icon     xuất crates/ui/src/icons.rs và crates/ui/assets/icon-color.bin
+// Captures the mockup as sample pictures and writes the icons for the renderer. Needs Node 22 or later and Chrome or Edge.
+//   node tools/mockup-capture.mjs            captures every state into docs/mockup/reference/
+//   node tools/mockup-capture.mjs viec bao   only captures these states
+//   node tools/mockup-capture.mjs --logo     writes crates/app/pilune.res and crates/clean/pilune-clean.res: the icon and the name of the program files
+//   node tools/mockup-capture.mjs --icon     writes crates/ui/src/icons.rs and crates/ui/assets/icon-color.bin
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,7 +15,7 @@ const page = pathToFileURL(join(root, 'docs/mockup/index.html')).href;
 const args = process.argv.slice(2), isIcon = args.includes('--icon'), isLogo = args.includes('--logo'), picked = args.filter(a => !a.startsWith('--'));
 const browser = [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA].filter(Boolean)
   .flatMap(d => [join(d, 'Google/Chrome/Application/chrome.exe'), join(d, 'Microsoft/Edge/Application/msedge.exe')]).find(existsSync);
-if (!browser) throw new Error('Không thấy Chrome hoặc Edge');
+if (!browser) throw new Error('Chrome or Edge was not found');
 
 const profile = mkdtempSync(join(tmpdir(), 'pilune-mockup-'));
 const p = spawn(browser, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--hide-scrollbars', '--force-prefers-reduced-motion',
@@ -37,7 +37,7 @@ const openPage = async (wide, tall, ratio = 1) => {
   return { g, js };
 };
 
-// Mô tả từng phần tử đang thấy: vị trí tính từ góc trái trên của khung chụp.
+// Describes every visible element, with its place counted from the upper left corner of the captured frame.
 const MEASURE = `(picked)=>{const root=document.querySelector(picked),z=root.getBoundingClientRect(),out=[];
 const walk=e=>{const c=getComputedStyle(e),r=e.getBoundingClientRect();if(c.display=='none'||c.visibility=='hidden'||+c.opacity==0||(!r.width&&!r.height))return;
 const text=[...e.childNodes].filter(n=>n.nodeType==3&&n.data.trim()).map(n=>n.data.trim()).join(' '),o={class:e.getAttribute('class')||e.tagName.toLowerCase(),x:+(r.x-z.x).toFixed(2),y:+(r.y-z.y).toFixed(2),w:+r.width.toFixed(2),h:+r.height.toFixed(2)};
@@ -59,7 +59,7 @@ const shoot = async () => {
     if (picked.length && !picked.includes(t) && !picked.includes(file)) continue;
     const sel = await js(`[D1,D2,D3].find(d=>d.ten[${JSON.stringify(group)}]).mo(${JSON.stringify(group)},${JSON.stringify(t)},${JSON.stringify(shape)})`);
     await js('new Promise(r=>setTimeout(r,260))');
-    // Ẩn hình nền để ảnh mẫu chỉ còn phần Pilune vẽ, trên nền xám đều.
+    // Hides the wallpaper, so the sample picture only has what Pilune draws, on an even gray.
     await js(`document.querySelectorAll('#desk .bg').forEach(e=>e.style.visibility='hidden');document.querySelector('#desk').style.background='#808080'`);
     const o = await js(`(${MEASURE})(${JSON.stringify(sel)})`);
     const r = await js(`(()=>{const r=document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(),d=document.querySelector('#desk').getBoundingClientRect();return ${group.startsWith('thanh')}?{x:d.x,y:d.y,width:1920,height:60}:{x:Math.floor(r.x)-24,y:Math.floor(r.y)-10,width:Math.ceil(r.width)+48,height:Math.ceil(r.height)+40}})()`);
@@ -67,14 +67,14 @@ const shoot = async () => {
     writeFileSync(join(out, file + '.png'), Buffer.from(data, 'base64'));
     writeFileSync(join(out, file + '.json'), '{"width":' + o.width + ',"height":' + o.height + ',"parts":[\n' + o.parts.map(x => JSON.stringify(x)).join(',\n') + '\n]}\n'); n++;
   }
-  console.log(`Đã chụp ${n} trạng thái vào ${out}`);
+  console.log(`Captured ${n} states into ${out}`);
 };
 
 const SIZES = [16, 17, 19, 20, 22, 25, 28, 32, 40, 48, 64, 96];
-const decodePng = b => { // chỉ cần RGBA 8 bit không đan xen, đúng loại Chrome xuất ra
+const decodePng = b => { // only 8-bit RGBA without interlacing is needed, which is what Chrome writes
   let i = 8, w, h, type; const chunks = [];
   while (i < b.length) { const n = b.readUInt32BE(i), t = b.toString('latin1', i + 4, i + 8), d = b.subarray(i + 8, i + 8 + n); if (t == 'IHDR') { w = d.readUInt32BE(0); h = d.readUInt32BE(4); type = d[9]; } if (t == 'IDAT') chunks.push(d); i += 12 + n; }
-  if (type != 6) throw new Error('PNG không phải RGBA'); const s = inflateSync(Buffer.concat(chunks)), k = w * 4, o = Buffer.alloc(k * h);
+  if (type != 6) throw new Error('The PNG is not RGBA'); const s = inflateSync(Buffer.concat(chunks)), k = w * 4, o = Buffer.alloc(k * h);
   for (let y = 0; y < h; y++) { const f = s[y * (k + 1)]; for (let x = 0; x < k; x++) { const v = s[y * (k + 1) + 1 + x], a = x > 3 ? o[y * k + x - 4] : 0, u = y ? o[(y - 1) * k + x] : 0, c = x > 3 && y ? o[(y - 1) * k + x - 4] : 0;
     const q = a + u - c, pa = Math.abs(q - a), pb = Math.abs(q - u), pc = Math.abs(q - c); o[y * k + x] = v + [0, a, u, (a + u) >> 1, pa <= pb && pa <= pc ? a : pb <= pc ? u : c][f]; } }
   return { w, h, o };
@@ -99,7 +99,7 @@ const icon = async () => {
   }
   const { g, js } = await openPage(1300, 900);
   await g('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } });
-  // Icon của app khác chỉ dùng cho ảnh so sánh, nên nằm trong gói riêng, không vào file chạy.
+  // The icons of other apps are only for comparing pictures, so they are in a pack of their own and not in the program file.
   const packs = [[], []], offsets = [], sizes = [0, 0], isApp = n => +app.includes(n);
   await js(`document.head.insertAdjacentHTML('beforeend','<style>html,body{background:none!important;padding:0!important;margin:0!important}main{display:none}#packs{position:absolute;left:0;top:0;width:1200px}#packs i{position:absolute;display:block;margin:0}</style>');document.body.insertAdjacentHTML('beforeend','<div id="packs" class="pl"></div>')`);
   for (const c of SIZES) {
@@ -114,29 +114,29 @@ const icon = async () => {
   const table = k => colored.map((n, i) => [n, i]).filter(([n]) => isApp(n) == k).map(([n, i]) => `    ("${n}", [${offsets[i].join(', ')}]),`).join('\n');
   mkdirSync(join(root, 'crates/ui/assets'), { recursive: true });
   ['icon-color.bin', 'icon-app.bin'].forEach((t, k) => writeFileSync(join(root, 'crates/ui/assets', t), Buffer.concat(packs[k])));
-  writeFileSync(join(root, 'crates/ui/src/icons.rs'), `//! Tạo bằng \`node tools/mockup-capture.mjs --icon\`. Đừng sửa tay.
+  writeFileSync(join(root, 'crates/ui/src/icons.rs'), `//! Generated by \`node tools/mockup-capture.mjs --icon\`. Do not edit by hand.
 
 pub type Sheet = &'static [(&'static str, [u32; ${SIZES.length}])];
 
-/// Icon một màu: tên, cạnh khung vẽ, đường nét SVG, có dùng quy tắc chẵn lẻ không. Xếp theo tên.
+/// One-colour icons: name, side of the canvas, SVG path, whether the even-odd rule is used. Sorted by name.
 #[rustfmt::skip]
 pub static MONO: &[(&str, f32, &str, bool)] = &[
 ${solid.sort((a, b) => a[0] < b[0] ? -1 : 1).map(d => `    ("${d[0]}", ${d[1].toFixed(1)}, "${d[2].replace(/\s+/g, ' ')}", ${d[3]}),`).join('\n')}
 ];
 
-/// Các cỡ đã vẽ sẵn, pixel.
+/// The sizes that are drawn beforehand, in pixels.
 pub const SIZES: [u32; ${SIZES.length}] = [${SIZES.join(', ')}];
 
-/// Icon màu và logo: tên, rồi vị trí trong [\`PIXELS\`] theo từng cỡ của [\`SIZES\`]. Xếp theo tên.
+/// Colour icons and logos: the name, then the position in [\`PIXELS\`] for each size of [\`SIZES\`]. Sorted by name.
 #[rustfmt::skip]
 pub static COLOR: Sheet = &[
 ${table(0)}
 ];
 
-/// BGRA nhân sẵn alpha.
+/// BGRA with premultiplied alpha.
 pub static PIXELS: &[u8] = include_bytes!("../assets/icon-color.bin");
 
-/// Icon của app khác, chỉ để dựng ảnh so với mockup. Khi chạy thật thì lấy icon từ chính app.
+/// Icons of other apps, only for rendering images compared with the mockup. A real run takes the icon from the app itself.
 #[cfg(any(test, feature = "sample"))]
 pub mod sample {
     use super::Sheet;
@@ -147,20 +147,20 @@ ${table(1)}
     pub static PIXELS: &[u8] = include_bytes!("../assets/icon-app.bin");
 }
 `);
-  console.log(`${solid.length} icon một màu, ${colored.length - app.length} icon màu và ${app.length} icon app × ${SIZES.length} cỡ, ${(sizes[0] / 1e6).toFixed(1)} MB${rejected.length ? '. Không xuất được đường nét: ' + rejected.join(' ') : ''}`);
+  console.log(`${solid.length} one-colour icons, ${colored.length - app.length} colour icons and ${app.length} app icons × ${SIZES.length} sizes, ${(sizes[0] / 1e6).toFixed(1)} MB${rejected.length ? '. No path could be written for: ' + rejected.join(' ') : ''}`);
 };
 
-// File .res của Windows: từng mục có đầu mục 32 byte, dài chẵn 4 byte. Trình liên kết của MSVC nhận thẳng.
+// A .res file of Windows: every entry has a header of 32 bytes, and its length is a multiple of 4. The MSVC linker takes it directly.
 const logo = async () => {
   const svg = readFileSync(join(root, 'docs/mockup/assets/pilune.svg'), 'utf8'), { js } = await openPage(300, 300);
-  // Cỡ nhỏ thì phóng hình lên một chút cho rõ, vẫn giữ nền bo góc.
+  // In small sizes the picture is enlarged a little to be clear, and the rounded background stays.
   const images = await js(`(async()=>{const out=[];for(const c of [16,20,24,32,40,48,64,128,256]){const i=new Image();i.src='data:image/svg+xml,'+encodeURIComponent(${JSON.stringify(svg)}.replace('d="M0 0h256v256H0z"/></svg>',c<40?'d="M0 0h256v256H0z" transform="translate(-15 -15) scale(1.12)"/></svg>':'d="M0 0h256v256H0z"/></svg>'));await i.decode();const k=document.createElement('canvas');k.width=k.height=c;k.getContext('2d').drawImage(i,0,0,c,c);out.push([c,k.toDataURL('image/png').split(',')[1]])}return out})()`);
   const pad = b => Buffer.concat([b, Buffer.alloc(-b.length & 3)]), so16 = (...a) => { const b = Buffer.alloc(a.length * 2); a.forEach((v, i) => b.writeUInt16LE(v, i * 2)); return b; }, so32 = (...a) => { const b = Buffer.alloc(a.length * 4); a.forEach((v, i) => b.writeUInt32LE(v >>> 0, i * 4)); return b; };
   const resource = (type, name, d) => Buffer.concat([so32(d.length, 32), so16(0xffff, type, 0xffff, name), so32(0), so16(0x1010, type == 16 ? 0x42a : 0), so32(0, 0), pad(d)]);
   const payload = images.map(([, b]) => Buffer.from(b, 'base64')), group = Buffer.concat([so16(0, 1, images.length), ...images.map(([c], i) => Buffer.concat([Buffer.from([c & 255, c & 255, 0, 0]), so16(1, 32), so32(payload[i].length), so16(i + 1)]))]);
-  // Khối thông tin phiên bản: độ dài, độ dài giá trị, kiểu, tên UTF-16, rồi giá trị và các khối con.
+  // The version information block: length, length of the value, kind, UTF-16 name, and then the value and the inner blocks.
   const utf16 = s => Buffer.from(s + '\0', 'utf16le'), chunk = (name, isText, value, children = []) => { const head = pad(Buffer.concat([Buffer.alloc(6), utf16(name)])); let b = children.reduce((a, x) => Buffer.concat([pad(a), x]), Buffer.concat([head, value])); b = Buffer.from(b); b.writeUInt16LE(b.length, 0); b.writeUInt16LE(isText ? value.length / 2 : value.length, 2); b.writeUInt16LE(isText, 4); return b; };
-  // `pad` tính theo đầu khối nên phần đầu 6 byte cũng nằm trong phép chẵn 4.
+  // `pad` counts from the start of the block, so the 6 bytes of the header are part of the alignment to 4 too.
   const v = readFileSync(join(root, 'Cargo.toml'), 'utf8').match(/version = "(\d+)\.(\d+)\.(\d+)"/).slice(1).map(Number), version = v.join('.');
   for (const [file, name, description] of [['crates/app/pilune.res', 'pilune.exe', 'Pilune'], ['crates/clean/pilune-clean.res', 'pilune-clean.exe', 'Pilune dọn RAM']]) {
     const fixed = so32(0xfeef04bd, 0x10000, v[0] << 16 | v[1], v[2] << 16, v[0] << 16 | v[1], v[2] << 16, 0x3f, 0, 0x40004, 1, 0, 0, 0);
@@ -168,7 +168,7 @@ const logo = async () => {
     const info = chunk('VS_VERSION_INFO', 0, fixed, [chunk('StringFileInfo', 1, Buffer.alloc(0), [chunk('042a04b0', 1, Buffer.alloc(0), strings)]), chunk('VarFileInfo', 1, Buffer.alloc(0), [chunk('Translation', 0, so16(0x42a, 0x4b0))])]);
     writeFileSync(join(root, file), Buffer.concat([so32(0, 32), so16(0xffff, 0, 0xffff, 0), so32(0, 0, 0, 0), ...payload.map((d, i) => resource(3, i + 1, d)), resource(14, 1, group), resource(16, 1, info)]));
   }
-  console.log(`Icon ${images.map(a => a[0]).join(', ')} px, bản ${version}`);
+  console.log(`Icons of ${images.map(a => a[0]).join(', ')} px, version ${version}`);
 };
 
 try { await (isIcon ? icon() : isLogo ? logo() : shoot()); } finally { ws.close(); p.kill(); await new Promise(r => setTimeout(r, 300)); try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch {} }

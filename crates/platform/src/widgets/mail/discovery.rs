@@ -1,4 +1,4 @@
-//! Dò bằng tên miền. Chỉ gửi thông tin đăng nhập một lần, sau khi nối TLS thành công.
+//! Finds the server by its domain. The sign-in is only sent once, after TLS has connected successfully.
 use super::*;
 use crate::http;
 use windows_sys::Win32::NetworkManagement::Dns::{
@@ -7,7 +7,7 @@ use windows_sys::Win32::NetworkManagement::Dns::{
 
 fn endpoint(host: &str, port: u16) -> Option<String> {
     let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
-    // Tên không có dấu chấm hoặc địa chỉ IP chỉ dùng khi người dùng tự nhập, không nhận từ mạng.
+    // A name without a dot or an IP address is only used when the user typed it, and never taken from the network.
     if !matches!(mail::imap_endpoint(&host), Some((name, _)) if name == host)
         || !host.contains('.')
         || host.parse::<std::net::Ipv4Addr>().is_ok()
@@ -43,7 +43,7 @@ fn srv(domain: &str) -> Option<String> {
     let name = std::ffi::CString::new(format!("_imaps._tcp.{domain}.")).ok()?;
     let mut first = std::ptr::null_mut();
     let mut targets = Vec::new();
-    // SAFETY: Windows cấp danh sách, chỉ đọc nhánh SRV đúng loại trước khi trả bằng DnsFree.
+    // SAFETY: Windows allocates the list, and only SRV records are read before DnsFree gives it back.
     unsafe {
         if DnsQuery_UTF8(
             name.as_ptr().cast(),
@@ -98,7 +98,7 @@ fn find<T>(
             return Some(pair);
         }
     }
-    // DNS thường không chứng minh quyền sở hữu tên miền khác. Không gửi mật khẩu sang đó.
+    // Ordinary DNS does not prove who owns another domain. The password is not sent there.
     if let Some(host) = dns(domain)
         && let Some((name, _)) = mail::imap_endpoint(&host)
         && (name == domain || name.ends_with(&format!(".{domain}")))

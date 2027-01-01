@@ -1,5 +1,6 @@
-//! Điều phối tiện ích Tải xuống: nối bộ tải Pilune, cầu nối hyperdownload và đọc clipboard khi mở thẻ.
-//! Khi không có lượt tải và thẻ đang đóng: không có luồng nền, không có nhịp hỏi.
+//! Runs the Downloads widget: it connects Pilune's own downloader and the hyperdownload bridge, and reads the clipboard
+//! when the card opens.
+//! Without downloads and with the card closed there is no background thread and no polling.
 
 use pilune_core::{t, tf};
 use std::collections::HashSet;
@@ -132,7 +133,8 @@ impl Inner {
                 seeding,
             });
         }
-        // Đang chạy / tạm dừng lên trên, xong / lỗi xuống dưới, giữ thứ tự ổn định trong từng nhóm.
+        // Running and paused ones come first, finished and failed ones last, and the order within each group stays the
+        // same.
         out.sort_by_key(|item| match item.status {
             ItemStatus::Starting | ItemStatus::Running => 0u8,
             ItemStatus::Paused => 1,
@@ -221,7 +223,7 @@ impl Manager {
         }
     }
 
-    /// Gọi khi thẻ `downloads` mở hoặc đóng. Thẻ đóng và không có lượt tải thì dừng hẳn mọi nhịp hỏi.
+    /// Called when the `downloads` card opens or closes. With the card closed and no downloads, all polling stops.
     pub fn want(&mut self, card_open: bool) {
         let just_opened = {
             let mut g = self.shared.inner.lock().unwrap();
@@ -232,7 +234,7 @@ impl Manager {
         if just_opened {
             let s = self.shared.clone();
             self.shared.worker.run(move || {
-                // Đọc liên kết đang có trong clipboard (chỉ đọc, không ghi, không tự tải).
+                // Read the link that is in the clipboard (only read, never written, and nothing downloads by itself).
                 let clip_fn = s.inner.lock().unwrap().read_clipboard;
                 let link = clip_fn().and_then(|t| clipboard_link(&t));
                 if link.is_some() {
@@ -288,7 +290,7 @@ impl Manager {
 impl Drop for Manager {
     fn drop(&mut self) {
         *self.shared.poll.lock().unwrap() = None;
-        // Tạm dừng các lượt tải cục bộ đang chạy để lưu `.pilune-part.json` trước khi đóng.
+        // Pause the local downloads that are running, so `.pilune-part.json` is saved before closing.
         let jobs: Vec<Job> = {
             let mut g = self.shared.inner.lock().unwrap();
             g.local.iter_mut().filter_map(|e| e.job.take()).collect()
@@ -339,7 +341,7 @@ fn scan_saved_states(shared: &Arc<Shared>) {
             && let Ok(mut saved) = state::load(&path)
             && http::parse_url(&saved.url).is_ok()
         {
-            // Cặp cũ chỉ cho phép tải mới sau khi bấm, không nhận quyền ghi hay xoá.
+            // An old pair only allows a new download after a click, and gives no right to write or delete.
             saved.file_name = tf!("Tải lại từ đầu · {}", "Restart · {}", saved.file_name);
             saved.segments.clear();
             saved.resumable = false;
@@ -394,7 +396,7 @@ fn poll_hyper(shared: &Arc<Shared>) {
         match result {
             Some(list) => {
                 g.hyper_running = true;
-                // Chỉ bỏ ID sau khi đã đọc được danh sách mới từ HyperDownload.
+                // The id is only dropped after the new list was read from HyperDownload.
                 let live: HashSet<_> = list.iter().map(|item| item.gid.as_str()).collect();
                 g.seen_hyper_active.retain(|k| k.strip_prefix("hd:").is_some_and(|id| live.contains(id)));
                 g.emitted_done.retain(|k| k.strip_prefix("hd:").is_none_or(|id| live.contains(id)));
@@ -483,7 +485,7 @@ fn start_download(shared: &Arc<Shared>, raw_url: String) {
         return;
     }
 
-    // Tải bằng bộ tải nhiều kết nối của Pilune.
+    // Download with Pilune's own downloader, over several connections.
     let id = {
         let mut g = shared.inner.lock().unwrap();
         let id = format!("p-{}", g.next_id);
@@ -539,7 +541,7 @@ fn make_job_callback(shared: &Arc<Shared>, id: &str) -> Arc<dyn Fn(Snapshot) + S
                 });
             }
             if let Some(entry) = g.local.iter_mut().find(|e| e.id == entry_id) {
-                // Giữ nguyên `entry.job` ở đây để không gọi `join()` ngay trên chính luồng của `Job`.
+                // `entry.job` stays here, so `join()` is not called on the very thread of the `Job`.
                 entry.snapshot = snap;
             }
             g.publish(&s.emit);
@@ -597,7 +599,7 @@ fn resume_download(shared: &Arc<Shared>, id: &str) {
             cfg,
         )
     };
-    // Đợi luồng cũ thoát hẳn trước khi mở lại cùng file `.pilune-part`.
+    // Wait until the old thread has really ended before opening the same `.pilune-part` file again.
     drop(old_job);
 
     let cb = make_job_callback(shared, id);
@@ -655,7 +657,8 @@ fn cancel_download(shared: &Arc<Shared>, id: &str) {
         (entry, reg)
     };
     if let Some(job) = removed.job {
-        // Luồng `Job` tự xoá đúng handle nó sở hữu trong `finish_cancel`; không chạy lượt xoá lần hai theo snapshot cũ.
+        // The `Job` thread itself deletes the very handle it owns in `finish_cancel`, so nothing is deleted a second
+        // time from an old snapshot.
         job.cancel();
         let _ = job.wait();
         return;
@@ -674,9 +677,9 @@ fn cancel_download(shared: &Arc<Shared>, id: &str) {
     }
 }
 
-/// Chỉ đọc văn bản đang có trong clipboard Windows (không bao giờ ghi hay xoá clipboard; tôn trọng cờ riêng tư).
+/// Only reads the text that is in the Windows clipboard (it never writes or clears it, and respects the private flags).
 fn read_clipboard_text() -> Option<String> {
-    // SAFETY: Mở và đóng clipboard trên cùng luồng worker, chỉ đọc định dạng `CF_UNICODETEXT`.
+    // SAFETY: The clipboard is opened and closed on the same worker thread, and only `CF_UNICODETEXT` is read.
     unsafe {
         let exclude = RegisterClipboardFormatW(w!("ExcludeClipboardContentFromMonitorProcessing"));
         let ignore = RegisterClipboardFormatW(w!("Clipboard Viewer Ignore"));
@@ -715,7 +718,8 @@ fn read_clipboard_text() -> Option<String> {
 }
 
 unsafe fn read_clip_global(fmt: u32, max: usize) -> Option<Vec<u8>> {
-    // SAFETY: Người gọi đã giữ `OpenClipboard` thành công trên cùng luồng; kiểm tra `GlobalSize` trước khi đọc.
+    // SAFETY: The caller holds a successful `OpenClipboard` on the same thread, and `GlobalSize` is checked before
+    // reading.
     unsafe {
         let g = HGLOBAL(GetClipboardData(fmt).ok()?.0);
         let size = GlobalSize(g);
@@ -806,7 +810,8 @@ mod tests {
         );
         assert!(!mgr.is_polling_hyper(), "chưa mở thẻ và không có lượt tải thì không được bật nhịp hỏi");
 
-        // Mở thẻ: điền sẵn liên kết từ clipboard (không tự tải) và bật nhịp hỏi khi thẻ mở.
+        // The card opens: the link from the clipboard is filled in (without downloading it), and polling runs while the
+        // card is open.
         mgr.want(true);
         assert!(mgr.is_polling_hyper());
         let clip_ev = wait_for(&rx, Duration::from_secs(2), |ev| {
@@ -814,14 +819,14 @@ mod tests {
         });
         assert!(clip_ev.is_some(), "mở thẻ phải gợi ý liên kết clipboard");
 
-        // Gửi magnet khi không có hyperdownload -> báo rõ chưa hỗ trợ.
+        // A magnet link without hyperdownload -> it says clearly that this is not supported.
         mgr.ask(Ask::Start("magnet:?xt=urn:btih:0123456789abcdef".into()));
         let notice = wait_for(&rx, Duration::from_secs(2), |ev| {
             matches!(ev, Event::Widget(Data::Downloads(DlData::Notice(m))) if m.contains("hyperdownload"))
         });
         assert!(notice.is_some(), "không có hyperdownload phải báo rõ cho magnet");
 
-        // Đóng thẻ khi không có lượt tải -> tắt hẳn nhịp hỏi.
+        // The card closes without downloads -> all polling is off.
         mgr.want(false);
         assert!(!mgr.is_polling_hyper(), "đóng thẻ lúc rảnh phải dừng hẳn nhịp hỏi hyperdownload");
     }
@@ -977,7 +982,8 @@ mod tests {
         let reg_path = dir.0.join("priv-reg.json");
         let missing_rpc = dir.0.join("no-rpc.json");
 
-        // 1. Cặp .pilune-part và .pilune-part.json lạ đặt sẵn trong thư mục tải: không có trong kho riêng -> chỉ tải lại.
+        // 1. An unknown pair of .pilune-part and .pilune-part.json placed in the download folder: it is not in our own
+        //    store -> it only downloads again.
         let fake_part = dir.0.join("forged.bin.pilune-part");
         let fake_st = state::state_path_for(&fake_part);
         fs::write(&fake_part, b"victim-file").unwrap();
@@ -994,7 +1000,8 @@ mod tests {
         };
         state::save_atomic(&fake_st, &fake_saved).unwrap();
 
-        // 2. Cặp đã đăng ký hợp lệ, nhưng sau đó file .pilune-part bị thay bằng tài liệu của người dùng -> Huỷ không được xoá.
+        // 2. A pair that was registered, but whose .pilune-part was then replaced by a document of the user -> Cancel
+        //    must not delete it.
         let real_part = dir.0.join("real.bin.pilune-part");
         let real_st = state::state_path_for(&real_part);
         let (pf, part_id) = state::open_part_no_follow(&real_part, true).unwrap();
@@ -1036,7 +1043,7 @@ mod tests {
             _ => unreachable!(),
         };
 
-        // Thay thế real.bin.pilune-part bằng tài liệu khác rồi bấm Huỷ.
+        // Replace real.bin.pilune-part with another document and click Cancel.
         let moved = dir.0.join("real-old.tmp");
         fs::rename(&real_part, &moved).unwrap();
         fs::write(&real_part, b"USER-DOCUMENT").unwrap();

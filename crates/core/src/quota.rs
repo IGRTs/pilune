@@ -1,4 +1,4 @@
-//! Đọc hạn mức AI từ kết quả dòng lệnh của từng công cụ và T3 Code.
+//! Reads the AI quota from the command output of each tool and of T3 Code.
 
 use std::collections::HashMap;
 
@@ -7,7 +7,7 @@ use serde_json::Value;
 use crate::data::{Quota, QuotaKind, QuotaSource, QuotaState, QuotaWindow, Tool, Unix};
 use crate::t;
 
-/// Đọc kết quả `claude -p --input-format stream-json --output-format stream-json` sau yêu cầu `get_usage`.
+/// Reads the output of `claude -p --input-format stream-json --output-format stream-json` after a `get_usage` request.
 pub fn claude(json: &str, now: Unix) -> Result<Vec<Quota>, QuotaState> {
     let objects = parse_json_objects(json);
     if objects.is_empty() {
@@ -112,7 +112,7 @@ fn claude_window(v: &Value, kind: QuotaKind) -> Option<QuotaWindow> {
     Some(QuotaWindow { kind, used, resets_at })
 }
 
-/// Đọc kết quả `codex app-server` cho yêu cầu `account/rateLimits/read`.
+/// Reads the output of `codex app-server` for the `account/rateLimits/read` request.
 pub fn codex(json: &str, now: Unix) -> Result<Vec<Quota>, QuotaState> {
     let objects = parse_json_objects(json);
     if objects.is_empty() {
@@ -153,7 +153,7 @@ pub fn codex(json: &str, now: Unix) -> Result<Vec<Quota>, QuotaState> {
     Err(if saw_not_signed_in { QuotaState::NotSignedIn } else { QuotaState::Unreadable })
 }
 
-/// Đọc phần cuối file phiên `.jsonl` của Codex để lấy bản ghi `rate_limits` mới nhất.
+/// Reads the end of a Codex `.jsonl` session file for the latest `rate_limits` record.
 pub fn codex_session(tail: &str, now: Unix) -> Option<Vec<Quota>> {
     for line in tail.lines().rev() {
         if !line.contains("rate_limits") {
@@ -320,7 +320,7 @@ pub fn command_code(json: &str, now: Unix) -> Result<Vec<Quota>, QuotaState> {
     }])
 }
 
-/// Đọc kết quả `agy usage --json`. Chỉ giữ nhóm Gemini của chính hãng, bỏ nhóm Claude/GPT.
+/// Reads the output of `agy usage --json`. Only Google's own Gemini group is kept, the Claude/GPT group is dropped.
 pub fn antigravity(json: &str, now: Unix) -> Result<Vec<Quota>, QuotaState> {
     let objects = parse_json_objects(json);
     let Some(root) = objects.into_iter().last() else {
@@ -413,7 +413,7 @@ pub fn antigravity(json: &str, now: Unix) -> Result<Vec<Quota>, QuotaState> {
     }])
 }
 
-/// Đọc kết quả `t3 usage limits`. Không đưa `email` hay tên cá nhân vào `Quota`.
+/// Reads the output of `t3 usage limits`. No `email` or personal name goes into `Quota`.
 pub fn t3(json: &str, now: Unix) -> Result<Vec<Quota>, QuotaState> {
     let objects = parse_json_objects(json);
     let Some(root) = objects.into_iter().last() else {
@@ -432,7 +432,7 @@ pub fn t3(json: &str, now: Unix) -> Result<Vec<Quota>, QuotaState> {
 
     let root_read_at = root.get("readAt").and_then(parse_unix_value).unwrap_or(now);
 
-    // Đếm số tài khoản theo từng công cụ để chỉ điền `account` khi có nhiều tài khoản cùng loại.
+    // Counts the accounts of each tool, so `account` is only filled in when there are several of the same kind.
     let mut counts: HashMap<Tool, usize> = HashMap::new();
     for acc in accounts {
         let Some(driver) = acc.get("driver").and_then(Value::as_str) else { continue };
@@ -446,7 +446,7 @@ pub fn t3(json: &str, now: Unix) -> Result<Vec<Quota>, QuotaState> {
         let tool = tool_from_driver(driver);
         let id = amap.get("id").and_then(Value::as_str).unwrap_or("");
         let account = if counts.get(&tool).copied().unwrap_or(0) > 1 {
-            // Lấy phần sau dấu hai chấm của `id` (ví dụ `antigravity_2`), không bao giờ lấy `email`.
+            // Takes the part after the colon of `id` (for example `antigravity_2`), never the `email`.
             let suffix = id.rsplit_once(':').map_or(id, |(_, s)| s);
             if suffix.contains('@') { String::new() } else { suffix.to_string() }
         } else {
@@ -604,12 +604,12 @@ fn percent_u8(v: &Value) -> Option<u8> {
     Some(n.round().clamp(0.0, 100.0) as u8)
 }
 
-/// Tên gói gọn, không lặp lại tên công cụ: "Claude Pro Subscription" thành "Pro".
+/// A short plan name that does not repeat the tool: "Claude Pro Subscription" becomes "Pro".
 fn format_plan(s: &str) -> Option<String> {
     let s = s.trim();
     let s = s.strip_suffix("Subscription").unwrap_or(s).trim_end();
     let s = s.strip_prefix("Claude ").or_else(|| s.strip_prefix("ChatGPT ")).unwrap_or(s);
-    // "Google account" chỉ là cách đăng nhập, không phải tên gói.
+    // "Google account" is only a way to sign in, not the name of a plan.
     if s.is_empty() || s == "Google account" {
         return None;
     }
@@ -634,7 +634,7 @@ fn parse_unix_value(v: &Value) -> Option<Unix> {
     v.as_str().and_then(parse_iso_unix)
 }
 
-/// Đọc thời điểm ISO-8601 (`YYYY-MM-DDTHH:MM:SS[.frac](Z|±HH:MM)`) thành giây Unix.
+/// Reads an ISO-8601 time (`YYYY-MM-DDTHH:MM:SS[.frac](Z|±HH:MM)`) as Unix seconds.
 pub fn parse_iso_unix(s: &str) -> Option<Unix> {
     let s = s.trim();
     let b = s.as_bytes();
@@ -690,7 +690,7 @@ fn parse_2digits(d: [u8; 2]) -> Option<i64> {
     Some(i64::from((d[0] - b'0') * 10 + (d[1] - b'0')))
 }
 
-/// Số ngày kể từ 1970-01-01 theo công thức lịch Gregory của Howard Hinnant.
+/// Days since 1970-01-01 with Howard Hinnant's Gregorian calendar formula.
 fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
     let y = year - i64::from(month <= 2);
     let era = y.div_euclid(400);

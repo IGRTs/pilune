@@ -304,14 +304,7 @@ Check the sign-in name.	サインイン名を確認してください。
 Enter a password.	パスワードを入力してください。
 Overview	概要
 Bar	バー
-Pill and panel	ピルとパネル
 Appearance	外観
-Notifications and focus	通知と集中
-Start, windows and keys	スタート、ウィンドウ、キー
-Time, mail and weather	時刻、メール、天気
-Files and cleanup	ファイルとクリーンアップ
-AI and coding	AI とコーディング
-Plugins and services	プラグインとサービス
 System	システム
 Quick access to common settings, screen map and recent changes	よく使う設定、画面配置、最近の変更をすぐに確認できます
 Position and hiding	位置と自動非表示
@@ -366,7 +359,6 @@ AI usage and agents	AI 使用量とエージェント
 Choose AI quota sources and get notified when coding agents finish	AI 利用枠の取得元を選び、コーディング エージェントの完了通知を受け取ります
 Ask AI	AI に質問
 Enable quick Ask AI chat, set its shortcut and pick a provider	AI チャットを有効にし、ショートカットとプロバイダーを設定します
-GitHub, servers and dev tools	GitHub、サーバー、開発ツール
 Connect GitHub, monitor server URLs, add quick commands and dev ports	GitHub 連携、サーバー URL の監視、クイック コマンドや開発用ポートの追加ができます
 Connect web, store, finance and custom plugins to the bar or panel	Web、ストア、金融、独自のプラグインをバーやパネルに追加します
 Language	言語
@@ -1114,7 +1106,6 @@ Click a note to copy it	メモをクリックしてコピー
 Clipboard	クリップボード
 Clipboard [button]	履歴
 Last 30 items	直近の 30 件
-File shelf	ファイル シェルフ
 Drop files on the pill for later	後で使うファイルをピルにドロップ
 Move files into folders by rule	ルールに従ってファイルをフォルダーに移動
 Capture, draw, extract text and see recent shots	画面の撮影、描画、文字の抽出、最近の画像の確認
@@ -1823,22 +1814,12 @@ Delete {} worktrees?	作業ツリーを {} 件削除しますか？
 Edited {} · {size}	編集日時 {} · {size}
 Main	メイン
 Second [display]	セカンド
-Starting…	起動中…
-Stopping…	停止中…
-Windows denied access	Windows がアクセスを拒否しました
-Blocked by policy	ポリシーでブロックされています
-No connection	接続なし
-Unsupported	未対応
 Unavailable	利用不可
-Hotspot	ホットスポット
 Mobile data	携帯データ通信
 Restricted	制限あり
 Mobile hotspot	モバイル ホットスポット
-Network name	ネットワーク名
-Show	表示
 Hide	非表示
 Password	パスワード
-Open hotspot settings	ホットスポットの設定を開く
 Connected	接続済み
 View status	状態を表示
 No devices	デバイスなし
@@ -1945,7 +1926,6 @@ Power plans	電源プラン
 More power settings	その他の電源設定
 1 hour	1 時間
 Stops auto-sleep. You can still choose Sleep.	自動スリープを防ぎます。手動でのスリープは可能です。
-On · {n} connected	オン · {n} 台接続中
 Open {name}	{name} を開く
 {} devices	デバイス {} 台
 Until {}	{} まで
@@ -1995,7 +1975,6 @@ No commits	コミットなし
 Art	アート
 Nature	自然
 Minimal	ミニマル
-Mine	自分の画像
 Offline with no saved images	オフラインで、保存済みの画像もありません
 No images in folder	フォルダーに画像がありません
 No images	画像なし
@@ -2044,7 +2023,6 @@ Loading weather…	天気を取得しています…
 Open calendar	カレンダーを開く
 No events	予定なし
 See calendar	カレンダーを表示
-Add: dentist at 15:00, or a task	追加：15:00 に歯医者、またはタスク
 Seek	再生位置を変更
 Choose what to show here	ここに表示する項目を選択
 No tiles yet	タイルはまだありません
@@ -2056,7 +2034,6 @@ No agents yet	エージェントはまだありません
 Claude and GPT · 5h	Claude と GPT · 5 時間
 Claude and GPT · week	Claude と GPT · 週間
 Signed out	サインアウト済み
-Set a timer	タイマーを設定
 Start a session	セッションを開始
 Focus	集中
 No tasks yet	タスクはまだありません
@@ -2484,7 +2461,6 @@ Windows Pictures	Windows のピクチャ
 Float away from edge	画面端から離す
 Attach like a MacBook	MacBook のように端に付ける
 appears during playback	再生中に表示
-appears after setting a location in Calendar and weather	カレンダーと天気で場所を設定すると表示
 appears when tools report agent status	ツールからエージェントの状態を取得すると表示
 appears for active repos	作業中のリポジトリがあるときに表示
 appears when usage is available	使用量を取得できるときに表示
@@ -2920,7 +2896,6 @@ Initials	イニシャル
 Folder {}, {} apps	フォルダー {}、アプリ {} 個
 , {} uncommitted files	、未コミットのファイル {} 件
 , {} unpushed commits	、未プッシュのコミット {} 件
-Jump to {}	{} に移動
 Project, {}	プロジェクト、{}
 {n} min timer	{n} 分タイマー
 Focus for {n} min	{n} 分間集中
@@ -2931,7 +2906,6 @@ Minimized	最小化中
 No matching windows	一致するウィンドウがありません
 Type to find a window	入力してウィンドウを検索
 next	次へ
-jump to	移動先
 close	閉じる
 {} · {}	{} · {}
 Just recorded	記録直後
@@ -3761,3 +3735,52 @@ Windows backup	Windows バックアップ
 Your info	ユーザーの情報
 Fine-tune app position	アプリの位置を微調整
 Anywhere in the free space of the bar	バーの空いている場所ならどこでも
+AI	AI
+Pill	ピル
+Plugins	プラグイン
+Windows	Windows
+GitHub and dev tools	GitHub と開発ツール
+Local	ローカル
+Stash	ファイル シェルフ
+Start one	開始する
+jump	移動
+Add to today: Dentist 3pm, or a thing to do	今日に追加：15:00 に歯医者、またはタスク
+beside the clock on the home page once a location is set	場所を設定するとホームの時計の横に表示
+Find a font	フォントを検索
+No fonts found	フォントが見つかりません
+Not installed in Windows. Using Figtree	Windows にインストールされていません。Figtree を使用中
+A strip along the whole screen edge	画面の端全体に沿った帯
+Background behind the pills	ピルの後ろの背景
+Buttons come out under the pointer	ポインターを合わせるとボタンが出ます
+Change folder	フォルダーを変更
+Choose another folder	別のフォルダーを選択
+Choose the wallpaper folder	壁紙フォルダーを選択
+Classic	クラシック
+Compact	コンパクト
+Everyone in the channel and the time	チャンネルの全員と時間
+From the theme, or a code like #101418	テーマの色、または #101418 のようなコード
+Hide network from bar	バーからネットワークを隠す
+Hide sound from bar	バーからサウンドを隠す
+How much the image behind is blurred	後ろの画像のぼかしの強さ
+How strong the color is	色の濃さ
+Letter edges	文字の輪郭
+Logo, time and both switches	ロゴ、時間、2 つのスイッチ
+Look on the bar	バーでの見た目
+Name and wave of whoever speaks	話している人の名前と波形
+Network and sound	ネットワークとサウンド
+Nothing planned today.	今日の予定はありません。
+Nothing to do	やることはありません
+Room	ルーム
+Saturation	彩度
+Sharp	くっきり
+Show less	表示を減らす
+Show {more} more	さらに {more} 件を表示
+Soft	なめらか
+Soft uses greys only, Sharp uses ClearType	なめらかはグレーのみ、くっきりは ClearType を使用
+Speaker	話者
+Style	スタイル
+The colors behind it, 100% leaves them as they are	後ろの色。100% でそのまま
+The logo turns into whoever speaks	ロゴが話している人に変わります
+Wave	ウェーブ
+cancel	キャンセル
+{app} · minimized	{app} · 最小化中

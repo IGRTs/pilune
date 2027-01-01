@@ -1,4 +1,4 @@
-//! Start: ô tìm, app ghim, dự án, file gần đây, tất cả ứng dụng, kết quả tìm và khung chi tiết.
+//! Start: the search box, pinned apps, projects, recent files, all apps, search results and the details.
 
 use pilune_core::{t, tf};
 use pilune_core::color::{BLACK, Color, MUTED, TILE, WARN, WHITE};
@@ -7,7 +7,7 @@ use pilune_core::fmt;
 use pilune_core::msg::{Action, RepoIn, Sys, Verb};
 use pilune_core::search::{self, Found, SETTINGS, Setting};
 use pilune_core::settings;
-use pilune_core::start::{Cell, Folder, View, cells, home_counts, is_new, letter};
+use pilune_core::start::{Cell, Folder, PIN, PIN_GAP, View, cells, home_counts, is_new, letter};
 use pilune_core::widget::{self, Glyph};
 use pilune_core::windows_pages::{self, Kind as WinKind};
 use pilune_ui::layout;
@@ -19,29 +19,42 @@ use super::{Cx, ellipsis};
 
 pub fn restored_size((w, h): (u16, u16), bounds: (f32, f32)) -> (f32, f32) {
     let size = |share, limit: f32, min: f32| (f32::from(share) * limit / 10000.).round().max(min).min(limit);
-    (size(w, bounds.0, 520.), size(h, bounds.1, 300.))
+    (size(w, bounds.0, START_W), size(h, bounds.1, 300.))
 }
 
-pub const START_W: f32 = 646.0;
-/// Bề rộng khi đang tìm để chia hai cột: danh sách kết quả bên trái và khung chi tiết bên phải.
-pub const START_SEARCH_W: f32 = 760.0;
-const PAD: f32 = 20.0;
+pub const START_W: f32 = pilune_core::start::WIDTH;
+/// The width during a search, for two columns: the results on the left and the details on the right.
+pub const START_SEARCH_W: f32 = 700.0;
+const PAD: f32 = pilune_core::start::MARGIN;
 const INNER: f32 = START_W - 2.0 * PAD;
-/// Lưới app ghim rộng hơn phần còn lại 8 px mỗi bên, để icon thẳng lề với chữ.
-const GRID: f32 = INNER + 16.0;
-/// Dòng kết quả thò ra ngoài lề trái từng này, để nền của dòng đang chọn ôm lấy icon thẳng lề.
+/// Search row. The "esc" key is 23 high, so it sits [`PAD`] from the top as well as from the side.
+const HEAD: f32 = 2.0 * PAD + 23.0;
+/// Radius of anything that sits [`PAD`] inside the window's corner, so both curves share one centre.
+const CORNER: f32 = super::PANEL_RAD - PAD;
+const PIN_ICON: f32 = 28.0;
+/// Widest label, so the letters keep off the edge of the square.
+const PIN_LABEL: f32 = PIN - 12.0;
+/// How far a result row goes out of the left margin, so the background of the selected row surrounds an icon that is in
+/// line with the margin.
 const OUT: f32 = 9.0;
 const DETAIL_W: f32 = 232.0;
 const SPLIT_GAP: f32 = 14.0;
 const SEARCH_LIST_W: f32 = START_SEARCH_W - (PAD - OUT) - PAD - DETAIL_W - SPLIT_GAP;
 const DETAIL_PAD_X: f32 = 12.0;
 const DETAIL_INNER: f32 = DETAIL_W - 2.0 * DETAIL_PAD_X;
-const LIST_W: f32 = 578.0;
+/// The list stops here, so the scroll bar has a lane of its own that ends on the right page margin.
+const LIST_W: f32 = INNER - 14.0;
+/// From the list to the end of the scroll area, which draws its bar 3 short of that.
+const SCROLL_LANE: f32 = INNER + 3.0 - LIST_W;
 const LIST_H: f32 = 452.0;
 const HOT: Color = WHITE.alpha(0.11);
 const CHIP: Color = WHITE.alpha(0.12);
+/// A button that is lit from its edges only gets a little brighter itself.
+const LIT: Color = WHITE.alpha(0.05);
+/// The light of what has no colour of its own.
+const VIOLET: Color = Color::rgb(0x8f83ee);
 
-/// Bề rộng hiện tại của Start: giữ nguyên [`START_W`] ở trang chính và Tất cả, nới sang [`START_SEARCH_W`] khi tìm.
+/// The current width of Start: [`START_W`] on the first page and All, and [`START_SEARCH_W`] during a search.
 pub fn start_width(cx: &Cx) -> f32 {
     let width = if cx.app.start.found.is_empty() { cx.app.start.custom.map_or(START_W, |r| r.0) } else { START_SEARCH_W };
     width.min((cx.screen_w() - 24.).max(1.))
@@ -62,12 +75,12 @@ fn column(cx: &Cx) -> f32 {
     (page_w(cx) - 2. * PAD - 8.) / 2.
 }
 
-/// Width of the All apps list, beside its letters.
+/// Width of the All apps list, beside its scroll bar.
 fn list_w(cx: &Cx) -> f32 {
     page_w(cx) - START_W + LIST_W
 }
 
-/// Nội dung Start. Trang nào đang hiện thì đọc trong `cx.app.start`.
+/// The content of Start. The current page is read from `cx.app.start`.
 pub fn start(cx: &Cx) -> Node<Action> {
     let s = &cx.app.start;
     let w = if s.found.is_empty() { page_w(cx) } else { START_SEARCH_W };
@@ -80,7 +93,7 @@ pub fn start(cx: &Cx) -> Node<Action> {
     } else {
         (if s.folder.is_some() { "start/folder" } else { "start/home" }, home(cx), 0.0)
     };
-    // Đang gõ thì danh sách đổi liên tục: mờ chéo, không trượt ngang.
+    // While typing the list changes all the time: it fades and does not slide sideways.
     let motion = if foot > 0.0 { Motion::Slide } else { motion };
     let mut kids = vec![search_box(cx), col([body]).w(Len::Px(w)).key(Key::of(name), motion)];
     if foot > 0.0 {
@@ -100,7 +113,7 @@ pub fn start(cx: &Cx) -> Node<Action> {
     }
     let mut page = col(kids).w(Len::Px(w));
     super::button_feedback(&mut page, None);
-    // Menu của một app nằm ở cửa sổ khác, nên bấm vào chỗ trống của Start phải tự đóng nó.
+    // The menu of an app is in another window, so a click on an empty space of Start has to close it.
     if s.menu.is_some() {
         page.label = Some(t!("Đóng menu", "Close menu").into());
         page = page.on(Gesture::Click, Action::StartMenu(None));
@@ -153,7 +166,7 @@ fn search_box(cx: &Cx) -> Node<Action> {
     .align(Align::Center);
     field.label = Some(hint.into());
     let glyph = if editing { "f-text-t" } else { "f-search" };
-    row([icon(glyph, 17.0).color(MUTED), field, kbd("esc")]).h(Len::Px(54.0)).gap(11.0).pad(PAD, 0.0, PAD, 0.0)
+    row([icon(glyph, 17.0).color(MUTED), field, kbd("esc").radius(CORNER)]).h(Len::Px(HEAD)).gap(11.0).pad(PAD, 0.0, PAD, 0.0)
 }
 
 fn kbd(s: &str) -> Node<Action> {
@@ -177,6 +190,15 @@ fn app_icon(cx: &Cx, id: &str, size: f32) -> Node<Action> {
     picture(cx.app.start.icons.get(id).or_else(running), size)
 }
 
+/// The light in an app has the colour of its icon.
+fn app_glow(cx: &Cx, id: &str) -> Color {
+    match &app_icon(cx, id, PIN_ICON).kind {
+        Kind::Pic(p) => Some(super::pill::icon_tint(p)).filter(|c| *c != WHITE),
+        _ => None,
+    }
+    .unwrap_or(VIOLET)
+}
+
 fn picture(p: Option<&Pic>, size: f32) -> Node<Action> {
     p.map_or_else(|| blank(size, size), |p| pic(p, size, size))
 }
@@ -187,10 +209,10 @@ fn app_name<'a>(cx: &Cx<'a>, id: &'a str) -> &'a str {
 }
 
 fn heading(s: &str) -> Node<Action> {
-    row([text(s, 13.0, 600).color(MUTED)]).h(Len::Px(16.25)).pad(2.0, 0.0, 2.0, 0.0)
+    row([text(s, 13.0, 600).color(MUTED)]).h(Len::Px(16.25))
 }
 
-// ---- Trang chính ----
+// ---- The main page ----
 
 fn home(cx: &Cx) -> Node<Action> {
     let s = &cx.app.start;
@@ -199,7 +221,7 @@ fn home(cx: &Cx) -> Node<Action> {
     let at = |cell: &Cell| cells.iter().position(|c| c.2 == *cell);
     let hot = |i: Option<usize>| i.is_some() && i == s.picked;
 
-    let all = row([text(t!("Tất cả ứng dụng", "All apps"), 13.0, 600), icon("f-chevron-right", 13.0).color(MUTED)])
+    let all = row([text(t!("Tất cả ứng dụng", "All apps"), 13.0, 600), icon("f-chevron-right", 13.0).w(Len::Px(9.0)).color(MUTED)])
         .h(Len::Px(32.0))
         .gap(3.0)
         .pad(10., 0., 10., 0.)
@@ -230,8 +252,8 @@ fn home(cx: &Cx) -> Node<Action> {
     };
 
     let pins = s.tiles().into_iter().enumerate().map(|(i, id)| pinned(cx, i, id, hot(Some(i)))).collect::<Vec<_>>();
-    let pins = pins.chunks(s.columns()).map(|line| row(line.to_vec()).align(Align::Start)).collect::<Vec<_>>();
-    let mut kids = vec![head, col(pins).pad((START_W - GRID) / 2.0, 8.0, 0.0, 0.0)];
+    let pins = pins.chunks(s.columns()).map(|line| row(line.to_vec()).gap(pin_gap(cx)).align(Align::Start)).collect::<Vec<_>>();
+    let mut kids = vec![head, inset(8.0, col(pins).gap(PIN_GAP))];
     if repos > 0 {
         let tiles = (0..repos).map(|i| repo(cx, &s.repos[i], at(&Cell::Repo(i)), hot(at(&Cell::Repo(i)))));
         kids.push(inset(14.0, heading(t!("Dự án", "Projects"))));
@@ -243,9 +265,9 @@ fn home(cx: &Cx) -> Node<Action> {
         kids.push(inset(8.0, two_columns(rows.collect())));
     }
     let mut body = col(kids);
-    // Ghim rất nhiều app thì cuộn được, hàng dưới luôn thấy.
-    // The search box takes 54; without a chosen size, 10 more keep the page off the screen edge.
-    let room = page_h(cx).unwrap_or(s.room - 24. - 10.) - 54. - 72.;
+    // With very many pinned apps it scrolls, and the row below is always seen.
+    // Without a chosen size, 10 more keep the page off the screen edge.
+    let room = page_h(cx).unwrap_or(s.room - 24. - 10.) - HEAD - 72.;
     let fits = (s.room <= 0.0 && s.custom.is_none()) || layout(cx.ink, &body, page_w(cx), f32::INFINITY).rect.h <= room;
     if !fits {
         if s.folder.is_none() && s.moving.is_none() {
@@ -277,13 +299,18 @@ fn below(top: f32, n: Node<Action>) -> Node<Action> {
     col([n]).pad(0.0, top, 0.0, 0.0)
 }
 
-/// Một phần của trang, thụt vào đúng lề.
+/// A part of the page, moved in to the right margin.
 fn inset(top: f32, n: Node<Action>) -> Node<Action> {
     col([n]).pad(PAD, top, PAD, 0.0)
 }
 
 fn two_columns(cells: Vec<Node<Action>>) -> Node<Action> {
     col(cells.chunks(2).map(|line| row(line.to_vec()).gap(8.0)).collect::<Vec<_>>()).gap(8.0)
+}
+
+/// Space between two pinned squares, so a row reaches from margin to margin.
+fn pin_gap(cx: &Cx) -> f32 {
+    (page_w(cx) - 2.0 * PAD - PIN) / (cx.app.start.columns() - 1) as f32 - PIN
 }
 
 fn pin_icon(cx: &Cx, id: &str, size: f32) -> Node<Action> {
@@ -298,34 +325,42 @@ fn pin_icon(cx: &Cx, id: &str, size: f32) -> Node<Action> {
     icon
 }
 
+/// Two lines, or one that ends in "…" when a word is too wide for the cell and would break in the middle.
+fn pin_label(cx: &Cx, name: &str) -> Node<Action> {
+    let style = TextStyle::new(11.0, 500);
+    let wide = |word: &str| super::node_width(cx, &text(word, style.size, style.weight)) > PIN_LABEL;
+    let lines = if name.split_whitespace().any(wide) { 1 } else { 2 };
+    Node::new(Kind::Text(super::single_line(name), TextStyle { lines, ..style }))
+}
+
 fn pinned(cx: &Cx, i: usize, id: &str, hot: bool) -> Node<Action> {
     let s = &cx.app.start;
     let folder = s.folder_of(id).filter(|_| s.folder.is_none());
     let (name, image, action, spoken) = if let Some(index) = folder {
         let g = &s.folders[index];
-        let tiles = g.apps.iter().take(4).map(|a| pin_icon(cx, a, 14.)).collect::<Vec<_>>();
+        let tiles = g.apps.iter().take(4).map(|a| pin_icon(cx, a, 11.)).collect::<Vec<_>>();
         let rows = tiles.chunks(2).map(|icons| row(icons.to_vec()).gap(2.)).collect::<Vec<_>>();
-        let image = col(rows).gap(2.).pad(2., 2., 2., 2.).size(34., 34.).radius(9.).bg(WHITE.alpha(0.16));
+        let image = col(rows).gap(2.).pad(2., 2., 2., 2.).size(PIN_ICON, PIN_ICON).radius(8.).bg(WHITE.alpha(0.16));
         let spoken = tf!("Thư mục {}, {} ứng dụng", "Folder {}, {} apps" | "Folder {}, {} app" if g.apps.len() == 1, g.name, g.apps.len());
         (g.name.as_str(), image, Action::StartFolder(Folder::Open(index)), spoken)
     } else {
         let name = app_name(cx, id);
-        (name, pin_icon(cx, id, 34.), Action::AppOpen(id.into()), name.to_string())
+        (name, pin_icon(cx, id, PIN_ICON), Action::AppOpen(id.into()), name.to_string())
     };
     let action = if let Some(from) = s.moving.as_ref().and_then(|p| s.tiles().iter().position(|t| *t == p)) {
         Action::StartFolder(Folder::Join(from, i))
     } else { action };
-    let label = Node::new(Kind::Text(super::single_line(name), TextStyle { lines: 2, ..TextStyle::new(12.0, 500) }));
-    // Khoá để trượt khi đổi chỗ, và để menu biết mọc ra từ đâu.
-    let width = (page_w(cx) - (START_W - GRID)) / s.columns() as f32;
-    let cell = col([image, label.max_w(width - 8.0).justify(Align::Center)])
-        .size(width, 88.0)
+    let label = pin_label(cx, name);
+    // The key, to slide when its place changes and for the menu to know where it grows from.
+    let cell = col([image, label.max_w(PIN_LABEL).justify(Align::Center)])
+        .size(PIN, PIN)
         .align(Align::Center)
-        .gap(7.0)
-        .pad(4.0, 11.0, 4.0, 0.0)
+        .gap(6.0)
+        .pad(0.0, 13.0, 0.0, 0.0)
         .radius(15.0)
         .bg(if s.moving.as_deref() == Some(id) { cx.theme().accent.alpha(0.25) } else if hot { HOT } else { WHITE.alpha(0.0) })
-        .hover(HOT)
+        .hover(LIT)
+        .glow(if folder.is_some() { VIOLET } else { app_glow(cx, id) })
         .key(Key::at("start-app", id), Motion::Slide)
         .button(spoken, action)
         .on(Gesture::Right, Action::StartMenu(Some(id.into())))
@@ -335,12 +370,12 @@ fn pinned(cx: &Cx, i: usize, id: &str, hot: bool) -> Node<Action> {
         .filter(|&from| hot && from != i).map(|from| (from, i, s.folder.is_none()));
     let Some((from, _, join)) = s.pin_target(cx.app.now).or(keyboard).filter(|t| t.1 == i) else { return cell };
     let accent = cx.theme().accent;
-    let line = || space().size(3., 72.).radius(1.5).bg(accent);
+    let line = || space().size(3., PIN - 16.).radius(1.5).bg(accent);
     let mut layers = vec![if join { cell.bg(accent.alpha(0.45)) } else { cell }];
     if !join || keyboard.is_some() {
-        layers.push(row([line()]).pad(if from < i { width - 3. } else { 0. }, 8., 0., 8.));
+        layers.push(row([line()]).pad(if from < i { PIN - 3. } else { 0. }, 8., 0., 8.));
     }
-    stack(layers).size(width, 88.)
+    stack(layers).size(PIN, PIN)
 }
 
 fn repo_state(r: &Repo) -> String {
@@ -365,7 +400,7 @@ fn repo(cx: &Cx, r: &Repo, at: Option<usize>, hot: bool) -> Node<Action> {
     let badge = row([icon("k-branch", 19.0)]).size(27.0, 27.0).center().bg(CHIP).radius(8.0);
     let mut kids = vec![badge, two_lines(&r.name, &repo_state(r))];
     if hot {
-        // Icon thật của app nếu đã có sẵn trong bộ nhớ, không thì icon một màu.
+        // The real icon of the app when it is already in memory, otherwise an icon in one color.
         let tool = |names: [&str; 2], plain: &'static str, label: &str, how| {
             let known = cx.app.start.apps.iter().find(|a| names.contains(&a.name.as_str()));
             let image = known.and_then(|a| cx.app.start.icons.get(&a.id));
@@ -394,6 +429,7 @@ fn repo(cx: &Cx, r: &Repo, at: Option<usize>, hot: bool) -> Node<Action> {
         .pad(12.0, 0.0, if hot { 9.0 } else { 12.0 }, 0.0)
         .bg(if hot { WHITE.alpha(0.15) } else { TILE })
         .radius(15.0)
+        .glow(VIOLET)
         .button(&r.name, Action::RepoOpen(r.path.clone(), RepoIn::Default))
         .on(Gesture::Enter, Action::StartPick(at))
         .on(Gesture::Leave, Action::StartPick(None))
@@ -408,7 +444,7 @@ fn file_icon(kind: FileKind) -> &'static str {
     }
 }
 
-/// Nơi chứa và lúc mở gần nhất, ví dụ "du-an-web, 20 phút".
+/// Where it is and when it was last opened, for example "web-project, 20 minutes".
 fn file_state(cx: &Cx, f: &FileHit) -> String {
     let when = f.used.map(|at| fmt::ago(at, cx.app.unix()));
     let when = when.as_deref().map(|w| w.strip_suffix(t!(" trước", " ago")).unwrap_or(w));
@@ -422,13 +458,14 @@ fn file(cx: &Cx, f: &FileHit, hot: bool) -> Node<Action> {
         .pad(12.0, 0.0, 12.0, 0.0)
         .radius(13.0)
         .bg(if hot { HOT } else { WHITE.alpha(0.0) })
-        .hover(HOT)
+        .hover(LIT)
+        .glow(VIOLET)
         .button(&f.name, Action::FileOpen(f.path.clone()))
         .on(Gesture::Preview, Action::PreviewFile(f.path.clone()));
     if hot { row.on(Gesture::DefaultPreview, Action::PreviewFile(f.path.clone())) } else { row }
 }
 
-// ---- Tất cả ứng dụng ----
+// ---- All apps ----
 
 fn every_app(cx: &Cx) -> Node<Action> {
     let s = &cx.app.start;
@@ -454,30 +491,23 @@ fn every_app(cx: &Cx) -> Node<Action> {
             _ => groups.push((l, vec![(i, app)])),
         }
     }
-    let h = if let Some(h) = page_h(cx) { (h - 54. - 34. - 72.).max(1.) } else if s.room > 0.0 { LIST_H.min(s.room - 24.0 - 64.0 - 34.0 - 72.0) } else { LIST_H };
-    let letters = groups.iter().map(|g| {
-        row([text(g.0.to_string(), 12.0, 600).color(MUTED)])
-            .center()
-            .size(26.0, (h / groups.len() as f32).min(28.0))
-            .radius(7.0)
-            .hover(WHITE.alpha(0.14))
-            .button(tf!("Tới chữ {}", "Jump to {}", g.0), Action::StartLetter(g.0))
-    });
-    let letters = col(letters.collect::<Vec<_>>()).justify(Align::Between).h(Len::Px(h));
-    // Mỗi nhóm một lớp có khoá, để bấm cột chữ thì cuộn tới được.
+    let h = if let Some(h) = page_h(cx) { (h - HEAD - 34. - 72.).max(1.) } else if s.room > 0.0 { LIST_H.min(s.room - 24.0 - (HEAD + 10.0) - 34.0 - 72.0) } else { LIST_H };
+    // Each group is a layer with a key, so it can be scrolled to.
     let sections = groups.iter().enumerate().map(|(n, (l, apps))| {
         let head = row([text(l.to_string(), 13.0, 600).color(MUTED)])
             .h(Len::Px(16.25))
-            .pad(8.0, 0.0, 8.0, 0.0);
-        let lines = apps.chunks(if s.grid { 6 } else { 2 }).map(|line| row(line.iter().map(|(i, a)| listed(cx, *i, a)).collect::<Vec<_>>()).gap(10.0));
-        let lines = col(lines.collect::<Vec<_>>());
+            .pad(9.0, 0.0, 9.0, 0.0);
+        let lines = apps.chunks(if s.grid { s.columns() } else { 2 }).map(|line| {
+            row(line.iter().map(|(i, a)| listed(cx, *i, a)).collect::<Vec<_>>()).gap(if s.grid { PIN_GAP } else { 10.0 })
+        });
+        let lines = col(lines.collect::<Vec<_>>()).gap(if s.grid { PIN_GAP } else { 0.0 });
         col([head, below(4.0, lines)])
             .w(Len::Px(list_w(cx)))
             .pad(0.0, if n == 0 { 2.0 } else { 10.0 }, 0.0, 0.0)
             .key(Key::at("start-letter", l), Motion::Slide)
     });
     let mut list = col(sections.collect::<Vec<_>>())
-        .size(list_w(cx), h)
+        .size(list_w(cx) + SCROLL_LANE, h)
         .key(Key::of("start-all-scroll"), Motion::Slide)
         .scroll();
     let target = match (s.letter, s.picked.and_then(|i| visible.get(i))) {
@@ -488,8 +518,7 @@ fn every_app(cx: &Cx) -> Node<Action> {
     if let Some(target) = target {
         list = list.reveal(target, s.reveal, s.letter.is_some());
     }
-    let body = row([list, letters]).gap(10.0).align(Align::Start);
-    col([inset(0.0, head), body.pad(PAD, 6.0, 0.0, 0.0)])
+    col([inset(0.0, head), row([list]).pad(PAD, 6.0, 0.0, 0.0)])
 }
 
 fn listed(cx: &Cx, i: usize, app: &Installed) -> Node<Action> {
@@ -500,21 +529,23 @@ fn listed(cx: &Cx, i: usize, app: &Installed) -> Node<Action> {
     if is_new(app, cx.app.unix()) {
         kids.extend([name, blank(6.0, 6.0).bg(cx.theme().accent).radius(3.0)]);
     } else {
-        // Đặt sẵn cỡ để khỏi phải đo chữ của vài trăm app.
+        // The size is set, so the text of hundreds of apps does not have to be measured.
         kids.push(name.grow().h(Len::Px(17.5)));
     }
     let n = if cx.app.start.grid {
-        let width = (list_w(cx) - 50.) / 6.;
-        col([app_icon(cx, &app.id, 30.), ellipsis(label, 12., 500).max_w(width - 4.)])
-            .size(width, 74.).gap(6.).center()
+        let n = cx.app.start.columns() as f32;
+        let width = (list_w(cx) + PIN_GAP) / n - PIN_GAP;
+        col([app_icon(cx, &app.id, PIN_ICON), ellipsis(label, 11., 500).max_w(width - 12.)])
+            .size(width, width).gap(6.).center()
     } else {
         row(kids).size((list_w(cx) - 10.0) / 2.0, 38.0).gap(11.0).pad(9.0, 0.0, 9.0, 0.0)
     }
         .radius(12.0)
-        .hover(HOT)
+        .hover(LIT)
+        .glow(app_glow(cx, &app.id))
         .button(label, Action::AppOpen(app.id.clone()))
         .on(Gesture::Right, Action::StartMenu(Some(app.id.clone())));
-    // Chỉ dòng đang chọn hoặc đang mở menu mới cần khoá: hàng trăm lớp riêng thì tốn bộ nhớ vô ích.
+    // Only the selected row or the one with an open menu needs a key: hundreds of layers would waste memory.
     let menu = cx.app.start.menu.as_ref() == Some(&app.id);
     let n = if hot { n.bg(HOT) } else { n };
     match (hot, menu) {
@@ -524,7 +555,7 @@ fn listed(cx: &Cx, i: usize, app: &Installed) -> Node<Action> {
     }
 }
 
-// ---- Kết quả tìm và khung chi tiết ----
+// ---- Search results and details ----
 
 fn found(cx: &Cx) -> Node<Action> {
     let s = &cx.app.start;
@@ -534,7 +565,8 @@ fn found(cx: &Cx) -> Node<Action> {
         .radius(15.0)
         .key(Key::of("start-picked"), Motion::Stretch);
     let rows: Vec<Node<Action>> = s.found.iter().enumerate().map(|(i, f)| result(cx, i, f, SEARCH_LIST_W)).collect();
-    // Danh sách có lớp riêng và không phụ thuộc `picked`, nên đổi dòng chọn chỉ vẽ lại khung chi tiết.
+    // The list has a layer of its own and does not depend on `picked`, so another selected row only draws the details
+    // again.
     let list_rows = col(rows).w(Len::Px(SEARCH_LIST_W)).key(Key::of("start-list"), Motion::Slide);
     let mark = row([mark]).pad(0.0, picked as f32 * 58.0, 0.0, 0.0);
     let list = stack([mark, list_rows]).w(Len::Px(SEARCH_LIST_W));
@@ -544,8 +576,8 @@ fn found(cx: &Cx) -> Node<Action> {
         .get(picked)
         .map_or_else(|| blank(DETAIL_W, 1.0), |f| detail_pane(cx, picked, f))
         .key(Key::of("start-detail"), Motion::Slide);
-    // Giữ chỗ cho khung cao nhất để ô tìm không nhảy khi đổi dòng. Khung đang chọn
-    // đã được tính trong hàng nên chỉ cần đo các khung còn lại.
+    // Leaves space for the tallest details, so the search box does not jump with the selected row. The selected details
+    // are already counted in the row, so only the others have to be measured.
     let other_height = s.found.iter().enumerate()
         .filter(|(i, _)| *i != picked)
         .map(|(i, f)| layout(cx.ink, &detail_pane(cx, i, f), DETAIL_W, f32::INFINITY).rect.h)
@@ -559,7 +591,6 @@ fn found(cx: &Cx) -> Node<Action> {
     let hint = row([kbd("↑↓"), word(t!("chọn", "select"))])
         .gap(7.0)
         .h(Len::Px(28.0))
-        .pad(2.0, 0.0, 2.0, 0.0)
         .key(Key::of("start-hint"), Motion::Slide);
     col([split, inset(9.0, hint)])
 }
@@ -662,7 +693,7 @@ fn result(cx: &Cx, i: usize, f: &Found, w: f32) -> Node<Action> {
 struct DetailAction {
     icon: &'static str,
     label: &'static str,
-    /// `None`: không có phím tắt; `Some(None)`: `↵`; `Some(Some("Ctrl"))`: `Ctrl ↵`.
+    /// `None`: no shortcut; `Some(None)`: `↵`; `Some(Some("Ctrl"))`: `Ctrl ↵`.
     key: Option<Option<&'static str>>,
     action: Action,
 }
@@ -816,7 +847,7 @@ fn detail_pane(cx: &Cx, picked: usize, f: &Found) -> Node<Action> {
             let image = page
                 .and_then(|p| cx.app.start.icons.get(p.icon_key()))
                 .map_or_else(|| blank(56.0, 56.0), |p| pic(p, 56.0, 56.0));
-            // Tên tiếng Anh giúp người dùng tiếng Việt đối chiếu, chiều ngược lại thì thừa.
+            // The English name helps Vietnamese users to compare. The other way round it is not needed.
             if let Some(p) = page.filter(|_| !pilune_core::lang::english()) {
                 infos.push(p.en.to_string());
             }
@@ -939,7 +970,7 @@ fn detail_pane(cx: &Cx, picked: usize, f: &Found) -> Node<Action> {
         .radius(15.0)
 }
 
-/// Tên trang tìm kiếm, lấy từ địa chỉ trong cấu hình.
+/// The name of the search site, taken from the address in the configuration.
 fn web_name(template: &str) -> String {
     let host = template.split("://").nth(1).unwrap_or(template).split('/').next().unwrap_or_default();
     let host = host.strip_prefix("www.").unwrap_or(host);
@@ -951,7 +982,7 @@ fn web_name(template: &str) -> String {
     }
 }
 
-// ---- Hàng dưới ----
+// ---- The row below ----
 
 pub(super) fn picture_options(cx: &Cx) -> [(&'static str, bool, Action); 3] {
     use pilune_core::start::Picture;
@@ -966,11 +997,11 @@ pub(super) fn account_face(cx: &Cx) -> Node<Action> {
     let accent = cx.theme().accent;
     let name = &cx.app.name;
     if let Some(photo) = &cx.app.start.picture {
-        pic(photo, 30., 30.).radius(15.)
+        pic(photo, 36., 36.).radius(18.)
     } else {
         let initial: String = name.trim().chars().next().into_iter().flat_map(char::to_uppercase).collect();
-        let face = if initial.is_empty() { icon("f-person", 16.0) } else { text(initial, 14.0, 700) };
-        row([face.color(BLACK)]).size(30.0, 30.0).center().bg(accent).radius(15.0)
+        let face = if initial.is_empty() { icon("f-person", 16.0) } else { text(initial, 15.0, 700) };
+        row([face.color(BLACK)]).size(36.0, 36.0).center().bg(accent).radius(18.0)
     }
 }
 
@@ -990,7 +1021,7 @@ fn footer(cx: &Cx) -> Node<Action> {
         let node = row([icon(image, 18.0).color(if asking { WARN } else { WHITE })])
             .size(36.0, 36.0)
             .center()
-            .radius(11.0)
+            .radius(CORNER)
             .hover(CHIP)
             .button(label, Action::Sys(what))
             .tip(label);
@@ -998,11 +1029,12 @@ fn footer(cx: &Cx) -> Node<Action> {
     };
     let hibernate = cx.app.can_hibernate.then(|| button("f-hibernate", t!("Ngủ đông", "Hibernate"), Sys::Hibernate));
     row([
-        row([row([face]).pad(2.0, 0.0, 7.0, 0.0), ellipsis(name, 14.0, 600).max_w(220.0)])
+        row([face, ellipsis(name, 14.0, 600).max_w(220.0)])
             .h(Len::Px(36.0))
-            .gap(4.0)
-            .pad(0., 0., 10., 0.)
-            .radius(11.0)
+            .gap(10.0)
+            // The photo is as round as the end it sits in, the name needs room before the other one.
+            .pad(0.0, 0.0, 14.0, 0.0)
+            .radius(18.0)
             .key(Key::at("start-app", ACCOUNT_MENU), Motion::Slide)
             .on(Gesture::Right, Action::StartMenu(Some(ACCOUNT_MENU.into())))
             .button(t!("Cài đặt Pilune", "Pilune settings"), Action::Settings(settings::Do::Open(settings::Tab::Hello))),
@@ -1017,5 +1049,5 @@ fn footer(cx: &Cx) -> Node<Action> {
     .h(Len::Px(72.0))
     .gap(4.0)
     .key(Key::of("start-foot"), Motion::Slide)
-    .pad(PAD, 14.0, PAD, 14.0)
+    .pad(PAD, 16.0, PAD, PAD)
 }

@@ -1,4 +1,4 @@
-//! Các thẻ mở ra từ thanh, và menu chuột phải.
+//! The cards that open from the bar, and the right-click menus.
 
 use pilune_core::{t, tf};
 use pilune_core::color::{BAD, BLACK, Color, MUTED, TILE, TILE2, WARN, WHITE};
@@ -16,9 +16,9 @@ use pilune_ui::node::{
     Align, Fill, Gesture, Key, Kind, Len, Live, Motion, Node, Shape, col, icon, pic, row, shape, space, stack, text, TextStyle,
 };
 
-use super::{Cx, digits, ellipsis, library, tool_badge};
+use super::{Cx, ellipsis, library, still_digits, tool_badge};
 
-/// Cụm trên thanh kết thúc ở 44 px, thẻ cách cụm 8 px và cách mép dưới màn hình 14 px.
+/// The clusters of the bar end at 44 px. A card is 8 px from its cluster and 14 px from the bottom of the screen.
 const CARD_TOP: f32 = 52.0;
 const EDGE: f32 = 14.0;
 const HOVER: Color = WHITE.alpha(0.07);
@@ -33,17 +33,17 @@ pub fn card(cx: &Cx, c: &Card) -> Node<Action> {
         Card::Quota => {
             let mut kids = vec![title(t!("Hạn mức AI", "AI usage")).pad(0.0, 0.0, 0.0, 12.0)];
             kids.extend(quotas(cx));
-            sheet(cx, 380.0, [15.0, 13.0, 15.0, 15.0], kids)
+            sheet(cx, 380.0, CARD_PAD, kids)
         }
         Card::Tray => tray(cx),
         Card::Notices => notices(cx),
         Card::Windows(id) => windows(cx, id),
         Card::Group(idx) => group_card(cx, *idx),
         Card::Control(page) => super::control(cx, *page),
-        Card::Project => sheet(cx, 380.0, [15.0, 13.0, 15.0, 15.0], library::project(cx)),
-        Card::GitHub => sheet(cx, 380.0, [15.0, 13.0, 15.0, 15.0], library::github(cx)),
-        Card::Walls(tab) => sheet(cx, 380.0, [15.0, 13.0, 15.0, 15.0], library::walls(cx, *tab)),
-        Card::Widget(id) => sheet(cx, 380.0, [15.0, 13.0, 15.0, 15.0], super::widget::card(cx, id)),
+        Card::Project => sheet(cx, 380.0, CARD_PAD, library::project(cx)),
+        Card::GitHub => sheet(cx, 380.0, CARD_PAD, library::github(cx)),
+        Card::Walls(tab) => sheet(cx, 380.0, CARD_PAD, library::walls(cx, *tab)),
+        Card::Widget(id) => sheet(cx, 380.0, CARD_PAD, super::widget::card(cx, id)),
     };
     if matches!(c, Card::Widget("calendar")) && cx.app.config.bar.slide != 0
         && let Kind::Col(kids) = &mut card.kind
@@ -57,7 +57,11 @@ pub fn card(cx: &Cx, c: &Card) -> Node<Action> {
     card
 }
 
-/// Khung chung của thẻ. Cao hơn màn hình thì phần trong cuộn được.
+/// The same margin on every side. Boxes inside use what is left of `PANEL_RAD`, so both corners share a centre.
+const CARD_PAD: [f32; 4] = [15.0; 4];
+const BOX_RAD: f32 = super::PANEL_RAD - CARD_PAD[0];
+
+/// The frame that all cards share. When it is taller than the screen, its inside can scroll.
 fn sheet(cx: &Cx, w: f32, mut pad: [f32; 4], kids: Vec<Node<Action>>) -> Node<Action> {
     let screen = cx.app.monitors.get(cx.monitor).map_or(1080.0, |m| m.rect.h as f32 / m.scale);
     let room = screen - CARD_TOP - EDGE - pad[1] - pad[3];
@@ -72,7 +76,13 @@ fn sheet(cx: &Cx, w: f32, mut pad: [f32; 4], kids: Vec<Node<Action>>) -> Node<Ac
         .w(Len::Px(w))
         .pad(pad[0], pad[1], pad[2], pad[3])
         .fill(Fill::Down(vec![(0.0, cx.theme().top), (190.0, cx.theme().surface.bottom)]))
-        .radius(22.0)
+        .radius(super::PANEL_RAD)
+}
+
+/// A list that scrolls inside a card of the usual width. It takes in the right margin of the card, where the scrollbar
+/// is drawn, so the bar stays clear of the content.
+pub(super) fn beside_scrollbar(list: Node<Action>, top: f32) -> Node<Action> {
+    list.pad(0.0, top, CARD_PAD[2], 0.0).w(Len::Px(super::widget::W + CARD_PAD[2]))
 }
 
 pub(super) fn title(s: &str) -> Node<Action> {
@@ -100,7 +110,7 @@ fn page_motion(cx: &Cx) -> Motion {
     if cx.app.back { Motion::PageBack } else { Motion::PageForward }
 }
 
-/// Số thập phân kiểu Việt Nam, bỏ ",0".
+/// A decimal number, without ",0".
 fn decimal(v: f64) -> String {
     let s = format!("{v:.1}");
     s.strip_suffix(".0").map_or_else(|| s.replace('.', pilune_core::lang::decimal()), str::to_string)
@@ -110,7 +120,7 @@ fn gigabytes(bytes: u64) -> String {
     format!("{:.1}", bytes as f64 / GB).replace('.', pilune_core::lang::decimal())
 }
 
-// ---- Máy tính ----
+// ---- Computer ----
 
 fn machine(cx: &Cx, tab: Tab) -> Node<Action> {
     let body = match tab {
@@ -122,7 +132,7 @@ fn machine(cx: &Cx, tab: Tab) -> Node<Action> {
     sheet(
         cx,
         380.0,
-        [15.0, 13.0, 15.0, 15.0],
+        CARD_PAD,
         vec![
             title(t!("Máy tính", "PC")).pad(0.0, 0.0, 0.0, 12.0),
             tiles(cx, tab),
@@ -165,7 +175,7 @@ fn tiles(cx: &Cx, open: Tab) -> Node<Action> {
     let mut tiles: Vec<Node<Action>> = metrics
         .into_iter()
         .map(|(tab, name, percent, extra, history)| {
-            // CPU và GPU thường thấp: kéo trục theo đỉnh gần đây để còn thấy nhịp lên xuống.
+            // CPU and GPU are often low: the axis follows the recent peak, so the ups and downs can still be seen.
             let top = if tab == Tab::Ram {
                 100.0
             } else {
@@ -173,7 +183,7 @@ fn tiles(cx: &Cx, open: Tab) -> Node<Action> {
             };
             col([
                 row([text(name, 13.0, 600), space(), ellipsis(extra, extra_sz, 500)]).color(MUTED),
-                row([digits(name, &format!("{percent}%"), 19.0, 600, WHITE)]).pad(0.0, 1.0, 0.0, 4.0),
+                row([still_digits(name, &format!("{percent}%"), 18.0, 600, WHITE)]).pad(0.0, 1.0, 0.0, 4.0),
                 line(cx, history.iter().copied(), top, 20.0, false),
             ])
             .size(w, H)
@@ -187,7 +197,7 @@ fn tiles(cx: &Cx, open: Tab) -> Node<Action> {
         .collect();
 
     let procs_mid = if cx.app.procs.loaded {
-        row([digits("procs", &cx.app.procs.total_count.to_string(), 19.0, 600, WHITE)])
+        row([still_digits("procs", &cx.app.procs.total_count.to_string(), 18.0, 600, WHITE)])
             .pad(0.0, 1.0, 0.0, 4.0)
     } else {
         row([icon("f-apps-list", 20.0).color(WHITE)]).pad(0.0, 4.0, 0.0, 5.0)
@@ -211,7 +221,7 @@ fn tiles(cx: &Cx, open: Tab) -> Node<Action> {
     stack([row([marker]).pad(at * (w + gap), 0.0, 0.0, 0.0), row(tiles).gap(gap)]).h(Len::Px(H))
 }
 
-/// Đường 60 giây gần nhất. Chưa đủ 60 giây thì đường nằm ở phía bên phải.
+/// The line of the last 60 seconds. With less than 60 seconds it is at the right side.
 fn line(cx: &Cx, history: impl ExactSizeIterator<Item = u8>, top: f32, h: f32, filled: bool) -> Node<Action> {
     const POINTS: f32 = 29.0;
     let accent = cx.theme().accent;
@@ -243,7 +253,7 @@ fn cpu(cx: &Cx) -> Node<Action> {
 
     let accent = cx.theme().accent;
     let round: f32 = if cores.len() > 32 { 2.0 } else { 4.0 };
-    // Mức bận là lớp riêng nên trượt tới số mới, không nhảy.
+    // The load is a layer of its own, so it slides to the new number and does not jump.
     let bars = cores.iter().enumerate().map(|(i, &busy)| {
         let h = 34.0 * f32::from(busy.min(100)) / 100.0;
         let level = blank(Len::Fill(1.0), h).bg(accent).radius(round.min(h * 0.5)).key(Key::at("pc-core", i), Motion::Stretch);
@@ -275,7 +285,7 @@ fn cpu(cx: &Cx) -> Node<Action> {
     .pad(0.0, 14.0, 0.0, 0.0)
 }
 
-/// Luôn đủ `n` dòng để thẻ không đổi chiều cao khi số liệu tới.
+/// Always `n` rows, so the card does not change its height when numbers come.
 fn busiest(cx: &Cx, top: &[TopApp], n: usize) -> Node<Action> {
     let amount = |a: Amount| match a {
         Amount::Percent(p) => f64::from(p),
@@ -313,7 +323,7 @@ fn gpu(cx: &Cx) -> Node<Action> {
         _ => (&[], &[]),
     };
     let mut kids: Vec<Node<Action>> = if gpus.is_empty() {
-        vec![blank(Len::Fill(1.0), 113.75).bg(TILE).radius(18.0)]
+        vec![blank(Len::Fill(1.0), 113.75).bg(TILE).radius(BOX_RAD)]
     } else {
         gpus.iter().enumerate().map(|(i, g)| gpu_box(cx, i, g)).collect()
     };
@@ -344,7 +354,7 @@ fn gpu_box(cx: &Cx, i: usize, g: &Gpu) -> Node<Action> {
             row([ellipsis(&g.name, 14.0, 600)]),
             note(tf!("{}, đang ngủ", "{}, asleep", places.join("; "))).pad(0.0, 2.0, 0.0, 0.0),
         ])
-        .pad(13.0, 12.0, 13.0, 12.0)
+        .pad(12.0, 12.0, 12.0, 12.0)
         .bg(TILE)
         .radius(18.0);
     };
@@ -373,7 +383,7 @@ fn gpu_box(cx: &Cx, i: usize, g: &Gpu) -> Node<Action> {
             format!("{} / {} GB", part(g.mem_used), part(g.mem_total)),
         ));
     }
-    col(kids).pad(13.0, 12.0, 13.0, 12.0).bg(TILE).radius(18.0)
+    col(kids).pad(12.0, 12.0, 12.0, 12.0).bg(TILE).radius(BOX_RAD)
 }
 
 fn ram(cx: &Cx) -> Node<Action> {
@@ -397,7 +407,7 @@ fn ram(cx: &Cx) -> Node<Action> {
         ])
         .gap(6.0)
     };
-    // Phần để sẵn chỉ đo được khi tiến trình đo đã trả lời.
+    // The standby part can only be measured after the measuring process has answered.
     let known = |b: u64| if r.cached == 0 { "…".to_string() } else { gigabytes(b) };
 
     let top: &[TopApp] = match &cx.app.detail {
@@ -477,7 +487,7 @@ fn last_clean(cx: &Cx) -> String {
     let Ok(freed @ 1..) = u64::try_from(freed) else {
         return tf!("Lần dọn lúc {when} không lấy lại được gì", "No memory freed at {when}");
     };
-    // Hai số để so với nhau thì cùng đơn vị.
+    // Two numbers that are compared use the same unit.
     let size = |b: u64| if freed as f64 >= GB { format!("{} GB", gigabytes(b)) } else { fmt::bytes(b) };
     let freed = size(freed);
     match freed_after {
@@ -489,9 +499,9 @@ fn last_clean(cx: &Cx) -> String {
     }
 }
 
-// ---- Chọn vùng dọn ----
+// ---- Choosing the regions to free ----
 
-/// Hai vùng có thể làm máy khựng nằm cuối danh sách.
+/// The two regions that can make the PC stutter are at the end of the list.
 pub(super) fn zones() -> [(Zone, &'static str, &'static str); 8] {
     [
         (Zone::AppMemory, t!("Bộ nhớ của app chạy nền", "Background app memory"), t!("Đẩy phần ít dùng ra ngoài", "Trim unused pages")),
@@ -575,10 +585,10 @@ fn clean(cx: &Cx) -> Node<Action> {
     kids.push(clean_button(cx, false));
     kids.push(note(t!("Trừ vùng đầu tiên, các vùng khác cần quyền quản trị", "All but the first area need administrator rights")).pad(0.0, 13.0, 0.0, 0.0));
     let page = col(kids).key(Key::at("pc", Tab::Clean as u8), page_motion(cx));
-    sheet(cx, 380.0, [15.0, 13.0, 15.0, 15.0], vec![page])
+    sheet(cx, 380.0, CARD_PAD, vec![page])
 }
 
-/// Công tắc. Núm trượt kiểu giãn rồi co.
+/// A switch. Its knob stretches and then shrinks as it slides.
 pub(super) fn switch(cx: &Cx, name: &str, on: bool) -> Node<Action> {
     let track = blank(Len::Px(42.0), 25.0)
         .bg(if on { cx.theme().accent } else { WHITE.alpha(0.2) })
@@ -589,7 +599,7 @@ pub(super) fn switch(cx: &Cx, name: &str, on: bool) -> Node<Action> {
         .control(pilune_ui::node::Control::Toggle(on))
 }
 
-// ---- Hạn mức AI ----
+// ---- AI quotas ----
 
 pub(crate) fn tool_name(t: Tool) -> &'static str {
     match t {
@@ -603,7 +613,7 @@ pub(crate) fn tool_name(t: Tool) -> &'static str {
     }
 }
 
-/// Tên một phần của cụm để người dùng chọn hiện hay ẩn.
+/// The name of a part of a cluster, for the user to show or hide it.
 pub(crate) fn part_name(part: Part) -> &'static str {
     match part {
         Part::Machine(Tab::Gpu) => "GPU",
@@ -621,7 +631,8 @@ fn card_quotas(list: &[Quota]) -> Vec<&Quota> {
     list.iter().filter(|q| !any || signed_in(q.tool)).collect()
 }
 
-/// Các dòng hạn mức, dùng chung cho thẻ Hạn mức và trang Hạn mức trong bảng. Đã gồm khoảng cách, xếp dọc sát nhau.
+/// The quota rows, shared by the Quota card and the Quota page of the panel. Their spacing is included, so they are
+/// stacked directly.
 pub fn quotas(cx: &Cx) -> Vec<Node<Action>> {
     let visible = card_quotas(&cx.app.quotas);
     if visible.is_empty() {
@@ -737,7 +748,7 @@ fn of_kind(q: &Quota, kind: QuotaKind) -> Option<&QuotaWindow> {
     q.windows.iter().find(|w| w.kind == kind)
 }
 
-/// Hạn mức riêng cho Claude và GPT trong Antigravity, trên một dòng.
+/// The separate quota for Claude and GPT in Antigravity, on one line.
 fn claude_gpt(q: &Quota) -> Option<Node<Action>> {
     let used = two_windows(of_kind(q, QuotaKind::ClaudeGptFiveHours), of_kind(q, QuotaKind::ClaudeGptWeek));
     (!used.is_empty()).then(|| {
@@ -750,7 +761,7 @@ fn claude_gpt(q: &Quota) -> Option<Node<Action>> {
     })
 }
 
-/// Vì sao số này không phải số mới, hoặc không có số.
+/// Why this number is not new, or why there is none.
 fn trouble(cx: &Cx, q: &Quota) -> Option<String> {
     let old = || tf!("số lúc {}", "as of {}", fmt::reset(&cx.app.clock, q.read_at));
     match (q.state, q.windows.is_empty()) {
@@ -868,7 +879,7 @@ fn week_reset(cx: &Cx, w: &QuotaWindow) -> String {
     w.resets_at.map_or_else(String::new, |at| tf!("làm mới {}", "resets {}", fmt::reset(&cx.app.clock, at)))
 }
 
-/// Mức dùng khi hết khoảng, nếu giữ nguyên tốc độ từ đầu khoảng tới giờ. `None` khi khoảng vừa bắt đầu.
+/// The use at the end of the period, when it goes on as fast as since its start. `None` when the period just started.
 fn projected(now: Unix, w: &QuotaWindow, length: Unix) -> Option<f64> {
     let passed = length - (w.resets_at? - now).clamp(0, length);
     (passed * 20 > length).then(|| f64::from(w.used) * length as f64 / passed as f64)
@@ -897,7 +908,7 @@ fn week_pace(cx: &Cx, w: &QuotaWindow) -> (String, bool) {
         return (String::new(), false);
     };
     let reset = fmt::reset(&cx.app.clock, at);
-    // Chỉ cần thứ: giờ làm mới đã ghi ở dòng đầu.
+    // The weekday is enough: the time of the reset is on the first line.
     let day = reset.split_once(' ').map_or(t!("hôm nay", "today"), |(_, day)| day);
     if w.used >= 100 {
         (tf!("hết tới {day}", "out until {day}"), true)
@@ -908,7 +919,7 @@ fn week_pace(cx: &Cx, w: &QuotaWindow) -> (String, bool) {
     }
 }
 
-/// Khoảng thời gian còn lại tới lúc hết hạn mức tuần, có cả ngày và giờ (ví dụ `"1 ngày 4 giờ"`).
+/// The time until the weekly quota is used up, with days and hours (for example `"1 day 4 hours"`).
 fn fmt_pace_left(secs: i64) -> String {
     if secs <= 0 {
         return t!("0 phút", "0 min").into();
@@ -929,7 +940,7 @@ fn fmt_pace_left(secs: i64) -> String {
     }
 }
 
-/// Nhịp dùng hạn mức tuần: còn bao nhiêu % mỗi ngày, hoặc sẽ hết sau bao lâu nếu giữ nhịp hiện tại.
+/// How fast the weekly quota is used: how many % are left per day, or when it runs out at the current speed.
 fn week_rhythm(now: Unix, w: &QuotaWindow) -> Option<(String, bool)> {
     let at = w.resets_at?;
     let remaining = at.saturating_sub(now);
@@ -947,7 +958,7 @@ fn week_rhythm(now: Unix, w: &QuotaWindow) -> Option<(String, bool)> {
     Some((tf!("còn khoảng {per_day}% mỗi ngày tới lúc đó", "about {per_day}% a day until then"), false))
 }
 
-/// Các khoảng của một tài khoản trên một dòng, ví dụ "5 giờ 82%, tuần 50%".
+/// The periods of an account on one line, for example "5 hours 82%, week 50%".
 fn brief(q: &Quota) -> String {
     let s = two_windows(window(q, true), window(q, false));
     if s.is_empty()
@@ -968,7 +979,7 @@ fn two_windows(five: Option<&QuotaWindow>, week: Option<&QuotaWindow>) -> String
     }
 }
 
-/// Một công cụ có nhiều tài khoản: mỗi tài khoản một dòng.
+/// A tool with several accounts: one row for each.
 fn several(cx: &Cx, tool: Tool, accounts: &[&Quota]) -> Node<Action> {
     let theme = cx.theme();
     let mut kids = vec![who(tool, None, Some(tf!("{} tài khoản", "{} accounts", accounts.len()))).pad(0.0, 0.0, 0.0, 6.0)];
@@ -1004,13 +1015,13 @@ fn several(cx: &Cx, tool: Tool, accounts: &[&Quota]) -> Node<Action> {
             .pad(4.0, 0.0, 0.0, 0.0)
             .opacity(dim(q)),
         );
-        // Thẳng lề với tên tài khoản ở dòng trên.
+        // In line with the name of the account above.
         kids.extend(claude_gpt(q).map(|line| line.pad(32.0, 0.0, 0.0, 0.0)));
     }
     col(kids)
 }
 
-// ---- Khay hệ thống ----
+// ---- System tray ----
 
 fn notices(cx: &Cx) -> Node<Action> {
     let mut head = vec![text(t!("Thông báo", "Notifications"), 15.0, 600).color(WHITE).grow()];
@@ -1030,13 +1041,12 @@ fn notices(cx: &Cx) -> Node<Action> {
     let list = if cx.app.notices.is_empty() {
         super::panel::empty_state(t!("Không có thông báo", "No notifications"))
     } else {
-        let now = cx.app.unix();
-        col(cx.app.notices.iter().map(|n| super::panel::notice_row(cx, n, now)).collect::<Vec<_>>())
+        col(super::panel::notice_cards(cx)).gap(super::panel::NOTICE_GAP)
             .max_h(440.0)
             .scroll()
             .key(Key::of("notices-scroll"), Motion::Slide)
     };
-    sheet(cx, 380.0, [15.0, 12.0, 15.0, 10.0], vec![row(head).h(Len::Px(28.0)).gap(6.0).align(Align::Center), list.pad(0.0, 6.0, 0.0, 0.0)])
+    sheet(cx, 380.0, CARD_PAD, vec![row(head).h(Len::Px(28.0)).gap(6.0).align(Align::Center), beside_scrollbar(list, 6.0)])
 }
 
 fn tray(cx: &Cx) -> Node<Action> {
@@ -1061,7 +1071,7 @@ fn tray(cx: &Cx) -> Node<Action> {
         Some(i) => {
             let mark = blank(Len::Px(40.0), 40.0)
                 .bg(WHITE.alpha(0.16))
-                .radius(11.0)
+                .radius(20.0)
                 .key(Key::of("tray-picked"), Motion::Stretch);
             let at = row([mark]).pad((i % 5) as f32 * 43.0, (i / 5) as f32 * 43.0, 0.0, 0.0);
             stack([at, grid])
@@ -1070,7 +1080,7 @@ fn tray(cx: &Cx) -> Node<Action> {
     };
     let over = cx.app.tray_over.and_then(|id| hidden.iter().find(|t| t.id == id));
     let about = over.or(picked.and_then(|i| hidden.get(i)));
-    // Luôn chừa đủ hai dòng, để thẻ không đổi chiều cao khi chuột lướt qua các icon.
+    // Always leaves two lines, so the card does not change its height when the pointer passes over the icons.
     let (words, color) = match about.map(|t| if t.tip.trim().is_empty() { t.app.trim() } else { t.tip.trim() }) {
         Some(tip) if !tip.is_empty() => (tip, WHITE),
         _ => (t!("Kéo lên thanh để luôn hiện", "Drag to the bar to keep visible"), MUTED),
@@ -1087,7 +1097,7 @@ fn tray(cx: &Cx) -> Node<Action> {
         ],
     )
     .on_nav(|k| Some(Action::TrayNav(k)))
-    // Thả icon của thanh vào chỗ trống trong thẻ thì icon thôi hiện trên thanh.
+    // An icon of the bar dropped on an empty space of the card is no longer shown on the bar.
     .accept(0, |id, _| Action::TrayDrop { id, pinned: false, before: None })
 }
 
@@ -1097,7 +1107,7 @@ fn tray_cell(t: &TrayIcon) -> Node<Action> {
     row([super::tray_image(t, 20.0)])
         .size(40.0, 40.0)
         .center()
-        .radius(11.0)
+        .radius(20.0)
         .hover(WHITE.alpha(0.14))
         .key(super::tray_key(t.id), Motion::Slide)
         .button(&t.tip, click(TrayClick::Left))
@@ -1110,7 +1120,7 @@ fn tray_cell(t: &TrayIcon) -> Node<Action> {
         .accept(t.id, |id, slot| Action::TrayDrop { id, pinned: false, before: Some(slot) })
 }
 
-// ---- Cửa sổ của một app ----
+// ---- The windows of an app ----
 
 fn windows(cx: &Cx, id: &str) -> Node<Action> {
     if id.is_empty() {
@@ -1133,7 +1143,8 @@ fn windows(cx: &Cx, id: &str) -> Node<Action> {
     let Some(app) = cx.app.apps.iter().find(|a| a.id == id) else {
         return list_card(cx, t!("Đã đóng hết cửa sổ", "All windows closed"), vec![]);
     };
-    // Đủ chỗ thì cho xem hình từng cửa sổ, nhiều quá thì chỉ còn danh sách tên, như taskbar của Windows.
+    // With enough space each window has a picture. With too many there is only a list of names, like the taskbar of
+    // Windows.
     let screen = cx.screen_w() - if cx.edge.vertical() { cx.thickness() + cx.bar_gap() } else { 0. };
     if app.windows.len() as f32 * (SHOT_W + 2.0 * SHOT_PAD) + 40.0 <= screen {
         return previews(cx, app);
@@ -1173,11 +1184,11 @@ fn window_rows(app: &AppEntry) -> Vec<Node<Action>> {
 const SHOT_W: f32 = 220.0;
 const SHOT_H: f32 = 136.0;
 const SHOT_PAD: f32 = 7.0;
-/// Nhóm `Sort` riêng của các app trong hàng nhóm đang bung, và ngưỡng kéo ra ngoài để bỏ khỏi nhóm.
+/// A `Sort` group of its own for the apps in the open row of a group, and how far to drag one out to leave the group.
 const GROUP_APP_SORT_GROUP: u64 = 3;
 const GROUP_APP_AWAY_PX: f32 = 20.0;
 
-/// Các ô hình xem trước của mọi cửa sổ thuộc một app, xếp ngang.
+/// The preview tiles of all windows of an app, side by side.
 fn preview_cells(cx: &Cx, app: &AppEntry) -> Vec<Node<Action>> {
     app.windows
         .iter()
@@ -1204,7 +1215,7 @@ fn preview_cells(cx: &Cx, app: &AppEntry) -> Vec<Node<Action>> {
                 .gap(5.0)
                 .w(Len::Px(SHOT_W + 2.0 * SHOT_PAD))
                 .pad(SHOT_PAD, 5.0, SHOT_PAD, SHOT_PAD)
-                .radius(17.0)
+                .radius(super::PANEL_RAD - 6.0)
                 .hover(HOVER)
                 .key(Key::at("window", w.id), Motion::Slide)
                 .button(name, Action::WindowClick(w.id))
@@ -1213,7 +1224,7 @@ fn preview_cells(cx: &Cx, app: &AppEntry) -> Vec<Node<Action>> {
         .collect()
 }
 
-/// Hình xem trước của mọi cửa sổ thuộc một app, xếp ngang.
+/// The previews of all windows of an app, side by side.
 fn preview_body(cx: &Cx, app: &AppEntry) -> Node<Action> {
     use pilune_core::data::MediaKey;
     let mut children = vec![row(preview_cells(cx, app))];
@@ -1235,10 +1246,11 @@ fn previews(cx: &Cx, app: &AppEntry) -> Node<Action> {
     preview_body(cx, app)
         .pad(6.0, 5.0, 6.0, 6.0)
         .fill(Fill::Down(vec![(0.0, cx.theme().top), (190.0, cx.theme().surface.bottom)]))
-        .radius(22.0)
+        .radius(super::PANEL_RAD)
 }
 
-/// Hàng app gọn bung ra ngay dưới icon nhóm; khi rê vào app đang mở thì hiện thêm hình xem trước cửa sổ.
+/// A compact row of apps that opens right under the icon of a group. With the pointer on a running app it also shows
+/// previews of its windows.
 fn group_card(cx: &Cx, idx: usize) -> Node<Action> {
     let apps = cx.app.group_apps(idx);
     if apps.is_empty() {
@@ -1339,7 +1351,7 @@ fn group_card(cx: &Cx, idx: usize) -> Node<Action> {
         .align(Align::Center)
         .pad(7.0, 6.0, 7.0, 6.0)
         .fill(Fill::Down(vec![(0.0, cx.theme().top), (190.0, cx.theme().surface.bottom)]))
-        .radius(22.0)
+        .radius(super::PANEL_RAD)
 }
 
 fn more_group(index: usize, name: &str, apps: &[&AppEntry]) -> Node<Action> {
@@ -1382,7 +1394,7 @@ fn more_app(app: &AppEntry) -> Node<Action> {
 fn list_card(cx: &Cx, name: &str, rows: Vec<Node<Action>>) -> Node<Action> {
     let mut kids = vec![title(name).pad(8.0, 0.0, 8.0, 8.0)];
     kids.extend(rows);
-    sheet(cx, 300.0, [9.0, 13.0, 9.0, 9.0], kids)
+    sheet(cx, 300.0, [9.0, 15.0, 9.0, 9.0], kids)
 }
 
 // ---- Menu ----
@@ -1618,11 +1630,19 @@ pub fn menu(cx: &Cx, m: &Menu) -> Node<Action> {
             ]);
             (kids, keys.then_some(298.))
         }
-        Menu::StatusIcon(id) => (
-            vec![
-                item(t!("Ẩn khỏi thanh", "Hide from bar"), Some("f-dismiss"), Action::Settings(settings::Do::StatusIcon(id))),
-                item(t!("Cài đặt thanh", "Bar settings"), Some("f-settings"), Action::Settings(settings::Do::Open(settings::Tab::Bar))),
-            ],
+        Menu::StatusIcon(id) => ({
+            let hide = |name, id| item(name, Some("f-dismiss"), Action::Settings(settings::Do::StatusIcon(id)));
+            let mut items = if *id == super::bar::NET_SOUND {
+                vec![
+                    hide(t!("Ẩn mạng khỏi thanh", "Hide network from bar"), "wifi"),
+                    hide(t!("Ẩn âm thanh khỏi thanh", "Hide sound from bar"), "sound"),
+                ]
+            } else {
+                vec![hide(t!("Ẩn khỏi thanh", "Hide from bar"), id)]
+            };
+            items.push(
+                item(t!("Cài đặt thanh", "Bar settings"), Some("f-settings"), Action::Settings(settings::Do::Open(settings::Tab::Bar))));
+            items },
             None,
         ),
         Menu::Cluster(id) => {
@@ -1636,8 +1656,7 @@ pub fn menu(cx: &Cx, m: &Menu) -> Node<Action> {
                 }));
                 kids.push(rule());
             }
-            // The wallpaper always stands in the left corner.
-            if let Some(now) = cx.app.zone_of(id).filter(|_| *id != "wallpaper") {
+            if let Some(now) = cx.app.zone_of(id) {
                 kids.push(row([text(t!("Chuyển tới", "Move to"), 12.5, 600).color(MUTED)]).h(Len::Px(26.0)).pad(10.0, 0.0, 10.0, 0.0));
                 kids.extend(settings::Zone::ALL.into_iter().filter(|z| *z != now).map(|zone| {
                     let glyph = if (zone as u8) < now as u8 { "f-chevron-left" } else { "f-chevron-right" };
@@ -1786,7 +1805,7 @@ pub fn menu(cx: &Cx, m: &Menu) -> Node<Action> {
     };
     let top = match m {
         Menu::StartApp(_) => EDGE,
-        Menu::App(_) | Menu::Group(_) => super::dock_height(cx) + cx.bar_gap(),
+        Menu::App(_) | Menu::Group(_) => super::dock_reach(cx) + cx.bar_gap(),
         _ => cx.app.bar_height() + 8. + cx.bar_gap(),
     };
     let room = (cx.screen_h() - top - EDGE - 12.0).max(80.0);

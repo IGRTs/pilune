@@ -1,8 +1,8 @@
-// Ghép ảnh cho README từ khung do bộ vẽ của Pilune xuất ra. Cần Node 22 trở lên và Chrome hoặc Edge.
-//   PILUNE_SCENES=<thư mục> cargo test -p pilune --test scenes -- --ignored readme
-//   node tools/readme-stills.mjs <thư mục> [tên ảnh...]      ghi vào docs/media/
-//   node tools/readme-stills.mjs <thư mục> --cover          tách khung của bìa động, chạy giữa hai lượt cargo test
-//   node tools/readme-stills.mjs <thư mục> --sheet=w-          một tờ xem nhanh mọi khung có tên bắt đầu bằng w-
+// Joins the pictures for the README from the frames that Pilune's renderer writes. Needs Node 22 or later and Chrome or Edge.
+//   PILUNE_SCENES=<folder> cargo test -p pilune --test scenes -- --ignored readme
+//   node tools/readme-stills.mjs <folder> [picture names...]      writes to docs/media/
+//   node tools/readme-stills.mjs <folder> --cover          splits the animated cover into frames, between the two runs of cargo test
+//   node tools/readme-stills.mjs <folder> --sheet=w-          a contact sheet of every frame whose name starts with w-
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -11,11 +11,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const [dir, ...picked] = process.argv.slice(2);
-if (!dir) throw new Error('Thiếu thư mục chứa khung');
+if (!dir) throw new Error('The folder with the frames is missing');
 const url = f => pathToFileURL(resolve(f)).href;
 const art = t => url(join(root, `docs/mockup/assets/${t}.webp`));
 
-// Một cảnh là nhiều khung, giữ đúng vị trí tương đối như trên màn hình.
+// A scene is several frames, which keep the places they have on the screen.
 const scene = name => JSON.parse(readFileSync(join(dir, `${name}.json`), 'utf8'));
 const frame = (f, x, y) => `<img class="k" src="${url(join(dir, f.file))}" ${f.rect[3] < 60 ? ' data-bar' : ''} style="left:${f.rect[0] - x}px;top:${f.rect[1] - y}px;width:${f.rect[2]}px;height:${f.rect[3]}px;border-radius:${f.radius}px">`;
 const tile = (name, wide) => {
@@ -23,7 +23,7 @@ const tile = (name, wide) => {
   const w = Math.max(...fs.map(f => f.rect[0] + f.rect[2])) - x, h = Math.max(...fs.map(f => f.rect[1] + f.rect[3])) - y, z = wide ? wide / w : 1;
   return { h: h * z, html: `<div class="tile" style="width:${w * z}px;height:${h * z}px"><div style="zoom:${z};position:relative">${fs.map(f => frame(f, x, y)).join('')}</div></div>` };
 };
-// Xếp gạch: thẻ cao vào trước, thẻ sau vào cột đang ngắn nhất, để đáy các cột gần bằng nhau.
+// Like bricks: the high cards go first, and each next one into the shortest column, so the columns end at about the same height.
 const columns = (name, count, wide, gap) => {
   const c = Array.from({ length: count }, () => ({ h: 0, html: '' }));
   for (const o of name.map(t => tile(t, wide)).sort((a, b) => b.h - a.h)) { const k = c.reduce((a, b) => b.h < a.h - 1 ? b : a); k.h += o.h + gap; k.html += o.html; }
@@ -36,7 +36,7 @@ const IMAGES = await import('./readme-stills-layout.mjs').then(m => m.default({ 
 
 const browser = [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA].filter(Boolean)
   .flatMap(d => [join(d, 'Google/Chrome/Application/chrome.exe'), join(d, 'Microsoft/Edge/Application/msedge.exe')]).find(existsSync);
-if (!browser) throw new Error('Không thấy Chrome hoặc Edge');
+if (!browser) throw new Error('Chrome or Edge was not found');
 const profile = mkdtempSync(join(tmpdir(), 'pilune-readme-'));
 const p = spawn(browser, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--hide-scrollbars', '--force-color-profile=srgb', '--allow-file-access-from-files', '--no-first-run', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
 const wsUrl = await new Promise((ok, fail) => { let s = ''; p.stderr.on('data', d => { s += d; const m = s.match(/ws:\/\/\S+/); if (m) ok(m[0]); }); p.on('exit', () => fail(new Error(s))); });
@@ -67,7 +67,7 @@ const shoot = async (name, html, ratio, out, quality = 86) => {
 };
 const FPS = 15;
 if (picked.includes('--cover')) {
-  // Chrome giải mã video, mỗi khung lưu thành một ảnh để bài thử dùng làm bìa.
+  // Chrome decodes the video, and each frame is saved as a picture that the test uses as the cover.
   mkdirSync(join(dir, 'cover'), { recursive: true });
   const file = join(profile, 'cover.html');
   writeFileSync(file, `<!doctype html><video muted src="${url(join(dir, 'cover.mp4'))}"></video>`);
@@ -80,15 +80,15 @@ if (picked.includes('--cover')) {
     const dataUrl = await js(`(async()=>{const v=document.querySelector('video');await new Promise(r=>{v.onseeked=r;v.currentTime=${i / FPS + .001}});const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);return c.toDataURL('image/jpeg',.92)})()`);
     writeFileSync(join(dir, 'cover', `${String(i).padStart(3, '0')}.jpg`), Buffer.from(dataUrl.split(',')[1], 'base64'));
   }
-  console.log(`bìa động ${w}x${h}, ${seconds.toFixed(1)} giây, ${frameCount} khung`);
+  console.log(`animated cover ${w}x${h}, ${seconds.toFixed(1)} seconds, ${frameCount} frames`);
   await call('Browser.close').catch(() => {});
   process.exit();
 }
-// Ghép nhiều ảnh WebP tĩnh thành một ảnh động, theo cấu trúc RIFF của WebP.
+// Joins several still WebP pictures into an animated one, in the RIFF structure of WebP.
 const muxAnimation = (images, w, h) => {
   const u24 = n => Buffer.from([n & 255, n >> 8 & 255, n >> 16 & 255]);
   const chunk = (name, d) => { const head = Buffer.alloc(8); head.write(name); head.writeUInt32LE(d.length, 4); return Buffer.concat([head, d, Buffer.alloc(d.length & 1)]); };
-  const payload = b => { for (let i = 12; i < b.length;) { const name = b.toString('latin1', i, i + 4), n = b.readUInt32LE(i + 4); if (name === 'VP8 ' || name === 'VP8L') return chunk(name, b.subarray(i + 8, i + 8 + n)); i += 8 + n + (n & 1); } throw new Error('Không thấy hình trong WebP'); };
+  const payload = b => { for (let i = 12; i < b.length;) { const name = b.toString('latin1', i, i + 4), n = b.readUInt32LE(i + 4); if (name === 'VP8 ' || name === 'VP8L') return chunk(name, b.subarray(i + 8, i + 8 + n)); i += 8 + n + (n & 1); } throw new Error('There is no picture in the WebP'); };
   const body = Buffer.concat([Buffer.from('WEBP'), chunk('VP8X', Buffer.concat([Buffer.from([2, 0, 0, 0]), u24(w - 1), u24(h - 1)])), chunk('ANIM', Buffer.alloc(6)),
     ...images.map((b, i) => chunk('ANMF', Buffer.concat([u24(0), u24(0), u24(w - 1), u24(h - 1), u24(Math.round((i + 1) * 1000 / FPS) - Math.round(i * 1000 / FPS)), Buffer.from([2]), payload(b)])))]);
   const head = Buffer.alloc(8); head.write('RIFF'); head.writeUInt32LE(body.length, 4);

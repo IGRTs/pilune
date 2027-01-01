@@ -1,4 +1,4 @@
-//! Đọc thanh địa chỉ trong tiến trình phụ, vì một provider UIA có thể treo cả lời gọi COM.
+//! Reads the address bar in a helper process, as one UIA provider can hang the whole COM call.
 use pilune_core::{
     focus::{self, Probe},
     msg::{Emit, Event},
@@ -22,7 +22,7 @@ pub const ARG: &str = "--focus-address";
 
 fn target(hwnd: HWND, web: bool) -> Option<u32> {
     let mut pid = 0;
-    // SAFETY: Chỉ truy vấn cửa sổ trước mặt. Nếu thiếu quyền đọc token thì bỏ qua.
+    // SAFETY: Only asks about the window in front. Without the right to read its token it is skipped.
     unsafe {
         if hwnd != GetForegroundWindow() || IsIconic(hwnd).as_bool() {
             return None;
@@ -47,12 +47,12 @@ fn target(hwnd: HWND, web: bool) -> Option<u32> {
 }
 
 fn request_minimize(hwnd: HWND) -> bool {
-    // SAFETY: ShowWindowAsync không đợi tiến trình sở hữu cửa sổ.
+    // SAFETY: ShowWindowAsync does not wait for the process that owns the window.
     unsafe { ShowWindowAsync(hwnd, SW_MINIMIZE).as_bool() }
 }
 
 fn minimize_front(hwnd: HWND) -> bool {
-    // SAFETY: Chỉ yêu cầu thu nhỏ bất đồng bộ, không gửi phím hay đóng cửa sổ.
+    // SAFETY: Only asks to minimize without waiting. It sends no keys and closes no window.
     unsafe { GetForegroundWindow() == hwnd && request_minimize(hwnd) }
 }
 
@@ -66,7 +66,7 @@ pub fn minimize(probe: Probe, title: &str, web: bool) -> bool {
 pub struct Reading(Arc<OwnedHandle>);
 impl Drop for Reading {
     fn drop(&mut self) {
-        // SAFETY: Arc giữ sự kiện sống tới sau khi luồng đọc thoát.
+        // SAFETY: The Arc keeps the event alive until after the reading thread has ended.
         unsafe {
             let _ = SetEvent(HANDLE(self.0.as_raw_handle()));
         }
@@ -75,7 +75,7 @@ impl Drop for Reading {
 
 pub fn read(probe: Probe, sites: Vec<String>, emit: Emit) -> Option<Reading> {
     let pid = target(HWND(probe.window as _), true)?;
-    // SAFETY: Sự kiện riêng không đặt tên, chuyển quyền sở hữu duy nhất sang OwnedHandle.
+    // SAFETY: An unnamed event of our own, and OwnedHandle alone gets the ownership.
     let stop = Arc::new(unsafe {
         OwnedHandle::from_raw_handle(CreateEventW(None, true, false, None).ok()?.0)
     });
@@ -95,7 +95,7 @@ pub fn read(probe: Probe, sites: Vec<String>, emit: Emit) -> Option<Reading> {
         else {
             return;
         };
-        // SAFETY: Cả hai handle đều sống trong suốt lệnh chờ. Chỉ dừng tiến trình phụ của chính Pilune.
+        // SAFETY: Both handles live during the wait. Only Pilune's own helper process is stopped.
         let result = unsafe {
             WaitForMultipleObjects(
                 &[HANDLE(child.as_raw_handle()), HANDLE(stop.as_raw_handle())],
@@ -139,7 +139,7 @@ pub fn helper(args: &[String]) -> Option<()> {
 }
 
 fn address(hwnd: HWND) -> Option<String> {
-    // SAFETY: COM đã khởi tạo trên luồng này. Không chuyển giao diện COM sang luồng khác.
+    // SAFETY: COM is set up on this thread. No COM interface moves to another thread.
     unsafe {
         let ui: IUIAutomation2 =
             CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER).ok()?;
@@ -159,7 +159,8 @@ fn visit(
     if depth == 0 || *left == 0 {
         return None;
     }
-    // SAFETY: Chỉ duyệt cây điều khiển trình duyệt, bỏ qua hẳn tài liệu web và ô đang gõ.
+    // SAFETY: Only goes through the controls of the browser, and skips the web document and the field being typed in
+    // completely.
     unsafe {
         let mut child = walker.GetFirstChildElement(parent).ok()?;
         while *left > 0 {
@@ -200,7 +201,7 @@ mod tests {
 
     fn isolated(check: fn(HWND)) {
         std::thread::spawn(move || {
-            // SAFETY: Luồng mới tạo desktop riêng, không đổi desktop người dùng.
+            // SAFETY: A new thread makes a desktop of its own, and the desktop of the user does not change.
             unsafe {
                 let desk = CreateDesktopW(
                     w!("Pilune.Focus.Test"),
@@ -256,7 +257,7 @@ mod tests {
         isolated(|win| {
             assert!(target(win, false).is_none());
             assert!(request_minimize(win));
-            // SAFETY: Chỉ phát tin của cửa sổ thử trên desktop riêng.
+            // SAFETY: Only sends the messages of the test window on its own desktop.
             unsafe {
                 let mut msg = MSG::default();
                 while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {

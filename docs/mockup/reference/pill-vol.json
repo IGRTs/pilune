@@ -1,9 +1,1 @@
-{"width":226,"height":34,"parts":[
-{"class":"pill","x":0,"y":0,"w":226,"h":34,"gradient":"linear-gradient(rgb(45, 28, 18), rgb(0, 0, 0) 210px)","radius":"17px"},
-{"class":"v","x":0,"y":0,"w":226,"h":34},
-{"class":"s","x":0,"y":0,"w":226,"h":34},
-{"class":"m f-speaker-2","x":14,"y":9,"w":16,"h":16,"color":"rgb(255, 255, 255)"},
-{"class":"track","x":39,"y":14,"w":140,"h":6,"background":"rgba(255, 255, 255, 0.12)","radius":"3px"},
-{"class":"i","x":39,"y":14,"w":70,"h":6,"background":"rgb(255, 255, 255)","radius":"3px"},
-{"class":"num","x":188,"y":7.94,"w":24,"h":18.13,"text":"50","size":14.5,"weight":600,"color":"rgb(255, 255, 255)"}
-]}
+{"height":34,"parts":[{"class":"pill","gradient":"linear-gradient(rgb(45, 28, 18), rgb(0, 0, 0) 210px)","h":34,"radius":"17px","w":226,"x":0,"y":0},{"class":"v","h":34,"w":226,"x":0,"y":0},{"class":"s","h":34,"w":226,"x":0,"y":0},{"class":"m f-speaker-2","color":"rgb(255, 255, 255)","h":16,"w":16,"x":14,"y":9},{"background":"rgba(255, 255, 255, 0.12)","class":"track","h":6,"radius":"3px","w":140,"x":39,"y":14},{"background":"rgb(255, 255, 255)","class":"i","h":6,"radius":"3px","w":70,"x":39,"y":14},{"class":"num","color":"rgb(255, 255, 255)","h":18.13,"size":14.5,"text":"50","w":24,"weight":600,"x":188,"y":7.94}],"width":226}

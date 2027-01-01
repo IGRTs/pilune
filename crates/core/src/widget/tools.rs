@@ -1,4 +1,4 @@
-//! Đồ nghề: đổi đơn vị, ghi chú, lấy màu, và các phép đổi chữ hay dùng khi viết code.
+//! The toolbox: unit conversion, notes, the colour picker, and the text transformations often used when writing code.
 
 mod color;
 mod dev;
@@ -26,16 +26,16 @@ pub struct State {
     pub dev: dev::State,
 }
 
-/// Phần lưu qua các lần chạy.
+/// The part saved between runs.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Kept {
     pub notes: Vec<String>,
-    /// Tối đa 8 màu gần nhất, dạng `0xRRGGBB`.
+    /// Up to 8 of the latest colours, as `0xRRGGBB`.
     pub colors: Vec<u32>,
 }
 
-/// Việc người dùng làm trong thẻ.
+/// What the user does in the card.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Do {
     UnitInput(String),
@@ -50,7 +50,7 @@ pub enum Do {
     NewUuid,
 }
 
-/// `None` là tiện ích này không thuộc file này.
+/// `None` means the widget does not belong to this file.
 pub fn face(app: &App, id: &str) -> Option<Face> {
     match id {
         "unit_converter" => Some(units::face(app)),
@@ -110,7 +110,7 @@ pub(crate) fn act(app: &mut App, now: Ms, what: Do, fx: &mut Vec<Effect>) {
     }
 }
 
-/// Màu vừa lấy trên màn hình.
+/// The colour just picked from the screen.
 pub(crate) fn color(app: &mut App, now: Ms, picked: Option<Color>, fx: &mut Vec<Effect>) {
     let Some(c) = picked else { return };
     let rgb = (u32::from(c.r) << 16) | (u32::from(c.g) << 8) | u32::from(c.b);
@@ -125,7 +125,7 @@ pub(crate) fn color(app: &mut App, now: Ms, picked: Option<Color>, fx: &mut Vec<
     copy_and_say(app, now, hex.clone(), crate::tf!("Đã chép {hex}", "Copied {hex}"), fx);
 }
 
-/// Xoá phần tạm trong RAM khi đóng thẻ `dev_tools`.
+/// Clears the temporary part in memory when the `dev_tools` card closes.
 pub(crate) fn closed(app: &mut App) {
     let now = app.now;
     app.widgets.tools.dev.clear(now);
@@ -208,24 +208,24 @@ mod tests {
     #[test]
     fn notes_save_limit_copy_and_remove() {
         let mut app = mk_app();
-        // Quá 2.000 ký tự bị cắt về 2.000 ký tự.
+        // Anything over 2,000 characters is cut to 2,000.
         let long = "á".repeat(2_500);
         let fx = app.on(10, Msg::Do(0, Action::Widget(WidgetDo::Tools(Do::NoteAdd(long)))));
         assert!(fx.iter().any(|e| matches!(e, Effect::Save(_))));
         assert_eq!(app.saved.widgets.tools.notes[0].chars().count(), 2_000);
 
-        // Thêm 105 ghi chú: chỉ giữ tối đa 100, mới nhất ở đầu.
+        // Add 105 notes: only 100 are kept at most, the latest at the top.
         for i in 0..105 {
             app.on(20 + i, Msg::Do(0, Action::Widget(WidgetDo::Tools(Do::NoteAdd(format!("Ghi chú {i}\nDòng 2"))))));
         }
         assert_eq!(app.saved.widgets.tools.notes.len(), 100);
         assert!(app.saved.widgets.tools.notes[0].starts_with("Ghi chú 104"));
 
-        // Trên thanh chỉ hiện dòng đầu của ghi chú mới nhất.
+        // The bar only shows the first line of the latest note.
         let f = app.face("notes").unwrap();
         assert_eq!(f.chip, vec![Bit::Text("Ghi chú 104".into(), Tone::Plain)]);
 
-        // Bấm chép và xoá.
+        // Click copy and delete.
         let fx = app.on(200, Msg::Do(0, Action::Widget(WidgetDo::Tools(Do::NoteCopy(0)))));
         assert!(fx.contains(&Effect::Copy("Ghi chú 104\nDòng 2".into())));
         assert_eq!(app.pill, Pill::Said("Đã chép".into()));
@@ -259,7 +259,7 @@ mod tests {
         let f = app.face("color_picker").unwrap();
         assert_eq!(f.chip, vec![Bit::Glyph(Glyph::Swatch(blue)), Bit::Text("#4aa8ff".into(), Tone::Plain)]);
 
-        // Huỷ lấy màu (None) không đổi gì.
+        // Cancelling the colour picker (None) changes nothing.
         let before = app.saved.widgets.tools.colors.clone();
         let fx = app.on(120, Msg::Event(Event::Widget(Data::Color(None))));
         assert_eq!(app.saved.widgets.tools.colors, before);
@@ -274,7 +274,7 @@ mod tests {
         assert!(!fx.iter().any(|e| matches!(e, Effect::Save(_))));
         assert_eq!(app.widgets.tools.dev.inputs[0], r#"{"a":1}"#);
 
-        // Đóng thẻ phải xoá sạch dữ liệu gõ trong RAM.
+        // Closing the card must clear the typed data from memory.
         app.on(30, Msg::Do(0, Action::Dismiss));
         assert!(app.widgets.tools.dev.inputs.iter().all(String::is_empty));
     }
@@ -294,7 +294,7 @@ mod tests {
         }
         assert_ne!(v4_a, v4_b);
         assert_ne!(v7_a, v7_b);
-        // Phần trên thanh của do_nghe chỉ có icon (chip trống).
+        // The part of do_nghe on the bar is only the icon (an empty chip).
         assert!(app.face("dev_tools").unwrap().chip.is_empty());
     }
 }

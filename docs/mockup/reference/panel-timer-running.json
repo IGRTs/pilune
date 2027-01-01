@@ -1,17 +1,1 @@
-{"width":438,"height":286,"parts":[
-{"class":"pill big","x":0,"y":0,"w":438,"h":286,"gradient":"linear-gradient(rgb(45, 28, 18), rgb(0, 0, 0) 210px)","radius":"30px"},
-{"class":"art","x":0,"y":0,"w":438,"h":286,"radius":"30px"},
-{"class":"v","x":0,"y":0,"w":438,"h":286},
-{"class":"home pg","x":0,"y":0,"w":438,"h":286},
-{"class":"bk","x":18,"y":0,"w":402,"h":62},
-{"class":"button","x":18,"y":17,"w":28,"h":28,"background":"rgba(255, 255, 255, 0.12)","radius":"50%"},
-{"class":"m f-chevron-left","x":24,"y":23,"w":16,"h":16,"color":"rgb(255, 255, 255)"},
-{"class":"b","x":56,"y":21,"w":54.11,"h":20,"text":"Hẹn giờ","size":16,"weight":600,"color":"rgb(255, 255, 255)"},
-{"class":"vong","x":145,"y":68,"w":148,"h":148},
-{"class":"svg","x":145,"y":68,"w":148,"h":148},
-{"class":"div","x":145,"y":68,"w":148,"h":148},
-{"class":"b","x":193.61,"y":116,"w":50.77,"h":33.75,"text":"8:02","size":27,"weight":700,"color":"rgb(255, 255, 255)","letter_spacing":-0.27},
-{"class":"span","x":176.83,"y":151.75,"w":84.34,"h":16.25,"text":"xong lúc 14:13","size":13,"weight":500,"color":"rgba(255, 255, 255, 0.7)"},
-{"class":"act","x":18,"y":232,"w":402,"h":36},
-{"class":"button","x":18,"y":232,"w":402,"h":36,"text":"Dừng","size":14,"weight":600,"color":"rgb(255, 255, 255)","background":"rgba(255, 255, 255, 0.12)","radius":"12px"}
-]}
+{"height":286,"parts":[{"class":"pill big","gradient":"linear-gradient(rgb(45, 28, 18), rgb(0, 0, 0) 210px)","h":286,"radius":"30px","w":438,"x":0,"y":0},{"class":"art","h":286,"radius":"30px","w":438,"x":0,"y":0},{"class":"v","h":286,"w":438,"x":0,"y":0},{"class":"home pg","h":286,"w":438,"x":0,"y":0},{"class":"bk","h":62,"w":402,"x":18,"y":0},{"background":"rgba(255, 255, 255, 0.12)","class":"button","h":28,"radius":"50%","w":28,"x":18,"y":17},{"class":"m f-chevron-left","color":"rgb(255, 255, 255)","h":16,"w":16,"x":24,"y":23},{"class":"b","color":"rgb(255, 255, 255)","h":20,"size":16,"text":"Hẹn giờ","w":54.11,"weight":600,"x":56,"y":21},{"class":"vong","h":148,"w":148,"x":145,"y":68},{"class":"svg","h":148,"w":148,"x":145,"y":68},{"class":"div","h":148,"w":148,"x":145,"y":68},{"class":"b","color":"rgb(255, 255, 255)","h":33.75,"letter_spacing":-0.27,"size":27,"text":"8:02","w":50.77,"weight":700,"x":193.61,"y":116},{"class":"span","color":"rgba(255, 255, 255, 0.7)","h":16.25,"size":13,"text":"xong lúc 14:13","w":84.34,"weight":500,"x":176.83,"y":151.75},{"class":"act","h":36,"w":402,"x":18,"y":232},{"background":"rgba(255, 255, 255, 0.12)","class":"button","color":"rgb(255, 255, 255)","h":36,"radius":"12px","size":14,"text":"Dừng","w":402,"weight":600,"x":18,"y":232}],"width":438}

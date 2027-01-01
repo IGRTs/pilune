@@ -1,5 +1,6 @@
-//! Cài đặt và đăng nhập Cursor CLI, Command Code từ Cài đặt.
-//! Kết quả của `status` chứa địa chỉ email: chỉ đọc để biết đã đăng nhập chưa, không ghi lại, không gửi đi.
+//! Installs Cursor CLI and Command Code and signs in to them, from Settings.
+//! The result of `status` contains an email address: it is only read to know whether someone is signed in, and never
+//! saved or sent.
 use crate::repos::{find_in_path, run_hidden_output};
 use pilune_core::{
     ask::{Setup, cursor_signed_in, node_major},
@@ -24,7 +25,7 @@ const NODE_TIMEOUT: Duration = Duration::from_secs(900);
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(300);
 const NODE_NEEDED: u32 = 22;
 
-/// Mỗi lúc chỉ cài hoặc đăng nhập một công cụ.
+/// Only one tool is installed or signed in at a time.
 static BUSY: AtomicBool = AtomicBool::new(false);
 
 struct Busy;
@@ -38,7 +39,7 @@ fn under(var: &str, rest: &str) -> Option<PathBuf> {
     Some(PathBuf::from(env::var_os(var)?).join(rest))
 }
 
-/// Pilune đang chạy không thấy PATH mới, nên tìm thêm ở nơi bộ cài đặt file.
+/// A running Pilune does not see the new PATH, so it also looks where the installers put their files.
 pub fn find_cli(provider: Provider) -> Option<PathBuf> {
     let (name, known) = match provider {
         Provider::Cursor => ("cursor-agent", under("LOCALAPPDATA", r"cursor-agent\cursor-agent.cmd")),
@@ -48,7 +49,7 @@ pub fn find_cli(provider: Provider) -> Option<PathBuf> {
     crate::quota::find(name).or_else(|| known.filter(|p| p.is_file()))
 }
 
-/// PATH cho tiến trình con, thêm nơi Node.js và npm vừa được cài.
+/// The PATH for the child process, with the places where Node.js and npm were just installed.
 pub fn child_path() -> String {
     let mut dirs: Vec<PathBuf> = env::var_os("PATH").map(|p| env::split_paths(&p).collect()).unwrap_or_default();
     dirs.extend([under("ProgramFiles", "nodejs"), under("APPDATA", "npm")].into_iter().flatten());
@@ -91,7 +92,7 @@ fn check(provider: Provider) -> Setup {
     let search = child_path();
     let out = run_hidden_output(&path, &["status"], None, &[("PATH", &search)], CHECK_TIMEOUT, None);
     match (provider, out) {
-        // cursor-agent luôn thoát với mã 0.
+        // cursor-agent always ends with code 0.
         (Provider::Cursor, Some(out)) if out.code == Some(0) => {
             if cursor_signed_in(&String::from_utf8_lossy(&out.stdout)) { Setup::Ready } else { Setup::SignedOut }
         }
@@ -107,7 +108,7 @@ fn install(provider: Provider) -> Setup {
         return Setup::Failed(t!("Không thể xác minh bộ cài Cursor CLI. Hãy cài từ cursor.com rồi thử lại.", "Cannot verify Cursor CLI. Install it from cursor.com and retry."));
     }
     let done = {
-        // Chưa có Node.js thì báo lại để người dùng xác nhận riêng.
+        // Without Node.js it says so, and the user confirms that on its own.
         if !node_ok() {
             return Setup::NeedsNode;
         }
@@ -125,7 +126,7 @@ fn install(provider: Provider) -> Setup {
 fn install_node(provider: Provider) -> Setup {
     let winget = under("LOCALAPPDATA", r"Microsoft\WindowsApps\winget.exe");
     let args = ["install", "--id", "OpenJS.NodeJS.LTS", "-e", "--source", "winget"];
-    // Cửa sổ hiện ra để thấy tiến độ; Windows tự hỏi quyền quản trị.
+    // A window shows the progress, and Windows itself asks for administrator rights.
     winget.and_then(|w| wait(&w, &args, true, NODE_TIMEOUT));
     if node_ok() {
         check(provider)
@@ -136,7 +137,7 @@ fn install_node(provider: Provider) -> Setup {
 
 fn sign_in(provider: Provider) -> Setup {
     let Some(path) = find_cli(provider) else { return Setup::Missing };
-    // Command Code có thể hỏi trong cửa sổ lệnh, Cursor chỉ mở trình duyệt.
+    // Command Code may ask something in the command window, Cursor only opens the browser.
     wait(&path, &["login"], provider == Provider::CommandCode, SIGN_IN_TIMEOUT);
     match check(provider) {
         Setup::SignedOut => Setup::Failed(t!("Đăng nhập chưa xong.", "Sign-in did not finish.")),
@@ -144,7 +145,7 @@ fn sign_in(provider: Provider) -> Setup {
     }
 }
 
-/// Không dùng Job: trình duyệt do lệnh đăng nhập mở phải sống tiếp sau khi lệnh kết thúc.
+/// No job here: the browser that the sign-in opens has to live on after the command ends.
 fn wait(exe: &Path, args: &[&str], window: bool, limit: Duration) -> Option<i32> {
     let mut cmd = Command::new(exe);
     cmd.args(args).env("PATH", child_path());

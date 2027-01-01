@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <!-- Ghi rõ asInvoker để Windows không tự đòi quyền quản trị vì tên file có chữ Setup. -->
+  <!-- asInvoker is written out so Windows does not ask for administrator rights just because the file name has the word Setup. -->
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>
       <requestedPrivileges>

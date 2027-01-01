@@ -10,7 +10,7 @@
 </style><div id="cam"><div id="walls"></div><div id="ui"></div><div id="ring"></div>
 <svg id="cur" viewBox="0 0 30 30"><path d="M4 3v19.5l5.3-4.9 3.5 7.9 3.9-1.7-3.4-7.7 7.4-.6z" fill="#fff" stroke="#111" stroke-width="1.6" stroke-linejoin="round"/></svg></div><div id="keys"></div>
 <script>
-/* DOAN do tools/readme-film.mjs chèn vào: cảnh, con trỏ, phím, khung nhìn. */
+/* tools/readme-film.mjs inserts DOAN: the scenes, the pointer, the keys and the view. */
 const D = /*FILM*/null, $ = s => document.querySelector(s), IM = {};
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), mix = (a, b, k) => a + (b - a) * k;
 const spring = (T, z) => t => { if (t <= 0) return 0; if (t > 1.6 * T) return 1; const w = 2 * Math.PI / T; if (z >= 1) return 1 - (1 + w * t) * Math.exp(-w * t); const d = w * Math.sqrt(1 - z * z); return 1 - Math.exp(-z * w * t) * (Math.cos(d * t) + z / Math.sqrt(1 - z * z) * Math.sin(d * t)); };
@@ -20,7 +20,7 @@ const { scenes: ST, pointer: CU = [], keys: KY = [], view: [vx, vy, vw] } = D;
 const Z = innerWidth / vw;
 $('#cam').style.transform = `scale(${Z}) translate(${-vx}px,${-vy}px)`;
 
-/* Hình nhỏ của cửa sổ: trong app là hình sống do Windows vẽ, ở đây vẽ thay. */
+/* The small picture of a window: in the app Windows draws it live, and here it is drawn instead. */
 const THUMBS = {
   code(c, w, h, i) {
     c.fillStyle = '#1e1e1e'; c.fillRect(0, 0, w, h); c.fillStyle = '#252526'; c.fillRect(0, 0, w * .22, h); c.fillStyle = '#323233'; c.fillRect(0, 0, w, h * .08); c.fillStyle = '#007acc'; c.fillRect(0, h * .96, w, h * .04);

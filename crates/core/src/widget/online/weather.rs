@@ -1,4 +1,4 @@
-//! Thời tiết, không khí và mặt trời từ Open-Meteo.
+//! Weather, air and sun from Open-Meteo.
 
 use super::super::{
     Bit, Block, Button, Cell, Chart, Choice, Do as WidgetDo, Face, Field, Glyph, Hero, Line, Mark, Tile, Tone, Track,
@@ -10,7 +10,7 @@ use crate::data::Unix;
 use crate::fmt;
 use crate::msg::Action;
 
-/// Đổi mã thời tiết WMO trong tài liệu Open-Meteo sang tên icon của `pilune-ui`.
+/// Turns the WMO weather codes of the Open-Meteo documentation into icon names of `pilune-ui`.
 pub fn wmo_icon(code: u8, is_day: bool) -> &'static str {
     match code {
         0 => if is_day { "k-w-clear-day" } else { "k-w-clear-night" },
@@ -27,7 +27,7 @@ pub fn wmo_icon(code: u8, is_day: bool) -> &'static str {
     }
 }
 
-/// Mô tả ngắn bằng tiếng Việt cho mã WMO.
+/// A short description of a WMO code.
 pub fn wmo_label(code: u8) -> &'static str {
     match code {
         0 => crate::t!("Trời quang", "Clear"),
@@ -59,7 +59,7 @@ pub fn wmo_label(code: u8) -> &'static str {
     }
 }
 
-/// Tên mức AQI kiểu Mỹ (US EPA) bằng tiếng Việt.
+/// The name of a US AQI level (US EPA).
 pub fn aqi_level(aqi: u16) -> (&'static str, Tone) {
     match aqi {
         0..=50 => (crate::t!("Tốt", "Good"), Tone::Good),
@@ -152,7 +152,7 @@ fn read_note(app: &App, rep: &WeatherReport, city: Option<&str>) -> String {
     }
 }
 
-/// `n` nhãn giờ rải đều từ điểm đầu tới điểm cuối, khớp với cách [`Chart::labels`] được đặt.
+/// `n` hour labels spread evenly from the first point to the last, matching how [`Chart::labels`] are placed.
 fn hour_labels(len: usize, n: usize, hour: impl Fn(usize) -> u8) -> Vec<String> {
     (0..n).map(|k| format!("{}h", hour((k * (len - 1) + (n - 1) / 2) / (n - 1)))).collect()
 }
@@ -668,7 +668,7 @@ mod tests {
         };
         app.on(1, Msg::Event(Event::Widget(Data::Online(online::Data::Weather(Some(Box::new(report)), None)))));
 
-        // Tab 0: Bây giờ
+        // Tab 0: Now
         let f0 = weather_face(&app);
         assert!(matches!(f0.chip.first(), Some(Bit::Glyph(_))));
         assert!(f0.card.iter().any(|b| matches!(b, Block::Choices(c) if c.len() == 3)));
@@ -676,12 +676,12 @@ mod tests {
         assert!(f0.card.iter().any(|b| matches!(b, Block::Strip(s) if s.len() == 6)));
         assert!(f0.card.iter().any(|b| matches!(b, Block::Buttons(btns) if btns.iter().any(|b| b.label == "Đổi nơi"))));
 
-        // Tab 1: Từng giờ
+        // Tab 1: Hour by hour
         app.widgets.tab.insert("weather", 1);
         let f1 = weather_face(&app);
         assert_eq!(f1.card.iter().filter(|b| matches!(b, Block::Chart(_))).count(), 2);
 
-        // Tab 2: Bảy ngày
+        // Tab 2: Seven days
         app.widgets.tab.insert("weather", 2);
         let f2 = weather_face(&app);
         assert!(f2.card.iter().any(|b| matches!(b, Block::Lines(l) if l.len() == 7 && matches!(l[0].track, Track::Span(..)))));
@@ -692,7 +692,7 @@ mod tests {
         assert!(air.card.iter().any(|b| matches!(b, Block::Lines(l) if l.len() == 6 && matches!(l[0].track, Track::Under(_)))));
         assert!(air.card.iter().any(|b| matches!(b, Block::Chart(c) if c.bars && c.points.len() == 12)));
 
-        // Mặt trời
+        // The sun
         let sun = sun_face(&app);
         assert!(sun.card.iter().any(|b| matches!(b, Block::Hero(h) if matches!(h.mark, Mark::Arc(_)))));
     }

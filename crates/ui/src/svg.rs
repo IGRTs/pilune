@@ -1,4 +1,4 @@
-//! Phân tích đường nét SVG (`d="..."`) sang `ID2D1PathGeometry` của Direct2D.
+//! Parses SVG paths (`d="..."`) into a Direct2D `ID2D1PathGeometry`.
 
 use windows::Foundation::Numerics::Vector2;
 use windows::Win32::Graphics::Direct2D::Common::{
@@ -115,17 +115,17 @@ pub(crate) fn build_svg_geometry(
     d: &str,
     evenodd: bool,
 ) -> Result<ID2D1PathGeometry, String> {
-    // SAFETY: Tạo ID2D1PathGeometry và mở GeometrySink từ factory hợp lệ.
+    // SAFETY: Creates an ID2D1PathGeometry and opens a GeometrySink from a valid factory.
     let geom = unsafe { factory.CreatePathGeometry() }
         .map_err(|e| format!("CreatePathGeometry lỗi: {e}"))?;
-    // SAFETY: Mở sink ghi nét vẽ và luôn đóng trước khi trả về.
+    // SAFETY: Opens the sink that records the path, and always closes it before returning.
     let sink = unsafe { geom.Open() }.map_err(|e| format!("PathGeometry::Open lỗi: {e}"))?;
     let fill_mode = if evenodd {
         D2D1_FILL_MODE_ALTERNATE
     } else {
         D2D1_FILL_MODE_WINDING
     };
-    // SAFETY: Đặt quy tắc tô theo `evenodd` của icon SVG.
+    // SAFETY: Sets the fill rule from the `evenodd` of the SVG icon.
     unsafe { sink.SetFillMode(fill_mode) };
 
     let mut p = SvgParser::new(d);
@@ -151,10 +151,10 @@ pub(crate) fn build_svg_geometry(
                         Vector2 { x, y }
                     };
                     if in_figure {
-                        // SAFETY: Kết thúc figure cũ trước khi mở figure mới.
+                        // SAFETY: Ends the old figure before beginning a new one.
                         unsafe { sink.EndFigure(D2D1_FIGURE_END_OPEN) };
                     }
-                    // SAFETY: Mở figure tô đặc tại điểm bắt đầu `pt`.
+                    // SAFETY: Begins a filled figure at the start point `pt`.
                     unsafe { sink.BeginFigure(pt, D2D1_FIGURE_BEGIN_FILLED) };
                     in_figure = true;
                     cur = pt;
@@ -174,7 +174,7 @@ pub(crate) fn build_svg_geometry(
                     } else {
                         Vector2 { x, y }
                     };
-                    // SAFETY: sink đang mở trong một figure.
+                    // SAFETY: the sink is open inside a figure.
                     unsafe { sink.AddLine(pt) };
                     cur = pt;
                     last_cubic = cur;
@@ -187,7 +187,7 @@ pub(crate) fn build_svg_geometry(
                         x: if active == b'h' { cur.x + x } else { x },
                         y: cur.y,
                     };
-                    // SAFETY: sink đang mở trong một figure.
+                    // SAFETY: the sink is open inside a figure.
                     unsafe { sink.AddLine(pt) };
                     cur = pt;
                     last_cubic = cur;
@@ -200,7 +200,7 @@ pub(crate) fn build_svg_geometry(
                         x: cur.x,
                         y: if active == b'v' { cur.y + y } else { y },
                     };
-                    // SAFETY: sink đang mở trong một figure.
+                    // SAFETY: the sink is open inside a figure.
                     unsafe { sink.AddLine(pt) };
                     cur = pt;
                     last_cubic = cur;
@@ -235,7 +235,7 @@ pub(crate) fn build_svg_geometry(
                             y: base.y + y,
                         },
                     };
-                    // SAFETY: `seg` là con trỏ hợp lệ tới D2D1_BEZIER_SEGMENT.
+                    // SAFETY: `seg` is a valid pointer to a D2D1_BEZIER_SEGMENT.
                     unsafe { sink.AddBezier(&seg) };
                     last_cubic = seg.point2;
                     cur = seg.point3;
@@ -273,7 +273,7 @@ pub(crate) fn build_svg_geometry(
                             y: base.y + y,
                         },
                     };
-                    // SAFETY: `seg` là con trỏ hợp lệ tới D2D1_BEZIER_SEGMENT.
+                    // SAFETY: `seg` is a valid pointer to a D2D1_BEZIER_SEGMENT.
                     unsafe { sink.AddBezier(&seg) };
                     last_cubic = seg.point2;
                     cur = seg.point3;
@@ -302,7 +302,7 @@ pub(crate) fn build_svg_geometry(
                             y: base.y + y,
                         },
                     };
-                    // SAFETY: `seg` là con trỏ hợp lệ tới D2D1_QUADRATIC_BEZIER_SEGMENT.
+                    // SAFETY: `seg` is a valid pointer to a D2D1_QUADRATIC_BEZIER_SEGMENT.
                     unsafe { sink.AddQuadraticBezier(&seg) };
                     last_quad = seg.point1;
                     cur = seg.point2;
@@ -331,7 +331,7 @@ pub(crate) fn build_svg_geometry(
                         point1: p1,
                         point2: pt,
                     };
-                    // SAFETY: `seg` là con trỏ hợp lệ tới D2D1_QUADRATIC_BEZIER_SEGMENT.
+                    // SAFETY: `seg` is a valid pointer to a D2D1_QUADRATIC_BEZIER_SEGMENT.
                     unsafe { sink.AddQuadraticBezier(&seg) };
                     last_quad = p1;
                     cur = pt;
@@ -371,7 +371,7 @@ pub(crate) fn build_svg_geometry(
                             D2D1_ARC_SIZE_SMALL
                         },
                     };
-                    // SAFETY: `seg` là con trỏ hợp lệ tới D2D1_ARC_SEGMENT.
+                    // SAFETY: `seg` is a valid pointer to a D2D1_ARC_SEGMENT.
                     unsafe { sink.AddArc(&seg) };
                     cur = pt;
                     last_cubic = cur;
@@ -380,7 +380,7 @@ pub(crate) fn build_svg_geometry(
                 }
                 b'Z' | b'z' => {
                     if in_figure {
-                        // SAFETY: Đóng figure hiện tại.
+                        // SAFETY: Closes the current figure.
                         unsafe { sink.EndFigure(D2D1_FIGURE_END_CLOSED) };
                         in_figure = false;
                     }
@@ -400,10 +400,10 @@ pub(crate) fn build_svg_geometry(
     }
 
     if in_figure {
-        // SAFETY: Kết thúc figure cuối trước khi đóng sink.
+        // SAFETY: Ends the last figure before closing the sink.
         unsafe { sink.EndFigure(D2D1_FIGURE_END_OPEN) };
     }
-    // SAFETY: Đóng GeometrySink để hoàn tất ID2D1PathGeometry.
+    // SAFETY: Closes the GeometrySink to finish the ID2D1PathGeometry.
     unsafe { sink.Close() }.map_err(|e| format!("GeometrySink::Close lỗi: {e}"))?;
     Ok(geom)
 }

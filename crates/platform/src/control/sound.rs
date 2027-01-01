@@ -1,4 +1,4 @@
-//! Âm thanh theo sự kiện. Chỉ giữ luồng COM MTA khi trang cần nó.
+//! Sound, driven by events. The COM MTA thread is only kept while the page needs it.
 use crate::{
     status::volume_from_scalar,
     worker::{self, Worker},
@@ -83,7 +83,8 @@ type ProcDesc = (String, Option<Pic>);
 
 #[derive(Default)]
 struct ProcCache {
-    /// Lưu `(thời điểm tạo tiến trình, tên, biểu tượng)` theo `pid` để `pid` dùng lại không lấy nhầm tên cũ.
+    /// Keeps `(time the process was made, name, icon)` per `pid`, so a `pid` that is used again does not get an old
+    /// name.
     entries: HashMap<u32, (u64, ProcDesc)>,
 }
 
@@ -163,7 +164,7 @@ impl Mixer {
         if std::thread::Builder::new()
             .name("sound".into())
             .spawn(move || {
-                // SAFETY: Luồng mới tự quản COM, mọi đối tượng được thả trước CoUninitialize.
+                // SAFETY: The new thread manages COM itself, and every object is dropped before CoUninitialize.
                 unsafe {
                     if CoInitializeEx(None, COINIT_MULTITHREADED).is_err() {
                         emit_sound(&emit, &last, &closed, None);
@@ -218,7 +219,7 @@ fn listen(
     cache: &Arc<Mutex<ProcCache>>,
     last: &Arc<Mutex<Option<Option<Sound>>>>,
 ) -> Result<()> {
-    // SAFETY: Luồng MTA giữ cả bộ liệt kê và callback tới khi huỷ đăng ký.
+    // SAFETY: The MTA thread holds the enumerator and the callback until they are unregistered.
     unsafe {
         let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
         let notify = callback::<IMMNotificationClient>(&DEVICES, &tx);
@@ -232,7 +233,8 @@ fn listen(
                 state = Some(SessionList::new(&devices, &tx, cache, closed));
             }
             if !batch.sets.is_empty() {
-                // Lõi đã cập nhật lạc quan khi bấm; xoá bản ghi gần nhất để phát lại trạng thái thật.
+                // The core already showed the new value when it was clicked. Clear the last copy so the real state is
+                // sent again.
                 *last.lock().unwrap() = None;
                 let mut switched = false;
                 for set in batch.sets {
@@ -287,7 +289,7 @@ fn take(s: PWSTR) -> Option<String> {
     if s.is_null() {
         return None;
     }
-    // SAFETY: GetId và PropVariantToStringAlloc cấp chuỗi NUL bằng CoTaskMemAlloc.
+    // SAFETY: GetId and PropVariantToStringAlloc allocate strings that end with NUL through CoTaskMemAlloc.
     unsafe {
         let value = s.to_string().ok();
         CoTaskMemFree(Some(s.0.cast()));
@@ -295,7 +297,7 @@ fn take(s: PWSTR) -> Option<String> {
     }
 }
 fn describe(dev: &IMMDevice) -> Option<(String, DeviceKind)> {
-    // SAFETY: Kho thuộc tính chỉ đọc. Dọn từng PROPVARIANT sau khi sao chép.
+    // SAFETY: The property store is only read. Each PROPVARIANT is cleaned up after copying.
     unsafe {
         let store = dev.OpenPropertyStore(STGM_READ).ok()?;
         let mut v = store.GetValue(&PKEY_Device_FriendlyName).ok()?;
@@ -312,7 +314,7 @@ fn describe(dev: &IMMDevice) -> Option<(String, DeviceKind)> {
     }
 }
 fn process_info(pid: u32) -> Option<(u64, u64)> {
-    // SAFETY: Chỉ truy vấn đường dẫn và thời điểm tạo tiến trình, đóng handle ngay khi xong.
+    // SAFETY: Only asks for the path and the time the process was made, and closes the handle right after.
     unsafe {
         let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
         let mut created = FILETIME::default();
@@ -336,7 +338,7 @@ fn process_info(pid: u32) -> Option<(u64, u64)> {
     }
 }
 
-/// Đọc tên và biểu tượng ứng dụng qua Shell trên luồng STA riêng thay vì chạy trực tiếp trên luồng MTA.
+/// Reads the name and icon of an app through the Shell on an STA thread of its own, instead of on the MTA thread.
 fn describe_on_sta(pids: Vec<u32>, closed: &Arc<AtomicBool>) -> Vec<(u32, Option<ProcDesc>)> {
     let (tx, rx) = mpsc::sync_channel(1);
     let closed = closed.clone();
@@ -375,7 +377,7 @@ struct RawSession {
 }
 fn raw_sessions(m: &IAudioSessionManager2) -> Vec<RawSession> {
     let mut raw = Vec::new();
-    // SAFETY: Đọc các phiên trong cùng luồng COM với bộ quản lý.
+    // SAFETY: Reads the sessions on the same COM thread as their manager.
     unsafe {
         if let Ok(all) = m.GetSessionEnumerator() {
             for i in 0..all.GetCount().unwrap_or_default() {
@@ -395,11 +397,12 @@ fn raw_sessions(m: &IAudioSessionManager2) -> Vec<RawSession> {
     raw
 }
 
-/// Chỉ tra phiên khi lăn, không giữ bộ trộn mở. Trình duyệt có thể phát từ tiến trình con cùng tệp exe.
+/// The session is only looked up while scrolling, and the mixer is not kept open. A browser may play from a child
+/// process with the same exe file.
 pub fn wheel(windows: &[isize], delta: i32) -> Result<Option<u8>> {
     use windows::Win32::{Foundation::HWND, UI::WindowsAndMessaging::GetWindowThreadProcessId};
     let _com = crate::status::ComGuard::init();
-    // SAFETY: Chỉ lấy PID từ HWND, Windows kiểm tra handle. Các giao diện COM được thả trước guard.
+    // SAFETY: Only gets the PID of the HWND, which Windows checks. The COM interfaces are dropped before the guard.
     unsafe {
         let ids: Vec<_> = windows.iter().filter_map(|&w| {
             let mut pid = 0;
@@ -440,7 +443,7 @@ impl SessionList {
         cache: &Arc<Mutex<ProcCache>>,
         closed: &Arc<AtomicBool>,
     ) -> Self {
-        // SAFETY: Các giao diện COM đều được dùng trên cùng luồng MTA.
+        // SAFETY: Every COM interface is used on the same MTA thread.
         unsafe {
             let render = devices.GetDefaultAudioEndpoint(eRender, eConsole).ok();
             let active = render.as_ref().and_then(|d| d.GetId().ok()).and_then(take);
@@ -537,7 +540,7 @@ impl SessionList {
             }) else {
                 continue;
             };
-            // SAFETY: Giao diện thuộc danh sách đang dựng trên luồng MTA và sẽ gỡ trong `Drop`.
+            // SAFETY: The interface is in the list being built on the MTA thread, and is removed in `Drop`.
             unsafe {
                 let _ = r.control.RegisterAudioSessionNotification(&self.events);
             }
@@ -550,7 +553,7 @@ impl SessionList {
     }
 
     fn snapshot(&self) -> Option<Sound> {
-        // SAFETY: Các giao diện thuộc danh sách còn sống, bỏ qua phiên vừa biến mất.
+        // SAFETY: The interfaces in the list are alive, and a session that has just gone is skipped.
         unsafe {
             let mut apps = vec![];
             for s in &self.sessions {
@@ -571,7 +574,7 @@ impl SessionList {
     }
     fn apply(&self, set: Set) {
         let scalar = |v: u8| f32::from(v.min(100)) / 100.;
-        // SAFETY: Các endpoint còn tham chiếu, GUID ngữ cảnh là tuỳ chọn.
+        // SAFETY: The endpoints are still referenced, and the context GUID is optional.
         unsafe {
             match set {
                 Set::Output(id) => {
@@ -611,7 +614,7 @@ impl SessionList {
 }
 impl Drop for SessionList {
     fn drop(&mut self) {
-        // SAFETY: Gỡ đúng callback đã đăng ký trước khi thả giao diện.
+        // SAFETY: Removes the very callback that was registered before the interface is dropped.
         unsafe {
             if let Some(m) = &self.manager {
                 let _ = m.UnregisterSessionNotification(&self.created);
@@ -635,7 +638,8 @@ fn change_output(id: &str) -> Result<()> {
         unused: [usize; 10],
         set: unsafe extern "system" fn(*mut c_void, PCWSTR, ERole) -> HRESULT,
     }
-    // SAFETY: Chỉ dùng ABI IPolicyConfig khi QueryInterface xác nhận IID. SetDefaultEndpoint ở ô 13.
+    // SAFETY: The ABI of IPolicyConfig is only used when QueryInterface confirms the IID. SetDefaultEndpoint is in slot
+    // 13.
     unsafe {
         let obj: IUnknown = CoCreateInstance(&CLASS, None, CLSCTX_ALL)?;
         let mut raw = std::ptr::null_mut();
@@ -650,7 +654,7 @@ fn change_output(id: &str) -> Result<()> {
     }
 }
 
-// Một đối tượng cho mỗi giao diện. Callback chỉ gửi tin, không gọi ngược Core Audio.
+// One object per interface. The callback only sends a message and never calls back into Core Audio.
 type Raw = *mut c_void;
 #[repr(C)]
 struct Callback {
@@ -666,14 +670,14 @@ fn callback<I: Interface>(table: &'static I::Vtable, tx: &Sender<Job>) -> I {
         refs: AtomicU32::new(1),
         tx: tx.clone(),
     });
-    // SAFETY: Bảng hàm tĩnh đúng kiểu I, trường đầu là con trỏ bảng hàm, một tham chiếu ban đầu.
+    // SAFETY: A static table of functions of type I. The first field is the pointer to it, with one reference to start.
     unsafe { I::from_raw(Box::into_raw(obj).cast()) }
 }
 unsafe extern "system" fn query(this: Raw, iid: *const GUID, out: *mut Raw) -> HRESULT {
     if out.is_null() || iid.is_null() {
         return E_POINTER;
     }
-    // SAFETY: COM cung cấp bộ đệm đầu ra và giữ this trong suốt cuộc gọi.
+    // SAFETY: COM gives the output buffer and holds this during the whole call.
     unsafe {
         *out = std::ptr::null_mut();
         if *iid != IUnknown::IID && *iid != (*this.cast::<Callback>()).iid {
@@ -685,11 +689,11 @@ unsafe extern "system" fn query(this: Raw, iid: *const GUID, out: *mut Raw) -> H
     S_OK
 }
 unsafe extern "system" fn add_ref(this: Raw) -> u32 {
-    // SAFETY: COM đang giữ ít nhất một tham chiếu.
+    // SAFETY: COM holds at least one reference.
     unsafe { (*this.cast::<Callback>()).refs.fetch_add(1, Ordering::Relaxed) + 1 }
 }
 unsafe extern "system" fn release(this: Raw) -> u32 {
-    // SAFETY: Chỉ lời gọi trả tham chiếu cuối cùng mới thu hồi Box.
+    // SAFETY: Only the call that gives back the last reference takes the Box back.
     unsafe {
         let p = this.cast::<Callback>();
         let left = (*p).refs.fetch_sub(1, Ordering::AcqRel) - 1;
@@ -703,7 +707,7 @@ const BASE: IUnknown_Vtbl = IUnknown_Vtbl { QueryInterface: query, AddRef: add_r
 macro_rules! notify {
     ($name:ident, $job:ident, $($arg:ty),+) => {
         unsafe extern "system" fn $name(this: Raw, $(_: $arg),+) -> HRESULT {
-            // SAFETY: COM giữ Callback còn sống trong suốt lời gọi.
+            // SAFETY: COM keeps the Callback alive during the whole call.
             let cb = unsafe { &*this.cast::<Callback>() };
             let _ = cb.tx.send(Job::$job);
             S_OK
@@ -715,7 +719,7 @@ notify!(device_state, Rebuild, PCWSTR, DEVICE_STATE);
 notify!(default_device, Rebuild, EDataFlow, ERole, PCWSTR);
 unsafe extern "system" fn property(this: Raw, _: PCWSTR, key: PROPERTYKEY) -> HRESULT {
     if watched_property(key) {
-        // SAFETY: COM giữ Callback còn sống trong suốt lời gọi.
+        // SAFETY: COM keeps the Callback alive during the whole call.
         let cb = unsafe { &*this.cast::<Callback>() };
         let _ = cb.tx.send(Job::Rebuild);
     }
@@ -805,7 +809,7 @@ mod tests {
         assert_eq!(first.map(|(n, _)| n), Some("Chrome".into()));
         assert_eq!(calls, 1);
 
-        // Cùng pid và cùng thời điểm bắt đầu -> lấy từ bộ nhớ đệm.
+        // The same pid and the same start time -> taken from the cache.
         let cached = cache.get_or_load(42, 1000, |_| {
             calls += 1;
             Some(("Sai".into(), None))
@@ -813,7 +817,7 @@ mod tests {
         assert_eq!(cached.map(|(n, _)| n), Some("Chrome".into()));
         assert_eq!(calls, 1);
 
-        // Cùng pid nhưng thời điểm bắt đầu khác (pid bị dùng lại) -> không lấy tên cũ.
+        // The same pid with another start time (the pid is used again) -> the old name is not taken.
         let reused = cache.get_or_load(42, 2000, |_| {
             calls += 1;
             Some(("Spotify".into(), None))
@@ -821,7 +825,8 @@ mod tests {
         assert_eq!(reused.map(|(n, _)| n), Some("Spotify".into()));
         assert_eq!(calls, 2);
 
-        // Pid bị dùng lại cho tiến trình không đọc được tên -> xoá tên cũ và trả None.
+        // The pid is used again for a process whose name cannot be read -> the old name is cleared and None is
+        // returned.
         let unknown = cache.get_or_load(42, 3000, |_| {
             calls += 1;
             None
@@ -851,8 +856,8 @@ mod tests {
         mixer.watch(Some(ControlPage::Main));
         power.watch(Some(ControlPage::Main));
         let mut seen = 0;
-        // Khởi tạo COM và trình điều khiển thật có thể phải đợi khi máy bận.
-        // Một hạn chung để sự kiện nguồn phát lặp không che mất lỗi thiếu âm thanh.
+        // Setting up COM and the real driver may take a while on a busy computer.
+        // One limit for everything, so repeated events of the playing source do not hide missing sound.
         let end = std::time::Instant::now() + std::time::Duration::from_secs(45);
         while seen != 3 {
             let left = end.checked_duration_since(std::time::Instant::now()).expect("thiếu nguồn hoặc âm thanh");

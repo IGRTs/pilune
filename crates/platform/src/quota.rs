@@ -1,5 +1,6 @@
-//! Hỏi hạn mức AI bằng chính công cụ đã cài, hoặc qua T3 Code.
-//! Cursor và Command Code không có lệnh nào cho việc này. Người dùng bật thì mới đọc file đăng nhập của chúng rồi hỏi thẳng máy chủ của hãng.
+//! Asks for the AI limits with the very tools that are installed, or through T3 Code.
+//! Cursor and Command Code have no command for this. Only when the user turns it on is their sign-in file read, to ask
+//! the server of the maker directly.
 
 mod antigravity_app;
 
@@ -47,7 +48,7 @@ const COMMAND_CODE_CREDITS: &str = "https://api.commandcode.ai/v1/billing/credit
 pub(crate) fn job() -> Option<OwnedHandle> {
     let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
     info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-    // SAFETY: Job vô danh, handle mới chuyển quyền sở hữu một lần, kích thước khớp cấu trúc.
+    // SAFETY: An unnamed job whose new handle is passed on once, and the size matches the struct.
     unsafe {
         let handle = CreateJobObjectW(None, None).ok()?;
         let owned = OwnedHandle::from_raw_handle(handle.0);
@@ -63,17 +64,18 @@ pub(crate) fn job() -> Option<OwnedHandle> {
 }
 
 pub(crate) fn attach(job: &OwnedHandle, child: &Child) -> Option<()> {
-    // Tìm luồng chính bằng ảnh chụp mọi luồng của cả máy tốn gần 80 ms CPU mỗi lần khi máy nhiều tiến trình.
+    // Finding the main thread with a snapshot of every thread of the computer takes almost 80 ms of CPU each time when
+    // there are many processes.
     windows::core::link!("ntdll.dll" "system" fn NtResumeProcess(process: HANDLE) -> i32);
     let process = HANDLE(child.as_raw_handle());
-    // SAFETY: Tiến trình vừa tạo còn treo, handle của nó có đủ quyền và còn sống suốt hai lời gọi.
+    // SAFETY: The process was just made and is suspended, and its handle has all rights and lives through both calls.
     unsafe {
         AssignProcessToJobObject(HANDLE(job.as_raw_handle()), process).ok()?;
         (NtResumeProcess(process) >= 0).then_some(())
     }
 }
 
-// app-server có thể dừng ngay khi thấy EOF, phải giữ stdin tới phản hồi thứ hai.
+// app-server may stop as soon as it sees EOF, so stdin has to stay open until the second response.
 fn codex_rpc(mut stdin: impl Write, mut stdout: impl BufRead) -> Option<String> {
     let (init, read) = CODEX.split_once('\n')?;
     writeln!(stdin, "{init}").ok()?;
@@ -103,8 +105,9 @@ fn run(path: &Path, args: &[&str], input: &'static str, cwd: &Path) -> Option<St
     run_for(path, args, input, cwd, TIMEOUT, Instant::elapsed)
 }
 
-/// Đóng job thì Windows dừng cây tiến trình ngay sau đó chứ không trong lúc gọi. Tiến trình con của bài thử sống
-/// ít nhất 30 giây, nên tệp nhả ra trong 2 giây nghĩa là nó đã bị dừng.
+/// When the job closes, Windows ends the process tree right after the call and not during it. The child process of the
+/// test lives
+/// for at least 30 seconds, so when the file is released within 2 seconds it was really stopped.
 #[cfg(test)]
 pub(crate) fn released(file: &Path) -> bool {
     let end = Instant::now() + Duration::from_secs(2);
@@ -117,8 +120,8 @@ pub(crate) fn released(file: &Path) -> bool {
     true
 }
 
-// Chỉ tính hạn thử từ lúc cmd con đang giữ tệp. Thời gian Windows xếp lịch
-// để chạy cha và con không thuộc thời gian chờ đầu ra cần kiểm tra.
+// The time limit only counts from when the child cmd holds the file. The time Windows takes to start
+// the parent and the child is not part of the wait for output that is tested here.
 #[cfg(test)]
 pub(crate) fn child_clock<'a>(
     alive: &'a Path,
@@ -694,13 +697,14 @@ fn t3_offline(output: &str) -> bool {
         || message.contains("t3 code is not running")
 }
 
-/// Đang tiết kiệm pin, khoá máy hay xem toàn màn hình thì không tự hỏi. Người dùng tự mở thẻ thì vẫn hỏi.
+/// It does not ask by itself on battery saver, while the computer is locked or in full screen. When the user opens the
+/// card it still asks.
 fn blocked(why: Why) -> bool {
     if why == Why::CardOpened {
         return false;
     }
     let mut status = SYSTEM_POWER_STATUS::default();
-    // SAFETY: Windows ghi vào cấu trúc còn sống, truy vấn Shell không nhận con trỏ.
+    // SAFETY: Windows writes into a live struct, and the Shell query takes no pointer.
     unsafe {
         (GetSystemPowerStatus(&mut status).is_ok() && status.SystemStatusFlag == 1)
             || matches!(

@@ -100,7 +100,7 @@ fn app_page_width_and_drop_area() {
         let mut app = drawer_app(&ink);
         let f_home = frame(&mut app, &ink, 0);
         let laid_home = layout(&ink, &f_home.content, 1400., 1800.);
-        assert!((laid_home.rect.w - 438.0).abs() < 1.0);
+        assert!((laid_home.rect.w - 380.0).abs() < 1.0);
         check(&ink, if en { "en-drop" } else { "vi-drop" }, &f_home.content);
 
         let mut app2 = drawer_app(&ink);

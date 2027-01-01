@@ -1,4 +1,5 @@
-//! Tiện ích Mỗi ngày một câu: ca dao, tục ngữ Việt Nam và danh ngôn dịch sang tiếng Việt (tác giả mất trước 1950).
+//! The Quote of the day widget: Vietnamese folk verses and proverbs, and famous quotes translated into Vietnamese
+//! (authors who died before 1950).
 
 use std::sync::OnceLock;
 
@@ -9,14 +10,14 @@ use crate::data::Ms;
 use crate::msg::{Action, Effect};
 
 const RAW_QUOTES: &str = include_str!("quotes.txt");
-/// Bước nhảy nguyên tố cùng nhau với 120 để mỗi ngày đảo đều giữa ca dao, tục ngữ và danh ngôn.
+/// A step coprime with 120, so the days alternate evenly between folk verses, proverbs and quotes.
 const DAY_STRIDE: usize = 37;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Quote {
     pub author: String,
     pub text: String,
-    /// `true` với ca dao, tục ngữ Việt Nam.
+    /// `true` for Vietnamese folk verses and proverbs.
     pub folk: bool,
 }
 
@@ -31,7 +32,7 @@ pub enum Do {
     Next,
 }
 
-/// Toàn bộ danh sách câu nói đọc một lần từ file dữ liệu nhúng sẵn.
+/// The whole list of quotes, read once from the embedded data file.
 pub fn all() -> &'static [Quote] {
     static QUOTES: OnceLock<Vec<Quote>> = OnceLock::new();
     QUOTES.get_or_init(|| {
@@ -156,7 +157,7 @@ mod tests {
         let f_tomorrow = app_next_day.face("quote").unwrap();
         assert_ne!(f1.card, f_tomorrow.card, "sang ngày khác phải đổi câu");
 
-        // Trên thanh chỉ có tên tác giả hoặc thể loại (không hiện nguyên câu).
+        // The bar only has the name of the author or the kind (not the whole quote).
         let chip_text: Vec<&str> = f1
             .chip
             .iter()
@@ -168,7 +169,7 @@ mod tests {
         assert_eq!(chip_text.len(), 1);
         assert!(all().iter().any(|q| q.author == chip_text[0]));
 
-        // Nút "Câu khác" đổi câu, nút "Chép" phát Action::Copy -> Effect::Copy.
+        // The "Câu khác" button changes the quote, the "Chép" button sends Action::Copy -> Effect::Copy.
         let Some(Block::Buttons(btns)) = f1.card.iter().find(|b| matches!(b, Block::Buttons(_))) else {
             panic!("thiếu hàng nút");
         };

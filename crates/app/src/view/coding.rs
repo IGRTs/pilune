@@ -1,4 +1,4 @@
-//! Các trang của Đợt 3 trong bảng chính: Dự án, Cổng dev, Server, Kho tạm, Thời gian code, gắn agent.
+//! The Round 3 pages of the main panel: Project, Dev ports, Servers, Clipboard, Coding time, connecting agents.
 
 use pilune_core::{t, tf};
 use pilune_core::clip_fix::{FIXES, Fix};
@@ -16,7 +16,7 @@ use pilune_ui::node::{
 use super::panel::{PANEL_W, empty_state, short_ago, sub_header, sub_header_with, sub_page, tile_frame};
 use super::{Cx, cards, ellipsis, icon_button, library, small_button, tool_badge};
 
-// ---- Điều kiện hiện và các ô trên bảng chính ----
+// ---- When they are shown, and the tiles of the main panel ----
 
 pub(super) fn has_ports(cx: &Cx) -> bool {
     !cx.app.coding.ports.is_empty()
@@ -79,7 +79,7 @@ pub(super) fn tile_clips(cx: &Cx) -> Node<Action> {
     let clips = &cx.app.coding.clips;
     let downloads = &cx.app.coding.recent_downloads;
     let count = clips.len() + downloads.len();
-    let right = (count > 0).then(|| tf!("{} mục", "{} items" | "{} item" if count == 1, count));
+    let right = (count > 0).then(|| super::item_count(count));
     let val = match clips.first() {
         Some(c) => tile_val(&c.line, false),
         None => tile_val(downloads.first().map_or(t!("Chưa chép gì", "Nothing copied"), |d| &d.name), downloads.is_empty()),
@@ -101,14 +101,14 @@ pub(super) fn tile_sites(cx: &Cx) -> Node<Action> {
     tile_frame("f-server", "Server", right, tile_val(lead, false), "Server", Action::Open(Place::Panel(Page::Sites)))
 }
 
-// ---- Trang Dự án ----
+// ---- The Project page ----
 
-/// `max_h` là chiều cao tối đa của cả trang, gồm phần đầu có nút quay lại.
+/// `max_h` is the largest height of the whole page, with the header and its back button.
 pub(super) fn project(cx: &Cx, max_h: f32) -> Node<Action> {
     sub_page("project", sub_header(t!("Dự án", "Projects"), None), library::project(cx), 2.0, max_h)
 }
 
-// ---- Trang Cổng dev và Docker ----
+// ---- The Dev ports and Docker page ----
 
 pub(super) fn ports(cx: &Cx, max_h: f32) -> Node<Action> {
     let list = &cx.app.coding.ports;
@@ -196,7 +196,7 @@ fn container_row(c: &Container, now: Unix) -> Node<Action> {
         .key(Key::at("container", &c.id), Motion::Slide)
 }
 
-// ---- Trang Server ----
+// ---- The page Server ----
 
 pub(super) fn sites(cx: &Cx, max_h: f32) -> Node<Action> {
     let list = &cx.app.coding.sites;
@@ -259,7 +259,7 @@ fn site_row(cx: &Cx, s: &Site, now: Unix) -> Node<Action> {
         .button(&s.name, Action::Url(s.url.clone()))
 }
 
-// ---- Trang Kho tạm ----
+// ---- The Clipboard page ----
 
 pub(super) fn clips(cx: &Cx, max_h: f32) -> Node<Action> {
     if let Some(preview) = &cx.app.coding.clip_ui.preview {
@@ -317,7 +317,7 @@ pub(super) fn clips(cx: &Cx, max_h: f32) -> Node<Action> {
             .iter()
             .enumerate()
             .map(|(i, c)| {
-                // Từ mục 10 không có phím số nhưng vẫn chừa cột để các hàng thẳng nhau.
+                // From item 10 on there is no number key, but the column stays so the rows are aligned.
                 let num = show_nums.then_some(if i < 9 { (i + 1) as u8 } else { 0 });
                 clip_row(cx, c, now, ui.selected == Some(c.id), num)
             })
@@ -448,7 +448,7 @@ fn clip_kind_label(kind: &ClipKind) -> &'static str {
 
 fn clip_row(cx: &Cx, c: &Clip, now: Unix, selected: bool, quick: Option<u8>) -> Node<Action> {
     let thumb = match &c.kind {
-        // Chữ thì hiện thẳng chữ. Icon tờ giấy làm người dùng tưởng là một file.
+        // Text is shown as text. A sheet icon made users think it was a file.
         ClipKind::Text => None,
         ClipKind::Color(col) => Some(Node::new(Kind::Space).size(32.0, 32.0).bg(*col).radius(9.0)),
         ClipKind::Image(_, _) => Some(match &c.thumb {
@@ -536,7 +536,7 @@ fn clip_row(cx: &Cx, c: &Clip, now: Unix, selected: bool, quick: Option<u8>) -> 
             .tip(if c.pinned { t!("Bỏ ghim (Ctrl+P)", "Unpin (Ctrl+P)") } else { t!("Ghim (Ctrl+P)", "Pin (Ctrl+P)") });
         row_kids.push(pin);
     } else {
-        // Giữ thẳng hàng cột nút xem trước và nút xoá với các dòng chữ.
+        // Keep the preview and delete buttons in line with those of the text rows.
         row_kids.push(Node::new(Kind::Space).size(28.0, 28.0));
     }
     let del = row([icon("f-dismiss", 14.0).color(MUTED)])
@@ -729,7 +729,7 @@ fn clip_preview_page(cx: &Cx, preview: &ClipPreview, max_h: f32) -> Node<Action>
 
 fn clip_text_box(content: &str, max_h: f32) -> Node<Action> {
     let style = TextStyle { font: Font::Code, lines: 0, line: 1.35, ..TextStyle::new(12.5, 400) };
-    // Chia theo từng nhóm 32 dòng để đoạn chữ tới 200 KB không tạo một khối DirectWrite quá lớn.
+    // Split into groups of 32 lines, so a text of up to 200 KB does not make one huge DirectWrite block.
     let raw_lines: Vec<&str> = content.lines().collect();
     let chunks: Vec<Node<Action>> = if raw_lines.is_empty() {
         vec![Node::new(Kind::Text(String::new(), style)).color(WHITE)]
@@ -814,11 +814,11 @@ fn clip_icon(name: &'static str) -> Node<Action> {
     row([icon(name, 17.0).color(WHITE)]).size(32.0, 32.0).bg(WHITE.alpha(0.12)).radius(9.0).center()
 }
 
-// ---- Trang Thời gian code ----
+// ---- The Coding time page ----
 
 pub(super) fn code(cx: &Cx, max_h: f32) -> Node<Action> {
     let week = cx.app.code_week();
-    // "tuần này" tính từ ngày đầu tuần (`[calendar] week_start`) tới hôm nay.
+    // "This week" goes from the first day of the week (`[calendar] week_start`) to today.
     let since_start = usize::from(cx.app.config.calendar.week_start.offset(cx.app.clock.weekday)) + 1;
     let week_secs: u32 = week[7 - since_start..].iter().map(|(_, s)| *s).sum();
     let right = if week_secs >= 3_600 {
@@ -833,7 +833,7 @@ pub(super) fn code(cx: &Cx, max_h: f32) -> Node<Action> {
     let (today_secs, yest_secs) = (week[6].1, week[5].1);
     let big_style = TextStyle {
         font: Default::default(),
-        size: 27.0,
+        size: 28.0,
         weight: 700,
         spacing: -0.27,
         line: 1.25,
@@ -849,7 +849,7 @@ pub(super) fn code(cx: &Cx, max_h: f32) -> Node<Action> {
     if !apps.is_empty() {
         items.push(vgap(16.0));
         items.push(text(t!("Hôm nay", "Today"), 13.0, 600).color(MUTED));
-        // Chừa 6,75 px để tổng cao khớp 373 px của bang3-code.json thay vì làm tròn lên 374.
+        // Leaves 6.75 px so the total height is 373 px as in bang3-code.json, and is not rounded up to 374.
         items.push(vgap(6.75));
         let top_secs = apps.iter().map(|(_, s)| *s).max().unwrap_or(1).max(1);
         for (name, secs) in apps {
@@ -926,7 +926,7 @@ fn compare_yesterday(today_secs: u32, yest_secs: u32) -> String {
     }
 }
 
-// ---- Trang Gắn agent ----
+// ---- The page for connecting agents ----
 
 pub(super) fn hooks(cx: &Cx, max_h: f32) -> Node<Action> {
     let header = sub_header("Agent", None);
@@ -972,7 +972,7 @@ fn hook_row(cx: &Cx, h: Hooked) -> Node<Action> {
         .button(name, Action::Hook(h.tool, !h.on))
 }
 
-// ---- Tiện ích định dạng ----
+// ---- Formatting helpers ----
 
 fn vgap(h: f32) -> Node<Action> {
     Node::new(Kind::Space).size(1.0, h)
@@ -985,7 +985,7 @@ fn two_lines(top: &str, sub: &str) -> Node<Action> {
 fn footer(msg: &'static str) -> Node<Action> {
     let st = TextStyle {
         font: Default::default(),
-        size: 13.0,
+        size: 12.0,
         weight: 500,
         spacing: 0.0,
         line: 1.25,
@@ -1010,7 +1010,7 @@ pub(super) fn fmt_hm(secs: u32) -> String {
 fn fmt_running(since: Unix, now: Unix) -> String {
     let diff = now.saturating_sub(since).max(0);
     if since <= 0 {
-        // Docker không cho biết chạy từ lúc nào.
+        // Docker does not tell since when it runs.
         t!("đang chạy", "running").into()
     } else if diff < 60 {
         t!("mới chạy", "just started").into()

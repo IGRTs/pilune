@@ -1,4 +1,4 @@
-//! Chỉ tồn tại khi người dùng mở Nhắc lời.
+//! Exists only while the user has the Teleprompter open.
 use super::{Item, Queue};
 use pilune_core::{
     color::{BLACK, Color, WHITE},
@@ -292,7 +292,7 @@ impl Prompt {
         self.turn = self.turn.wrapping_add(1);
     }
     fn timer(&self, on: bool) {
-        // SAFETY: Cửa sổ riêng còn sống, không truyền callback.
+        // SAFETY: A living window of its own, without a callback.
         unsafe {
             if on {
                 SetTimer(Some(self.win.hwnd()), 9876, 125, None);
@@ -312,7 +312,7 @@ impl Prompt {
             return Ok(());
         }
         if self.book.voice {
-            // SAFETY: COM đã khởi tạo trên luồng giao diện, chỉ đọc đỉnh âm lượng.
+            // SAFETY: COM was started on the UI thread, and only the peak volume is read.
             unsafe {
                 let devices: IMMDeviceEnumerator =
                     CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
@@ -418,7 +418,7 @@ impl Prompt {
                     self.timer(false);
                 } else {
                     if let Some(m) = &r.meter {
-                        // SAFETY: Interface thuộc luồng hiện tại, thả ngay khi dừng.
+                        // SAFETY: The interface belongs to the current thread, and is dropped as soon as it stops.
                         if unsafe { m.GetPeakValue() }.unwrap_or_default() > 0.018 {
                             r.last_sound = Instant::now();
                         }
@@ -463,7 +463,7 @@ impl Prompt {
         true
     }
     fn draw(&mut self) {
-        // SAFETY: Chỉ thay đổi cửa sổ Nhắc lời của tiến trình.
+        // SAFETY: Only changes the Teleprompter window of this process.
         if unsafe {
             SetWindowDisplayAffinity(
                 self.win.hwnd(),
@@ -608,7 +608,7 @@ impl Prompt {
                         row([text(t!("Bắt đầu", "Start"), 13., 600).color(BLACK)])
                             .pad(12., 7., 12., 7.)
                             .bg(if self.ui.light() { pilune_core::color::LIGHT_INK } else { WHITE })
-                            .hover(WHITE.alpha(0.85))
+                            .hover(if self.ui.light() { WHITE.alpha(0.15) } else { BLACK.alpha(0.1) })
                             .radius(9.)
                             .button(t!("Bắt đầu", "Start"), Start),
                     ])
@@ -633,7 +633,7 @@ impl Prompt {
                 w: 544.,
                 h: height,
             },
-            radius: [18.; 4],
+            radius: [crate::view::PANEL_RAD; 4],
             fill: Fill::Color(bg),
             shadow: Shadow::None,
             background_opacity: 1.,
@@ -677,7 +677,7 @@ mod tests {
                 let mut b = a;
                 let mut k = a;
                 let mut u = a;
-                // SAFETY: Đo tiến trình thử hiện tại, bốn vùng ghi độc lập.
+                // SAFETY: Measures the current test process, with four separate places to write to.
                 unsafe {
                     GetProcessTimes(GetCurrentProcess(), &mut a, &mut b, &mut k, &mut u).unwrap();
                 }
@@ -690,7 +690,7 @@ mod tests {
             for _ in 0..24 {
                 std::thread::sleep(Duration::from_millis(125));
                 tick();
-                // SAFETY: Chỉ xử lý tin của luồng thử, không chạm cửa sổ của người dùng.
+                // SAFETY: Only handles messages of the test thread, and does not touch windows of the user.
                 unsafe {
                     let mut msg = MSG::default();
                     while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
@@ -719,7 +719,7 @@ mod tests {
                     .content
                     .size(frame.rect.w, frame.rect.h)
                     .fill(frame.fill)
-                    .radius(18.);
+                    .radius(crate::view::PANEL_RAD);
                 let laid = pilune_ui::layout(ui.ink(), &node, frame.rect.w, frame.rect.h);
                 pilune_ui::save_png(
                     &pilune_ui::paint(ui.ink(), &node, &laid, 1.),

@@ -70,7 +70,8 @@ fn docker(delete: bool, c: &Cancel) -> Option<u64> {
     };
     Some((s[..i].parse::<f64>().ok()? * scale) as u64)
 }
-/// Quyết định dọn Thùng rác: so khớp cả dung lượng lẫn danh sách mục lúc quét, khác thì dừng hẳn.
+/// Decides on emptying the Recycle Bin: both the size and the list of items have to match the scan, or it stops
+/// completely.
 fn clean_bin_with<R, C>(
     expected: Option<&[Vec<u8>]>,
     scanned_bytes: u64,
@@ -216,7 +217,7 @@ impl Drop for Session {
     }
 }
 fn background() {
-    // SAFETY: Mức ưu tiên thay đổi trên chính luồng nền ngắn hạn.
+    // SAFETY: The priority changes on this very background thread, which is short-lived.
     unsafe {
         use windows::Win32::System::Threading::*;
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
@@ -279,7 +280,7 @@ impl Session {
                             });
                         }
                         drop(tx);
-                        // Chỗ quét lâu không được giữ chân kết quả của các chỗ đã xong.
+                        // A place that takes long to scan must not hold up the results of those that are done.
                         loop {
                             use std::sync::mpsc::RecvTimeoutError::*;
                             match rx.recv_timeout(Duration::from_millis(200)) {

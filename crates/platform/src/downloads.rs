@@ -1,5 +1,5 @@
-//! Theo dõi thư mục Tải về (`FOLDERID_Downloads`) bằng `ReadDirectoryChangesW`, không quét định kỳ.
-//! Không in hay ghi tên file vào nhật ký.
+//! Watches the Downloads folder (`FOLDERID_Downloads`) with `ReadDirectoryChangesW`, without scanning it regularly.
+//! File names are never printed or logged.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -29,11 +29,12 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::Shell::{FOLDERID_Downloads, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
 
-/// Chu kỳ cập nhật dung lượng và tốc độ chỉ trong lúc có file đang tải.
+/// How often the size and the speed are updated, only while a file is downloading.
 const TICK_INTERVAL: Duration = Duration::from_secs(1);
-/// File đứng yên từng này thời gian thì thôi hiện trên pill và ngừng chờ chu kỳ.
+/// A file that stands still for this long is no longer shown on the pill or waited for.
 const STALL_AFTER: Duration = Duration::from_secs(10);
-/// File đích vừa được cập nhật trong khoảng này khi file tạm biến mất (ví dụ Firefox ghi đè).
+/// The target file was updated within this time when the temporary file is gone for a moment (for example when Firefox
+/// overwrites it).
 const RECENT_DONE_WINDOW: Duration = Duration::from_secs(5);
 
 pub struct Downloads {
@@ -73,7 +74,7 @@ impl Downloads {
 impl Drop for Downloads {
     fn drop(&mut self) {
         if let Some(stop) = &self.stop {
-            // SAFETY: `stop` là event handle hợp lệ còn sống suốt lời gọi `SetEvent`.
+            // SAFETY: `stop` is a valid event handle that lives through the call to `SetEvent`.
             unsafe {
                 let _ = SetEvent(HANDLE(stop.as_raw_handle()));
             }
@@ -85,7 +86,7 @@ impl Drop for Downloads {
 }
 
 pub(crate) fn downloads_folder() -> Option<PathBuf> {
-    // SAFETY: `SHGetKnownFolderPath` cấp chuỗi UTF-16 bằng CoTaskMem, sao chép xong giải phóng ngay.
+    // SAFETY: `SHGetKnownFolderPath` allocates a UTF-16 string with CoTaskMem, which is freed right after copying.
     unsafe {
         let ptr = SHGetKnownFolderPath(&FOLDERID_Downloads, KF_FLAG_DEFAULT, None).ok()?;
         let path = OsString::from_wide(ptr.as_wide());
@@ -95,7 +96,7 @@ pub(crate) fn downloads_folder() -> Option<PathBuf> {
 }
 
 fn create_event() -> io::Result<OwnedHandle> {
-    // SAFETY: Event không tên manual-reset, giao quyền sở hữu duy nhất cho `OwnedHandle`.
+    // SAFETY: An unnamed manual-reset event that belongs to `OwnedHandle` alone.
     unsafe {
         Ok(OwnedHandle::from_raw_handle(
             CreateEventW(None, true, false, None)?.0,
@@ -103,8 +104,8 @@ fn create_event() -> io::Result<OwnedHandle> {
     }
 }
 
-/// Đuôi file tạm của trình duyệt nhân Chromium (`.crdownload`) và Firefox (`.part`).
-/// Trả về tên file gốc khi khớp.
+/// The temporary endings of Chromium browsers (`.crdownload`) and Firefox (`.part`).
+/// Returns the original file name when one matches.
 fn strip_temp_ext(name: &str) -> Option<String> {
     for ext in [".crdownload", ".part"] {
         if let Some(prefix_len) = name.len().checked_sub(ext.len())
@@ -132,7 +133,7 @@ fn parse_notify_records(mut words: &[u32]) -> Vec<NotifyRecord> {
         let byte_len = *len_bytes as usize;
         if byte_len >= 2 && byte_len.is_multiple_of(2) && size_of_val(tail) >= byte_len {
             let u16_len = byte_len / 2;
-            // SAFETY: `tail` căn theo DWORD (đủ cho `u16`) và đã kiểm tra `byte_len <= size_of_val(tail)`.
+            // SAFETY: `tail` is aligned to DWORD (enough for `u16`), and `byte_len <= size_of_val(tail)` was checked.
             let slice = unsafe { std::slice::from_raw_parts(tail.as_ptr().cast::<u16>(), u16_len) };
             out.push(NotifyRecord {
                 action: FILE_ACTION(*action),
@@ -205,7 +206,7 @@ impl<'a> Tracker<'a> {
         self.entries.is_empty()
     }
 
-    /// Trả `true` khi vừa có file mới bắt đầu lớn dần hoặc danh sách hiển thị cần gửi ngay.
+    /// Returns `true` when a new file starts to grow or the list on screen has to be sent at once.
     fn apply_records(&mut self, records: &[NotifyRecord], now: Instant) -> bool {
         let mut flush_now = false;
         for rec in records {
@@ -284,7 +285,7 @@ impl<'a> Tracker<'a> {
         let old_key = old_name.to_lowercase();
         let existing = self.entries.remove(&old_key);
 
-        // Đổi từ tên tạm này sang tên tạm khác (ví dụ `Unconfirmed 123.crdownload` -> `a.zip.crdownload`).
+        // From one temporary name to another (for example `Unconfirmed 123.crdownload` -> `a.zip.crdownload`).
         if let Some(new_display) = strip_temp_ext(new_name) {
             let new_len = file_len(&self.dir.join(new_name)).unwrap_or_else(|| existing.as_ref().map_or(0, |e| e.bytes));
             let mut entry = existing.unwrap_or(Entry {
@@ -309,7 +310,7 @@ impl<'a> Tracker<'a> {
             return growing;
         }
 
-        // Đổi từ file tạm sang file thật -> tải xong!
+        // From the temporary file to the real one -> the download is done!
         let final_path = self.dir.join(new_name);
         if final_path.is_file() {
             let final_name = if new_name.is_empty() { old_stem } else { new_name.to_string() };
@@ -326,7 +327,8 @@ impl<'a> Tracker<'a> {
             return false;
         };
         let removed = self.entries.remove(&name.to_lowercase());
-        // Firefox đôi khi xoá `.part` sau khi ghi xong vào file đích cùng tên; huỷ tải thì file đích không còn hoặc 0 byte.
+        // Firefox sometimes deletes `.part` after it has written the target file of the same name. After a cancelled
+        // download the target is gone or has 0 bytes.
         let final_path = self.dir.join(&base_name);
         if removed.is_some() && recently_finished_file(&final_path) {
             (self.emit)(Event::DownloadDone(DownloadDone {
@@ -370,7 +372,8 @@ impl<'a> Tracker<'a> {
                         entry.prev_bytes = entry.bytes;
                         entry.prev_at = now;
                     }
-                    // Đứng yên quá ngưỡng (10 giây): bỏ khỏi danh sách theo dõi để thôi hiện và thôi chờ chu kỳ.
+                    // It stood still for longer than the limit (10 seconds): drop it from the list, so it is no longer
+                    // shown or waited for.
                     if now.saturating_duration_since(entry.last_growth) >= self.stall {
                         to_remove.push(key);
                     }
@@ -438,7 +441,7 @@ fn watch(
                 .min(u32::MAX as u128) as u32
         };
 
-        // SAFETY: Mọi handle trong `events` còn mở suốt lời gọi `WaitForMultipleObjects`.
+        // SAFETY: Every handle in `events` is open during the call to `WaitForMultipleObjects`.
         let r = unsafe { WaitForMultipleObjects(&events, false, timeout) };
         if r == WAIT_OBJECT_0 {
             return Ok(());
@@ -446,7 +449,7 @@ fn watch(
             let words = changes.finish()?;
             let now = Instant::now();
             if words.is_empty() {
-                // Tràn bộ đệm thông báo của Windows: kiểm tra lại các file đang theo dõi.
+                // The notification buffer of Windows overflowed: check the watched files again.
                 if !tracker.is_idle() {
                     tracker.tick(now);
                 }
@@ -532,7 +535,8 @@ mod tests {
             Duration::from_millis(800),
         );
 
-        // 1. File `.crdownload` lớn dần rồi đổi tên thành file đích -> hiện tiến độ rồi báo tải xong.
+        // 1. A `.crdownload` file grows and is renamed to the target file -> progress is shown and then the finished
+        //    download.
         let cr = dir.0.join("setup.exe.crdownload");
         let mut f = fs::File::create(&cr).unwrap();
         f.write_all(&vec![1u8; 4096]).unwrap();
@@ -554,7 +558,7 @@ mod tests {
         });
         assert!(done.is_some(), "đổi tên xong phải gửi Event::DownloadDone");
 
-        // 2. File `.part` của Firefox: lớn dần rồi hoàn tất.
+        // 2. A `.part` file of Firefox: it grows and then finishes.
         let part = dir.0.join("tailieu.pdf.part");
         let mut fp = fs::File::create(&part).unwrap();
         fp.write_all(&vec![3u8; 2048]).unwrap();
@@ -591,7 +595,8 @@ mod tests {
             Duration::from_millis(450),
         );
 
-        // 1. Huỷ tải (xoá file tạm, không có file đích): thôi hiện và im lặng (không gửi DownloadDone).
+        // 1. A cancelled download (the temporary file is deleted, without a target file): it is no longer shown,
+        //    silently (no DownloadDone).
         let cancel_tmp = dir.0.join("cancelled.zip.crdownload");
         let mut f = fs::File::create(&cancel_tmp).unwrap();
         f.write_all(&vec![1u8; 4096]).unwrap();
@@ -613,11 +618,11 @@ mod tests {
             matches!(e, Event::Downloads(list) if list.is_empty())
         });
         assert!(cleared.is_some(), "huỷ tải phải xoá khỏi danh sách đang tải");
-        // Đảm bảo không phát sinh DownloadDone.
+        // Make sure that no DownloadDone comes.
         let unexpected_done = wait_until(&rx, Duration::from_millis(250), |e| matches!(e, Event::DownloadDone(_)));
         assert!(unexpected_done.is_none(), "huỷ tải phải im lặng");
 
-        // 2. File đứng yên quá hạn (`stall`): tự ẩn khỏi danh sách đang tải.
+        // 2. A file stands still for too long (`stall`): it leaves the list of running downloads by itself.
         let stall_tmp = dir.0.join("idle.iso.crdownload");
         let mut fs_file = fs::File::create(&stall_tmp).unwrap();
         fs_file.write_all(&vec![5u8; 4096]).unwrap();

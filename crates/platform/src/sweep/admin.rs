@@ -44,7 +44,7 @@ fn handle(f: &File) -> HANDLE {
 }
 fn alive(f: &File) -> Option<u32> {
     let mut n = 0;
-    // SAFETY: handle pipe còn sống, chỉ hỏi số byte chờ đọc.
+    // SAFETY: the pipe handle is alive, and only the number of waiting bytes is asked for.
     unsafe { PeekNamedPipe(handle(f), None, 0, None, Some(&mut n), None) }.ok()?;
     Some(n)
 }
@@ -68,7 +68,7 @@ fn send(f: &mut File, data: [u64; 10]) -> Option<()> {
 }
 fn server(id: &str) -> Option<File> {
     let name = HSTRING::from(path(id)?);
-    // SAFETY: DACL chỉ cấp quyền chủ sở hữu và Administrators, pipe cục bộ một phiên.
+    // SAFETY: The DACL only gives rights to the owner and Administrators, and it is a local pipe with one session.
     unsafe {
         let mut sd = PSECURITY_DESCRIPTOR::default();
         ConvertStringSecurityDescriptorToSecurityDescriptorW(
@@ -102,7 +102,7 @@ fn server(id: &str) -> Option<File> {
 }
 fn peer(f: &File, client: bool, expected: u32) -> bool {
     let mut pid = 0;
-    // SAFETY: PID lấy trực tiếp từ kernel cho kết nối hiện tại.
+    // SAFETY: The PID comes straight from the kernel for the current connection.
     let ok = unsafe {
         if client {
             GetNamedPipeClientProcessId(handle(f), &mut pid)
@@ -115,7 +115,7 @@ fn peer(f: &File, client: bool, expected: u32) -> bool {
 pub struct Link(File, [u64; 10]);
 impl Link {
     pub fn start(c: &Cancel) -> Option<Self> {
-        // SAFETY: tạo GUID mới không cần tham số đầu vào.
+        // SAFETY: making a new GUID needs no parameters.
         let id = format!("{:032x}", unsafe { CoCreateGuid() }.ok()?.to_u128());
         let mut f = server(&id)?;
         let process = crate::clean::launch(
@@ -124,7 +124,7 @@ impl Link {
         )
         .ok()?;
         let start = Instant::now();
-        // SAFETY: giữ handle tiến trình đến khi xác minh xong.
+        // SAFETY: the process handle is held until the check is done.
         let connected = unsafe {
             let pid = GetProcessId(process);
             while !stopped(c)
@@ -186,7 +186,7 @@ pub(super) fn temp_allowed(skip: &[String]) -> bool {
 }
 fn temp() -> Option<Root> {
     let mut b = [0u16; 512];
-    // SAFETY: lấy thư mục hệ thống, không dùng biến môi trường phía gọi.
+    // SAFETY: gets the system folder without the environment variables of the caller.
     let n = unsafe { GetSystemWindowsDirectoryW(Some(&mut b)) } as usize;
     let p = std::path::PathBuf::from(String::from_utf16(b.get(..n)?).ok()?).join("Temp");
     let r = Root::new(&p, true, &[])?;
@@ -267,7 +267,7 @@ fn fake_peer() {
         send(&mut f, [2; 10]).unwrap();
         return;
     }
-    // SAFETY: GUID dành riêng cho test.
+    // SAFETY: A GUID only for the test.
     let id = format!("{:032x}", unsafe { CoCreateGuid() }.unwrap().to_u128());
     let mut f = server(&id).unwrap();
     let mut child = std::process::Command::new(std::env::current_exe().unwrap())

@@ -1,4 +1,4 @@
-//! Lưu trữ `%LOCALAPPDATA%\Pilune\shelf.json`, đọc thông tin và icon thật của file trên Kệ file.
+//! Keeps `%LOCALAPPDATA%\Pilune\shelf.json`, and reads the details and real icons of the files on the File shelf.
 
 use pilune_core::t;
 use std::collections::HashMap;
@@ -184,7 +184,7 @@ struct OwnedBitmap(HBITMAP);
 impl Drop for OwnedBitmap {
     fn drop(&mut self) {
         if !self.0.0.is_null() {
-            // SAFETY: HBITMAP thuộc quyền sở hữu riêng của `OwnedBitmap`.
+            // SAFETY: The HBITMAP belongs to `OwnedBitmap` alone.
             unsafe {
                 let _ = DeleteObject(HGDIOBJ(self.0.0));
             }
@@ -201,7 +201,7 @@ struct Inner {
     signatures: HashMap<String, (moves::Signature, Option<std::time::Instant>)>,
     candidates: moves::Candidates,
     move_pending: bool,
-    /// Tăng mỗi lần danh sách đổi, để bản đọc dở của danh sách cũ không ghi đè lên giao diện.
+    /// Goes up each time the list changes, so an unfinished reading of the old list does not overwrite the interface.
     turn: u64,
     writable: bool,
     retry_until: Option<std::time::Instant>,
@@ -302,7 +302,8 @@ impl Shelf {
         self.save();
     }
 
-    /// Ghi danh sách hiện tại ở luồng nền; nếu lỗi thì giữ cờ bẩn để thử lại và xả đồng bộ khi thoát.
+    /// Write the current list on a background thread. After an error it stays marked as unsaved to try again, and is
+    /// written directly at exit.
     fn save(&self) {
         let (inner, save_cv, store, emit) = (
             self.inner.clone(),
@@ -540,17 +541,18 @@ fn flush_save(inner: &Mutex<Inner>, save_cv: &Condvar, store: &Path, emit: &Emit
     }
 }
 
-/// Mở thư mục chứa file trong Explorer và chọn sẵn file đó. File không còn thì mở thư mục cha nếu còn.
+/// Open the folder of the file in Explorer with the file selected. If the file is gone, open its parent folder when
+/// that is still there.
 pub fn reveal(path: &str) -> io::Result<()> {
     let _com = ComGuard::init();
     let wide = encode_wide_nul(path);
     let mut pidl = std::ptr::null_mut();
-    // SAFETY: `wide` kết thúc bằng NUL, `pidl` được giải phóng bằng `ILFree` ngay sau lời gọi.
+    // SAFETY: `wide` ends with NUL, and `ILFree` frees `pidl` right after the call.
     let parsed = unsafe { SHParseDisplayName(PCWSTR(wide.as_ptr()), None, &mut pidl, 0, None) };
     if parsed.is_ok() && !pidl.is_null() {
-        // SAFETY: `pidl` là PIDL đầy đủ hợp lệ do `SHParseDisplayName` cấp phát.
+        // SAFETY: `pidl` is a full and valid PIDL allocated by `SHParseDisplayName`.
         let opened = unsafe { SHOpenFolderAndSelectItems(pidl, None, 0) };
-        // SAFETY: Giải phóng đúng con trỏ do `SHParseDisplayName` cấp.
+        // SAFETY: Frees the very pointer that `SHParseDisplayName` allocated.
         unsafe { ILFree(Some(pidl)) };
         if opened.is_ok() {
             return Ok(());
@@ -560,7 +562,7 @@ pub fn reveal(path: &str) -> io::Result<()> {
         && parent.is_dir()
     {
         let dir = HSTRING::from(parent);
-        // SAFETY: Các chuỗi sống hết lời gọi `ShellExecuteW`.
+        // SAFETY: The strings live through the call to `ShellExecuteW`.
         let r = unsafe { ShellExecuteW(None, w!("open"), &dir, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
         if r.0 as usize > 32 {
             return Ok(());
@@ -569,20 +571,21 @@ pub fn reveal(path: &str) -> io::Result<()> {
     Err(io::Error::new(io::ErrorKind::NotFound, t!("không tìm thấy thư mục chứa file", "Parent folder missing")))
 }
 
-/// Lấy icon thật của một file hoặc thư mục đang tồn tại trên đĩa.
+/// Get the real icon of a file or folder that exists on disk.
 pub fn file_icon(path: &str, px: u32) -> Option<Pic> {
     let _com = ComGuard::init();
     file_icon_in_com(path, px)
 }
 
-/// Lấy icon thật của Windows cho loại file theo đuôi (ví dụ `".pdf"`, `".jpg"`) hoặc thư mục (`"__dir__"`),
-/// không cần file thật tồn tại trên ổ đĩa.
+/// Get the real Windows icon for a kind of file by its ending (for example `".pdf"`, `".jpg"`) or for a folder
+/// (`"__dir__"`),
+/// without a real file on the drive.
 pub fn type_icon(key: &str) -> Option<Pic> {
     let _com = ComGuard::init();
     type_icon_in_com(key)
 }
 
-/// Lấy hàng loạt icon loại file/thư mục trong cùng một phiên COM.
+/// Get many icons for kinds of files and folders within one COM session.
 pub fn load_type_icons(keys: &[String]) -> HashMap<String, Pic> {
     let _com = ComGuard::init();
     let mut out = HashMap::with_capacity(keys.len());
@@ -604,7 +607,8 @@ fn type_icon_in_com(key: &str) -> Option<Pic> {
     };
     let wide = encode_wide_nul(&sample);
     let mut sfi = SHFILEINFOW::default();
-    // SAFETY: `wide` kết thúc bằng NUL, `sfi` hợp lệ; cờ `SHGFI_USEFILEATTRIBUTES` không chạm đĩa, `hIcon` được huỷ ngay sau khi sao chép.
+    // SAFETY: `wide` ends with NUL, and `sfi` is valid. The flag `SHGFI_USEFILEATTRIBUTES` does not touch the disk, and
+    // `hIcon` is destroyed right after copying.
     let got = unsafe {
         SHGetFileInfoW(
             PCWSTR(wide.as_ptr()),
@@ -616,7 +620,7 @@ fn type_icon_in_com(key: &str) -> Option<Pic> {
     };
     if got != 0 && !sfi.hIcon.0.is_null() {
         let pic = from_hicon(sfi.hIcon.0 as isize);
-        // SAFETY: `SHGFI_ICON` giao quyền huỷ `hIcon` cho người gọi.
+        // SAFETY: `SHGFI_ICON` leaves it to the caller to destroy `hIcon`.
         unsafe {
             let _ = DestroyIcon(sfi.hIcon);
         }
@@ -630,10 +634,10 @@ fn file_icon_in_com(path: &str, px: u32) -> Option<Pic> {
         return None;
     }
     let wide = encode_wide_nul(path);
-    // SAFETY: COM STA đã khởi tạo trên luồng hiện tại; `wide` kết thúc bằng NUL.
+    // SAFETY: COM is set up as STA on the current thread, and `wide` ends with NUL.
     if let Ok(factory) = unsafe { SHCreateItemFromParsingName::<_, _, IShellItemImageFactory>(PCWSTR(wide.as_ptr()), None) } {
         let size = SIZE { cx: px as i32, cy: px as i32 };
-        // SAFETY: `factory` hợp lệ trên luồng hiện tại; HBITMAP trả về được dọn bởi `OwnedBitmap`.
+        // SAFETY: `factory` is valid on the current thread, and `OwnedBitmap` cleans up the returned HBITMAP.
         let hbm = unsafe {
             factory
                 .GetImage(size, SIIGBF_ICONONLY)
@@ -648,7 +652,8 @@ fn file_icon_in_com(path: &str, px: u32) -> Option<Pic> {
     }
 
     let mut sfi = SHFILEINFOW::default();
-    // SAFETY: `wide` kết thúc bằng NUL, `sfi` hợp lệ; nếu có `hIcon` thì huỷ ngay sau khi sao chép sang `Pic`.
+    // SAFETY: `wide` ends with NUL, and `sfi` is valid. When there is an `hIcon` it is destroyed right after it is
+    // copied to a `Pic`.
     let got = unsafe {
         SHGetFileInfoW(
             PCWSTR(wide.as_ptr()),
@@ -660,7 +665,7 @@ fn file_icon_in_com(path: &str, px: u32) -> Option<Pic> {
     };
     if got != 0 && !sfi.hIcon.0.is_null() {
         let pic = from_hicon(sfi.hIcon.0 as isize);
-        // SAFETY: `SHGFI_ICON` giao quyền huỷ `hIcon` cho người gọi.
+        // SAFETY: `SHGFI_ICON` leaves it to the caller to destroy `hIcon`.
         unsafe {
             let _ = DestroyIcon(sfi.hIcon);
         }
@@ -762,20 +767,20 @@ mod tests {
         assert!(!items[1].exists);
         assert_eq!(items[1].size, None);
 
-        // Xoá file A trên đĩa rồi refresh -> dòng chuyển sang không còn.
+        // Delete file A on disk and refresh -> its row changes to missing.
         fs::remove_file(&file_a).unwrap();
         shelf.refresh();
         let refreshed = recv_shelf(&rx);
         assert!(!refreshed[0].exists);
         assert_eq!(refreshed[0].size, None);
 
-        // Khởi tạo lại Shelf từ cùng file shelf.json -> khôi phục đủ danh sách đường dẫn.
+        // Make the Shelf again from the same shelf.json -> the whole list of paths is back.
         let shelf2 = Shelf::start(&worker, store.clone(), emit);
         let loaded = recv_shelf(&rx);
         assert_eq!(loaded.len(), 2);
         assert_eq!(loaded[0].path, path_a);
 
-        // Bỏ 1 mục rồi bỏ hết.
+        // Remove 1 item and then all of them.
         shelf2.remove(path_a);
         let after_rem = recv_shelf(&rx);
         assert_eq!(after_rem.len(), 1);
@@ -783,7 +788,7 @@ mod tests {
 
         shelf2.clear();
         assert!(recv_shelf(&rx).is_empty());
-        // Ổ đĩa được ghi ở luồng nền, theo thứ tự hàng đợi.
+        // The disk is written on a background thread, in the order of the queue.
         let (done, wait) = mpsc::channel();
         worker.run(move || _ = done.send(()));
         wait.recv_timeout(Duration::from_secs(5)).unwrap();

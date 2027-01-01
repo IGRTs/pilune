@@ -1,4 +1,4 @@
-//! Tách riêng vì cờ ngôn ngữ dùng chung cả tiến trình.
+//! Kept apart because the language flag is shared by the whole process.
 use pilune::view::{self, Cx};
 use pilune_core::{
     app::App,

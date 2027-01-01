@@ -1,4 +1,5 @@
-//! Tiện ích ngày giờ tính ngay trong máy: tiến độ ngày, tháng, năm, bấm giờ, đếm ngược, nghỉ mắt, giờ thế giới.
+//! Date and time widgets worked out on the computer itself: progress of the day, month and year, stopwatch, countdown,
+//! eye breaks, world clock.
 
 use std::collections::HashMap;
 
@@ -10,24 +11,24 @@ use crate::app::{App, Open};
 use crate::data::{Clock, Ms, Unix};
 use crate::msg::{Action, Card, Effect, Place};
 
-/// Ngưỡng rời máy (5 phút) để tính là người dùng đã nghỉ mắt.
+/// How long away from the computer (5 minutes) counts as an eye break.
 const BREAK_RESET_MS: u64 = 5 * 60 * 1_000;
 const BREAK_PILL_MS: Ms = 10_000;
 const BREAK_SAY: &str = "Đứng dậy một chút";
-/// Sự kiện của Pilune quá 60 ngày thì tự bỏ.
+/// Events of Pilune older than 60 days are dropped.
 pub(crate) const EVENT_KEEP_DAYS: i64 = 60;
 
 pub mod zones {
-    /// Một thành phố lớn kèm mã múi giờ Windows (`TimeZoneKeyName`).
+    /// A large city with its Windows time zone name (`TimeZoneKeyName`).
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct City {
         pub name: &'static str,
-        /// Nước, hiện dưới tên.
+        /// The country, shown under the name.
         pub place: &'static str,
-        /// Chữ thường không dấu để tìm: tên nước ngoài và những nơi khác cùng múi giờ.
+        /// Lower case without accents, for searching: foreign names and other places in the same time zone.
         near: &'static str,
         pub tz: &'static str,
-        /// Độ lệch chuẩn theo phút so với UTC, dùng làm dự phòng trước khi Windows gửi số thật.
+        /// The standard offset from UTC in minutes, a fallback until Windows sends the real number.
         pub offset: i16,
     }
 
@@ -37,13 +38,13 @@ pub mod zones {
         City { name, place, near, tz, offset }
     }
 
-    /// Gợi ý khi chưa gõ gì.
+    /// The suggestions before anything is typed.
     const POPULAR: [&str; 6] = ["New York", "San Francisco", "London", "Paris", "Tokyo", "Sydney"];
     const SHOWN: usize = 6;
 
-    /// Các thành phố lớn lớn trên thế giới kèm mã múi giờ Windows chuẩn.
+    /// The large cities of the world with the standard Windows time zone names.
     pub static CITIES: &crate::lang::Table<City> = &crate::lang::table!(label, [
-        // Việt Nam và Đông Nam Á
+        // Vietnam and Southeast Asia
         city("Hà Nội", label("Việt Nam", "Vietnam"), "hanoi hai phong vietnam", "SE Asia Standard Time", 420),
         city("TP. Hồ Chí Minh", label("Việt Nam", "Vietnam"), "ho chi minh city saigon sai gon hcm da nang can tho vietnam", "SE Asia Standard Time", 420),
         city("Bangkok", label("Thái Lan", "Thailand"), "bang coc thailand", "SE Asia Standard Time", 420),
@@ -52,7 +53,7 @@ pub mod zones {
         city("Kuala Lumpur", "Malaysia", "ma lai", "Singapore Standard Time", 480),
         city("Manila", "Philippines", "phi lip pin", "Singapore Standard Time", 480),
         city("Yangon", "Myanmar", "mien dien", "Myanmar Standard Time", 390),
-        // Đông Á
+        // East Asia
         city("Tokyo", label("Nhật Bản", "Japan"), "dong kinh japan", "Tokyo Standard Time", 540),
         city("Osaka", label("Nhật Bản", "Japan"), "kyoto japan", "Tokyo Standard Time", 540),
         city("Seoul", label("Hàn Quốc", "South Korea"), "xo un busan korea", "Korea Standard Time", 540),
@@ -60,7 +61,7 @@ pub mod zones {
         city("Thượng Hải", label("Trung Quốc", "China"), "shanghai tham quyen quang chau shenzhen guangzhou china", "China Standard Time", 480),
         city("Hồng Kông", label("Trung Quốc", "China"), "hong kong huong cang macau ma cao", "China Standard Time", 480),
         city("Đài Bắc", label("Đài Loan", "Taiwan"), "taipei taiwan cao hung", "Taipei Standard Time", 480),
-        // Nam Á và Trung Á
+        // South and Central Asia
         city("New Delhi", label("Ấn Độ", "India"), "india", "India Standard Time", 330),
         city("Mumbai", label("Ấn Độ", "India"), "india", "India Standard Time", 330),
         city("Bengaluru", label("Ấn Độ", "India"), "bangalore india", "India Standard Time", 330),
@@ -68,7 +69,7 @@ pub mod zones {
         city("Kathmandu", "Nepal", "", "Nepal Standard Time", 345),
         city("Karachi", "Pakistan", "islamabad lahore", "Pakistan Standard Time", 300),
         city("Tashkent", "Uzbekistan", "", "West Asia Standard Time", 300),
-        // Trung Đông và Châu Phi
+        // The Middle East and Africa
         city("Dubai", label("Các Tiểu vương quốc Ả Rập Thống nhất", "United Arab Emirates"), "uae abu dhabi emirates", "Arabian Standard Time", 240),
         city("Riyadh", label("Ả Rập Xê Út", "Saudi Arabia"), "saudi arabia", "Arab Standard Time", 180),
         city("Tehran", "Iran", "", "Iran Standard Time", 210),
@@ -78,7 +79,7 @@ pub mod zones {
         city("Johannesburg", label("Nam Phi", "South Africa"), "south africa cape town", "South Africa Standard Time", 120),
         city("Lagos", "Nigeria", "", "W. Central Africa Standard Time", 60),
         city("Casablanca", label("Ma Rốc", "Morocco"), "morocco", "Morocco Standard Time", 0),
-        // Châu Âu
+        // Europe
         city("London", label("Anh", "UK"), "luan don england uk vuong quoc anh manchester scotland", "GMT Standard Time", 0),
         city("Dublin", "Ireland", "ai len", "GMT Standard Time", 0),
         city("Lisbon", label("Bồ Đào Nha", "Portugal"), "portugal lisboa", "GMT Standard Time", 0),
@@ -99,7 +100,7 @@ pub mod zones {
         city("Kyiv", label("Ukraina", "Ukraine"), "ukraine kiev", "FLE Standard Time", 120),
         city("Istanbul", label("Thổ Nhĩ Kỳ", "Turkey"), "turkey ankara", "Turkey Standard Time", 180),
         city("Moscow", label("Nga", "Russia"), "russia mat xco va matxcova", "Russian Standard Time", 180),
-        // Châu Mỹ
+        // The Americas
         city("New York", label("Mỹ", "United States"), "usa hoa ky nyc washington philadelphia", "Eastern Standard Time", -300),
         city("Boston", label("Mỹ", "United States"), "usa hoa ky massachusetts", "Eastern Standard Time", -300),
         city("Toronto", "Canada", "ottawa montreal", "Eastern Standard Time", -300),
@@ -119,14 +120,14 @@ pub mod zones {
         city("Santiago", "Chile", "chi le", "Pacific SA Standard Time", -240),
         city("Bogotá", "Colombia", "", "SA Pacific Standard Time", -300),
         city("Lima", "Peru", "", "SA Pacific Standard Time", -300),
-        // Châu Đại Dương
+        // Oceania
         city("Perth", label("Úc", "Australia"), "uc australia", "W. Australia Standard Time", 480),
         city("Sydney", label("Úc", "Australia"), "uc australia canberra", "AUS Eastern Standard Time", 600),
         city("Melbourne", label("Úc", "Australia"), "uc australia", "AUS Eastern Standard Time", 600),
         city("Auckland", "New Zealand", "wellington niu di lan", "New Zealand Standard Time", 720),
     ]);
 
-    /// Tên lưu trong cấu hình và dùng để tra độ lệch múi giờ luôn giữ nguyên.
+    /// The name saved in the configuration and used to look up the time zone offset never changes.
     pub fn display_name(name: &str) -> &str {
         if !crate::lang::english() { return name; }
         match name {
@@ -153,8 +154,9 @@ pub mod zones {
         CITIES.iter().find(|c| c.name.eq_ignore_ascii_case(alias))
     }
 
-    /// Thành phố khớp với chữ đang gõ, khớp nhất đứng trước: theo tên, tên nước, hoặc nơi khác cùng múi giờ. Bỏ những
-    /// nơi đã có trong `have`. Chưa gõ gì thì gợi ý vài nơi quen thuộc.
+    /// The cities that match what is being typed, best match first: by name, country, or another place in the same time
+    /// zone. Leaves out the
+    /// places already in `have`. With nothing typed it suggests a few familiar places.
     pub fn search(query: &str, have: &[String]) -> Vec<&'static City> {
         use crate::search::{bare, matches, ways};
         let query = query.trim();
@@ -186,39 +188,39 @@ pub mod zones {
 pub struct State {
     pub billing: Option<Box<super::billing::State>>,
     pub(crate) meeting_minute: Option<Unix>,
-    /// Tháng đang xem trong thẻ Lịch (`None` là tháng hiện tại).
+    /// The month shown in the Calendar card (`None` is the current month).
     pub(crate) cal_view: Option<(i32, u8)>,
     /// The same for a calendar shown instead of the Gregorian one.
     pub(crate) cal_era_view: Option<super::era::EraDate>,
-    /// Ngày đang chọn trong thẻ Lịch (`None` là hôm nay).
+    /// The day selected in the Calendar card (`None` is today).
     pub(crate) cal_picked: Option<(i32, u8, u8)>,
-    /// Ngày đang chọn trong thẻ Hôm nay của bảng chính (`None` là hôm nay).
+    /// The day selected in the Today card of the main panel (`None` is today).
     pub(crate) home_picked: Option<(i32, u8, u8)>,
-    /// Mốc `Ms` lúc bấm bắt đầu bấm giờ trong phiên hiện tại, để hiện mượt phần thập phân.
+    /// The `Ms` when the stopwatch was started in this session, to show the decimals smoothly.
     stopwatch_at: Option<Ms>,
-    /// Mốc bắt đầu tính chu kỳ nghỉ mắt hiện tại.
+    /// The start of the current eye break cycle.
     break_since: Option<Ms>,
-    /// Mốc bắt đầu khoá máy / tắt màn hình.
+    /// The moment the computer was locked / the screen turned off.
     away_since: Option<Ms>,
-    /// Độ lệch phút so với UTC của máy và từng thành phố từ Windows.
+    /// The UTC offsets in minutes of the computer and of each city, from Windows.
     local_offset: Option<i16>,
     city_offsets: HashMap<String, i16>,
-    /// Thành phố đang chọn làm mặt đồng hồ kim trong thẻ Giờ thế giới.
+    /// The city chosen for the analogue clock in the World clock card.
     picked_city: usize,
-    /// Sự kiện lịch đã trải từ các nguồn ICS. Chỉ giữ trong RAM, không ghi file hay log.
+    /// Calendar events already spread out from the ICS sources. Only in memory, never written to a file or log.
     pub(crate) events: Vec<super::ics::CalendarEvent>,
-    /// Có nguồn lịch bị lỗi tải gần nhất.
+    /// A calendar source failed at its last download.
     pub(crate) cal_failed: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct StopwatchKept {
-    /// Phần đã đo được trước lần chạy hiện tại (ms).
+    /// What was measured before the current run (ms).
     pub elapsed_ms: u64,
-    /// Mốc Unix (giây) khi bắt đầu chạy; `None` là đang dừng.
+    /// The Unix time (seconds) when it started running; `None` means stopped.
     pub started_unix: Option<Unix>,
-    /// Thời gian tổng tại từng lần bấm vòng (ms), theo thứ tự ghi.
+    /// The total time at each lap (ms), in the order they were taken.
     pub laps: Vec<u64>,
 }
 
@@ -236,10 +238,10 @@ pub struct Countdown {
 pub struct SavedEvent {
     pub id: u32,
     pub title: String,
-    /// Ngày dân sự theo day_number và số phút từ nửa đêm tại máy.
+    /// A civil date by day_number, and the minutes since midnight on the computer.
     pub day: i32,
     pub minute: u16,
-    /// Độ dài tính bằng phút (0 khi `all_day`).
+    /// The length in minutes (0 for `all_day`).
     pub minutes: u32,
     #[serde(default)]
     pub all_day: bool,
@@ -255,7 +257,7 @@ fn default_break_every() -> u16 {
     50
 }
 
-/// Phần lưu qua các lần chạy.
+/// The part saved between runs.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Kept {
@@ -263,10 +265,10 @@ pub struct Kept {
     pub plans: Vec<super::billing::Plan>,
     pub stopwatch: StopwatchKept,
     pub countdowns: Vec<Countdown>,
-    /// Chu kỳ nghỉ mắt (25, 50, 90 phút; 0 là tắt).
+    /// The eye break cycle (25, 50, 90 minutes; 0 is off).
     #[serde(default = "default_break_every")]
     pub break_every: u16,
-    /// Sự kiện do người dùng tự thêm trong Pilune.
+    /// Events added by the user in Pilune.
     #[serde(default)]
     pub events: Vec<SavedEvent>,
 }
@@ -283,19 +285,19 @@ impl Default for Kept {
     }
 }
 
-/// Số liệu từ `platform`.
+/// The numbers from `platform`.
 #[derive(Clone, Debug)]
 pub enum Data {
     Quiet(bool),
-    /// Độ lệch phút so với UTC của máy và từng thành phố (đã tính giờ mùa hè từ Windows).
+    /// The UTC offsets in minutes of the computer and of each city (daylight saving from Windows included).
     ZoneOffsets { local: i16, cities: Vec<(String, i16)> },
-    /// Thời gian người dùng không đụng chuột phím (ms) hoặc vừa hết khoá/ngủ dài.
+    /// How long the user has not touched the mouse or keyboard (ms), or a lock/long sleep just ended.
     BreakIdle(u32),
-    /// Sự kiện từ các nguồn ICS đã trải sẵn (chỉ giữ trong RAM).
+    /// Events from the ICS sources, already spread out (only in memory).
     Calendar { events: Vec<super::ics::CalendarEvent>, failed: bool },
 }
 
-/// Việc người dùng làm trong thẻ.
+/// What the user does in the card.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Do {
     Billing(super::billing::Do),
@@ -315,15 +317,15 @@ pub enum Do {
     PickCity(usize),
 }
 
-/// Việc `platform` phải làm.
+/// The work `platform` has to do.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ask {
     Quiet,
-    /// Đọc độ lệch giờ hiện tại của mọi thành phố, để hiện giờ ngay trong danh sách chọn.
+    /// Read the current offset of every city, to show the time right in the picking list.
     Zones,
 }
 
-/// `None` là tiện ích này không thuộc file này.
+/// `None` means the widget does not belong to this file.
 pub fn face(app: &App, id: &str) -> Option<Face> {
     match id {
         "subscriptions" => Some(super::billing::face(app)),
@@ -483,7 +485,7 @@ pub(crate) fn act(app: &mut App, now: Ms, what: Do, fx: &mut Vec<Effect>) {
     }
 }
 
-/// Thêm một sự kiện của Pilune, tự dọn sự kiện đã qua 60 ngày và lưu lại.
+/// Adds an event of Pilune, drops events older than 60 days and saves.
 pub(crate) fn add_event(app: &mut App, w: crate::when::When, fx: &mut Vec<Effect>) -> bool {
     let local = w.start + crate::when::clock_offset_secs(&app.clock);
     let day = local.div_euclid(86_400);
@@ -513,7 +515,7 @@ pub(crate) fn add_event(app: &mut App, w: crate::when::When, fx: &mut Vec<Effect
     true
 }
 
-/// Dọn sự kiện của Pilune đã kết thúc quá 60 ngày. Chỉ lưu khi có sự kiện bị bỏ.
+/// Drops the events of Pilune that ended more than 60 days ago. Only saves when something was dropped.
 pub(crate) fn prune_events(app: &mut App, fx: &mut Vec<Effect>) {
     if retain_recent_events(app) {
         fx.push(Effect::Save(Box::new(app.saved.clone())));
@@ -558,7 +560,7 @@ pub(crate) fn tick(app: &mut App, now: Ms, _fx: &mut Vec<Effect>) {
     }
 }
 
-/// Mốc tiếp theo cần dựng lại: mỗi giây khi đang bấm giờ, và tới mốc nghỉ mắt.
+/// The next moment to build again: every second while the stopwatch runs, and at the eye break.
 pub(crate) fn wake(app: &App, now: Ms) -> Option<Ms> {
     if app.away {
         return None;
@@ -580,7 +582,8 @@ pub(crate) fn wake(app: &App, now: Ms) -> Option<Ms> {
         consider(since.saturating_add(u64::from(every) * 60_000));
     }
 
-    // Thức dậy đúng lúc sự kiện sắp bắt đầu vào hoặc rời cửa sổ nhắc 30 phút (cả khi chưa nối lịch và không đặt cụm Lịch).
+    // Wakes up exactly when the next event enters or leaves the 30-minute reminder window (even without a connected
+    // calendar or the Calendar cluster).
     if app.clock.unix > 0 {
         let now_u = app.unix();
         let mut consider_ev = |start_unix: Unix, all_day: bool| {
@@ -611,7 +614,7 @@ fn is_visible(app: &App, id: &str) -> bool {
         || matches!(app.open, Some(Open { place: Place::Card(Card::Widget(w)), .. }) if w == id)
 }
 
-/// Số ngày từ 1/1/1970 của một ngày dương lịch.
+/// Days since 1/1/1970 of a solar date.
 pub fn day_number(year: i32, month: u8, day: u8) -> i64 {
     let (y, m, d) = (i64::from(year) - i64::from(month <= 2), i64::from(month), i64::from(day));
     let (era, shifted) = (y.div_euclid(400), (m + 9) % 12);
@@ -620,7 +623,7 @@ pub fn day_number(year: i32, month: u8, day: u8) -> i64 {
     era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
 }
 
-/// Ngược lại với [`day_number`]: năm, tháng, ngày.
+/// The reverse of [`day_number`]: year, month, day.
 pub fn date_of(day: i64) -> (i32, u8, u8) {
     let z = day + 719_468;
     let (era, doe) = (z.div_euclid(146_097), z.rem_euclid(146_097));
@@ -631,7 +634,7 @@ pub fn date_of(day: i64) -> (i32, u8, u8) {
     ((yoe + era * 400 + i64::from(m <= 2)) as i32, m as u8, d as u8)
 }
 
-/// 0 là thứ hai.
+/// 0 is Monday.
 pub fn weekday_of(day: i64) -> u8 {
     (day + 3).rem_euclid(7) as u8
 }
@@ -641,7 +644,7 @@ pub fn days_in(year: i32, month: u8) -> u8 {
     (next - day_number(year, month, 1)) as u8
 }
 
-// ---- Tiến độ ngày, tháng, năm ----
+// ---- Progress of the day, month and year ----
 
 fn progress(c: &Clock) -> Face {
     if c.year == 0 {
@@ -669,7 +672,7 @@ fn progress(c: &Clock) -> Face {
     }
 }
 
-// ---- Bấm giờ ----
+// ---- Stopwatch ----
 
 fn stopwatch_ms(app: &App) -> u64 {
     let sw = &app.saved.widgets.time.stopwatch;
@@ -753,9 +756,9 @@ fn stopwatch(app: &App) -> Face {
     Face { chip, card }
 }
 
-// ---- Đếm ngược ----
+// ---- Countdown ----
 
-/// Đọc chuỗi dạng `"Bảo vệ đồ án 15/6"`, `"Tết 1/1 âm"`, `"Tết 1/1/2027 âm"`.
+/// Reads strings like `"Bảo vệ đồ án 15/6"`, `"Tết 1/1 âm"`, `"Tết 1/1/2027 âm"`.
 pub fn parse_countdown(raw: &str) -> Option<(String, u8, u8, Option<i32>, bool)> {
     let mut s = raw.trim();
     if s.is_empty() {
@@ -819,7 +822,7 @@ fn resolve_countdown_date(c: &Countdown, clock: &Clock) -> Option<(i32, u8, u8, 
         let max_tries = if c.year.is_some() { 1 } else { 4 };
         for dy in 0..max_tries {
             let ly = start_y + dy;
-            // Tháng âm thiếu có thể không có ngày 30: lùi về 29 nếu tìm mốc lặp hằng năm.
+            // A short lunar month may have no 30th: go back to the 29th when looking for a yearly date.
             let solar = lunar::to_solar(LunarDate { year: ly, month: c.month, day: c.day, leap: false }).or_else(|| {
                 (c.year.is_none() && c.day == 30)
                     .then(|| lunar::to_solar(LunarDate { year: ly, month: c.month, day: 29, leap: false }))
@@ -943,7 +946,7 @@ fn countdown(app: &App) -> Face {
     Face { chip, card }
 }
 
-// ---- Nghỉ mắt ----
+// ---- Eye breaks ----
 
 fn breaks(app: &App) -> Face {
     let every = app.saved.widgets.time.break_every;
@@ -982,7 +985,7 @@ fn breaks(app: &App) -> Face {
     }
 }
 
-// ---- Giờ thế giới ----
+// ---- World clock ----
 
 fn diff_label(diff_min: i32) -> String {
     if diff_min == 0 {
@@ -999,11 +1002,27 @@ fn diff_label(diff_min: i32) -> String {
     }
 }
 
+/// When something came: the time of day if that was today, otherwise the date.
+pub fn stamp(app: &App, at: Unix) -> String {
+    let now = app.unix();
+    if (0..60).contains(&(now - at)) { return crate::t!("Vừa xong", "Now").into(); }
+    let offset = i64::from(local_utc_offset(app)) * 60;
+    let day = |t: Unix| (t + offset).div_euclid(86_400);
+    if day(at) != day(now) {
+        let (y, m, d) = date_of(day(at));
+        return format!("{d:02}/{m:02}/{y}");
+    }
+    let minutes = (at + offset).rem_euclid(86_400) / 60;
+    let (h, m) = (minutes / 60, minutes % 60);
+    if !app.config.clock.twelve_hour { return format!("{h:02}:{m:02}"); }
+    format!("{}:{m:02}{}", (h + 11) % 12 + 1, if h < 12 { crate::t!(" SA", " AM") } else { crate::t!(" CH", " PM") })
+}
+
 pub(crate) fn local_utc_offset(app: &App) -> i16 {
     if let Some(off) = app.widgets.time.local_offset {
         return off;
     }
-    // Suy độ lệch giờ địa phương từ `Clock` khi `platform` chưa gửi bảng múi giờ.
+    // Works out the local offset from `Clock` while `platform` has not sent the time zone table.
     let c = &app.clock;
     if c.year > 0 && c.unix > 0 {
         let local_secs = day_number(c.year, c.month, c.day) * 86_400 + i64::from(c.hour) * 3_600 + i64::from(c.minute) * 60;
@@ -1016,7 +1035,7 @@ pub(crate) fn local_utc_offset(app: &App) -> i16 {
     420
 }
 
-/// Giờ và phút đang là mấy ở `name`, kèm ngày và chênh lệch với máy này. `None` khi không rõ múi giờ.
+/// What time it is in `name`, with the day and the difference from this computer. `None` when the time zone is unknown.
 pub fn city_now(app: &App, name: &str) -> Option<((u8, u8), String)> {
     let known = app.widgets.time.city_offsets.get(name).copied();
     let off = known.or_else(|| zones::find(name).map(|z| z.offset))?;
@@ -1138,23 +1157,23 @@ mod tests {
         use crate::widget::Do as WDo;
 
         let mut app = base_app();
-        // Bắt đầu bấm giờ lúc t=1_000 ms (unix = 1_798_182_301).
+        // Start the stopwatch at t=1_000 ms (unix = 1_798_182_301).
         app.on(1_000, Msg::Do(0, Action::Widget(WDo::Time(Do::StopwatchStart))));
-        // Không trên thanh, không mở thẻ -> không hẹn wake.
+        // Not on the bar and no card open -> no wake is set.
         assert_eq!(wake(&app, 1_000), None);
 
-        // Mở thẻ bấm giờ -> hẹn wake ở giây kế tiếp.
+        // Open the stopwatch card -> a wake is set for the next second.
         app.open = Some(Open { monitor: 0, place: Place::Card(Card::Widget("stopwatch")), held: true });
         assert_eq!(wake(&app, 1_200), Some(2_000));
 
-        // Ghi vòng lúc 65_400 ms sau khi bắt đầu (1:05,4).
+        // Take a lap 65_400 ms after the start (1:05,4).
         app.on(66_400, Msg::Do(0, Action::Widget(WDo::Time(Do::StopwatchLap))));
         let f = face(&app, "stopwatch").expect("phải có mặt bấm giờ");
         let lines = f.card.iter().find_map(|b| match b { Block::Lines(l) => Some(l), _ => None }).expect("phải có danh sách vòng");
         assert_eq!(lines.len(), 1);
         assert!(lines[0].value.contains("1:05"), "lap: {}", lines[0].value);
 
-        // Khởi động lại app với Saved giữ nguyên, đồng hồ chạy thêm 120 giây.
+        // Restart the app with the same Saved, the clock runs 120 seconds more.
         let saved = app.saved.clone();
         let mut reopened = App::new(Config::default(), saved);
         reopened.on(5_000, Msg::Event(Event::Clock(Clock {
@@ -1170,7 +1189,7 @@ mod tests {
         let hero_val = f2.card.iter().find_map(|b| match b { Block::Hero(h) => Some(h.value.clone()), _ => None }).unwrap();
         assert!(hero_val.starts_with("2:00"), "phải chạy đúng sau mở lại app: {hero_val}");
 
-        // Dừng rồi xoá.
+        // Stop, then clear.
         reopened.on(6_000, Msg::Do(0, Action::Widget(WDo::Time(Do::StopwatchStop))));
         reopened.on(7_000, Msg::Do(0, Action::Widget(WDo::Time(Do::StopwatchReset))));
         let f3 = face(&reopened, "stopwatch").unwrap();
@@ -1203,13 +1222,13 @@ mod tests {
         app.on(20, Msg::Do(0, Action::Widget(WDo::Time(Do::CountdownAdd("Tết 1/1 âm".into())))));
 
         let f = face(&app, "countdown").expect("phải có đếm ngược");
-        // Từ 25/12/2026 tới Tết 2027 (6/2/2027) là 43 ngày — gần nhất nên hiện trên chip.
+        // From 25/12/2026 to Tết 2027 (6/2/2027) there are 43 days — the nearest, so it shows on the chip.
         let chip: String = f.chip.iter().filter_map(|b| match b { Bit::Text(s, _) | Bit::Number(s) => Some(s.as_str()), _ => None }).collect::<Vec<_>>().join(" ");
         assert_eq!(chip, "Tết 43 ngày");
 
         let lines = f.card.iter().find_map(|b| match b { Block::Lines(l) => Some(l), _ => None }).unwrap();
         assert_eq!(lines.len(), 2);
-        // Xoá mốc đầu.
+        // Delete the first date.
         let crate::widget::End::Remove(remove_act) = lines[0].end.clone() else { panic!("phải có nút xoá") };
         app.on(30, Msg::Do(0, remove_act));
         let f2 = face(&app, "countdown").unwrap();
@@ -1230,18 +1249,18 @@ mod tests {
         let f = face(&app, "breaks").expect("phải có nghỉ mắt");
         assert!(f.card.iter().any(|b| matches!(b, Block::Choices(c) if c.len() == 4)));
 
-        // Sau 20 phút, rời máy 5 phút (300_000 ms) -> tính là đã nghỉ, không nhắc lúc phút 25.
+        // After 20 minutes, 5 minutes away (300_000 ms) -> counts as a break, no reminder at minute 25.
         app.on(1_000 + 20 * 60_000, Msg::Event(Event::Widget(WData::Time(Data::BreakIdle(300_000)))));
         let fx_no = app.on(1_000 + 26 * 60_000, Msg::Event(Event::Wake));
         assert!(!matches!(app.pill, Pill::Said(ref s) if s == "Đứng dậy một chút"));
         assert!(!fx_no.contains(&Effect::Chime));
 
-        // Đủ 25 phút sau lần nghỉ đó -> pill báo "Đứng dậy một chút" 10 giây, không kêu.
+        // A full 25 minutes after that break -> the pill says "Đứng dậy một chút" for 10 seconds, without a sound.
         let due = 1_000 + 20 * 60_000 + 25 * 60_000;
         let fx_due = app.on(due, Msg::Event(Event::Wake));
         assert_eq!(app.pill, Pill::Said("Đứng dậy một chút".into()));
         assert!(!fx_due.contains(&Effect::Chime));
-        // Sau 10 giây thì hết hiện.
+        // It goes away after 10 seconds.
         app.on(due + 10_000, Msg::Event(Event::Wake));
         assert_ne!(app.pill, Pill::Said("Đứng dậy một chút".into()));
     }
@@ -1255,12 +1274,12 @@ mod tests {
         assert_eq!(names("texas", &[])[0], "Chicago");
         assert_eq!(names("sai gon", &[]), ["TP. Hồ Chí Minh"]);
         assert_eq!(names("Mỹ", &[]).len(), 6);
-        // UniKey đang bật biến "paris" thành "pải".
+        // With UniKey on, "paris" becomes "pải".
         assert_eq!(names("pải", &[])[0], "Paris");
         assert_eq!(names("", &["London".into()]), ["Tokyo", "Paris", "New York", "San Francisco", "Sydney"]);
         assert!(names("tokyo", &["Tokyo".into()]).is_empty());
         assert!(names("qqqq", &[]).is_empty());
-        // Bấm một dòng trong danh sách là gửi lại đúng tên nơi đó.
+        // Clicking a row of the list sends back exactly the name of that place.
         for c in zones::CITIES {
             assert_eq!(names(c.name, &[])[0], c.name);
         }
@@ -1273,7 +1292,7 @@ mod tests {
 
         assert!(zones::CITIES.len() >= 60, "cần khoảng 60 thành phố, hiện có {}", zones::CITIES.len());
         let mut app = base_app();
-        // Hà Nội UTC+7 (+420), San Francisco UTC-8 (-480), London UTC+0 (0), Tokyo UTC+9 (+540).
+        // Hanoi UTC+7 (+420), San Francisco UTC-8 (-480), London UTC+0 (0), Tokyo UTC+9 (+540).
         app.on(
             10,
             Msg::Event(Event::Widget(WData::Time(Data::ZoneOffsets {
@@ -1286,7 +1305,7 @@ mod tests {
             }))),
         );
         let f = face(&app, "world_clock").expect("phải có giờ thế giới");
-        // 14:05 ở VN (UTC+7) -> San Francisco (UTC-8, kém 15 giờ) là 23:05 hôm qua.
+        // 14:05 in Vietnam (UTC+7) -> San Francisco (UTC-8, 15 hours behind) is 23:05 yesterday.
         let chip: String = f.chip.iter().filter_map(|b| match b { Bit::Text(s, _) | Bit::Number(s) => Some(s.as_str()), _ => None }).collect::<Vec<_>>().join(" ");
         assert_eq!(chip, "San Francisco 23:05");
         assert!(f.card.iter().any(|b| matches!(b, Block::Clock(23, 5))));
@@ -1302,13 +1321,13 @@ mod tests {
         use crate::msg::{Action, Event, Msg};
         use crate::widget::Do as WDo;
 
-        // File state cũ chưa có trường `events`.
+        // An old state file has no `events` field yet.
         let old_json = r#"{"stopwatch":{"elapsed_ms":0,"started_unix":null,"laps":[]},"countdowns":[],"break_every":50}"#;
         let kept: Kept = serde_json::from_str(old_json).expect("file cũ không có events vẫn phải đọc được");
         assert!(kept.events.is_empty());
 
         let mut app = base_app();
-        // Thêm sự kiện đã qua 61 ngày và một sự kiện còn trong 60 ngày.
+        // Add an event from 61 days ago and one still within the 60 days.
         app.saved.widgets.time.events.push(SavedEvent {
             id: 1,
             title: "Cũ quá hạn".into(),
@@ -1325,12 +1344,13 @@ mod tests {
             minutes: 60,
             all_day: false,
         });
-        // Khi đồng hồ tới, sự kiện cũ quá 60 ngày bị tự bỏ.
+        // When the clock moves on, the event older than 60 days is dropped.
         app.on(1_000, Msg::Event(Event::Clock(app.clock)));
         assert_eq!(app.saved.widgets.time.events.len(), 1);
         assert_eq!(app.saved.widgets.time.events[0].id, 2);
 
-        // Chọn ngày thứ 7 (26/12/2026) trong thẻ Hôm nay rồi gõ có giờ -> thêm sự kiện ngày 26/12; không có giờ -> thêm việc.
+        // Select Saturday (26/12/2026) in the Today card, then type with a time -> adds an event on 26/12; without a
+        // time -> adds a to-do.
         app.on(2_000, Msg::Do(0, Action::Widget(WDo::Time(Do::HomePickDay(2026, 12, 26)))));
         app.on(3_000, Msg::Do(0, Action::Widget(WDo::Time(Do::HomeAdd("khám răng 15h".into())))));
         assert_eq!(app.saved.widgets.time.events.len(), 2);
@@ -1343,11 +1363,12 @@ mod tests {
         assert_eq!(app.saved.todos.len(), 1);
         assert_eq!(app.saved.todos[0].text, "mua sữa");
 
-        // Xoá sự kiện vừa thêm.
+        // Delete the event that was just added.
         app.on(5_000, Msg::Do(0, Action::Widget(WDo::Time(Do::EventRemove(remove_id)))));
         assert_eq!(app.saved.widgets.time.events.len(), 1);
 
-        // Sự kiện của Pilune sắp bắt đầu sau 40 phút vẫn hẹn wake lúc còn 30 phút dù không nối lịch và không đặt cụm Lịch.
+        // A Pilune event that starts in 40 minutes still sets a wake at 30 minutes, without a connected calendar or the
+        // Calendar cluster.
         let soon_start = app.clock.unix + 40 * 60;
         app.saved.widgets.time.events.push(SavedEvent {
             id: 9,

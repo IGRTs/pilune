@@ -1,8 +1,9 @@
-//! Kiểm thử ảnh và hành vi chủ đề giao diện (Việc 25).
+//! Tests for the pictures and the behaviour of the themes (task 25).
 //!
-//! - Đặt `MOC=<thư mục>` để so từng điểm ảnh (sai lệch 0) chủ đề `Theo hình nền` với ảnh mốc chụp trước khi sửa.
-//! - Đặt `PILUNE_OUT=<thư mục>` để xuất bộ ảnh tất cả 16 chủ đề có sẵn, Kho chủ đề, chất liệu nền,
-//!   bo góc, viền mảnh và các trạng thái trang Cài đặt → Giao diện để soi bằng mắt.
+//! - Set `MOC=<folder>` to compare every pixel (a difference of 0) of the theme `From the wallpaper` with the pictures
+//!   taken before the change.
+//! - Set `PILUNE_OUT=<folder>` to write out the pictures of all 16 built-in themes, the theme store, the backdrops,
+//!   corners, thin borders and the states of the page Settings → Appearance, to look at them.
 
 use std::path::Path;
 
@@ -21,7 +22,7 @@ use pilune_ui::node::{Fill, Key, Kind, Len, Node};
 use pilune_ui::{Frame, Ink, Laid, RectF, layout, load, paint, sample_pic, save_png};
 
 #[test]
-fn hotspot_snapshots() {
+fn mobile_data_snapshots() {
     use pilune_core::{control::{Hotspot, Sharing}, look::Brightness};
     if std::env::var_os("PILUNE_SHARING_IMAGES").is_none() { return; }
     let ink = Ink::new().unwrap();
@@ -41,11 +42,9 @@ fn hotspot_snapshots() {
                     carrier: hardware.then(|| "Viettel".into()),
                     generation: hardware.then_some("5G"), signal: hardware.then_some(4), mobile_allowed: hardware,
                 };
-                for page in [ControlPage::Main, ControlPage::Hotspot] {
-                    let frame = frames::pop(&Cx::new(&app, 0, &ink), &Place::Card(Card::Control(page)),
-                        1920., RectF { x: 1700., y: 10., w: 120., h: 34. }).unwrap();
-                    save_out(&format!("{lang}-{theme}-{hardware}-{page:?}"), &paint_frame(&ink, &frame, 1.));
-                }
+                let frame = frames::pop(&Cx::new(&app, 0, &ink), &Place::Card(Card::Control(ControlPage::Main)),
+                    1920., RectF { x: 1700., y: 10., w: 120., h: 34. }).unwrap();
+                save_out(&format!("{lang}-{theme}-{hardware}"), &paint_frame(&ink, &frame, 1.));
             }
         }
     }
@@ -129,7 +128,7 @@ fn render_over(ink: &Ink, app: &mut App, bg_pic: pilune_core::data::Pic) -> (Bit
         }
     }
 
-    // 2. Bảng chính (Home)
+    // 2. The main panel (Home)
     app.open = Some(Open { monitor: 0, place: Place::Panel(Page::Home), held: true });
     let panel_frame = frames::pill(&Cx::new(app, 0, ink), sw).remove(0);
     let panel_bmp = paint_frame(ink, &panel_frame, 1.0);
@@ -152,7 +151,7 @@ fn render_over(ink: &Ink, app: &mut App, bg_pic: pilune_core::data::Pic) -> (Bit
     .unwrap();
     let cc_bmp = paint_frame(ink, &cc_frame, 1.0);
 
-    // 5. Một thẻ (Máy tính CPU)
+    // 5. A card (Computer, CPU)
     let card_frame = frames::pop(
         &cx,
         &Place::Card(Card::Machine(pilune_core::msg::Tab::Cpu)),
@@ -162,7 +161,7 @@ fn render_over(ink: &Ink, app: &mut App, bg_pic: pilune_core::data::Pic) -> (Bit
     .unwrap();
     let card_bmp = paint_frame(ink, &card_frame, 1.0);
 
-    // 6. Menu chuột phải (Menu::Pill)
+    // 6. A right-click menu (Menu::Pill)
     let menu_frame = frames::pop(
         &cx,
         &Place::Menu(Menu::Pill),
@@ -172,7 +171,7 @@ fn render_over(ink: &Ink, app: &mut App, bg_pic: pilune_core::data::Pic) -> (Bit
     .unwrap();
     let menu_bmp = paint_frame(ink, &menu_frame, 1.0);
 
-    // Đặt cả 5 thành phần gọn vào ảnh tổng hợp 1920x920 không chồng nhau.
+    // Places all 5 parts into one picture of 1920x920 without overlapping.
     blit_over(&mut sheet, &panel_bmp, 14, 66);
     blit_over(&mut sheet, &start_bmp, 468, 66);
     blit_over(&mut sheet, &cc_bmp, 1130, 66);
@@ -447,7 +446,7 @@ fn all_16_themes_and_materials_render_and_differ() {
         app.on(100, Msg::Do(0, Action::Settings(Do::PickTheme(p.id.into()))));
         let (sheet, _, _, _, menu, _, _) = render_parts(&ink, &mut app);
         assert_ne!(sheet.px, base_sheet.px, "chủ đề {} phải đổi hình rõ rệt", p.id);
-        // Menu không còn giữ màu cứng cũ #26262a.
+        // The menu no longer keeps the old fixed colour #26262a.
         assert_ne!(
             app.themes[0].surface.menu,
             Color::rgb(0x26262a),
@@ -458,7 +457,8 @@ fn all_16_themes_and_materials_render_and_differ() {
         save_out(&format!("theme-{}", p.id), &sheet);
     }
 
-    // Chủ đề từ Kho chủ đề (Catppuccin) + chất liệu Màu đơn, Kính mờ, Hình nền đậm, Bo góc & Viền mảnh.
+    // A theme from the store (Catppuccin) + the backdrops Plain colour, Frosted glass and Strong wallpaper, corners &
+    // thin borders.
     if let Some(cat) = find_catalog("catppuccin-mocha").or_else(|| pilune_core::look::load_catalog().into_iter().find(|e| e.name.contains("Catppuccin"))) {
         let mut app = make_rich_sample(&ink);
         app.on(100, Msg::Do(0, Action::Settings(Do::PickTheme(format!("{CATALOG_PREFIX}{}", cat.id)))));
@@ -466,7 +466,7 @@ fn all_16_themes_and_materials_render_and_differ() {
         save_out("theme-catalog-catppuccin", &sheet);
     }
 
-    // Chất liệu: Theo hình nền đậm màu + Kính mờ + Bo góc vuông vắn + Viền mảnh.
+    // Backdrop: Strong wallpaper colour + Frosted glass + square corners + a thin border.
     let mut app_alt = make_rich_sample(&ink);
     app_alt.on(100, Msg::Do(0, Action::Settings(Do::PickTheme("deep-tide".into()))));
     app_alt.on(110, Msg::Do(0, Action::Settings(Do::SetCorners(Corners::Square))));
@@ -489,7 +489,7 @@ fn appearance_and_catalog_pages_fit_and_are_complete() {
     app.on(100, Msg::Do(0, Action::Settings(Do::Open(Tab::Look))));
     app.on(100, Msg::Do(0, Action::Settings(Do::Advanced)));
     app.on(110, Msg::Do(0, Action::Settings(Do::PickTheme("deep-tide".into()))));
-    // Mở dropdown chất liệu nền để chụp đủ danh sách 4 lựa chọn.
+    // Opens the backdrop dropdown to capture all 4 choices.
     app.on(120, Msg::Do(0, Action::Settings(Do::ToggleMaterialMenu)));
 
     let s1 = app.settings.clone().unwrap();
@@ -497,7 +497,7 @@ fn appearance_and_catalog_pages_fit_and_are_complete() {
     check_layout(&ink, &f1, "settings-theme");
     save_out("settings-theme", &paint_frame(&ink, &f1, 1.0));
 
-    // Chụp riêng trang Giao diện đang mở dropdown Chất liệu nền (4 mục, chưa hiện Kính lỏng).
+    // Captures the page Appearance by itself with the Backdrop dropdown open (4 entries, without Liquid glass yet).
     let mut drop_page = None;
     let laid1 = layout(&ink, &f1.content, f1.rect.w, f1.rect.h);
     walk(&f1.content, &laid1, &mut |n, _| {
@@ -509,8 +509,9 @@ fn appearance_and_catalog_pages_fit_and_are_complete() {
     let ldp = layout(&ink, &dp, 684.0, 1200.0);
     save_out("settings-material-dropdown", &paint(&ink, &dp, &ldp, 1.0));
 
-    // Chụp toàn bộ trang Giao diện ở chiều cao đủ dài để thấy Chỉnh thêm (có cảnh báo làm tối),
-    // Kính mờ (3 thanh kéo), Chủ đề của tôi (2 chủ đề + xác nhận xoá 2 lần) và Chia sẻ (dán mã sai).
+    // Captures the whole page Appearance, high enough to show Fine-tuning (with the warning about darkening),
+    // Frosted glass (3 sliders), My themes (2 themes + deleting with 2 confirmations) and Sharing (a wrong code
+    // pasted).
     app.on(130, Msg::Do(0, Action::Settings(Do::SetMaterial(Material::FrostedGlass))));
     app.on(140, Msg::Do(0, Action::Settings(Do::Put("appearance".into(), "background_top".into(), pilune_core::config::Value::Text("#f0f0f0".into())))));
     app.custom_themes = vec![
@@ -539,7 +540,8 @@ fn appearance_and_catalog_pages_fit_and_are_complete() {
     let f2 = frames::settings(&Cx::new(&app, 0, &ink), &s2);
     check_layout(&ink, &f2, "settings-adjustments");
 
-    // Vẽ toàn bộ ruột trang Giao diện để soi Chỉnh thêm, Kính mờ, Chủ đề của tôi và Dán mã sai.
+    // Draws the whole content of the page Appearance to look at Fine-tuning, Frosted glass, My themes and the wrong
+    // code.
     let mut full_page = None;
     let laid2 = layout(&ink, &f2.content, f2.rect.w, f2.rect.h);
     walk(&f2.content, &laid2, &mut |n, _| {
@@ -551,7 +553,8 @@ fn appearance_and_catalog_pages_fit_and_are_complete() {
     let lp = layout(&ink, &page, 684.0, 1950.0);
     save_out("settings-full", &paint(&ink, &page, &lp, 1.0));
 
-    // Kiểm tra Kho chủ đề: mở nạp RAM, lọc nhanh, cuộn ảo, đóng trả RAM.
+    // Checks the theme store: opening loads it into RAM, quick filters, virtual scrolling, and closing gives the RAM
+    // back.
     app.on(170, Msg::Do(0, Action::Settings(Do::CatalogOpen(true))));
     assert!(app.settings.as_ref().unwrap().catalog.is_some());
     app.on(180, Msg::Do(0, Action::Settings(Do::CatalogQuery("Catppuccin".into()))));
@@ -560,11 +563,12 @@ fn appearance_and_catalog_pages_fit_and_are_complete() {
     check_layout(&ink, &f_cat, "settings-store-theme");
     save_out("settings-store-theme", &paint_frame(&ink, &f_cat, 1.0));
 
-    // Đóng kho -> trả RAM.
+    // The store closes -> the RAM is given back.
     app.on(190, Msg::Do(0, Action::Settings(Do::CatalogOpen(false))));
     assert!(app.settings.as_ref().unwrap().catalog.is_none());
 
-    // Hai màn hình có hình nền khác nhau -> hai theme khác nhau ở Theo hình nền, giống nhau ở Màu đơn.
+    // Two displays with different wallpapers -> two different themes with From the wallpaper, and the same one with
+    // Plain colour.
     let mut dual = make_rich_sample(&ink);
     dual.monitors.push(MonitorInfo { rect: Rect { x: 1920, y: 0, w: 1920, h: 1080 }, scale: 1.0, hz: 60 });
     dual.themes = vec![
@@ -583,7 +587,7 @@ fn status_icon_buttons_have_names() {
     use pilune_ui::node::Gesture;
     fn visit(n: &Node<Action>) {
         if n.on.iter().any(|(g,a)| *g == Gesture::Click && matches!(a, Action::StatusClick))
-            && n.on.iter().any(|(_,a)| matches!(a,Action::Open(Place::Menu(Menu::StatusIcon("wifi" | "sound" | "battery")))))
+            && n.on.iter().any(|(_,a)| matches!(a,Action::Open(Place::Menu(Menu::StatusIcon("wifi" | "sound" | "net_sound" | "battery")))))
         {
             assert!(n.label.as_ref().is_some_and(|s| !s.trim().is_empty()));
         }

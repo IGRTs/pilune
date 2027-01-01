@@ -1,4 +1,4 @@
-//! Kính lúp đi theo chuột lúc lấy màu trên màn hình.
+//! The magnifier that follows the pointer while a color is picked from the screen.
 
 use std::sync::Arc;
 
@@ -7,17 +7,17 @@ use pilune_core::data::{Bitmap, Pic};
 use pilune_core::msg::Action;
 use pilune_ui::node::{Align, Key, Len, Motion, Node, col, pic, row, text};
 
-/// Mỗi điểm ảnh thật thành một ô vuông cạnh này.
+/// Each real pixel becomes a square with this side.
 const CELL: usize = 8;
 const GAP: f32 = 7.0;
 const LABEL_H: f32 = 30.0;
 
-/// `area` là vùng ảnh BGRA vuông quanh con trỏ.
+/// `area` is a square BGRA picture around the pointer.
 pub fn loupe(area: &[u8], color: Color) -> Node<Action> {
     loupe_on(area, color, Color::rgb(0x1c1c1f))
 }
 
-/// Kính lúp dùng màu nền theo chủ đề đang chọn.
+/// The magnifier uses the background color of the chosen theme.
 pub fn loupe_on(area: &[u8], color: Color, dark: Color) -> Node<Action> {
     let side = (area.len() / 4).isqrt();
     let size = (side * CELL) as f32;
@@ -33,7 +33,7 @@ pub fn loupe_on(area: &[u8], color: Color, dark: Color) -> Node<Action> {
     col([glass, label]).gap(GAP).align(Align::Center).key(Key::of("loupe"), Motion::Jump)
 }
 
-/// Phóng to không làm mờ, cắt thành hình tròn, và khoanh ô chính giữa.
+/// Enlarge without blur, cut into a circle, and mark the square in the middle.
 fn enlarge(area: &[u8], side: usize) -> Pic {
     let n = side * CELL;
     let mid = side / 2 * CELL;
@@ -44,7 +44,7 @@ fn enlarge(area: &[u8], side: usize) -> Pic {
             let from = (y / CELL * side + x / CELL) * 4;
             let away = ((x as f32 + 0.5 - r).powi(2) + (y as f32 + 0.5 - r).powi(2)).sqrt();
             let a = (r - away + 0.5).clamp(0.0, 1.0);
-            // Viền trắng sát ô giữa, viền đen ở ngoài: thấy được trên mọi màu.
+            // A white outline next to the middle square and a black one outside: seen on every color.
             let ring = |by: usize| {
                 let (low, high) = (mid - by, mid + CELL - 1 + by);
                 (low..=high).contains(&x) && (low..=high).contains(&y) && (x == low || x == high || y == low || y == high)

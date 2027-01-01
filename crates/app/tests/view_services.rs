@@ -1,6 +1,6 @@
-//! Plugin kèm sẵn: dựng cụm và thẻ của từng dịch vụ bằng dữ liệu mẫu đúng cấu trúc trong tài liệu API của họ.
+//! Bundled plugins: draws the group and the card of each service from sample data in the form their API documents.
 //!
-//! Đặt biến môi trường `PILUNE_OUT` là một thư mục thì ảnh được ghi vào đó.
+//! When the environment variable `PILUNE_OUT` is a folder, the pictures are written there.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -15,7 +15,7 @@ use pilune_ui::node::{Kind, Node};
 use pilune_ui::{Ink, Laid, layout, paint, sample_pic, save_png};
 use serde_json::Value;
 
-/// 10:00 ngày 25/12/2026 ở Hà Nội, cùng mốc với dữ liệu mẫu.
+/// 10:00 on 25/12/2026 in Hà Nội, the same time as the sample data.
 const NOW: Now = Now { unix: 1_798_167_600, tz: 7 * 3_600 };
 
 fn texts(n: &Node<Action>, l: &Laid, out: &mut Vec<String>) {
@@ -70,7 +70,7 @@ fn every_service_draws_from_its_documented_reply() {
         assert!(ids.iter().any(|id| id == required), "thiếu plugin {required} trong {ids:?}");
     }
     let cx = Cx::new(&app, 0, &ink);
-    // Danh sách và trang chi tiết trong cửa sổ Cài đặt.
+    // The list and the detail page in the Settings window.
     for plugin in [None, Some(intern("stripe")), Some(intern("plausible")), Some(intern("search-console"))] {
         let s = Settings { tab: Tab::Plugins, plugin, ..Settings::default() };
         let f = pilune::frames::settings(&cx, &s);

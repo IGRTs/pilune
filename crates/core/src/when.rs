@@ -1,16 +1,16 @@
-//! Đọc câu gõ tự nhiên tiếng Việt và tiếng Anh thành sự kiện lịch: tên, giờ bắt đầu (Unix), độ dài phút, cả ngày.
+//! Reads natural Vietnamese and English text into a calendar event: its name, start (Unix), length in minutes, all day.
 
 use crate::data::{Clock, Unix};
 use crate::widget::time::{EVENT_KEEP_DAYS, date_of, day_number, days_in, weekday_of};
 
 const DEFAULT_MINUTES: u32 = 60;
 
-/// Kết quả đọc một câu gõ có thời gian hoặc ngày rõ ràng.
+/// The result of reading a text with a clear time or date.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct When {
     pub title: String,
     pub start: Unix,
-    /// Độ dài sự kiện tính bằng phút (mặc định 60; 0 khi `all_day` là `true`).
+    /// The length of the event in minutes (60 by default; 0 when `all_day` is `true`).
     pub minutes: u32,
     pub all_day: bool,
 }
@@ -26,20 +26,20 @@ enum Period {
 
 #[derive(Clone, Copy, Debug)]
 enum DateSpec {
-    /// Số ngày lệch so với hôm nay (`0` = hôm nay, `1` = mai, `2` = mốt).
+    /// The number of days from today (`0` = today, `1` = tomorrow, `2` = the day after).
     Rel(i64),
-    /// Thứ trong tuần (`0` = thứ 2 .. `6` = chủ nhật) và có ghi "tuần sau" không.
+    /// The weekday (`0` = Monday .. `6` = Sunday), and whether it says "next week".
     Weekday { wd: u8, next_week: Option<bool> },
-    /// Ngày cụ thể `dd/mm` hoặc `dd/mm/yyyy`.
+    /// A date `dd/mm` or `dd/mm/yyyy`.
     Dmy { day: u8, month: u8, year: Option<i32> },
-    /// Chỉ ghi "ngày dd" (không ghi tháng).
+    /// Only "day dd" (without a month).
     DayOfMonth(u8),
 }
 
 #[derive(Clone, Copy, Debug)]
 struct DateMatch {
     spec: DateSpec,
-    /// `true` là ngày viết rõ (`28/12`, `thứ 6`, `mai`), dùng được làm sự kiện cả ngày khi không có giờ.
+    /// `true` is a clearly written date (`28/12`, `thứ 6`, `mai`), which can be an all-day event without a time.
     explicit: bool,
     period_hint: Option<Period>,
 }
@@ -48,7 +48,7 @@ struct DateMatch {
 struct TimeAtom {
     hour: u8,
     minute: u8,
-    /// Đã chốt 24h (như `14h`, `7am`, `7pm`, `00:30`).
+    /// The 24-hour time is certain (like `14h`, `7am`, `7pm`, `00:30`).
     fixed: bool,
 }
 
@@ -58,17 +58,18 @@ struct Tok<'a> {
     bare: String,
 }
 
-/// Đọc câu gõ trong Start. Trả `None` nếu thiếu tên, thiếu giờ/ngày rõ ràng, hoặc là tên app/phép tính.
+/// Read a text typed in Start. Returns `None` without a name or a clear time/date, or when it is the name of an app or
+/// a calculation.
 pub fn parse(text: &str, clock: &Clock) -> Option<When> {
     parse_inner(text, clock, None, false)
 }
 
-/// Đọc câu gõ trong thẻ Hôm nay: bắt buộc có giờ; không ghi ngày thì lấy `default_day`.
+/// Read a text typed in the Today card: it needs a time, and without a date it uses `default_day`.
 pub fn parse_for_day(text: &str, clock: &Clock, default_day: (i32, u8, u8)) -> Option<When> {
     parse_inner(text, clock, Some(default_day), true)
 }
 
-/// Độ lệch giây của giờ địa phương so với UTC suy từ [`Clock`].
+/// The seconds between local time and UTC, worked out from [`Clock`].
 pub(crate) fn clock_offset_secs(c: &Clock) -> i64 {
     if c.year == 0 || c.month == 0 || c.day == 0 || c.unix == 0 {
         return 7 * 3_600;
@@ -80,7 +81,7 @@ pub(crate) fn clock_offset_secs(c: &Clock) -> i64 {
     if (-12 * 3_600..=14 * 3_600).contains(&diff) { diff } else { 7 * 3_600 }
 }
 
-/// Chuỗi phụ cho dòng kết quả trong Start, ví dụ `"Thứ 6, 1/1 lúc 14:00–15:00"`.
+/// The second line of the result in Start, for example `"Fri, 1/1 at 14:00–15:00"`.
 pub fn summary(when: &When, clock: &Clock) -> String {
     let off = clock_offset_secs(clock);
     let local = when.start + off;
@@ -137,7 +138,7 @@ fn push_tok<'a>(out: &mut Vec<Tok<'a>>, raw: &'a str) {
     let clean = raw
         .trim_start_matches([',', ';', '(', '['])
         .trim_end_matches([',', ';', ':', '.', '!', '?', ')', ']']);
-    // Chỉ chấp nhận đúng dấu của từ khoá. Giữ riêng các cặp tới/tối, từ/tư, sáu/sau.
+    // Keywords only count with their exact accents. Keeps the pairs tới/tối, từ/tư, sáu/sau apart.
     let lower = clean.to_lowercase();
     let mut b = match lower.as_str() {
         "giờ" | "tiếng" | "phút" | "rưỡi" | "lúc" | "vào" | "đến" | "sáng" | "trưa" | "chiều"
@@ -173,7 +174,7 @@ fn parse_inner(text: &str, clock: &Clock, default_day: Option<(i32, u8, u8)>, re
     }
     let mut used = vec![false; toks.len()];
 
-    // Đọc giờ hẹn trước để "lúc 8 giờ" không bị lấy làm thời lượng.
+    // Read the time first, so "lúc 8 giờ" is not taken as a length.
     check_explicit_times(&toks)?;
     let date = take_date(&toks, &mut used).ok()?;
     let time = take_time(&toks, &mut used, date.and_then(|d| d.period_hint));
@@ -183,14 +184,14 @@ fn parse_inner(text: &str, clock: &Clock, default_day: Option<(i32, u8, u8)>, re
         return None;
     }
 
-    // Kiểm tra điều kiện tối thiểu: phải có giờ, hoặc có ngày viết rõ.
+    // Check what is needed at least: a time, or a clearly written date.
     let (all_day, hm, minutes) = match (time, date) {
         (Some((h, m, range_mins)), _) => (false, (h, m), range_mins.or(dur_mins).unwrap_or(DEFAULT_MINUTES)),
         (None, Some(d)) if d.explicit => (true, (0, 0), 0),
         _ => return None,
     };
 
-    // Không cho dùng độ dài một mình khi là sự kiện cả ngày.
+    // A length alone is not allowed for an all-day event.
     if all_day && dur_mins.is_some() {
         return None;
     }
@@ -219,7 +220,7 @@ fn build_title(toks: &[Tok<'_>], used: &[bool]) -> String {
             parts.push(t.raw);
         }
     }
-    // Bỏ dấu phẩy/hai chấm/gạch ngang thừa ở đầu và cuối tên sau khi rút cụm ngày giờ.
+    // Remove extra commas/colons/hyphens at both ends of the name after the date and time were taken out.
     while let Some(&first) = parts.first() {
         let stripped = first.trim_start_matches([',', ';', ':', '-', '–']);
         if stripped.is_empty() {
@@ -254,7 +255,7 @@ fn has_real_title(s: &str) -> bool {
     })
 }
 
-// ---- Độ dài ----
+// ---- Length ----
 
 fn parse_decimal(s: &str) -> Option<f32> {
     if s.is_empty() || !s.is_ascii() {
@@ -289,13 +290,13 @@ fn take_duration(toks: &[Tok<'_>], used: &mut [bool]) -> Option<u32> {
         if used[i] {
             continue;
         }
-        // Dạng "<số> tiếng [rưỡi | <số> phút]".
+        // The form "<number> tiếng [rưỡi | <number> phút]".
         if i + 1 < n
             && !used[i + 1]
             && is_hour_unit(&toks[i + 1].bare)
             && let Some(h) = parse_decimal(toks[i].clean)
         {
-            // Không nhầm với "hẹn giờ 10" (số đứng sau "giờ", không phải trước).
+            // Not to be mixed up with "hẹn giờ 10" (the number comes after "giờ", not before it).
             let mut end = i + 2;
             let mut mins = (h * 60.0).round() as u32;
             if end < n && !used[end] && toks[end].bare == "ruoi" {
@@ -324,7 +325,7 @@ fn take_duration(toks: &[Tok<'_>], used: &mut [bool]) -> Option<u32> {
             }
         }
 
-        // Dạng "<số> phút".
+        // The form "<number> phút".
         if i + 1 < n
             && !used[i + 1]
             && is_min_unit(&toks[i + 1].bare)
@@ -404,13 +405,15 @@ fn parse_short_weekday(clean: &str, b: &str, allow_en_thu: bool) -> Option<u8> {
     if !clean.is_ascii() {
         return None;
     }
-    // So bản gốc ASCII để chữ tiếng Việt có dấu như "món", "thư", "sát" không khớp nhầm tên thứ tiếng Anh.
+    // Compares the original ASCII, so accented Vietnamese words like "món", "thư", "sát" are not taken for English
+    // weekdays.
     match clean.to_ascii_lowercase().as_str() {
         "mon" => Some(0),
         "tue" | "tues" => Some(1),
         "wed" => Some(2),
         "thurs" => Some(3),
-        // "thu" rất hay là động từ/danh từ tiếng Việt ("Thu tiền nhà"); chỉ nhận thứ năm khi câu dùng giờ am/pm.
+        // "thu" is very often a Vietnamese verb/noun ("Thu tiền nhà"). It only counts as Thursday when the text uses
+        // am/pm.
         "thu" if allow_en_thu => Some(3),
         "fri" => Some(4),
         "sat" => Some(5),
@@ -464,7 +467,7 @@ fn take_date(toks: &[Tok<'_>], used: &mut [bool]) -> Result<Option<DateMatch>, (
     let allow_en_thu = has_ampm(toks);
     let free = |used: &[bool], a: usize, b: usize| b <= used.len() && used[a..b].iter().all(|&u| !u);
 
-    // Quét từ trái sang phải; ưu tiên mẫu rõ ràng/nhiều từ hơn mẫu viết tắt.
+    // Goes from left to right, and prefers clear patterns with more words over short forms.
     let mut best: Option<(u8, usize, usize, DateMatch)> = None;
     let mut offer = |prio: u8, start: usize, end: usize, dm: DateMatch| {
         if best.is_none_or(|(p, _, _, _)| prio > p) {
@@ -483,7 +486,7 @@ fn take_date(toks: &[Tok<'_>], used: &mut [bool]) -> Result<Option<DateMatch>, (
             return Err(());
         }
 
-        // 1. "<buổi> ngày <mai|kia|mốt>" hoặc "<buổi> <nay|mai|mốt>"
+        // 1. "<part of the day> ngày <mai|kia|mốt>" or "<part of the day> <nay|mai|mốt>"
         if let Some(period) = parse_period_word(b0) {
             if i + 2 < n && free(used, i, i + 3) && toks[i + 1].bare == "ngay" {
                 let rel = match toks[i + 2].bare.as_str() {
@@ -537,7 +540,7 @@ fn take_date(toks: &[Tok<'_>], used: &mut [bool]) -> Result<Option<DateMatch>, (
                 offer(8, i, i + 2, DateMatch { spec: DateSpec::Rel(r), explicit: true, period_hint: None });
                 continue;
             }
-            // "ngày 28/12" hoặc "ngày 28 tháng 12" hoặc "ngày 28"
+            // 4. "ngày 28/12" or "ngày 28 tháng 12" or "ngày 28"
             if let Some((d, m, y)) = parse_slash_date(toks[i + 1].clean) {
                 offer(9, i, i + 2, DateMatch { spec: DateSpec::Dmy { day: d, month: m, year: y }, explicit: true, period_hint: None });
                 continue;
@@ -574,13 +577,13 @@ fn take_date(toks: &[Tok<'_>], used: &mut [bool]) -> Result<Option<DateMatch>, (
             continue;
         }
 
-        // 5. "28/12" hoặc "28/12/2027"
+        // 5. "28/12" or "28/12/2027"
         if let Some((d, m, y)) = parse_slash_date(toks[i].clean) {
             offer(8, i, i + 1, DateMatch { spec: DateSpec::Dmy { day: d, month: m, year: y }, explicit: true, period_hint: None });
             continue;
         }
 
-        // 6. Một từ rõ ràng: "mai", "mốt", "today", "tomorrow", "monday..sunday"
+        // 6. One clear word: "mai", "mốt", "today", "tomorrow", "monday..sunday"
         if let Some(r) = match b0 {
             "mai" | "tomorrow" => Some(1),
             "mot" => Some(2),
@@ -596,7 +599,7 @@ fn take_date(toks: &[Tok<'_>], used: &mut [bool]) -> Result<Option<DateMatch>, (
             continue;
         }
 
-        // 7. Viết tắt: "t2..t7", "cn", "fri", ... (nếu kèm "tuần sau" thì thành viết rõ).
+        // 7. Short forms: "t2..t7", "cn", "fri", ... (with "tuần sau" they count as clearly written).
         if let Some(wd) = parse_short_weekday(toks[i].clean, b0, allow_en_thu) {
             if b0.len() > 2 {
                 let prev = i.checked_sub(1).map(|j| toks[j].bare.as_str());
@@ -622,7 +625,7 @@ fn take_date(toks: &[Tok<'_>], used: &mut [bool]) -> Result<Option<DateMatch>, (
     {
         start += 1;
     }
-    // Buổi trong tên bữa ăn vẫn là gợi ý cho giờ hẹn.
+    // The part of the day in the name of a meal is still a hint for the time.
     if dm.period_hint.is_none()
         && start > 0
         && !used[start - 1]
@@ -633,7 +636,7 @@ fn take_date(toks: &[Tok<'_>], used: &mut [bool]) -> Result<Option<DateMatch>, (
             start -= 1;
         }
     }
-    // Giới từ đứng ngay trước ngày ("vào thứ 6", "on Friday").
+    // A preposition right before the date ("vào thứ 6", "on Friday").
     if start > 0 && !used[start - 1] && matches!(toks[start - 1].bare.as_str(), "vao" | "on") {
         start -= 1;
     }
@@ -643,7 +646,7 @@ fn take_date(toks: &[Tok<'_>], used: &mut [bool]) -> Result<Option<DateMatch>, (
     Ok(Some(dm))
 }
 
-/// Kiểm tra cụm `"tuần sau"`, `"tuần tới"`, `"tuần này"`, `"next week"` đứng ngay sau thứ.
+/// Check for `"tuần sau"`, `"tuần tới"`, `"tuần này"`, `"next week"` right after the weekday.
 fn week_suffix(toks: &[Tok<'_>], used: &[bool], at: usize) -> (usize, Option<bool>) {
     if at + 1 < toks.len() && !used[at] && !used[at + 1] {
         let a = toks[at].bare.as_str();
@@ -661,7 +664,7 @@ fn week_suffix(toks: &[Tok<'_>], used: &[bool], at: usize) -> (usize, Option<boo
     (at, None)
 }
 
-// ---- Giờ ----
+// ---- Time ----
 
 fn parse_time_atom(s: &str) -> Option<TimeAtom> {
     if s.is_empty() || !s.is_ascii() {
@@ -669,7 +672,7 @@ fn parse_time_atom(s: &str) -> Option<TimeAtom> {
     }
     let low = s.to_ascii_lowercase();
 
-    // Dạng "7am", "7:30pm", "12am", "7h30pm".
+    // The form "7am", "7:30pm", "12am", "7h30pm".
     if let Some(rest) = low.strip_suffix("am").or_else(|| low.strip_suffix("pm")) {
         let pm = low.ends_with("pm");
         let (h, m) = parse_hm_12(rest)?;
@@ -677,7 +680,7 @@ fn parse_time_atom(s: &str) -> Option<TimeAtom> {
         return Some(TimeAtom { hour, minute: m, fixed: true });
     }
 
-    // Dạng "14h", "14h30", "8h05".
+    // The form "14h", "14h30", "8h05".
     if let Some((hs, ms)) = low.split_once('h') {
         if hs.is_empty() || hs.len() > 2 || !hs.bytes().all(|b| b.is_ascii_digit()) {
             return None;
@@ -700,7 +703,7 @@ fn parse_time_atom(s: &str) -> Option<TimeAtom> {
         return Some(TimeAtom { hour: h, minute: m, fixed: h == 0 || h >= 13 });
     }
 
-    // Dạng "14:30", "7:30", "08:00".
+    // The form "14:30", "7:30", "08:00".
     if let Some((hs, ms)) = low.split_once(':') {
         if hs.is_empty() || hs.len() > 2 || ms.len() != 2 {
             return None;
@@ -777,7 +780,7 @@ fn apply_period(atom: TimeAtom, period: Period) -> (u8, u8) {
     (h, atom.minute)
 }
 
-/// Phân biệt "lúc 8 giờ" với thời lượng "trong 2 giờ".
+/// Tells "lúc 8 giờ" apart from the length "trong 2 giờ".
 fn hour_word(toks: &[Tok<'_>], i: usize) -> bool {
     if toks.get(i + 1).is_none_or(|t| t.bare != "gio") {
         return false;
@@ -856,7 +859,7 @@ fn take_time(toks: &[Tok<'_>], used: &mut [bool], date_period: Option<Period>) -
             continue;
         }
 
-        // 1. Khoảng giờ trong một token: "14h-15h30", "14:00-15:30", "2h-4h" (+ "chiều").
+        // 1. A range in one token: "14h-15h30", "14:00-15:30", "2h-4h" (+ "chiều").
         if let Some((a_str, b_str)) = toks[i].clean.split_once('-').or_else(|| toks[i].clean.split_once('–'))
             && !a_str.is_empty()
             && !b_str.is_empty()
@@ -879,12 +882,12 @@ fn take_time(toks: &[Tok<'_>], used: &mut [bool], date_period: Option<Period>) -
             return Some((start_hm.0, start_hm.1, Some(mins)));
         }
 
-        // 2. Giờ đơn hoặc khoảng giờ nhiều token ("14h - 15h30", "14h đến 15h30").
+        // 2. A single time, or a range of several tokens ("14h - 15h30", "14h đến 15h30").
         let Some((a, mut end)) = parse_time_with_ampm(toks, used, i) else {
             continue;
         };
 
-        // Kiểm tra khoảng giờ nhiều token: "<a_time> (- | đến | tới | to) <b_time> [buổi]".
+        // Check for a range of several tokens: "<a_time> (- | đến | tới | to) <b_time> [part of the day]".
         let mut period = None;
         if end < n && !used[end]
             && !(toks[end].bare == "toi" && parse_time_with_ampm(toks, used, end + 1).is_some())
@@ -911,7 +914,7 @@ fn take_time(toks: &[Tok<'_>], used: &mut [bool], date_period: Option<Period>) -
         }
         let mut start = time_prefix_start(toks, used, i);
 
-        // Nếu chưa có buổi ở sau hoặc ở cụm ngày, kiểm tra buổi đứng ngay trước ("chiều 3h", "ăn tối 7h").
+        // Without a part of the day after it or in the date, look right before it ("chiều 3h", "ăn tối 7h").
         if period.is_none()
             && !a.fixed
             && start > 0
@@ -919,7 +922,8 @@ fn take_time(toks: &[Tok<'_>], used: &mut [bool], date_period: Option<Period>) -
             && let Some(p) = parse_period_word(&toks[start - 1].bare)
         {
             period = Some(p);
-            // Giữ lại chữ buổi trong tên nếu nó đi sau từ bữa ăn ("ăn tối 7h" -> tên "ăn tối", giờ 19:00).
+            // Keep the part of the day in the name when it follows a word for a meal ("ăn tối 7h" -> the name "ăn tối",
+            // at 19:00).
             if !(start >= 2 && is_meal_prefix(&toks[start - 2].bare)) {
                 start -= 1;
             }
@@ -952,7 +956,7 @@ fn time_prefix_start(toks: &[Tok<'_>], used: &[bool], i: usize) -> usize {
     }
 }
 
-// ---- Quy đổi ngày ----
+// ---- Turning it into a date ----
 
 fn resolve_day(
     spec: Option<DateSpec>,
@@ -1028,7 +1032,7 @@ mod tests {
     use super::*;
     use crate::widget::time::day_number;
 
-    /// 14:05, thứ 6, 25/12/2026 (UTC+7).
+    /// 14:05, Friday, 25/12/2026 (UTC+7).
     const NOW: Unix = 1_798_182_300;
     const OFF: Unix = 7 * 3_600;
 
@@ -1050,19 +1054,19 @@ mod tests {
 
     #[test]
     fn parses_forty_plus_vietnamese_english_and_emoji_sentences() {
-        // 1. Giờ cơ bản, chưa qua -> hôm nay (25/12/2026, 14:05).
+        // 1. A plain time that has not passed -> today (25/12/2026, 14:05).
         check("khám răng 15h", "khám răng", (2026, 12, 25), (15, 0), 60, false);
         check("họp nhóm 14h30", "họp nhóm", (2026, 12, 25), (14, 30), 60, false);
         check("review PR 16:45", "review PR", (2026, 12, 25), (16, 45), 60, false);
         check("gặp khách lúc 18h", "gặp khách", (2026, 12, 25), (18, 0), 60, false);
-        check("uống thuốc 2h chiều", "uống thuốc", (2026, 12, 26), (14, 0), 60, false); // 14:00 đã qua -> mai
+        check("uống thuốc 2h chiều", "uống thuốc", (2026, 12, 26), (14, 0), 60, false); // 14:00 has passed -> tomorrow
         check("chạy bộ 5h chiều", "chạy bộ", (2026, 12, 25), (17, 0), 60, false);
-        check("đi học 7h sáng", "đi học", (2026, 12, 26), (7, 0), 60, false); // 7:00 đã qua -> mai
+        check("đi học 7h sáng", "đi học", (2026, 12, 26), (7, 0), 60, false); // 7:00 has passed -> tomorrow
         check("ăn cơm 8h tối", "ăn cơm", (2026, 12, 25), (20, 0), 60, false);
         check("standup 9am", "standup", (2026, 12, 26), (9, 0), 60, false);
         check("demo sản phẩm 7:30 pm", "demo sản phẩm", (2026, 12, 25), (19, 30), 60, false);
 
-        // 2. Khoảng giờ và độ dài.
+        // 2. Ranges and lengths.
         check("họp sprint 14h-15h30", "họp sprint", (2026, 12, 26), (14, 0), 90, false);
         check("học tiếng Anh 19h-20h30", "học tiếng Anh", (2026, 12, 25), (19, 0), 90, false);
         check("làm bài 2h-4h chiều", "làm bài", (2026, 12, 26), (14, 0), 120, false);
@@ -1070,7 +1074,7 @@ mod tests {
         check("gọi điện 16h 45 phút", "gọi điện", (2026, 12, 25), (16, 0), 45, false);
         check("tập thể dục 17h30 trong 1 tiếng 30 phút", "tập thể dục", (2026, 12, 25), (17, 30), 90, false);
 
-        // 3. Ngày tương đối & buổi + ngày.
+        // 3. Relative days & part of the day + day.
         check("gửi báo cáo hôm nay 17h", "gửi báo cáo", (2026, 12, 25), (17, 0), 60, false);
         check("khám răng mai 8h30", "khám răng", (2026, 12, 26), (8, 30), 60, false);
         check("đón bạn ngày mai 10h", "đón bạn", (2026, 12, 26), (10, 0), 60, false);
@@ -1082,35 +1086,35 @@ mod tests {
         check("deploy today 5pm", "deploy", (2026, 12, 25), (17, 0), 60, false);
         check("Sync tomorrow 10:30 am", "Sync", (2026, 12, 26), (10, 30), 60, false);
 
-        // 4. Thứ trong tuần (25/12/2026 là Thứ 6).
-        check("họp nhóm t6 15h", "họp nhóm", (2026, 12, 25), (15, 0), 60, false); // T6 hôm nay, chưa qua
-        check("họp nhóm t6 14h", "họp nhóm", (2027, 1, 1), (14, 0), 60, false); // T6 hôm nay, 14:00 đã qua -> 1/1/2027
-        check("Gym Fri 7am", "Gym", (2027, 1, 1), (7, 0), 60, false); // Fri 7am đã qua -> 1/1/2027
+        // 4. Weekdays (25/12/2026 is a Friday).
+        check("họp nhóm t6 15h", "họp nhóm", (2026, 12, 25), (15, 0), 60, false); // Friday is today, not passed yet
+        check("họp nhóm t6 14h", "họp nhóm", (2027, 1, 1), (14, 0), 60, false); // Friday is today, 14:00 has passed -> 1/1/2027
+        check("Gym Fri 7am", "Gym", (2027, 1, 1), (7, 0), 60, false); // Fri 7am has passed -> 1/1/2027
         check("đi lễ cn 8h", "đi lễ", (2026, 12, 27), (8, 0), 60, false);
         check("ăn trưa chủ nhật 12h", "ăn trưa", (2026, 12, 27), (12, 0), 60, false);
         check("tổng kết thứ 6 tuần sau 15h", "tổng kết", (2027, 1, 1), (15, 0), 60, false);
         check("họp thứ 2 9h", "họp", (2026, 12, 28), (9, 0), 60, false);
         check("Call Friday 6pm", "Call", (2026, 12, 25), (18, 0), 60, false);
 
-        // 5. Ngày/tháng cụ thể, qua thì sang năm sau, có năm riêng, ngày trong tháng.
+        // 5. A given day/month, next year when it has passed, with its own year, a day of the month.
         check("tiệc tất niên 28/12 19h", "tiệc tất niên", (2026, 12, 28), (19, 0), 60, false);
         check("họp đầu năm 1/1 14h", "họp đầu năm", (2027, 1, 1), (14, 0), 60, false);
         check("kỷ niệm 28/12/2027 10h", "kỷ niệm", (2027, 12, 28), (10, 0), 60, false);
         check("nộp thuế ngày 28 9h", "nộp thuế", (2026, 12, 28), (9, 0), 60, false);
         check("trả tiền nhà ngày 5 8h", "trả tiền nhà", (2027, 1, 5), (8, 0), 60, false);
 
-        // 6. Sự kiện cả ngày (chỉ có ngày viết rõ, không có giờ).
+        // 6. All-day events (only a clearly written date, no time).
         check("sinh nhật Nam 28/12", "sinh nhật Nam", (2026, 12, 28), (0, 0), 0, true);
         check("nghỉ phép thứ 6", "nghỉ phép", (2026, 12, 25), (0, 0), 0, true);
         check("đi Đà Lạt mai", "đi Đà Lạt", (2026, 12, 26), (0, 0), 0, true);
         check("Tết Dương lịch 1/1", "Tết Dương lịch", (2027, 1, 1), (0, 0), 0, true);
 
-        // 7. Gõ không dấu vẫn hiểu, nhưng giữ nguyên dấu ở tên sự kiện.
+        // 7. Text without accents is understood too, but the name of the event keeps its accents.
         check("Kế hoạch quý 1 thu 6 tuan sau 14h", "Kế hoạch quý 1", (2027, 1, 1), (14, 0), 60, false);
         check("Khám mắt ngay mai 9h30", "Khám mắt", (2026, 12, 26), (9, 30), 60, false);
         check("Đi cà phê sang mai 8h", "Đi cà phê", (2026, 12, 26), (8, 0), 60, false);
 
-        // 8. Emoji và chữ có dấu ở đầu, giữa, cuối câu (không bao giờ cắt sai UTF-8).
+        // 8. Emoji and accented letters at the start, middle and end (never cuts UTF-8 in the wrong place).
         check("🦷 Khám răng 15h30", "🦷 Khám răng", (2026, 12, 25), (15, 30), 60, false);
         check("15h30 🎂 Sinh nhật chị Ánh", "🎂 Sinh nhật chị Ánh", (2026, 12, 25), (15, 30), 60, false);
         check("Đi ăn 🍜 tối nay 7h với Đạt", "Đi ăn 🍜 với Đạt", (2026, 12, 25), (19, 0), 60, false);
@@ -1164,13 +1168,13 @@ mod tests {
 
     #[test]
     fn parse_for_day_places_timed_event_on_selected_day_and_rejects_untimed() {
-        // Đang chọn thứ 7 (26/12/2026), gõ có giờ -> nằm đúng 26/12.
+        // Saturday (26/12/2026) is selected, and a text with a time -> goes to exactly 26/12.
         let w = parse_for_day("khám răng 15h", &clock(), (2026, 12, 26)).expect("có giờ phải thành sự kiện");
         assert_eq!(w.title, "khám răng");
         assert_eq!(w.start, local_unix(2026, 12, 26, 15, 0));
         assert!(!w.all_day);
 
-        // Không có giờ -> None (thẻ Hôm nay sẽ thêm thành việc cần làm).
+        // Without a time -> None (the Today card adds it as a to-do).
         assert_eq!(parse_for_day("mua sữa", &clock(), (2026, 12, 26)), None);
         assert_eq!(parse_for_day("sinh nhật Nam 28/12", &clock(), (2026, 12, 26)), None);
     }
@@ -1185,7 +1189,7 @@ mod tests {
 
     #[test]
     fn review_b_sentences() {
-        // Tên, số ngày từ 31/12/2026, giờ HHMM, độ dài (0 là cả ngày).
+        // The name, days since 31/12/2026, time HHMM, length (0 is all day).
         let cases = [
             ("họp nhóm t6 14h", Some(("họp nhóm", 1, 1400, 60))),
             ("khám răng mai 8h30", Some(("khám răng", 1, 830, 60))),

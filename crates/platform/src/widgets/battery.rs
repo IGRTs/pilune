@@ -1,4 +1,5 @@
-//! Nguồn pin máy tính (`IOCTL_BATTERY_*`). Pin thiết bị do `control/radio.rs` (Bluetooth) và `receiver.rs` (đầu thu USB) báo.
+//! The source for the computer's battery (`IOCTL_BATTERY_*`). The batteries of devices come from `control/radio.rs`
+//! (Bluetooth) and `receiver.rs` (USB receivers).
 
 use std::ptr;
 use std::sync::Arc;
@@ -28,7 +29,7 @@ use windows::core::PCWSTR;
 use super::{Ctx, Source};
 use crate::worker::PollHandle;
 
-/// 5 nhịp = 10 giây.
+/// 5 beats = 10 seconds.
 const BATTERY_TICKS: u32 = 5;
 
 struct PollSource {
@@ -63,7 +64,7 @@ struct DevInfoGuard(HDEVINFO);
 
 impl Drop for DevInfoGuard {
     fn drop(&mut self) {
-        // SAFETY: `HDEVINFO` do `SetupDiGetClassDevsW` cấp, chỉ giải phóng một lần.
+        // SAFETY: The `HDEVINFO` from `SetupDiGetClassDevsW` is freed only once.
         unsafe {
             let _ = SetupDiDestroyDeviceInfoList(self.0);
         }
@@ -74,7 +75,7 @@ struct HandleGuard(HANDLE);
 
 impl Drop for HandleGuard {
     fn drop(&mut self) {
-        // SAFETY: Handle thiết bị pin mở từ `CreateFileW`, chỉ đóng một lần.
+        // SAFETY: The handle of the battery device was opened by `CreateFileW` and is closed only once.
         unsafe {
             let _ = CloseHandle(self.0);
         }
@@ -92,7 +93,7 @@ pub fn charge_minutes() -> Option<u32> {
 
 fn read_battery() -> Option<BatteryDetail> {
     let mut sps = SYSTEM_POWER_STATUS::default();
-    // SAFETY: Bộ đệm đúng kiểu `SYSTEM_POWER_STATUS`.
+    // SAFETY: The buffer has the type `SYSTEM_POWER_STATUS`.
     unsafe { GetSystemPowerStatus(&mut sps) }.ok()?;
     if (sps.BatteryFlag & 0x80) != 0 {
         return Some(BatteryDetail { present: false, ..Default::default() });
@@ -112,7 +113,7 @@ fn read_battery() -> Option<BatteryDetail> {
     let mut cycles: Option<u32> = None;
     let mut est_secs: Option<u32> = None;
 
-    // SAFETY: Liệt kê các giao diện thiết bị pin hiện có trên máy.
+    // SAFETY: Lists the interfaces of the battery devices in the computer.
     if let Ok(dev_info) = unsafe {
         SetupDiGetClassDevsW(Some(&GUID_DEVICE_BATTERY), PCWSTR::null(), None, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE)
     } {
@@ -122,29 +123,31 @@ fn read_battery() -> Option<BatteryDetail> {
                 cbSize: size_of::<SP_DEVICE_INTERFACE_DATA>() as u32,
                 ..Default::default()
             };
-            // SAFETY: `dev_info.0` hợp lệ và `did.cbSize` đã đặt đúng.
+            // SAFETY: `dev_info.0` is valid, and `did.cbSize` was set correctly.
             if unsafe { SetupDiEnumDeviceInterfaces(dev_info.0, None, &GUID_DEVICE_BATTERY, index, &mut did) }.is_err() {
                 break;
             }
             let mut required = 0u32;
-            // SAFETY: Gọi lần 1 để lấy kích thước bộ đệm chi tiết thiết bị.
+            // SAFETY: Call 1 gets the size of the buffer for the device details.
             let _ = unsafe { SetupDiGetDeviceInterfaceDetailW(dev_info.0, &did, None, 0, Some(&mut required), None) };
             if (required as usize) < size_of::<SP_DEVICE_INTERFACE_DETAIL_DATA_W>() {
                 continue;
             }
-            // Căn hàng `u32` đủ cho `SP_DEVICE_INTERFACE_DETAIL_DATA_W`.
+            // An alignment of `u32` is enough for `SP_DEVICE_INTERFACE_DETAIL_DATA_W`.
             let mut buf = vec![0u32; (required as usize).div_ceil(4)];
             let detail = buf.as_mut_ptr().cast::<SP_DEVICE_INTERFACE_DETAIL_DATA_W>();
-            // SAFETY: `buf` lớn hơn kích thước cấu trúc và căn hàng `u32`; đặt `cbSize` theo đúng ABI Win32.
+            // SAFETY: `buf` is larger than the struct and aligned to `u32`, and `cbSize` is set as the Win32 ABI needs
+            // it.
             unsafe {
                 (*detail).cbSize = size_of::<SP_DEVICE_INTERFACE_DETAIL_DATA_W>() as u32;
                 if SetupDiGetDeviceInterfaceDetailW(dev_info.0, &did, Some(detail), required, None, None).is_err() {
                     continue;
                 }
             }
-            // SAFETY: `DevicePath` là chuỗi UTF-16 kết thúc NUL nằm trong `buf`.
+            // SAFETY: `DevicePath` is a UTF-16 string within `buf` that ends with NUL.
             let path = PCWSTR(unsafe { ptr::addr_of!((*detail).DevicePath).cast::<u16>() });
-            // SAFETY: `path` là đường dẫn thiết bị pin UTF-16 kết thúc NUL còn sống suốt lời gọi `CreateFileW`.
+            // SAFETY: `path` is the UTF-16 path of a battery device that ends with NUL and lives through the call to
+            // `CreateFileW`.
             let Ok(handle) = (unsafe {
                 CreateFileW(
                     path,
@@ -162,7 +165,7 @@ fn read_battery() -> Option<BatteryDetail> {
             let wait_timeout = 0u32;
             let mut tag = 0u32;
             let mut bytes = 0u32;
-            // SAFETY: Truy vấn `BatteryTag` với đầu vào `u32` và đầu ra `u32`.
+            // SAFETY: Asks for the `BatteryTag` with a `u32` as input and a `u32` as output.
             if unsafe {
                 DeviceIoControl(
                     handle.0,
@@ -188,7 +191,7 @@ fn read_battery() -> Option<BatteryDetail> {
                 AtRate: 0,
             };
             let mut info = BATTERY_INFORMATION::default();
-            // SAFETY: Đầu vào `BATTERY_QUERY_INFORMATION`, đầu ra `BATTERY_INFORMATION` đúng kích thước.
+            // SAFETY: The input `BATTERY_QUERY_INFORMATION` and the output `BATTERY_INFORMATION` have the right sizes.
             let got_info = unsafe {
                 DeviceIoControl(
                     handle.0,
@@ -219,7 +222,7 @@ fn read_battery() -> Option<BatteryDetail> {
 
             let wait = BATTERY_WAIT_STATUS { BatteryTag: tag, ..Default::default() };
             let mut status = BATTERY_STATUS::default();
-            // SAFETY: Đầu vào `BATTERY_WAIT_STATUS`, đầu ra `BATTERY_STATUS` đúng kích thước.
+            // SAFETY: The input `BATTERY_WAIT_STATUS` and the output `BATTERY_STATUS` have the right sizes.
             if unsafe {
                 DeviceIoControl(
                     handle.0,
@@ -262,7 +265,7 @@ fn read_battery() -> Option<BatteryDetail> {
                 AtRate: 0,
             };
             let mut secs = BATTERY_UNKNOWN_TIME;
-            // SAFETY: Đầu ra `u32` nhận ước tính số giây từ driver pin.
+            // SAFETY: The output `u32` gets the estimated seconds from the battery driver.
             if unsafe {
                 DeviceIoControl(
                     handle.0,

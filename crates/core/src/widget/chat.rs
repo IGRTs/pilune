@@ -1,5 +1,5 @@
-//! Tiện ích Tin nhắn: lọc tin gần đây của các ứng dụng nhắn tin từ danh sách thông báo `App` đang giữ.
-//! Không hỏi mạng, không lưu đĩa, không tự vẽ icon của app khác.
+//! The Messages widget: filters the recent messages of chat apps from the list of notifications `App` holds.
+//! It does not ask the network, save to disk or draw icons of other apps itself.
 
 use super::{Bit, Block, Face, Glyph, Line, Tone};
 use crate::app::App;
@@ -38,7 +38,8 @@ impl ChatApp {
     }
 }
 
-/// Nhận diện thông báo thuộc một trong 10 ứng dụng nhắn tin theo tên app, `app_id`, hoặc tên miền trong thông báo web.
+/// Recognises a notification from one of 10 chat apps by the app name, the `app_id`, or the domain in a web
+/// notification.
 pub fn classify(n: &Notice) -> Option<ChatApp> {
     source(n).map(|(chat, _)| chat)
 }
@@ -54,7 +55,7 @@ fn classify_native(app: &str, app_id: &str) -> Option<ChatApp> {
     let app_low = app.trim().to_ascii_lowercase();
     let id_low = app_id.trim().to_ascii_lowercase();
 
-    // Kiểm tra Telegram trước Messenger vì AUMID của Telegram là `TelegramMessengerLLP...`.
+    // Telegram is checked before Messenger because its AUMID is `TelegramMessengerLLP...`.
     if has_word(&app_low, "telegram") || id_low.contains("telegram") {
         return Some(ChatApp::Telegram);
     }
@@ -89,7 +90,8 @@ fn classify_native(app: &str, app_id: &str) -> Option<ChatApp> {
 }
 
 fn is_line_app(app_low: &str, id_low: &str) -> bool {
-    // Tên "LINE" dễ trùng với "Linear", "Command Line", nên chỉ nhận tên khớp hẳn hoặc gói của NAVER/LINE Corp.
+    // The name "LINE" is easily confused with "Linear" or "Command Line", so only an exact name or a NAVER/LINE Corp
+    // package is accepted.
     app_low == "line"
         || app_low == "line desktop"
         || id_low == "line"
@@ -140,7 +142,7 @@ fn has_word(haystack: &str, word: &str) -> bool {
     haystack.split(|c: char| !c.is_alphanumeric()).any(|tok| tok == word)
 }
 
-/// Thông báo thuộc các app nhắn tin đang hiện trên thẻ Tin nhắn.
+/// The notifications of chat apps shown on the Messages card.
 pub fn chat_notices<'a>(app: &'a App) -> impl Iterator<Item = &'a Notice> + 'a {
     app.notices.iter().filter(|n| classify(n).is_some())
 }
@@ -266,7 +268,7 @@ fn chat_face(app: &App) -> Face {
         };
     }
 
-    // Tin mới nhất đứng trước; giữ thứ tự ban đầu nếu cùng giây.
+    // The latest message first; the original order is kept within the same second.
     matched.sort_by_key(|a| std::cmp::Reverse(a.1.at));
 
     // Group once. The newest unread notice may belong to a different app than the newest notice.
@@ -409,7 +411,7 @@ mod tests {
             ("Viber", "Viber.Viber", "", "", Some(ChatApp::Viber)),
             ("Signal", "org.whispersystems.signal-desktop", "", "", Some(ChatApp::Signal)),
             ("LINE", "NAVER.LINEwin8_8ptj331gd3tyt!LINE", "", "", Some(ChatApp::Line)),
-            // Thông báo web của trình duyệt theo tên miền trong nội dung.
+            // Web notifications of a browser, by the domain in the body.
             ("Microsoft Edge", "MSEdge", "Minh Anh", "chat.zalo.me\nHẹn tối nay nhé", Some(ChatApp::Zalo)),
             ("Google Chrome", "Chrome", "web.whatsapp.com", "Nhóm gia đình: Tối nay ăn gì?", Some(ChatApp::WhatsApp)),
             ("Firefox", "Firefox", "www.messenger.com", "Lan vừa gửi một ảnh", Some(ChatApp::Messenger)),
@@ -418,7 +420,7 @@ mod tests {
             ("Microsoft Edge", "MSEdge", "discord.com", "Có tin nhắc tên bạn", Some(ChatApp::Discord)),
             ("Google Chrome", "Chrome", "web.telegram.org", "Bản dựng mới sẵn sàng", Some(ChatApp::Telegram)),
             ("Google Chrome", "Chrome", "line.me", "Chào buổi sáng", Some(ChatApp::Line)),
-            // Không được nhận nhầm app khác có chữ trùng một phần.
+            // Must not take another app whose name matches in part.
             ("Linear", "com.linear.app", "Issue #12", "Assigned to you", None),
             ("Steam", "Valve.Steam", "Bạn bè", "Online", None),
             ("Windows Command Line", "Microsoft.WindowsTerminal", "Done", "Build finished", None),
@@ -437,7 +439,7 @@ mod tests {
         let mut app = App::new(Config::default(), Saved::default());
         app.clock = Clock { unix: 1_798_182_300, year: 2026, month: 12, day: 25, weekday: 4, hour: 14, minute: 5 };
 
-        // Không có tin nhắn nào.
+        // No messages at all.
         let f0 = app.face("messages").unwrap();
         assert!(f0.card.iter().any(|b| matches!(b, Block::Note(s) if s == "Chưa có tin nào")));
 
@@ -451,7 +453,7 @@ mod tests {
         ];
 
         let f1 = app.face("messages").unwrap();
-        // Trên thanh mỗi app một icon thật kèm số tin chưa đọc của app đó, app có tin mới nhất đứng trước.
+        // On the bar each app has one real icon with its unread count, the app with the latest message first.
         let new = |p: &Pic, n| Bit::New(Glyph::Pic(p.clone()), n);
         assert_eq!(f1.chip, [new(&zalo_icon, 2), new(&tg_icon, 1)]);
 
@@ -459,7 +461,7 @@ mod tests {
         let f_read = app.face("messages").unwrap();
         assert!(f_read.chip.is_empty(), "nothing new: only the icon of the widget");
 
-        // Gom theo app: Zalo (2 tin) đứng trước Telegram (1 tin).
+        // Grouped by app: Zalo (2 messages) before Telegram (1 message).
         let sections: Vec<&str> = f1
             .card
             .iter()
@@ -470,7 +472,7 @@ mod tests {
             .collect();
         assert_eq!(sections, ["Zalo", "Telegram"]);
 
-        // Bấm một tin phát ra Action::NoticeClick(id) -> mở và gỡ thông báo đó.
+        // Clicking a message sends Action::NoticeClick(id) -> opens and removes that notification.
         let first_action = f1
             .card
             .iter()

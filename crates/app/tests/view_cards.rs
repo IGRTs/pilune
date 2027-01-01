@@ -1,4 +1,4 @@
-//! So ảnh các thẻ và menu với mockup, và các trạng thái không có trong mockup.
+//! Compares the pictures of cards and menus with the mockup, and the states that are not in the mockup.
 
 use pilune::view::{self, Cx};
 use pilune_core::app::App;
@@ -8,7 +8,7 @@ use pilune_core::sample;
 use pilune_ui::node::{Kind, Node};
 use pilune_ui::{Diff, Ink, Laid, compare_with, layout, paint, sample_pic, save_png};
 
-/// Chữ của Chrome dùng ClearType, nên vùng chữ luôn lệch dù đúng chỗ.
+/// The text of Chrome uses ClearType, so text areas always differ even in the right place.
 fn tolerance(_name: &str) -> Diff {
     Diff { mean: 7.5, edge: 1.0 }
 }
@@ -60,7 +60,7 @@ fn every_context_menu_item_receives_its_own_click() {
     let cx = Cx::new(&app, 0, &ink);
     for menu in [
         Menu::App("vscode".into()), Menu::Group(0), Menu::Pill, Menu::Windows,
-        Menu::Cluster(pilune_core::widget::intern("machine")), Menu::StatusIcon("wifi"),
+        Menu::Cluster(pilune_core::widget::intern("machine")), Menu::StatusIcon("wifi"), Menu::StatusIcon("net_sound"),
         Menu::StartApp("vscode".into()), Menu::Tray(4),
     ] {
         let node = view::menu(&cx, &menu);
@@ -271,7 +271,7 @@ fn quota_bar_fits_five_providers_at_1920() {
         .collect();
     let cx = Cx::new(&app, 0, &ink);
     let pill_w = layout(&ink, &view::pill(&cx), 440.0, 100.0).rect.w;
-    let bar = view::bar(&cx, 1920.0, pill_w);
+    let bar = view::bar(&cx, 1920.0, view::Span::even(pill_w));
     let quota = bar.iter().find(|(c, _)| matches!(c, view::Cluster::Quota)).expect("quota cluster");
     assert!(quota.1.w < 400.0, "five providers too wide: {}", quota.1.w);
 }
@@ -289,7 +289,7 @@ fn empty_tray_and_overflowing_apps() {
     app.apps = (0..15).map(|i| { let mut a = one.clone(); a.id = format!("a{i}"); a.name = format!("App {i}"); a }).collect();
     app.config.apps.pinned = Some(vec![]);
     let text = all(&view::card(&Cx::new(&app, 0, &ink), &Card::Windows(String::new())));
-    assert_eq!(text, "Ứng dụng khác|App 12|App 13|App 14");
+    assert_eq!(text, "Ứng dụng khác|App 9|App 10|App 11|App 12|App 13|App 14");
 }
 
 #[test]
@@ -302,7 +302,7 @@ fn tray_selected_and_kill_menu_render_cleanly() {
     assert!(all(&card).contains("Docker: 2 container đang chạy"));
     assert_eq!(laid.rect.w, 236.0);
 
-    // Trỏ vào icon nào thì dòng dưới nói về icon đó, dài ngắn thế nào thẻ cũng không đổi cỡ.
+    // The line below speaks about the icon under the mouse, and however long it is the card keeps its size.
     app.tray_picked = None;
     let (rest, _) = draw(&ink, &view::card(&Cx::new(&app, 0, &ink), &Card::Tray));
     let (id, name) = (app.tray_hidden[3].id, app.tray_hidden[3].app.clone());
@@ -329,7 +329,7 @@ fn tray_selected_and_kill_menu_render_cleanly() {
     let (_, bmp_ms) = draw(&ink, &menu_sure);
     assert!(all(&menu_sure).contains("Docker|Ẩn khỏi khay|Bấm lần nữa để tắt"), "{}", all(&menu_sure));
 
-    // Tiến trình trong thư mục Windows (can_kill = false): không có dòng "Tắt hẳn".
+    // A process in the Windows folder (can_kill = false): there is no line "End it completely".
     app.tray_hidden[12].can_kill = false;
     let menu_win = view::menu(&Cx::new(&app, 0, &ink), &Menu::Tray(14));
     let (_, bmp_mw) = draw(&ink, &menu_win);
@@ -434,7 +434,7 @@ fn app_menu_shows_header_windows_hung_actions_and_force_kill_confirm() {
         assert!(w >= 28.0 && h >= 28.0, "vùng bấm '{label}' nhỏ hơn 28 px: {w}x{h}");
     }
 
-    // Đã đổi icon và đang chờ xác nhận buộc tắt.
+    // The icon was changed, and it waits for a confirmation to force it to end.
     app.config.apps.icons.insert("vscode".into(), "abc.png".into());
     app.app_kill_confirm = Some("vscode".into());
     let node2 = view::menu(&Cx::new(&app, 0, &ink), &Menu::App("vscode".into()));
@@ -444,7 +444,7 @@ fn app_menu_shows_header_windows_hung_actions_and_force_kill_confirm() {
     assert!(has_color_text(&node2, "Bấm lần nữa để tắt", BAD));
     assert!(has_action(&node2, &|a| *a == Action::AppResetIcon("vscode".into())));
 
-    // App hệ thống không được phép buộc tắt -> ẩn hẳn mục Buộc tắt.
+    // A system app that may not be forced to end -> Force quit is hidden completely.
     app.menu_no_kill = true;
     let node3 = view::menu(&Cx::new(&app, 0, &ink), &Menu::App("vscode".into()));
     let txt3 = all(&node3);
@@ -488,7 +488,8 @@ fn app_preview_fits_when_the_bar_is_at_the_bottom() {
     assert!(tallest > 0. && tallest <= 30.5, "ô app cao {tallest}, tràn khỏi cụm");
 }
 
-/// Ô cao nhất trong cụm app mẫu: hàng cao đúng bằng thanh, bo tròn hai đầu, có từ năm ô.
+/// The highest cell in the sample group: the row is exactly as high as the bar, round at both ends, with five cells or
+/// more.
 fn walk_model(n: &pilune_ui::node::Node<Action>, l: &pilune_ui::Laid, tallest: &mut f32) {
     use pilune_ui::node::Kind;
     if let Kind::Row(kids) | Kind::Col(kids) | Kind::Stack(kids) = &n.kind {
@@ -517,14 +518,14 @@ fn dot6_app_row_and_menu_scenes_render_cleanly() {
         paint(&ink, &wrapped, &laid, 2.0)
     };
 
-    // 1. Hàng app có ô hổ phách (không còn chấm ở góc).
+    // 1. A row of apps with an amber tile (there is no dot in the corner any more).
     let mut app_amber = app(&ink);
     app_amber.apps[3].windows[0].attention = true;
     let cx_amber = Cx::new(&app_amber, 0, &ink);
     let bmp_amber = frame_on_bg(view::cluster(&cx_amber, view::Cluster::Apps), 20.0);
     assert!(bmp_amber.w > 0 && bmp_amber.h > 0);
 
-    // 2. Đang kéo một icon trong hàng app (ô nguồn mờ 0,3 + icon đang bám theo con trỏ).
+    // 2. An icon being dragged in the row of apps (its cell faint at 0.3 + the icon following the pointer).
     let mut app_drag = app(&ink);
     let dragged_icon = app_drag
         .apps
@@ -540,7 +541,7 @@ fn dot6_app_row_and_menu_scenes_render_cleanly() {
     let bmp_drag = frame_on_bg(stack([drag_cluster, floating]), 20.0);
     assert!(bmp_drag.w > 0 && bmp_drag.h > 0);
 
-    // 3. Menu app có hai cửa sổ trong đó một cái treo ("Không trả lời" màu WARN).
+    // 3. The menu of an app with two windows, one of which hangs ("Not responding" in WARN).
     let mut app_menu = app(&ink);
     app_menu.config.apps.pinned = Some(vec!["vscode".into()]);
     app_menu.config.apps.icons.insert("vscode".into(), "color.png".into());
@@ -569,7 +570,7 @@ fn dot6_app_row_and_menu_scenes_render_cleanly() {
     let bmp_menu = frame_on_bg(view::menu(&Cx::new(&app_menu, 0, &ink), &Menu::App("vscode".into())), 24.0);
     assert!(bmp_menu.w > 0 && bmp_menu.h > 0);
 
-    // 4. Hàng app nhiều app có nút "…" (và app tràn có attention nên nút "…" màu hổ phách).
+    // 4. A row with many apps and the "…" button (a hidden app wants attention, so the "…" button is amber).
     let mut app_more = app(&ink);
     let sample_icons: Vec<_> = app_more.apps.iter().filter_map(|a| a.icon.clone()).collect();
     app_more.config.apps.pinned = Some(vec!["a0".into(), "a1".into(), "a2".into()]);
@@ -593,7 +594,7 @@ fn dot6_app_row_and_menu_scenes_render_cleanly() {
     let bmp_more = frame_on_bg(view::cluster(&cx_more, view::Cluster::Apps), 20.0);
     assert!(bmp_more.w > 0 && bmp_more.h > 0);
 
-    // 5. Trang Cài đặt -> Ứng dụng có app đang ẩn và app đã đổi icon.
+    // 5. The page Settings -> Apps with a hidden app and one with another icon.
     let mut app_set = app(&ink);
     app_set.config.apps.hidden = vec!["vscode".into()];
     app_set.config.apps.icons.insert("t3".into(), "icon123.png".into());
@@ -662,5 +663,76 @@ fn local_jump_menu() {
         let fx = app.on(3, Msg::Do(0, Action::AppTask(id.clone(), title.clone())));
         assert!(fx.contains(&Effect::RunAppTask(id.clone(), vec![], title.clone())));
         jump::run(&id, &[], &title).unwrap();
+    }
+}
+
+/// The scrollbar lies at the right edge of what scrolls. That has to be the edge of the card, and the content its margin away.
+fn clear_of_the_scrollbar(n: &Node<Action>, l: &Laid, card: f32) -> usize {
+    let mut found = 0;
+    if n.scroll {
+        assert!((l.rect.x + l.rect.w - card).abs() < 0.01, "{:?}", l.rect);
+        for kid in &l.kids { assert!(kid.rect.x + kid.rect.w <= card - 15.0 + 0.01, "{:?}", kid.rect); }
+        found = 1;
+    }
+    if let Kind::Row(k) | Kind::Col(k) | Kind::Stack(k) = &n.kind {
+        found += k.iter().zip(&l.kids).map(|(n, l)| clear_of_the_scrollbar(n, l, card)).sum::<usize>();
+    }
+    found
+}
+
+#[test]
+fn the_scrollbar_of_the_notifications_is_beside_them() {
+    let ink = Ink::new().unwrap();
+    let app = app(&ink);
+    let card = view::card(&Cx::new(&app, 0, &ink), &Card::Notices);
+    let (laid, _) = draw(&ink, &card);
+    assert_eq!(laid.rect.w, 380.0);
+    assert_eq!(clear_of_the_scrollbar(&card, &laid, 380.0), 1);
+}
+
+#[test]
+fn notifications_of_one_app_lie_on_a_stack() {
+    let ink = Ink::new().unwrap();
+    let mut app = app(&ink);
+    app.config.pill.notice_icon = true;
+    let first = app.notices.clone();
+    let copy = |of: usize, id: u32, ago: i64, title: &str, body: &str| {
+        let mut n = first[of].clone();
+        (n.id, n.at, n.title, n.body) = (id, sample::NOW - ago, title.into(), body.into());
+        n
+    };
+    app.notices = vec![
+        copy(0, 11, 10, "O texto foi copiado para a área de transferência", "Salvo automaticamente na pasta de capturas de tela."),
+        copy(1, 12, 1_200, "Universidade", "Antes da virada do ano, temos um recado para você!"),
+        copy(0, 13, 1_300, "Ana", "Oi"),
+        copy(1, 14, 90_000, "Outra", "Recado"),
+        copy(1, 15, 90_001, "Mais uma", "Recado"),
+        copy(2, 16, 400_000, "New Reward Available", "War Thunder"),
+        copy(2, 17, 400_000, "Desconectado", ""),
+    ];
+    app.notices[6].app_id = "vpn".into();
+    let list = |app: &App| {
+        let card = view::card(&Cx::new(app, 0, &ink), &Card::Notices);
+        let (laid, bmp) = draw(&ink, &card);
+        assert_eq!(laid.rect.w, 380.0);
+        (words(&card), bmp)
+    };
+    let (shown, bmp) = list(&app);
+    let has = |list: &[String], s: &str| list.iter().any(|w| w == s);
+    assert!(has(&shown, "+1") && has(&shown, "+2") && !has(&shown, "Ana") && !has(&shown, "Mais uma"), "{shown:?}");
+    assert!(shown.iter().any(|w| w.matches('/').count() == 2), "an older one has its date: {shown:?}");
+    let stack = app.notices[1].stack().to_string();
+    app.notices_spread.insert(stack);
+    let (spread, bmp2) = list(&app);
+    assert!(has(&spread, "Mais uma") && has(&spread, "+1") && !has(&spread, "+2"), "{spread:?}");
+    // Choosing is about single ones, so nothing is hidden then.
+    app.notices_spread.clear();
+    app.notices_picked = Some([13].into_iter().collect());
+    let (picking, bmp3) = list(&app);
+    assert!(["Ana", "Outra", "Mais uma"].iter().all(|w| has(&picking, w)), "{picking:?}");
+    if let Some(dir) = std::env::var_os("PILUNE_OUT") {
+        for (name, bmp) in [("stack", &bmp), ("spread", &bmp2), ("picking", &bmp3)] {
+            save_png(bmp, &std::path::Path::new(&dir).join(format!("notices-{name}.png"))).unwrap();
+        }
     }
 }

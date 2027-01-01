@@ -304,14 +304,7 @@ Check the sign-in name.	Periksa nama masuk.
 Enter a password.	Masukkan kata sandi.
 Overview	Ringkasan
 Bar	Bilah
-Pill and panel	Pill dan panel
 Appearance	Tampilan
-Notifications and focus	Notifikasi dan fokus
-Start, windows and keys	Mulai, jendela, dan tombol
-Time, mail and weather	Waktu, email, dan cuaca
-Files and cleanup	File dan pembersihan
-AI and coding	AI dan pemrograman
-Plugins and services	Plugin dan layanan
 System	Sistem
 Quick access to common settings, screen map and recent changes	Akses cepat ke pengaturan umum, peta layar, dan perubahan terbaru
 Position and hiding	Posisi dan visibilitas
@@ -366,7 +359,6 @@ AI usage and agents	Penggunaan AI dan agen
 Choose AI quota sources and get notified when coding agents finish	Pilih sumber kuota AI dan terima notifikasi saat agen pemrograman selesai
 Ask AI	Tanya AI
 Enable quick Ask AI chat, set its shortcut and pick a provider	Aktifkan obrolan cepat Tanya AI, atur pintasan, dan pilih penyedia
-GitHub, servers and dev tools	GitHub, server, dan alat pengembang
 Connect GitHub, monitor server URLs, add quick commands and dev ports	Hubungkan GitHub, pantau URL server, tambahkan perintah cepat dan port pengembangan
 Connect web, store, finance and custom plugins to the bar or panel	Hubungkan plugin web, toko, keuangan, dan kustom ke bilah atau panel
 Language	Bahasa
@@ -1114,7 +1106,6 @@ Click a note to copy it	Klik catatan untuk menyalinnya
 Clipboard	Papan klip
 Clipboard [button]	Papan klip
 Last 30 items	30 item terakhir
-File shelf	Rak file
 Drop files on the pill for later	Taruh file di Pill untuk nanti
 Move files into folders by rule	Pindahkan file ke folder menurut aturan
 Capture, draw, extract text and see recent shots	Tangkap, gambar, ambil teks, dan lihat hasil terbaru
@@ -1823,22 +1814,12 @@ Delete {} worktrees?	Hapus {} worktree?
 Edited {} · {size}	Diedit {} · {size}
 Main	Utama
 Second [display]	Kedua
-Starting…	Menyalakan…
-Stopping…	Mematikan…
-Windows denied access	Windows menolak akses
-Blocked by policy	Diblokir kebijakan
-No connection	Tidak ada koneksi
-Unsupported	Tidak didukung
 Unavailable	Tidak tersedia
-Hotspot	Hotspot
 Mobile data	Data seluler
 Restricted	Dibatasi
 Mobile hotspot	Hotspot seluler
-Network name	Nama jaringan
-Show	Tampilkan
 Hide	Sembunyikan
 Password	Kata sandi
-Open hotspot settings	Buka pengaturan hotspot
 Connected	Terhubung
 View status	Lihat status
 No devices	Tidak ada perangkat
@@ -1945,7 +1926,6 @@ Power plans	Rencana daya
 More power settings	Pengaturan daya lainnya
 1 hour	1 jam
 Stops auto-sleep. You can still choose Sleep.	Mencegah tidur otomatis. Anda tetap bisa memilih Tidur.
-On · {n} connected	Nyala · {n} terhubung
 Open {name}	Buka {name}
 {} devices	{} perangkat
 Until {}	Sampai {}
@@ -1995,7 +1975,6 @@ No commits	Tidak ada commit
 Art	Seni
 Nature	Alam
 Minimal	Minimal
-Mine	Milik saya
 Offline with no saved images	Offline dan tidak ada gambar tersimpan
 No images in folder	Tidak ada gambar di folder
 No images	Tidak ada gambar
@@ -2044,7 +2023,6 @@ Loading weather…	Memuat cuaca…
 Open calendar	Buka kalender
 No events	Tidak ada acara
 See calendar	Lihat kalender
-Add: dentist at 15:00, or a task	Tambah: dokter gigi pukul 15:00, atau tugas
 Seek	Geser posisi
 Choose what to show here	Pilih yang ditampilkan di sini
 No tiles yet	Belum ada ubin
@@ -2056,7 +2034,6 @@ No agents yet	Belum ada agen
 Claude and GPT · 5h	Claude dan GPT · 5 j
 Claude and GPT · week	Claude dan GPT · minggu
 Signed out	Belum masuk
-Set a timer	Atur timer
 Start a session	Mulai sesi
 Focus	Fokus
 No tasks yet	Belum ada tugas
@@ -2484,7 +2461,6 @@ Windows Pictures	Gambar Windows
 Float away from edge	Mengambang dari tepi
 Attach like a MacBook	Menempel seperti MacBook
 appears during playback	muncul saat pemutaran
-appears after setting a location in Calendar and weather	muncul setelah lokasi diatur di Kalender dan cuaca
 appears when tools report agent status	muncul saat alat melaporkan status agen
 appears for active repos	muncul untuk repo aktif
 appears when usage is available	muncul saat data pemakaian tersedia
@@ -2920,7 +2896,6 @@ Initials	Inisial
 Folder {}, {} apps	Folder {}, {} aplikasi
 , {} uncommitted files	, {} file belum di-commit
 , {} unpushed commits	, {} commit belum di-push
-Jump to {}	Lompat ke {}
 Project, {}	Proyek, {}
 {n} min timer	Timer {n} mnt
 Focus for {n} min	Fokus selama {n} mnt
@@ -2931,7 +2906,6 @@ Minimized	Diminimalkan
 No matching windows	Tidak ada jendela yang cocok
 Type to find a window	Ketik untuk mencari jendela
 next	berikutnya
-jump to	lompat ke
 close	tutup
 {} · {}	{} · {}
 Just recorded	Baru dicatat
@@ -3761,3 +3735,52 @@ Windows backup	Pencadangan Windows
 Your info	Info Anda
 Fine-tune app position	Atur halus posisi aplikasi
 Anywhere in the free space of the bar	Di mana saja di ruang kosong bilah
+AI	AI
+Pill	Pill
+Plugins	Plugin
+Windows	Windows
+GitHub and dev tools	GitHub dan alat pengembang
+Local	Lokal
+Stash	Rak file
+Start one	Mulai timer
+jump	lompat
+Add to today: Dentist 3pm, or a thing to do	Tambah untuk hari ini: dokter gigi pukul 15:00, atau tugas
+beside the clock on the home page once a location is set	di samping jam di halaman utama setelah lokasi diatur
+Find a font	Cari font
+No fonts found	Font tidak ditemukan
+Not installed in Windows. Using Figtree	Tidak terpasang di Windows. Memakai Figtree
+A strip along the whole screen edge	Lajur di sepanjang tepi layar
+Background behind the pills	Latar di belakang pill
+Buttons come out under the pointer	Tombol muncul di bawah penunjuk
+Change folder	Ganti folder
+Choose another folder	Pilih folder lain
+Choose the wallpaper folder	Pilih folder wallpaper
+Classic	Klasik
+Compact	Ringkas
+Everyone in the channel and the time	Semua orang di kanal dan waktunya
+From the theme, or a code like #101418	Dari tema, atau kode seperti #101418
+Hide network from bar	Sembunyikan jaringan dari bilah
+Hide sound from bar	Sembunyikan suara dari bilah
+How much the image behind is blurred	Seberapa buram gambar di belakangnya
+How strong the color is	Seberapa kuat warnanya
+Letter edges	Tepi huruf
+Logo, time and both switches	Logo, waktu, dan kedua tombol
+Look on the bar	Tampilan di bilah
+Name and wave of whoever speaks	Nama dan gelombang orang yang berbicara
+Network and sound	Jaringan dan suara
+Nothing planned today.	Tidak ada rencana hari ini.
+Nothing to do	Tidak ada tugas
+Room	Ruang
+Saturation	Saturasi
+Sharp	Tajam
+Show less	Tampilkan lebih sedikit
+Show {more} more	Tampilkan {more} lagi
+Soft	Halus
+Soft uses greys only, Sharp uses ClearType	Halus hanya memakai abu-abu, Tajam memakai ClearType
+Speaker	Pembicara
+Style	Gaya
+The colors behind it, 100% leaves them as they are	Warna di belakangnya, 100% membiarkannya apa adanya
+The logo turns into whoever speaks	Logo berubah menjadi orang yang berbicara
+Wave	Gelombang
+cancel	batal
+{app} · minimized	{app} · diminimalkan

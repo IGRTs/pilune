@@ -1,4 +1,4 @@
-//! Nút và dấu chọn dùng chung cho trang Thông báo và thẻ Tin nhắn.
+//! The buttons and check marks shared by the Notifications page and the Messages card.
 
 use pilune_core::color::{BLACK, WHITE};
 use pilune_core::msg::Action;

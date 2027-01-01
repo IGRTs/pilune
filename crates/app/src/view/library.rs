@@ -1,4 +1,4 @@
-//! Ba thẻ của Đợt 3 và cụm trên thanh của chúng: Git, GitHub, hình nền.
+//! The three cards of Round 3 and their clusters on the bar: Git, GitHub, wallpaper.
 
 use pilune_core::{t, tf};
 use std::path::Path;
@@ -20,7 +20,7 @@ const HEAT_WEEKS: usize = 26;
 const HEAT_GAP: f32 = 3.0;
 const HEAT_CELL: f32 = (350.0 - HEAT_GAP * (HEAT_WEEKS as f32 - 1.0)) / HEAT_WEEKS as f32;
 const THUMB_W: f32 = 170.0;
-/// Tên và tác giả bên dưới ảnh.
+/// The name and the author under the picture.
 const TITLE_H: f32 = 37.25;
 
 fn short_ago(from: Unix, now: Unix) -> String {
@@ -63,7 +63,7 @@ fn action_button(cx: &Cx, label: &str, primary: bool, action: Option<Action>) ->
     }
 }
 
-/// Pha `accent` với nền trắng 9% theo `color-mix(in srgb, ...)` của mockup.
+/// Mix `accent` with a 9% white background, like `color-mix(in srgb, ...)` in the mockup.
 fn mix_heat(accent: Color, ratio: f32) -> Color {
     let p = ratio.clamp(0.0, 1.0);
     if p <= 0.0 {
@@ -75,7 +75,8 @@ fn mix_heat(accent: Color, ratio: f32) -> Color {
     Color { r: ch(accent.r), g: ch(accent.g), b: ch(accent.b), a }
 }
 
-/// Số được vẽ đậm hết cỡ. Một ngày đột biến không được làm mờ mọi ngày còn lại, nên chặn ở bốn lần mức thường.
+/// The number that is drawn the darkest. One unusual day must not fade all the others, so it stops at four times the
+/// normal level.
 fn heat_top(vals: &[u32]) -> f32 {
     let mut busy: Vec<u32> = vals.iter().copied().filter(|v| *v > 0).collect();
     busy.sort_unstable();
@@ -98,9 +99,9 @@ fn heatmap_values(days: &[u32], weekday: u8) -> [u32; HEAT_WEEKS * 7] {
     })
 }
 
-// ---- Thẻ Git ----
+// ---- The Git card ----
 
-/// Phần trong của thẻ Git, dùng chung cho thẻ và trang Dự án.
+/// The inside of the Git card, shared by the card and the Project page.
 pub(super) fn project(cx: &Cx) -> Vec<Node<Action>> {
     if cx.app.trees.root.is_some() {
         return super::coding::worktrees(cx);
@@ -128,7 +129,7 @@ pub(super) fn project(cx: &Cx) -> Vec<Node<Action>> {
     };
     out.extend(tree_link(&p.repo));
     for c in p.changes.iter().take(6) {
-        let rem_w = if c.removed < 100 { Len::Px(26.0) } else { Len::Fit };
+        let rem_w = if c.removed < 100 { Len::Px(30.0) } else { Len::Fit };
         out.push(
             row([
                 ellipsis(&c.path, 14.0, 500).grow(),
@@ -175,12 +176,12 @@ pub(super) fn project(cx: &Cx) -> Vec<Node<Action>> {
     out
 }
 
-// ---- Thẻ GitHub ----
+// ---- The GitHub card ----
 
 pub(super) fn github(cx: &Cx) -> Vec<Node<Action>> {
     let days = cx.app.coding.days(&cx.app.clock);
     let Some(g) = cx.app.coding.github.as_ref().filter(|g| g.state != GitHubState::LoggedOut) else {
-        // Chưa đăng nhập thì vẫn có số commit trên máy này.
+        // Without signing in there are still the commits of this PC.
         let (why, name, action) = match &cx.app.coding.github {
             Some(_) => (t!("Đăng nhập để xem PR và CI.", "Sign in to see PRs and CI."), t!("Đăng nhập GitHub", "Sign in to GitHub"), Action::GitHubLogin),
             None => (t!("Cài GitHub CLI rồi đăng nhập để xem PR và CI.", "Install GitHub CLI and sign in to see PRs and CI."), t!("Tải GitHub CLI", "Get GitHub CLI"), Action::Url("https://cli.github.com".into())),
@@ -258,7 +259,7 @@ pub(super) fn github(cx: &Cx) -> Vec<Node<Action>> {
     out
 }
 
-/// Ô đậm nhạt của 26 tuần gần nhất, số cuối là hôm nay.
+/// The dark and light cells of the last 26 weeks, with today as the last number.
 pub(super) fn heat(cx: &Cx, days: &[u32]) -> Node<Action> {
     heat_grid(cx, days, false)
 }
@@ -270,7 +271,8 @@ fn github_heat(cx: &Cx, days: &[u32]) -> Node<Action> {
     let mut last = 0;
     for week in 0..HEAT_WEEKS {
         let (_, month, day) = date_of(start + week as i64 * 7);
-        // Cột thứ Hai đầu tiên của tháng. Bỏ nhãn sát mép hoặc quá gần nhãn trước.
+        // The column of the first Monday of the month. Labels next to the edge or too close to the one before are left
+        // out.
         if week != 0 && (day > 7 || week - last < 3 || week + 2 >= HEAT_WEEKS) { continue; }
         let short = fmt::month(month);
         let label = text(tf!("T{month}", "{short}"), 12., 500).color(MUTED);
@@ -367,14 +369,14 @@ fn pull_row(pr: &Pull, show_ci: bool, now: Unix) -> Node<Action> {
         .button(&pr.title, Action::Url(pr.url.clone()))
 }
 
-// ---- Thẻ hình nền ----
+// ---- The wallpaper card ----
 
 pub(super) fn walls(cx: &Cx, tab: WallTab) -> Vec<Node<Action>> {
     let tabs = [
+        (WallTab::Mine, t!("Trên máy", "Local")),
         (WallTab::Art, t!("Tranh", "Art")),
         (WallTab::Nature, t!("Phong cảnh", "Nature")),
         (WallTab::Minimal, t!("Tối giản", "Minimal")),
-        (WallTab::Mine, t!("Của tôi", "Mine")),
     ];
     let mut out = vec![title(t!("Hình nền", "Wallpaper")).pad(0.0, 0.0, 0.0, 12.0)];
 
@@ -427,12 +429,21 @@ pub(super) fn walls(cx: &Cx, tab: WallTab) -> Vec<Node<Action>> {
             if list.is_empty() {
                 out.push(note(t!("Chưa có ảnh nào", "No images")).pad(0.0, 12.0, 0.0, 12.0));
             } else {
+                // Only the gallery on this PC has more than fits, and it scrolls.
+                let most = if tab == WallTab::Mine { list.len() } else { 6 };
                 let cells: Vec<Node<Action>> = list
                     .iter()
-                    .take(6)
+                    .take(most)
                     .map(|w| wall_cell(cx, w, current_id == Some(w.id.as_str()), busy_id == Some(w.id.as_str()), THUMB_W, Action::WallSet(w.id.clone())))
                     .collect();
-                out.push(wall_grid(cells));
+                let many = cells.len() > 6;
+                let grid = wall_grid(cells);
+                out.push(if many {
+                    let room = 3.0 * (THUMB_W * 9.0 / 16.0 + TITLE_H) + 2.0 * 12.0;
+                    super::cards::beside_scrollbar(grid.max_h(room).scroll().key(Key::of("walls-scroll"), Motion::Slide), 0.0)
+                } else {
+                    grid
+                });
             }
         }
     }
@@ -449,7 +460,14 @@ pub(super) fn walls(cx: &Cx, tab: WallTab) -> Vec<Node<Action>> {
         .gap(8.0)
         .pad(0.0, 14.0, 0.0, 0.0),
     );
-    out.push(ellipsis(wall_source(cx, tab), 13.0, 500).color(MUTED).pad(0.0, 13.0, 0.0, 0.0));
+    let source = ellipsis(wall_source(cx, tab), 13.0, 500).color(MUTED);
+    out.push(if tab == WallTab::Mine {
+        // Where the pictures come from, and the way to another folder.
+        let change = super::small_button(t!("Đổi thư mục", "Change folder"), Action::WallFolder);
+        row([icon("f-folder", 16.0).color(MUTED), source.grow(), change]).gap(8.0).align(Align::Center).pad(0.0, 12.0, 0.0, 0.0)
+    } else {
+        source.pad(0.0, 13.0, 0.0, 0.0)
+    });
     out
 }
 
@@ -476,7 +494,8 @@ pub(super) fn wall_cell(cx: &Cx, w: &Wall, current: bool, busy: bool, width: f32
     let preview = if current || busy {
         let mut layers = Vec::with_capacity(4);
         if current {
-            // Vòng chọn nở ra ngoài ảnh 2 px đen + 2 px màu nhấn, khớp box-shadow của mockup.
+            // The ring of the selection grows out of the picture by 2 px black + 2 px accent, like the box-shadow of
+            // the mockup.
             layers.push(blank(Len::Px(width + 8.0), height + 8.0).bg(cx.theme().accent).radius(16.0));
             layers.push(blank(Len::Px(width + 4.0), height + 4.0).bg(BLACK).radius(14.0));
         }
@@ -523,52 +542,59 @@ pub(super) fn wall_source(cx: &Cx, tab: WallTab) -> String {
     }
 }
 
-// ---- Ba cụm trên thanh ----
+// ---- The three clusters on the bar ----
 
-/// Nội dung cụm, chưa có nền. Chỉ gọi khi [`super::bar`] thấy có dữ liệu.
+/// The content of the cluster, without its background. Only called when [`super::bar`] sees that there is data.
 pub(super) fn project_cluster(cx: &Cx) -> Node<Action> {
     let notch = cx.notch();
     let sub_color = if notch { WHITE.alpha(0.82) } else { MUTED };
-    let mut kids = vec![icon("k-branch", 17.0)];
+    let mut kids = vec![icon("k-branch", 16.0)];
     if let Some(p) = &cx.app.coding.project {
-        kids.push(ellipsis(&p.repo.branch, 14.5, 600).max_w(120.0));
+        kids.push(super::exact::ellipsis(&p.repo.branch, super::BAR_TEXT, 600).max_w(120.0));
         if p.repo.dirty > 0 {
-            kids.push(text(tf!("{} file", "{} files" | "{} file" if p.repo.dirty == 1, p.repo.dirty), 14.5, 500).color(sub_color));
+            kids.push(super::exact::text(tf!("{} file", "{} files" | "{} file" if p.repo.dirty == 1, p.repo.dirty), super::BAR_TEXT, 500).color(sub_color));
         } else if p.repo.ahead > 0 {
-            kids.push(text(tf!("{} commit", "{} commits" | "{} commit" if p.repo.ahead == 1, p.repo.ahead), 14.5, 500).color(sub_color));
+            kids.push(super::exact::text(tf!("{} commit", "{} commits" | "{} commit" if p.repo.ahead == 1, p.repo.ahead), super::BAR_TEXT, 500).color(sub_color));
         }
     }
     row(kids).gap(8.0).button("Git", Action::Toggle(Place::Card(Card::Project)))
 }
 
 pub(super) fn github_cluster(cx: &Cx) -> Node<Action> {
-    let mut kids = vec![icon("m-github", 16.0).color(WHITE)];
+    let mut kids = vec![icon("m-github", 14.0).color(WHITE)];
     let days = cx.app.coding.days(&cx.app.clock);
     if days.is_empty() {
-        kids.push(text("GitHub", 14.5, 500).color(if cx.notch() { WHITE.alpha(0.82) } else { MUTED }));
+        kids.push(super::exact::text("GitHub", super::BAR_TEXT, 500).color(if cx.notch() { WHITE.alpha(0.82) } else { MUTED }));
     } else {
-        kids.push(text(tf!("{} hôm nay", "{} today", days[days.len() - 1]), 14.5, 600));
+        kids.push(super::exact::text(tf!("{} hôm nay", "{} today", days[days.len() - 1]), super::BAR_TEXT, 600));
         let week = &days[days.len().saturating_sub(7)..];
         let (top, light) = (heat_top(week), cx.theme().accent_light);
-        // Ngày có đóng góp phải đậm hơn hẳn ngày trống, dù chỉ một commit.
+        // A day with a contribution has to be much stronger than an empty one, even with a single commit.
         let squares = week.iter().map(|&v| {
             let op = if v == 0 { 0.25 } else { 0.45 + (v as f32 / top).min(1.0) * 0.55 };
             blank(Len::Px(6.0), 6.0).bg(light.alpha(op)).radius(1.5)
         });
-        kids.push(row(squares.collect::<Vec<_>>()).gap(2.5));
+        kids.push(row(squares.collect::<Vec<_>>()).gap(2.0));
     }
     row(kids).gap(8.0).button("GitHub", Action::Toggle(Place::Card(Card::GitHub)))
 }
 
+/// The same space on every side of the small wallpaper, so it follows the shape of its pill.
+pub(super) fn wall_margin(cx: &Cx) -> f32 { ((cx.app.bar_height() - 26.0) * 0.5).clamp(2.0, 5.0) }
+
 pub(super) fn walls_cluster(cx: &Cx) -> Node<Action> {
+    let (w, h, radius) = if cx.notch() { (42.0, 26.0, 13.0) } else {
+        let margin = wall_margin(cx);
+        (50.0 - margin * 2.0, cx.app.bar_height() - margin * 2.0, (cx.app.bar_radius() - margin).max(0.0))
+    };
     let thumb = match &cx.theme().thumb {
         Some(p) if cx.edge.vertical() => pic(p, 28., 28.).radius(9.),
-        Some(p) => pic(p, 42.0, 26.0).radius(13.0),
-        None => blank(Len::Px(42.0), 26.0).bg(TILE).radius(13.0),
+        Some(p) => pic(p, w, h).radius(radius),
+        None => blank(Len::Px(w), h).bg(TILE).radius(radius),
     };
     let tab = match cx.app.open.as_ref().filter(|o| o.monitor == cx.monitor).map(|o| &o.place) {
         Some(Place::Card(Card::Walls(t))) => *t,
-        _ => WallTab::Art,
+        _ => WallTab::default(),
     };
     row([thumb]).button(t!("Hình nền", "Wallpaper"), Action::Toggle(Place::Card(Card::Walls(tab))))
 }

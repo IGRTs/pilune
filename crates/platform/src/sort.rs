@@ -1,4 +1,5 @@
-//! Nguồn sắp xếp file trên Windows: quét thư mục, chuyển file bằng handle, sổ giao dịch, hoàn tác và theo dõi bất đồng bộ.
+//! The Windows side of file sorting: scans folders, moves files through handles, keeps the transaction log, undoes, and
+//! watches in the background.
 
 pub(crate) mod exec;
 pub(crate) mod journal;
@@ -56,7 +57,8 @@ pub struct Session {
 }
 
 impl Session {
-    /// Khởi tạo phiên sắp xếp file: đọc `sort.toml`, kiểm tra sổ dở dang, chỉ bật luồng theo dõi nếu có thư mục bật `watch`.
+    /// Set up a sorting session: read `sort.toml`, check for an unfinished log, and only start the watching thread when
+    /// a folder has `watch` on.
     pub fn start(config_path: PathBuf, journal_dir: PathBuf, emit: Emit) -> Self {
         let mut session = Self {
             config_path,
@@ -351,7 +353,7 @@ impl Session {
         if folders.is_empty() && self.watcher.is_none() {
             return;
         }
-        // Vượt giới hạn handle thì giữ thứ tự ưu tiên trong cấu hình.
+        // Over the limit of handles the order in the configuration decides.
         if folders.len() <= watch::MAX_WATCHED_FOLDERS {
             folders.sort_by(|a, b| a.path.cmp(&b.path));
         }
@@ -379,7 +381,7 @@ impl Session {
             let mut active = None;
             while let Ok(mut next) = rx.recv() {
                 drop(active.take());
-                // Có thể đã đổi cấu hình nhiều lần trong khi chờ dừng.
+                // The configuration may have changed several times while waiting for it to stop.
                 for newer in rx.try_iter() {
                     next = newer;
                 }
@@ -438,7 +440,8 @@ fn load_config(path: &Path) -> SortConfig {
         Err(e) => SortConfig {
             ignore: Vec::new(),
             folders: Vec::new(),
-            // Đánh dấu lỗi toàn cục để `save_config` không ghi đè file cấu hình đang tạm không đọc được.
+            // Note a general error, so `save_config` does not overwrite a configuration file that cannot be read for
+            // now.
             broken: vec![BrokenRule {
                 folder: None,
                 line: 0,
@@ -450,7 +453,7 @@ fn load_config(path: &Path) -> SortConfig {
 }
 
 fn save_config(path: &Path, cfg: &SortConfig) -> std::io::Result<()> {
-    // Nếu cả file gốc đang có lỗi cú pháp TOML toàn cục thì không ghi đè làm mất chữ của người dùng.
+    // If the original file has a TOML syntax error as a whole, it is not overwritten, so the user's text is not lost.
     if cfg.broken.iter().any(|b| b.folder.is_none()) {
         return Ok(());
     }
@@ -471,7 +474,7 @@ fn initial_watch_notices(cfg: &SortConfig) -> HashMap<String, String> {
     out
 }
 
-/// Nạp icon thật của Windows cho thư mục và các loại file phổ biến.
+/// Load the real Windows icons for folders and common kinds of files.
 pub fn load_base_icons() -> HashMap<String, Pic> {
     let mut keys = vec![ICON_DIR.to_string(), ICON_FILE.to_string()];
     for k in Kind::ALL {
@@ -490,7 +493,7 @@ fn load_scan_icons(root: &str, entries: &[pilune_core::sort::Entry]) -> HashMap<
         }
     }
     let mut icons = crate::shelf::load_type_icons(&keys);
-    // File thực thi/biểu tượng riêng (`.exe`, `.ico`, `.lnk`) lấy icon riêng của chính file đó (tối đa 32 để quét nhanh).
+    // Program and icon files (`.exe`, `.ico`, `.lnk`) get their very own icon (32 at most, to scan quickly).
     let mut exact = 0usize;
     for e in entries {
         if exact >= 32 {

@@ -1,8 +1,11 @@
-//! Tắt riêng banner của Windows cho những app mà pill đã báo, nên một tin không hiện hai lần. Tiếng báo và danh sách
-//! thông báo của Windows giữ nguyên.
+//! Turns off the banners of Windows only for apps that the pill reports, so a message is not shown twice. The sound and
+//! the list
+//! of notifications in Windows stay as they are.
 //!
-//! Đây chính là công tắc "Hiện biểu ngữ thông báo" của từng app trong Cài đặt Windows (`ShowBanner`), có hiệu lực ngay.
-//! Giá trị cũ ghi vào `banner.json` trước khi đổi, để thoát hay gặp sự cố đều trả lại đúng như trước.
+//! This is the very switch "Show notification banners" of each app in Windows Settings (`ShowBanner`), and it works at
+//! once.
+//! The old value is written to `banner.json` before the change, so it is put back exactly after a normal exit and after
+//! a crash.
 
 use std::fs::File;
 use std::io::{Read, Seek, Write};
@@ -16,10 +19,11 @@ use windows::Win32::System::Registry::{
 use windows::core::{HSTRING, PWSTR, w};
 
 const SETTINGS: &str = r"Software\Microsoft\Windows\CurrentVersion\Notifications\Settings";
-/// Chuông báo thức cần nút tắt và báo lại ngay trên banner.
+/// An alarm needs its stop and snooze buttons right on the banner.
 const ALWAYS_SHOWN: &str = "microsoft.windowsalarms_";
 
-/// App đã tắt banner, kèm giá trị cũ. `None` là trước đó chưa có giá trị, tức Windows vẫn hiện banner.
+/// The apps whose banner was turned off, with the old value. `None` means there was no value before, so Windows did
+/// show banners.
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Saved(String, Option<u32>, #[serde(default)] bool);
 
@@ -34,7 +38,7 @@ fn ensure_key(root: &str, id: &str) -> Option<bool> {
     let path = HSTRING::from(format!(r"{root}\{id}"));
     let mut key = HKEY::default();
     let mut disposition = Default::default();
-    // SAFETY: Windows trả trạng thái tạo mới cùng handle, đóng ngay khi thành công.
+    // SAFETY: Windows returns with the handle whether it was newly made, and it is closed at once when that succeeds.
     unsafe {
         RegCreateKeyExW(
             HKEY_CURRENT_USER,
@@ -58,7 +62,7 @@ fn empty(root: &str, id: &str) -> bool {
     use windows::Win32::System::Registry::RegQueryInfoKeyW;
     let mut key = HKEY::default();
     let (mut children, mut values) = (0, 0);
-    // SAFETY: Hai biến nhận số lượng còn sống tới khi đóng khoá.
+    // SAFETY: Both variables for the counts live until the key is closed.
     unsafe {
         if RegOpenKeyExW(
             HKEY_CURRENT_USER,
@@ -96,7 +100,7 @@ pub(crate) struct Banners {
     off: Vec<Saved>,
     calls: Vec<String>,
     last_handler: i64,
-    /// Tên hoặc AppUserModelID viết thường của app không báo trên pill.
+    /// The lowercase name or AppUserModelID of an app that is not reported on the pill.
     skip: Vec<String>,
 }
 
@@ -108,7 +112,7 @@ fn state_file() -> Option<PathBuf> {
     )
 }
 
-/// Trả lại banner của Windows từ file đã lưu. Gọi khi thoát hẳn, gỡ cài hay tắt máy.
+/// Put back the banners of Windows from the saved file. Called at a full exit, on uninstall and at shutdown.
 pub fn restore() {
     if let Some(file) = state_file() {
         drop(Banners::load(SETTINGS.into(), file, &[]));
@@ -122,8 +126,9 @@ impl Banners {
         Some(banners)
     }
 
-    // Khoá ngắn trong lúc đổi registry và bản lưu. Phiên mở sau tiếp quản cả bản lưu
-    // nếu phiên cũ chưa kịp thoát. Windows tự nhả khoá nếu tiến trình chết.
+    // Holds the lock briefly while the registry and the saved file change. A session that opens later takes over the
+    // saved file too
+    // if the old one has not ended yet. Windows releases the lock when the process dies.
     fn lock(file: &Path) -> Option<(File, u64)> {
         let mut lock = File::options().create(true).truncate(false).read(true).write(true)
             .open(file.with_extension("lock")).ok()?;
@@ -142,7 +147,7 @@ impl Banners {
 
     fn load(root: String, file: PathBuf, skip: &[String]) -> Option<Self> {
         let (mut lock, previous) = Self::lock(&file)?;
-        // Chỉ tệp chưa tồn tại mới là phiên mới. Giữ nguyên bản lưu hỏng để còn khôi phục.
+        // Only a file that does not exist means a new session. A broken file is kept, so it can still be restored.
         let off = match std::fs::read(&file) {
             Ok(bytes) => serde_json::from_slice(&bytes).ok()?,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
@@ -166,7 +171,8 @@ impl Banners {
         })
     }
 
-    // WAL đã đánh thức luồng thông báo. Chỉ đọc các đăng ký mới, kể cả khi chưa có toast.
+    // The WAL has already woken the notification thread. Only new registrations are read, also when there is no toast
+    // yet.
     pub(crate) fn handlers(&mut self, db: &rusqlite::Connection) -> rusqlite::Result<()> {
         let mut stmt = db.prepare(
             "SELECT RecordId, PrimaryId FROM NotificationHandler
@@ -198,7 +204,7 @@ impl Banners {
         }
     }
 
-    /// Mọi app từng gửi thông báo.
+    /// Every app that has ever sent a notification.
     fn hide_known(&mut self) {
         let ids = subkeys(&self.root);
         let apps: Vec<_> = ids.iter().map(|id| (id.as_str(), self.display_name(id))).collect();
@@ -216,7 +222,8 @@ impl Banners {
             .unwrap_or_default()
     }
 
-    /// Danh sách bỏ qua ghi bằng tên app nên phải biết cả tên mới lọc đúng. App vào danh sách thì trả lại banner.
+    /// The list of ignored apps holds names, so the name has to be known to filter correctly. An app that joins the
+    /// list gets its banner back.
     pub(crate) fn hide<'a>(&mut self, apps: impl Iterator<Item = (&'a str, &'a str)>) {
         let Some(_lock) = self.owned() else { return };
         self.hide_locked(apps);
@@ -244,7 +251,7 @@ impl Banners {
                 continue;
             }
             let Ok(old) = read(&self.root, id) else { continue };
-            // Người dùng đã tự tắt thì không ghi nhận, để lúc trả lại không bật lên.
+            // When the user turned it off themselves it is not noted, so it is not turned on when things are put back.
             if old != Some(0) {
                 let Some(created) = ensure_key(&self.root, id) else {
                     continue;
@@ -253,7 +260,7 @@ impl Banners {
                 fresh.push(id.to_string());
             }
         }
-        // Chưa lưu được giá trị cũ thì không đổi gì.
+        // As long as the old value could not be saved, nothing is changed.
         if !fresh.is_empty() {
             if self.save() {
                 for id in fresh {
@@ -268,7 +275,7 @@ impl Banners {
         }
     }
 
-    /// Đang là 0 mới trả lại: khác 0 nghĩa là người dùng vừa tự đổi trong Cài đặt Windows.
+    /// It is only put back while it is 0: anything else means the user just changed it in Windows Settings.
     fn put_back(&self, Saved(id, old, created): &Saved) -> bool {
         if !valid(id) {
             return true;
@@ -279,7 +286,7 @@ impl Banners {
         }
         if *created && empty(&self.root, id) {
             let path = HSTRING::from(format!(r"{}\{id}", self.root));
-            // SAFETY: Khoá riêng đã kiểm tra trống, không xoá đệ quy.
+            // SAFETY: The key is our own and was checked to be empty, and nothing is deleted recursively.
             let _ = unsafe { windows::Win32::System::Registry::RegDeleteKeyW(HKEY_CURRENT_USER, &path) };
         }
         true
@@ -324,7 +331,7 @@ fn save(file: &Path, off: &impl serde::Serialize) -> bool {
 fn read(root: &str, id: &str) -> Result<Option<u32>, WIN32_ERROR> {
     let path = HSTRING::from(format!(r"{root}\{id}"));
     let (mut value, mut size) = (0u32, 4u32);
-    // SAFETY: Vùng ghi đúng 4 byte, sống suốt lời gọi, chỉ nhận DWORD.
+    // SAFETY: The memory is exactly 4 bytes, lives through the call and only takes a DWORD.
     let err = unsafe {
         RegGetValueW(
             HKEY_CURRENT_USER,
@@ -345,7 +352,7 @@ fn read(root: &str, id: &str) -> Result<Option<u32>, WIN32_ERROR> {
 
 fn write(root: &str, id: &str, value: Option<u32>) -> bool {
     let path = HSTRING::from(format!(r"{root}\{id}"));
-    // SAFETY: Chuỗi sống suốt lời gọi. Khoá mở được thì đóng ngay trong hàm này.
+    // SAFETY: The string lives through the call. A key that was opened is closed within this function.
     unsafe {
         let Some(value) = value else {
             return RegDeleteKeyValueW(HKEY_CURRENT_USER, &path, w!("ShowBanner")) == ERROR_SUCCESS;
@@ -363,7 +370,8 @@ fn write(root: &str, id: &str, value: Option<u32>) -> bool {
 fn subkeys(root: &str) -> Vec<String> {
     let mut key = HKEY::default();
     let mut all = Vec::new();
-    // SAFETY: `name` dài hơn giới hạn 255 ký tự của tên khoá, `len` luôn đặt lại đúng sức chứa.
+    // SAFETY: `name` is longer than the limit of 255 characters for a key name, and `len` is always set back to the
+    // real capacity.
     unsafe {
         if RegOpenKeyExW(HKEY_CURRENT_USER, &HSTRING::from(root), None, KEY_READ, &mut key) != ERROR_SUCCESS {
             return all;
@@ -406,7 +414,7 @@ mod tests {
     }
     impl Drop for Box_ {
         fn drop(&mut self) {
-            // SAFETY: Chỉ xoá khoá riêng của bài thử dưới `Software\PiluneTest`.
+            // SAFETY: Only deletes the test's own key below `Software\PiluneTest`.
             let _ = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(self.0.as_str())) };
             let _ = std::fs::remove_file(&self.1);
             let _ = std::fs::remove_file(self.1.with_extension("lock"));
@@ -464,7 +472,7 @@ mod tests {
         on.hide([("app","")].into_iter());
         let path = HSTRING::from(format!(r"{}\app",b.0));
         let mut key = HKEY::default();
-        // SAFETY: Khoá riêng của bài thử, giữ lại một giá trị ngoài ShowBanner.
+        // SAFETY: The test's own key, with one value left besides ShowBanner.
         unsafe {
             assert_eq!(RegCreateKeyW(HKEY_CURRENT_USER,&path,&mut key),ERROR_SUCCESS);
             assert_eq!(RegSetValueExW(key,w!("other"),None,REG_DWORD,Some(&1u32.to_le_bytes())),ERROR_SUCCESS);
@@ -528,7 +536,7 @@ mod tests {
                 .iter()
                 .all(|id| b.get(id) == Some(0))
         );
-        // Người dùng bật lại trong Cài đặt Windows giữa chừng.
+        // The user turns it on again in Windows Settings in the middle of it.
         write(&b.0, "changed", Some(7));
         drop(on);
         assert_eq!(
@@ -556,7 +564,7 @@ mod tests {
     fn muted_apps_and_alarms_keep_their_banner() {
         let b = Box_::new("banner-skip");
         let mut on = b.open(&["Zalo", "id.slack"]);
-        // Lúc khởi động mới biết mã, chưa biết tên.
+        // At the start only the id is known, not the name yet.
         on.hide(
             [
                 ("com.zalo", ""),

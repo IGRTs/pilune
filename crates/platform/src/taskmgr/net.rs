@@ -1,7 +1,7 @@
-//! Đọc bảng kết nối TCP và UDP (IPv4 + IPv6) cho mọi tiến trình và tra tên miền ngược theo yêu cầu.
+//! Reads the TCP and UDP connections (IPv4 + IPv6) of every process, and looks up domain names on request.
 //!
-//! Tuyệt đối không tra DNS tự động khi đọc bảng (tra DNS sẽ gửi địa chỉ ra mạng);
-//! chỉ gọi `GetNameInfoW` khi người dùng bấm "Tra tên".
+//! DNS is never asked automatically while reading the table (that would send the addresses over the network).
+//! `GetNameInfoW` is only called when the user clicks "Look up name".
 
 use pilune_core::t;
 use std::collections::HashMap;
@@ -195,12 +195,12 @@ fn ensure_winsock() -> bool {
     static INIT: OnceLock<bool> = OnceLock::new();
     *INIT.get_or_init(|| {
         let mut data = WSADATA::default();
-        // SAFETY: Khởi tạo WinSock 2.2 một lần duy nhất cho tiến trình.
+        // SAFETY: Sets up WinSock 2.2 exactly once for the process.
         unsafe { WSAStartup(0x0202, &mut data) == 0 }
     })
 }
 
-/// Tra tên miền ngược bằng `GetNameInfoW` — chỉ gọi khi người dùng bấm "Tra tên".
+/// Look up a domain name with `GetNameInfoW` — only called when the user clicks "Look up name".
 pub fn resolve_host(ip: &str) -> Option<String> {
     let addr: IpAddr = ip.trim().parse().ok()?;
     if addr.is_unspecified() || !ensure_winsock() {
@@ -216,7 +216,7 @@ pub fn resolve_host(ip: &str) -> Option<String> {
                 sin_zero: [0; 8],
             };
             sin.sin_addr.S_un.S_addr = u32::from_ne_bytes(v4.octets());
-            // SAFETY: `sin` là `SOCKADDR_IN` hợp lệ, độ dài khớp `size_of::<SOCKADDR_IN>()`.
+            // SAFETY: `sin` is a valid `SOCKADDR_IN`, with the length `size_of::<SOCKADDR_IN>()`.
             unsafe {
                 GetNameInfoW(
                     (&raw const sin).cast::<SOCKADDR>(),
@@ -236,7 +236,7 @@ pub fn resolve_host(ip: &str) -> Option<String> {
                 Anonymous: Default::default(),
             };
             sin6.sin6_addr.u.Byte = v6.octets();
-            // SAFETY: `sin6` là `SOCKADDR_IN6` hợp lệ, độ dài khớp `size_of::<SOCKADDR_IN6>()`.
+            // SAFETY: `sin6` is a valid `SOCKADDR_IN6`, with the length `size_of::<SOCKADDR_IN6>()`.
             unsafe {
                 GetNameInfoW(
                     (&raw const sin6).cast::<SOCKADDR>(),
@@ -319,7 +319,7 @@ mod tests {
         assert_eq!(resolve_host("not-an-ip"), None);
         assert_eq!(resolve_host(""), None);
         assert_eq!(resolve_host("0.0.0.0"), None);
-        // Loopback 127.0.0.1 phân giải cục bộ, không gửi yêu cầu ra mạng ngoài.
+        // The loopback 127.0.0.1 is resolved locally, without a request to the outside.
         let _ = resolve_host("127.0.0.1");
     }
 }

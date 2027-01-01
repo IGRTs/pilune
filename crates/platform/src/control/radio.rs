@@ -1,4 +1,4 @@
-//! Wi-Fi, Bluetooth và chế độ máy bay.
+//! Wi-Fi, Bluetooth and airplane mode.
 use crate::{status::wifi_bars, worker::{self, Worker}};
 use pilune_core::{
     data::{BtDevice, DeviceKind, Headset, Radios, Wifi, WifiIssue, WifiNet},
@@ -45,14 +45,15 @@ const HEADSET_BATCH: Duration = Duration::from_millis(400);
 struct Runtime;
 impl Runtime {
     fn init() -> Option<Self> {
-        // SAFETY: Luồng MTA riêng của `Radio`, chỉ cân bằng lần khởi tạo thành công.
+        // SAFETY: The MTA thread of `Radio` alone, which only balances a successful initialization.
         unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.ok()?;
         Some(Self)
     }
 }
 impl Drop for Runtime {
     fn drop(&mut self) {
-        // SAFETY: `Runtime` bị thả trên chính luồng MTA đã `RoInitialize`, sau khi mọi đối tượng WinRT đã thả.
+        // SAFETY: `Runtime` is dropped on the very MTA thread that called `RoInitialize`, after every WinRT object is
+        // dropped.
         unsafe { RoUninitialize() }
     }
 }
@@ -124,7 +125,8 @@ impl Radio {
             return;
         }
         if let Set::WifiJoin(name, key) = set {
-            // Nối mất vài giây, trang đang mở vẫn phải đọc tiếp nên không chạy trên luồng của trang.
+            // Connecting takes a few seconds and the open page has to go on reading, so it does not run on the thread
+            // of the page.
             let emit = self.emit.clone();
             let adapter = self.memory.lock().unwrap().last_wifi.as_ref().and_then(Option::as_ref).and_then(|w| w.adapter);
             worker::aside(move || {
@@ -136,7 +138,8 @@ impl Radio {
         if matches!(set, Set::Wifi(_) | Set::Mobile(_) | Set::Bluetooth(_) | Set::Airplane(_)) {
             let mobile = matches!(set, Set::Mobile(_));
             let (emit, slot, mem) = (self.emit.clone(), self.tx.clone(), self.memory.clone());
-            // RequestAccessAsync phải gọi từ luồng giao diện và hoàn tất bằng `.when(...)`, không `.join()` ở luồng khác.
+            // RequestAccessAsync has to be called on the UI thread and finished with `.when(...)`, never with `.join()`
+            // on another thread.
             let queued = Switch::RequestAccessAsync().and_then(|op| {
                 op.when(move |res| {
                     if res == Ok(RadioAccessStatus::Allowed) {
@@ -218,7 +221,8 @@ impl Drop for Watch {
 struct Session {
     emit: Emit,
     memory: Arc<Mutex<Memory>>,
-    /// Kênh cho callback khi trang mở; thả ở `open(None)` để kênh đứt ngay khi hết việc.
+    /// The channel for callbacks while the page is open. It is dropped in `open(None)`, so it breaks as soon as there
+    /// is no more work.
     tx: Option<Arc<Sender<Job>>>,
     w: Watch,
 }
@@ -469,7 +473,7 @@ fn run_thread(rx: Receiver<Job>, mut s: Session) {
         }
         s.tick(Instant::now());
     }
-    // `s` thả trước `_rt`, nên mọi đối tượng WinRT đều được thả trước `RoUninitialize`.
+    // `s` is dropped before `_rt`, so every WinRT object is dropped before `RoUninitialize`.
     drop(s);
 }
 
@@ -477,7 +481,8 @@ fn run_thread(rx: Receiver<Job>, mut s: Session) {
 struct Airplane {
     saved: Option<Vec<RadioKind>>,
     last: Radios,
-    /// Pilune đang tự đổi sóng; bỏ qua mọi quan sát giữa chừng để không xoá nhầm điều đang nhớ.
+    /// Pilune itself is changing the radios: ignore everything seen in between, so what is remembered is not cleared by
+    /// mistake.
     changing: bool,
 }
 impl Airplane {
@@ -514,7 +519,7 @@ impl Airplane {
     fn finish_change(&mut self, observed: Radios) { (self.changing, self.last) = (false, observed); }
     fn observe(&mut self, observed: Radios) {
         if self.changing { return; }
-        // Chỉ xoá điều đang nhớ khi Wi-Fi hoặc Bluetooth chuyển sang bật từ bên ngoài.
+        // Only forget what is remembered when Wi-Fi or Bluetooth is turned on from outside.
         if (observed.wifi == Some(true) && self.last.wifi != Some(true))
             || (observed.mobile == Some(true) && self.last.mobile != Some(true))
             || (observed.bluetooth == Some(true) && self.last.bluetooth != Some(true))
@@ -584,7 +589,7 @@ impl WlanErrors {
 pub(super) struct Wlan(pub HANDLE, WlanErrors);
 impl Drop for Wlan {
     fn drop(&mut self) {
-        // SAFETY: Handle do WlanOpenHandle cấp, chỉ đóng một lần.
+        // SAFETY: The handle came from WlanOpenHandle and is closed only once.
         unsafe { wlan_ok("WlanCloseHandle", WlanCloseHandle(self.0, None)); }
     }
 }
@@ -595,7 +600,7 @@ impl Wlan {
     pub fn open() -> std::result::Result<Self, WifiIssue> {
         let errors = WlanErrors::default();
         let mut handle = HANDLE::default();
-        // SAFETY: Hai biến đầu ra còn sống trong lời gọi.
+        // SAFETY: Both outputs live during the call.
         if errors.check("WlanOpenHandle", unsafe { WlanOpenHandle(2, None, &mut 0, &mut handle) }) {
             Ok(Self(handle, errors))
         } else {
@@ -604,7 +609,8 @@ impl Wlan {
     }
     pub fn adapter(&self) -> Option<WLAN_INTERFACE_INFO> {
         let mut data = ptr::null_mut();
-        // SAFETY: API cấp mảng mềm chứa đúng dwNumberOfItems mục. Sao chép trước khi giải phóng.
+        // SAFETY: The API allocates a flexible array with exactly dwNumberOfItems items, which are copied before it is
+        // freed.
         unsafe {
             if !self.1.check("WlanEnumInterfaces", WlanEnumInterfaces(self.0, None, &mut data)) || data.is_null() { return None; }
             let rows = std::slice::from_raw_parts(ptr::addr_of!((*data).InterfaceInfo).cast::<WLAN_INTERFACE_INFO>(), (*data).dwNumberOfItems as usize);
@@ -615,7 +621,7 @@ impl Wlan {
     }
     pub fn networks(&self, id: &GUID) -> Vec<WLAN_AVAILABLE_NETWORK_V2> {
         let mut data = ptr::null_mut();
-        // SAFETY: WLAN cấp bộ nhớ cho toàn bộ mảng Network, sao chép xong mới trả lại.
+        // SAFETY: WLAN allocates the memory for the whole Network array, which is given back only after copying.
         unsafe {
             if !self.1.check("WlanGetAvailableNetworkList2", WlanGetAvailableNetworkList2(self.0, id, 0, None, &mut data)) || data.is_null() { return vec![]; }
             let rows = std::slice::from_raw_parts(ptr::addr_of!((*data).Network).cast::<WLAN_AVAILABLE_NETWORK_V2>(), (*data).dwNumberOfItems as usize).to_vec();
@@ -626,7 +632,7 @@ impl Wlan {
     pub fn current(&self, id: &GUID) -> Option<WLAN_CONNECTION_ATTRIBUTES> {
         let mut data = ptr::null_mut();
         let mut len = 0;
-        // SAFETY: Opcode xác định kiểu kết quả, kiểm tra kích thước trước khi sao chép.
+        // SAFETY: The opcode decides the type of the result, and the size is checked before copying.
         unsafe {
             if !self.1.check("WlanQueryInterface(current)", WlanQueryInterface(self.0, id, wlan_intf_opcode_current_connection, None, &mut len, &mut data, None)) || data.is_null() {
                 return None;
@@ -638,7 +644,7 @@ impl Wlan {
     }
     fn leave(&self, adapter: Option<u128>) -> bool {
         if let Some(a) = self.adapter().filter(|a| a.isState == wlan_interface_state_connected && Some(a.InterfaceGuid.to_u128()) == adapter) {
-            // SAFETY: GUID lấy từ phiên WLAN còn mở.
+            // SAFETY: The GUID comes from a WLAN session that is still open.
             return wlan_ok("WlanDisconnect", unsafe { WlanDisconnect(self.0, &a.InterfaceGuid, None) });
         }
         false
@@ -788,7 +794,8 @@ const APPEARANCE: &str = "System.Devices.Aep.Bluetooth.Le.Appearance";
 const LIFE: &str = "System.Devices.BatteryLife";
 const CHARGING: &str = "System.Devices.ChargingState";
 const BATTERY: &str = "{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2";
-/// Các nút PnP của thiết bị Bluetooth. Windows chỉ ghi mức pin của tai nghe vào đây, không ghi vào `AssociationEndpoint`.
+/// The PnP nodes of the Bluetooth devices. Windows writes the battery level of headphones only here, not to
+/// `AssociationEndpoint`.
 const PNP_NODES: &str = r#"System.Devices.DeviceInstanceId:~<"BTHENUM\" OR System.Devices.DeviceInstanceId:~<"BTHLE""#;
 fn prop(info: &Info, key: &str) -> Option<IPropertyValue> {
     info.Properties().ok()?.Lookup(&HSTRING::from(key)).ok()?.cast().ok()
@@ -822,7 +829,7 @@ fn device(info: &Info) -> Option<BtDevice> {
 
 #[derive(Default)]
 struct BtBatch {
-    /// Số `DeviceWatcher` chưa xong lượt liệt kê đầu (`EnumerationCompleted`).
+    /// How many `DeviceWatcher`s have not finished their first listing (`EnumerationCompleted`).
     pending: usize,
     dirty: bool,
     flush_at: Option<Instant>,
@@ -837,7 +844,7 @@ impl BtBatch {
         if self.pending == 0 { return; }
         self.pending -= 1;
         if self.pending == 0 {
-            // Quét xong lượt đầu: phát một bản đầy đủ thay vì phát rỗng khi mới mở trang.
+            // The first listing is done: send one complete copy instead of an empty one when the page has just opened.
             (self.dirty, self.flush_at) = (true, Some(now));
         }
     }
@@ -854,7 +861,7 @@ fn start_bt_watchers(tx: &Arc<Sender<Job>>, seq: u64) -> Vec<DeviceWatcher> {
     for query in [BluetoothDevice::GetDeviceSelectorFromPairingState(true), BluetoothLEDevice::GetDeviceSelectorFromPairingState(true)].into_iter().flatten() {
         if let Ok(w) = watch_devices(query, DeviceInformationKind::AssociationEndpoint, tx, seq) { watchers.push(w); }
     }
-    // Một số trình điều khiển chỉ công bố pin trên nút PnP cùng container.
+    // Some drivers only publish the battery on a PnP node of the same container.
     let pnp = HSTRING::from(PNP_NODES);
     if let Ok(w) = watch_devices(pnp, DeviceInformationKind::Device, tx, seq) { watchers.push(w); }
     watchers
@@ -934,7 +941,8 @@ fn try_endpoints<T>(items: impl IntoIterator<Item = T>, mut run: impl FnMut(T) -
 }
 
 fn audio_endpoint(enumerator: &IMMDeviceEnumerator, endpoint: &IMMDevice, id: &str, on: bool) -> Result<bool> {
-    // SAFETY: Luồng MTA, các đối tượng COM còn sống trong suốt lời gọi; dọn PROPVARIANT và chuỗi adapter_id trước khi trả về.
+    // SAFETY: An MTA thread, and the COM objects live through the calls. The PROPVARIANT and the adapter_id string are
+    // cleaned up before returning.
     unsafe {
         let mut value = endpoint.OpenPropertyStore(STGM_READ)?.GetValue(&PKEY_Device_ContainerId)?;
         let guid = PropVariantToGUID(&value);
@@ -951,14 +959,14 @@ fn audio_endpoint(enumerator: &IMMDeviceEnumerator, endpoint: &IMMDevice, id: &s
                 Anonymous: KSIDENTIFIER_0_0 { Set: KSPROPSETID_BtAudio, Id: key.0 as u32, Flags: KSPROPERTY_TYPE_GET },
             },
         };
-        // Yêu cầu GET một lần, không có dữ liệu trả về.
+        // A single GET request, without data in return.
         ks.KsProperty(&request, size_of::<KSIDENTIFIER>() as u32, ptr::null_mut(), 0, &mut 0)?;
         Ok(true)
     }
 }
 
 fn audio(id: &str, on: bool) -> Result<bool> {
-    // SAFETY: Luồng MTA, các đối tượng COM còn sống trong vòng lặp.
+    // SAFETY: An MTA thread, and the COM objects live through the loop.
     unsafe {
         let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
         let endpoints = enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE(DEVICE_STATE_ACTIVE.0 | DEVICE_STATE_UNPLUGGED.0))?;
@@ -1014,7 +1022,8 @@ enum HeadsetJob {
     Stop,
 }
 
-/// Pill chỉ cần sự kiện kết nối. Nguồn pin riêng sống theo nhu cầu của giao diện.
+/// The pill only needs the connection events. The source for the battery lives apart, for as long as the interface
+/// needs it.
 pub(crate) fn batteries(ctx: &crate::widgets::Ctx) -> Box<dyn crate::widgets::Source> {
     Box::new(HeadsetWatcher::start(ctx.emit.clone(), true))
 }
@@ -1038,7 +1047,7 @@ impl HeadsetWatcher {
 
 impl Drop for HeadsetWatcher {
     fn drop(&mut self) {
-        // Windows có thể chậm khi dừng watcher. Không chặn luồng giao diện.
+        // Windows can be slow to stop a watcher. Do not block the UI thread.
         if let Some(tx) = self.tx.take() {
             let _ = tx.send(HeadsetJob::Stop);
         }
@@ -1112,7 +1121,8 @@ fn watch_headset_devices(
     Ok(watcher)
 }
 
-/// Mức pin Windows ghi trên nút PnP của thiết bị vừa nối. Chỉ hỏi một lần, để không phải theo dõi nút PnP suốt ngày.
+/// The battery level that Windows writes on the PnP node of the device that just connected. Asked only once, so the PnP
+/// nodes need not be watched all day.
 fn saved_level(container: &str) -> Option<u8> {
     let keys: Vec<HSTRING> = ["System.Devices.ContainerId", BATTERY, LIFE].map(HSTRING::from).into();
     let keys: windows::Foundation::Collections::IIterable<HSTRING> = keys.into();
@@ -1146,8 +1156,8 @@ fn connected_batteries(devices: &[Info], paired: &[BtDevice], pads: &mut crate::
             continue;
         }
         if endpoint || paired.iter().any(|d| d.id == id) { continue; }
-        // Nút PnP Bluetooth có thể còn lưu phần trăm sau khi ngắt. Chỉ thêm
-        // thiết bị ngoài danh sách AEP khi container đang báo kết nối.
+        // A Bluetooth PnP node may keep the percentage after the device disconnects. A device
+        // that is not in the AEP list is only added while its container reports a connection.
         if info.Kind() != Ok(DeviceInformationKind::DeviceContainer) { continue; }
         let Some(percent) = level(info) else { continue };
         let name = info.Name().unwrap_or_default().to_string_lossy();
@@ -1398,7 +1408,7 @@ mod tests {
         let n = WLAN_AVAILABLE_NETWORK_V2 { dot11DefaultAuthAlgorithm: DOT11_AUTH_ALGO_OWE, bSecurityEnabled: true.into(), ..Default::default() };
         assert!(!needs_password(&n));
     }
-    /// Windows từ chối câu lọc sai mà mã thì chỉ thấy "không có thiết bị nào", nên phải hỏi Windows thật.
+    /// Windows refuses a wrong filter, and the code would only see "no devices", so the real Windows has to be asked.
     #[test]
     fn windows_accepts_the_device_query() {
         let _rt = Runtime::init();
@@ -1483,7 +1493,8 @@ mod tests {
         );
         ap.finish_change(Radios { wifi: Some(false), bluetooth: Some(false), mobile: None });
 
-        // Người dùng bật Bluetooth từ Pilune -> xoá bộ nhớ cũ, bấm Máy bay lần nữa phải tắt được Bluetooth.
+        // The user turns Bluetooth on in Pilune -> the old memory is cleared, and Airplane mode has to turn Bluetooth
+        // off again.
         ap.set_radio(RadioKind::Bluetooth, true);
         ap.finish_change(Radios { wifi: Some(false), bluetooth: Some(true), mobile: None });
         assert_eq!(
@@ -1506,7 +1517,8 @@ mod tests {
         );
         ap.finish_change(Radios { wifi: Some(false), bluetooth: Some(false), mobile: None });
 
-        // Người dùng bật Wi-Fi từ Windows rồi tắt đi -> đã xoá bộ nhớ cũ, tắt máy bay chỉ bật Wi-Fi.
+        // The user turns Wi-Fi on in Windows and then off -> the old memory was cleared, and leaving airplane mode only
+        // turns on Wi-Fi.
         ap.observe(Radios { wifi: Some(true), bluetooth: Some(false), mobile: None });
         ap.observe(Radios { wifi: Some(false), bluetooth: Some(false), mobile: None });
         assert_eq!(
@@ -1524,7 +1536,8 @@ mod tests {
         assert_eq!(ap.toggle(false, &[(RadioKind::Bluetooth, false)]), [RadioKind::Bluetooth]);
         assert!(ap.toggle(false, &[]).is_empty());
 
-        // Đang nhớ Wi-Fi nhưng máy không còn Wi-Fi (rút USB) thì rơi về bật Bluetooth.
+        // Wi-Fi is remembered but the computer no longer has it (the USB adapter was pulled out), so Bluetooth is
+        // turned on instead.
         assert_eq!(
             ap.toggle(true, &[(RadioKind::WiFi, true), (RadioKind::Bluetooth, false)]),
             [RadioKind::WiFi]
@@ -1540,12 +1553,13 @@ mod tests {
             ap.toggle(true, &[(RadioKind::WiFi, true), (RadioKind::Bluetooth, true)]),
             [RadioKind::WiFi, RadioKind::Bluetooth]
         );
-        // Trong lúc Pilune mới tắt xong Wi-Fi mà Bluetooth vẫn đang bật, StateChanged tới giữa chừng không được xoá bộ nhớ.
+        // While Pilune has only turned Wi-Fi off and Bluetooth is still on, a StateChanged in between must not clear
+        // the memory.
         ap.observe(Radios { wifi: Some(false), bluetooth: Some(true), mobile: None });
         ap.finish_change(Radios { wifi: Some(false), bluetooth: Some(false), mobile: None });
-        // Không sóng nào đang bật mà gọi Airplane(true) lần nữa thì giữ nguyên bộ nhớ.
+        // When no radio is on and Airplane(true) comes again, the memory stays as it is.
         assert!(ap.toggle(true, &[(RadioKind::WiFi, false), (RadioKind::Bluetooth, false)]).is_empty());
-        // Thay đổi tắt sóng không được xoá bộ nhớ.
+        // A change that turns a radio off must not clear the memory.
         ap.observe(Radios { wifi: Some(false), bluetooth: Some(false), mobile: None });
         assert_eq!(
             ap.toggle(false, &[(RadioKind::WiFi, false), (RadioKind::Bluetooth, false)]),
@@ -1578,7 +1592,7 @@ mod tests {
     fn bt_batch_coalesces_200ms_and_waits_for_enumeration() {
         let t0 = Instant::now();
         let mut batch = BtBatch::default();
-        // Chuyển trang rồi quay lại: 3 watcher đang quét -> không phát rỗng trước khi quét xong.
+        // Going to another page and back: 3 watchers are still scanning -> nothing empty is sent before they finish.
         batch.start(3);
         assert!(!batch.take_flush(t0));
         batch.changed(t0 + Duration::from_millis(10));
@@ -1591,7 +1605,7 @@ mod tests {
         assert!(batch.take_flush(t0 + Duration::from_millis(280)));
         assert!(!batch.take_flush(t0 + Duration::from_millis(280)));
 
-        // Gộp thêm, cập nhật, bớt trong 200 ms thành một lần phát.
+        // Additions, updates and removals within 200 ms are joined into one copy.
         let t1 = t0 + Duration::from_secs(1);
         batch.changed(t1);
         batch.changed(t1 + Duration::from_millis(50));
@@ -1600,7 +1614,7 @@ mod tests {
         assert!(batch.take_flush(t1 + BT_BATCH));
         assert!(!batch.take_flush(t1 + BT_BATCH + Duration::from_millis(1)));
 
-        // Máy không có thiết bị nào: không phát rỗng khi đang quét, quét xong thì phát một lần.
+        // A computer without any devices: nothing empty is sent while scanning, and one copy is sent at the end.
         let t2 = t0 + Duration::from_secs(2);
         batch.start(2);
         assert!(!batch.take_flush(t2 + Duration::from_secs(1)));
@@ -1656,13 +1670,14 @@ mod tests {
         }
         assert_eq!(Arc::strong_count(&radio.memory), 1);
 
-        // Luồng nền dùng chung `"nen"` không bị `Radio` khởi tạo MTA, vẫn khởi tạo STA sạch.
+        // `Radio` does not set up the shared background thread `"nen"` as MTA, and it can still be set up as STA.
         let (done, wait) = mpsc::channel();
         worker.run(move || {
-            // SAFETY: Luồng nền chỉ kiểm tra khởi tạo STA rồi huỷ ngay nếu thành công.
+            // SAFETY: The background thread only checks that STA can be set up, and undoes it at once when that
+            // succeeds.
             let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
             if hr.is_ok() {
-                // SAFETY: Khớp 1-1 với CoInitializeEx thành công ở trên.
+                // SAFETY: Matches the successful CoInitializeEx above one to one.
                 unsafe { CoUninitialize() };
             }
             let _ = done.send(hr.is_ok());
@@ -1687,20 +1702,20 @@ mod tests {
         };
         let mut tracker = HeadsetTracker::default();
 
-        // Lần chạy đầu: thiết bị đã nối sẵn không được báo.
+        // The first run: a device that was already connected is not reported.
         let initial = tracker.observe(&[
             dev("1", "AirPods Pro", DeviceKind::Headphones, true, Some(80)),
             dev("2", "Chuột MX", DeviceKind::Mouse, false, Some(60)),
         ]);
         assert!(initial.is_empty());
 
-        // Pin đổi khi vẫn đang kết nối -> không báo lặp lại.
+        // The battery changes while it stays connected -> it is not reported again.
         assert!(tracker.observe(&[
             dev("1", "AirPods Pro", DeviceKind::Headphones, true, Some(75)),
             dev("2", "Chuột MX", DeviceKind::Mouse, true, Some(60)),
         ]).is_empty());
 
-        // Ngắt kết nối rồi nối lại -> báo đúng một lần kèm pin mới nhất.
+        // It disconnects and connects again -> it is reported exactly once, with the latest battery level.
         assert!(tracker.observe(&[
             dev("1", "AirPods Pro", DeviceKind::Headphones, false, None),
             dev("2", "Chuột MX", DeviceKind::Mouse, true, Some(60)),

@@ -87,7 +87,6 @@ AA fail	AA 未通过
 AA large	AA 大字号
 AA pass	AA 通过
 ABM_NEW failed	ABM_NEW 失败
-AI and coding	AI 与编程
 AI provider	AI 服务商
 AI usage	AI 用量
 AI usage and agents	AI 用量与智能体
@@ -135,7 +134,6 @@ Add {name} to bar	将 {name} 添加到任务栏
 Add {name} to pill	将 {name} 添加到胶囊
 Add {}	添加 {}
 Add, remove and arrange widget clusters on the bar	添加、移除和排列任务栏上的小组件组
-Add: dentist at 15:00, or a task	添加：15:00 看牙医，或输入任务
 Added to calendar	已添加到日历
 Adding to Start	正在添加到开始菜单
 Adjust app icon size, hover zoom, window grouping and previews	调整应用图标大小、悬停缩放、窗口分组和预览
@@ -1037,10 +1035,8 @@ File not moved	文件未移动
 File path changed since preview	预览后文件路径已更改
 File replaced since preview	预览后文件已被替换
 File replaced target folder	文件替换了目标文件夹
-File shelf	文件暂存架
 File shelf save failed. Retrying	文件暂存架保存失败，正在重试
 File type	文件类型
-Files and cleanup	文件与清理
 Files ignored by .gitignore will also be deleted.	.gitignore 忽略的文件也会被删除。
 Files unchecked	无法检查文件
 Fill in “{}”	填写“{}”
@@ -1135,7 +1131,6 @@ GitHub integration	GitHub 集成
 GitHub rate limit. Try again at {time}	GitHub 请求已达速率限制，请于 {time} 重试
 GitHub returned HTTP {status}	GitHub 返回 HTTP {status}
 GitHub returned HTTP {}	GitHub 返回 HTTP {}
-GitHub, servers and dev tools	GitHub、服务器与开发工具
 Glass and borders	玻璃与边框
 Glass blur	玻璃模糊度
 Glass color intensity	玻璃色彩浓度
@@ -1361,7 +1356,6 @@ Join network	加入网络
 Join {}	加入 {}
 Journal error. Stopped	日志出错，已停止
 Journal error. Stopped to preserve undo: {e}	日志出错，已停止以保留撤销记录：{e}
-Jump to {}	跳转到 {}
 Just copied	刚刚复制
 Just finished	刚刚完成
 Just recorded	刚刚录制
@@ -1542,7 +1536,6 @@ Milliliter	毫升
 Millimeter	毫米
 Millisecond	毫秒
 Milliseconds	毫秒
-Mine	我的
 Minidumps	小型转储文件
 Minify	压缩
 Minify JSON	压缩 JSON
@@ -1792,7 +1785,6 @@ Nothing to clean	无需清理
 Nothing to undo	无可撤销操作
 Notifications	通知
 Notifications (Win+N)	通知 (Win+N)
-Notifications and focus	通知与专注
 Notifications on the pill only	仅在胶囊上显示通知
 Notifications, sign-in codes, clipboard, mail subjects and Tools input stay in RAM. Windows Credential Manager stores API keys, calendar URLs and mail app passwords.	通知、登录验证码、剪贴板、邮件主题和工具输入仅保留在内存中。Windows 凭据管理器负责存储 API 密钥、日历 URL 和邮件应用密码。
 Now	当前
@@ -1977,7 +1969,6 @@ Pick {name} on screen	在屏幕上拾取 {name}
 Pictures	图片
 Pill / Notch shape	胶囊 / 刘海形状
 Pill alert duration	胶囊提醒时长
-Pill and panel	胶囊与面板
 Pill on opposite edge	对面边缘的胶囊
 Pill position	胶囊位置
 Pilune backs up the config and adds one line. Turn off to remove it	Pilune 会备份配置并添加一行，关闭即可移除
@@ -2022,7 +2013,6 @@ Plugin list	插件列表
 Plugin placement	插件位置
 Plugin removed	插件已移除
 Plugin settings	插件设置
-Plugins and services	插件与服务
 Plugins folder	插件文件夹
 Pointer display	指针所在显示器
 Poland	波兰
@@ -2359,7 +2349,6 @@ Session expired. Sign in again	会话已过期，请重新登录
 Session expired. Sign in again.	会话已过期，请重新登录。
 Set	日落
 Set a local picture or pick from the wallpaper gallery per display	为每台显示器设置本地图片或从壁纸库中选取
-Set a timer	设置计时器
 Set default	设为默认
 Set location	设置位置
 Set up the server manually	手动配置服务器
@@ -2518,7 +2507,6 @@ Start and search	开始菜单与搜索
 Start now	立即开始
 Start with Windows	随 Windows 启动
 Start with Windows, hide or restore Windows taskbar, admin rights and exit	随 Windows 启动、隐藏或恢复 Windows 任务栏、管理员权限和退出
-Start, windows and keys	开始菜单、窗口与快捷键
 Started at	启动时间
 Startup	启动
 Startup and Windows	启动与 Windows
@@ -2649,7 +2637,6 @@ Time since startup	运行时长
 Time spent coding today	今日编程时长
 Time spent in each app today	今日各应用使用时长
 Time wait	等待关闭 (TIME_WAIT)
-Time, mail and weather	时间、邮件与天气
 Timed out waiting for Pilune to stop	等待 Pilune 停止超时
 Timed out waiting for the taskbar guard	等待任务栏守护进程超时
 Timed out. Check your connection and retry	请求超时，请检查网络连接后重试
@@ -3017,7 +3004,6 @@ app menu	应用菜单
 app window card	应用窗口卡片
 appears after coding this week	本周编写代码后显示
 appears after copying	复制后显示
-appears after setting a location in Calendar and weather	在日历和天气中设置位置后显示
 appears during playback	播放期间显示
 appears for active repos	有活动仓库时显示
 appears for files on the shelf	暂存架上有文件时显示
@@ -3102,7 +3088,6 @@ is	是
 is not	不是
 items · {}	项 · {}
 itunes.apple.com and music.apple.com get artist, album and song on album change	切换专辑时向 itunes.apple.com 和 music.apple.com 发送艺人、专辑和歌曲信息
-jump to	跳转到
 just now	刚刚
 just started	刚刚开始
 key page must use a fixed HTTPS URL	密钥页面必须使用固定的 HTTPS URL
@@ -3497,19 +3482,8 @@ Take out of folder	移出文件夹
 Create or add to folder	创建或添加到文件夹
 Hibernate	休眠
 Sign out?	确定退出登录？
-Starting…	正在启动…
-Stopping…	正在停止…
-On · {n} connected	开启 · 已连接 {n} 个
-Windows denied access	Windows 拒绝了访问
-Blocked by policy	已被策略阻止
-No connection	无连接
-Unsupported	不支持
-Hotspot	热点
 Mobile data	移动数据
 Restricted	受限
-Network name	网络名称
-Show	显示
-Open hotspot settings	打开热点设置
 Return to desktop	返回桌面
 Docked in pill	已停靠在胶囊中
 Has open windows	有打开的窗口
@@ -3761,3 +3735,52 @@ Dec	12月
 {month} {view_y}	{view_y}年{month}
 Fine-tune app position	微调应用位置
 Anywhere in the free space of the bar	可放在任务栏上任何空白处
+AI	AI
+Pill	胶囊
+Plugins	插件
+Windows	Windows
+GitHub and dev tools	GitHub 与开发工具
+Local	本地
+Stash	文件暂存架
+Start one	开始计时
+jump	跳转
+Add to today: Dentist 3pm, or a thing to do	添加到今天：15:00 看牙医，或输入任务
+beside the clock on the home page once a location is set	设置位置后显示在主页时钟旁
+Find a font	查找字体
+No fonts found	未找到字体
+Not installed in Windows. Using Figtree	Windows 中未安装，正在使用 Figtree
+A strip along the whole screen edge	沿整个屏幕边缘的横条
+Background behind the pills	胶囊后方的背景
+Buttons come out under the pointer	指针悬停时显示按钮
+Change folder	更改文件夹
+Choose another folder	选择其他文件夹
+Choose the wallpaper folder	选择壁纸文件夹
+Classic	经典
+Compact	紧凑
+Everyone in the channel and the time	频道内的所有人和时长
+From the theme, or a code like #101418	跟随主题，或输入 #101418 这样的代码
+Hide network from bar	在栏上隐藏网络
+Hide sound from bar	在栏上隐藏声音
+How much the image behind is blurred	背后图像的模糊程度
+How strong the color is	颜色的浓度
+Letter edges	文字边缘
+Logo, time and both switches	徽标、时长和两个开关
+Look on the bar	栏上的外观
+Name and wave of whoever speaks	说话者的名称和声波
+Network and sound	网络和声音
+Nothing planned today.	今天没有安排。
+Nothing to do	没有待办
+Room	房间
+Saturation	饱和度
+Sharp	锐利
+Show less	收起
+Show {more} more	再显示 {more} 条
+Soft	柔和
+Soft uses greys only, Sharp uses ClearType	柔和仅使用灰阶，锐利使用 ClearType
+Speaker	说话者
+Style	样式
+The colors behind it, 100% leaves them as they are	背后的颜色，100% 保持原样
+The logo turns into whoever speaks	徽标会变成说话者
+Wave	声波
+cancel	取消
+{app} · minimized	{app} · 已最小化

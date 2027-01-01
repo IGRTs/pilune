@@ -1,4 +1,5 @@
-//! Cửa sổ ẩn `Shell_TrayWnd` trên luồng riêng, đổi `HICON`/PNG thành `Pic`, đọc bản lưu registry.
+//! The hidden `Shell_TrayWnd` window on its own thread. It turns `HICON`/PNG into a `Pic` and reads the copies in the
+//! registry.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -75,16 +76,16 @@ const TIMER_EMIT: usize = 2;
 const TIMER_FALLBACK: usize = 3;
 const TIMER_RESUME: usize = 4;
 
-/// Thời gian gộp các tin cập nhật khay liên tiếp (30 ms theo quyết định thiết kế).
+/// The time in which tray updates that come right after each other are joined (30 ms, as the design decided).
 const EMIT_COALESCE_MS: u32 = 30;
-/// Sau 3 giây khởi động, dùng bản lưu registry cho app đang chạy chưa gửi lại icon.
+/// 3 seconds after the start, the copies in the registry are used for running apps that have not sent their icon again.
 const FALLBACK_DELAY_MS: u32 = 3_000;
-/// Sau khi máy ngủ dậy 2 giây thì kiểm tra một lần và sửa đúng trường hợp gặp phải.
+/// 2 seconds after the computer wakes up it checks once, and repairs exactly what it finds.
 const RESUME_DELAY_MS: u32 = 2_000;
-/// Chờ taskbar gốc tối đa 1 giây khi chuyển tiếp `WM_COPYDATA` hay tin đồng bộ.
+/// Wait for the Windows taskbar for 1 second at most when passing on `WM_COPYDATA` or a synchronous message.
 const FORWARD_TIMEOUT_MS: u32 = 1_000;
 
-/// Một mục đọc từ `HKCU\Control Panel\NotifyIconSettings\<id>`.
+/// An entry read from `HKCU\Control Panel\NotifyIconSettings\<id>`.
 #[derive(Clone, Debug)]
 pub struct RegIconEntry {
     pub exe_path: String,
@@ -113,7 +114,7 @@ impl RegIconEntry {
     }
 }
 
-/// Chọn khoá ghim mặc định: mọi icon Windows đang cho luôn hiện, cộng thêm UniKey, EVKey, OpenKey.
+/// Choose the keys that are pinned by default: every icon that Windows always shows, plus UniKey, EVKey and OpenKey.
 pub fn collect_default_pins(entries: &[RegIconEntry]) -> Vec<String> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
@@ -135,13 +136,13 @@ pub fn default_pins() -> Vec<String> {
     collect_default_pins(&read_notify_icon_settings(false))
 }
 
-// ---- Quy đổi ảnh: HICON / PNG -> BGRA nhân sẵn alpha ----
+// ---- Turning pictures into BGRA with premultiplied alpha: HICON / PNG ----
 
 struct GdiObj(HGDIOBJ);
 impl Drop for GdiObj {
     fn drop(&mut self) {
         if !self.0.is_invalid() {
-            // SAFETY: Chỉ huỷ đối tượng GDI thuộc sở hữu của hàm chuyển ảnh này.
+            // SAFETY: Only destroys a GDI object that belongs to this converting function.
             unsafe {
                 let _ = DeleteObject(self.0);
             }
@@ -153,7 +154,7 @@ struct MemDc(HDC);
 impl Drop for MemDc {
     fn drop(&mut self) {
         if !self.0.is_invalid() {
-            // SAFETY: Chỉ huỷ memory DC do `CreateCompatibleDC` tạo ra.
+            // SAFETY: Only destroys a memory DC that `CreateCompatibleDC` made.
             unsafe {
                 let _ = DeleteDC(self.0);
             }
@@ -165,7 +166,7 @@ struct RegKey(HKEY);
 impl Drop for RegKey {
     fn drop(&mut self) {
         if !self.0.is_invalid() {
-            // SAFETY: Đóng khoá registry đã mở thành công bằng `RegOpenKeyExW`.
+            // SAFETY: Closes a registry key that `RegOpenKeyExW` opened successfully.
             unsafe {
                 let _ = RegCloseKey(self.0);
             }
@@ -198,8 +199,9 @@ fn dib_info(w: u32, h: u32) -> BITMAPINFO {
     }
 }
 
-/// Đặt ảnh BGRA nhân sẵn alpha vào ô vuông `slot × slot`:
-/// ảnh nhỏ hơn hoặc bằng ô được đặt đúng cỡ gốc ở giữa (không phóng to), ảnh lớn hơn được thu nhỏ giữ tỉ lệ.
+/// Put a BGRA picture with premultiplied alpha into a square of `slot × slot`:
+/// a picture up to that size keeps its size and is centered (never enlarged), and a larger one shrinks with the same
+/// proportions.
 pub fn fit_to_slot(src: &Bitmap, slot: u32) -> Bitmap {
     let slot = slot.max(1);
     if src.w == 0 || src.h == 0 || src.px.len() < (src.w * src.h * 4) as usize {
@@ -236,7 +238,7 @@ pub fn fit_to_slot(src: &Bitmap, slot: u32) -> Bitmap {
     }
 }
 
-/// Thu nhỏ ảnh BGRA nhân sẵn alpha bằng lọc trung bình diện tích để giữ cạnh mịn và không viền tối.
+/// Shrink a BGRA picture with premultiplied alpha by the average of each area, for smooth edges without a dark rim.
 fn downscale_area(src: &Bitmap, dst_w: u32, dst_h: u32) -> Bitmap {
     let mut out = vec![0u8; (dst_w * dst_h * 4) as usize];
     let sx_ratio = src.w as f32 / dst_w as f32;
@@ -285,7 +287,8 @@ pub fn hicon_to_bitmap(hicon: HICON, slot: u32) -> Option<Bitmap> {
     read_icon(hicon, slot, &mut None)
 }
 
-/// HICON có thể được dùng lại. So pixel và cỡ ô trước bước nhân alpha và thu nhỏ.
+/// An HICON may be used again. Compare the pixels and the slot size before the alpha is multiplied and the picture
+/// shrinks.
 pub(super) fn read_icon(hicon: HICON, slot: u32, fingerprint: &mut Option<u64>) -> Option<Bitmap> {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let previous = fingerprint.take();
@@ -293,17 +296,18 @@ pub(super) fn read_icon(hicon: HICON, slot: u32, fingerprint: &mut Option<u64>) 
         return None;
     }
     let mut info = ICONINFO::default();
-    // SAFETY: `GetIconInfo` đọc bản sao HBITMAP màu và mặt nạ của `hicon`; hai handle được bọc `GdiObj` để huỷ chắc chắn.
+    // SAFETY: `GetIconInfo` reads copies of the colour and mask HBITMAPs of `hicon`, and `GdiObj` makes certain that
+    // both are destroyed.
     unsafe {
         GetIconInfo(hicon, &mut info).ok()?;
     }
     let _color_guard = GdiObj(info.hbmColor.into());
     let _mask_guard = GdiObj(info.hbmMask.into());
 
-    // GetDIBits không chọn bitmap vào DC. Dùng lại trên chính luồng sở hữu.
+    // GetDIBits selects no bitmap into the DC, so it is used again on the very thread that owns it.
     let dc = ICON_DC.with_borrow_mut(|dc| {
         if dc.0.is_invalid() {
-            // SAFETY: DC riêng của luồng, MemDc huỷ khi đổi màn hình hoặc thoát luồng.
+            // SAFETY: A DC of this thread alone, which MemDc destroys when the displays change or the thread ends.
             dc.0 = unsafe { CreateCompatibleDC(None) };
         }
         dc.0
@@ -314,7 +318,7 @@ pub(super) fn read_icon(hicon: HICON, slot: u32, fingerprint: &mut Option<u64>) 
 
     let raw = if !info.hbmColor.is_invalid() {
         let mut bm = BITMAP::default();
-        // SAFETY: Truy vấn kích thước `hbmColor` do `GetIconInfo` tạo.
+        // SAFETY: Asks for the size of the `hbmColor` that `GetIconInfo` made.
         let got = unsafe {
             GetObjectW(info.hbmColor.into(), size_of::<BITMAP>() as i32, Some(std::ptr::from_mut(&mut bm).cast()))
         };
@@ -328,7 +332,7 @@ pub(super) fn read_icon(hicon: HICON, slot: u32, fingerprint: &mut Option<u64>) 
         }
         let mut color = vec![0u8; (w * h * 4) as usize];
         let mut bmi = dib_info(w, h);
-        // SAFETY: Bộ đệm `color` có đủ `w * h * 4` byte cho ảnh 32bpp top-down.
+        // SAFETY: The buffer `color` has `w * h * 4` bytes for a top-down 32bpp picture.
         let lines = unsafe {
             GetDIBits(dc, info.hbmColor, 0, h, Some(color.as_mut_ptr().cast()), &mut bmi, DIB_RGB_COLORS)
         };
@@ -351,13 +355,13 @@ pub(super) fn read_icon(hicon: HICON, slot: u32, fingerprint: &mut Option<u64>) 
         } else if !info.hbmMask.is_invalid() {
             let mut mask = vec![0u8; (w * h * 4) as usize];
             let mut mask_bmi = dib_info(w, h);
-            // SAFETY: Bộ đệm `mask` đủ `w * h * 4` byte để đọc mặt nạ 1bpp sang 32bpp.
+            // SAFETY: The buffer `mask` has `w * h * 4` bytes, to read the 1bpp mask as 32bpp.
             let mlines = unsafe {
                 GetDIBits(dc, info.hbmMask, 0, h, Some(mask.as_mut_ptr().cast()), &mut mask_bmi, DIB_RGB_COLORS)
             };
             if mlines != 0 {
                 for (c, m) in color.as_chunks_mut::<4>().0.iter_mut().zip(mask.as_chunks::<4>().0) {
-                    // Mặt nạ bit 0 -> đen (đặc), bit 1 -> trắng (trong suốt nếu màu bằng 0).
+                    // A mask bit of 0 -> black (opaque), a bit of 1 -> white (transparent when the colour is 0).
                     let masked_out = m[0] != 0;
                     if masked_out && c[0] == 0 && c[1] == 0 && c[2] == 0 {
                         *c = [0, 0, 0, 0];
@@ -377,9 +381,10 @@ pub(super) fn read_icon(hicon: HICON, slot: u32, fingerprint: &mut Option<u64>) 
         }
         Bitmap { w, h, px: color }
     } else if !info.hbmMask.is_invalid() {
-        // Icon đơn sắc chỉ có `hbmMask` cao gấp đôi: nửa trên là mặt nạ AND, nửa dưới là XOR.
+        // A one-colour icon only has an `hbmMask` of twice the height: the upper half is the AND mask, and the lower
+        // half XOR.
         let mut bm = BITMAP::default();
-        // SAFETY: Truy vấn kích thước `hbmMask` do `GetIconInfo` tạo.
+        // SAFETY: Asks for the size of the `hbmMask` that `GetIconInfo` made.
         let got = unsafe {
             GetObjectW(info.hbmMask.into(), size_of::<BITMAP>() as i32, Some(std::ptr::from_mut(&mut bm).cast()))
         };
@@ -394,7 +399,7 @@ pub(super) fn read_icon(hicon: HICON, slot: u32, fingerprint: &mut Option<u64>) 
         }
         let mut mask2 = vec![0u8; (w * full_h * 4) as usize];
         let mut bmi = dib_info(w, full_h);
-        // SAFETY: Bộ đệm `mask2` đủ cho cả nửa AND lẫn nửa XOR.
+        // SAFETY: The buffer `mask2` is large enough for both the AND and the XOR half.
         let lines = unsafe {
             GetDIBits(dc, info.hbmMask, 0, full_h, Some(mask2.as_mut_ptr().cast()), &mut bmi, DIB_RGB_COLORS)
         };
@@ -422,16 +427,17 @@ pub(super) fn read_icon(hicon: HICON, slot: u32, fingerprint: &mut Option<u64>) 
         return None;
     };
 
-    // Với ảnh kiểu cũ, mặt nạ cũng có thể đổi nên luôn đọc và ghép đủ hai lớp.
+    // For old pictures the mask may change too, so both layers are always read and joined.
     if raw.w == slot && raw.h == slot { Some(raw) } else { Some(fit_to_slot(&raw, slot)) }
 }
 
-/// Giải mã mảng byte PNG (từ `IconSnapshot` của Windows) bằng WIC sang BGRA nhân sẵn alpha ở cỡ `slot`.
+/// Decode the bytes of a PNG (from the `IconSnapshot` of Windows) with WIC to BGRA with premultiplied alpha at the size
+/// `slot`.
 pub(crate) fn decode_png_to_bitmap(png: &[u8], slot: u32) -> Option<Bitmap> {
     if png.is_empty() {
         return None;
     }
-    // SAFETY: Luồng khay đã khởi tạo COM, dùng WIC giải mã ảnh PNG trong bộ nhớ sang 32bppPBGRA.
+    // SAFETY: The tray thread has set up COM, and WIC decodes the PNG in memory to 32bppPBGRA.
     unsafe {
         let factory: IWICImagingFactory =
             CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
@@ -463,7 +469,7 @@ pub(crate) fn decode_png_to_bitmap(png: &[u8], slot: u32) -> Option<Bitmap> {
     }
 }
 
-/// Cỡ icon khay tính theo pixel vật lý: 20 px nhân tỉ lệ DPI lớn nhất trong mọi màn hình.
+/// The size of tray icons in physical pixels: 20 px times the largest DPI scale of all displays.
 fn max_tray_px() -> u32 {
     unsafe extern "system" fn collect_dpi(
         mon: HMONITOR,
@@ -471,11 +477,11 @@ fn max_tray_px() -> u32 {
         _rc: *mut RECT,
         data: LPARAM,
     ) -> BOOL {
-        // SAFETY: Con trỏ tới `u32` nằm trên ngăn xếp trong suốt lời gọi `EnumDisplayMonitors`.
+        // SAFETY: The pointer to a `u32` is on the stack during the call to `EnumDisplayMonitors`.
         let max_dpi = unsafe { &mut *(data.0 as *mut u32) };
         let mut dx = 96u32;
         let mut dy = 96u32;
-        // SAFETY: `mon` do `EnumDisplayMonitors` cung cấp là HMONITOR hợp lệ.
+        // SAFETY: `mon` is a valid HMONITOR that `EnumDisplayMonitors` gave.
         if unsafe { GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) }.is_ok() {
             *max_dpi = (*max_dpi).max(dx);
         }
@@ -483,7 +489,7 @@ fn max_tray_px() -> u32 {
     }
 
     let mut max_dpi = 96u32;
-    // SAFETY: Chỉ duyệt danh sách màn hình và ghi mức DPI lớn nhất vào biến cục bộ.
+    // SAFETY: Only goes through the list of displays and writes the largest DPI into a local variable.
     unsafe {
         let _ = EnumDisplayMonitors(None, None, Some(collect_dpi), LPARAM(std::ptr::from_mut(&mut max_dpi) as isize));
     }
@@ -491,19 +497,19 @@ fn max_tray_px() -> u32 {
     (20.0 * scale).ceil() as u32
 }
 
-// ---- Đọc registry `NotifyIconSettings` (chỉ đọc) và thông tin tiến trình ----
+// ---- Reading `NotifyIconSettings` in the registry (only for reading) and the details of processes ----
 
 fn reg_get_string(hkey: HKEY, name: PCWSTR) -> Option<String> {
     let flags = RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ;
     let mut bytes = 0u32;
-    // SAFETY: Truy vấn độ dài chuỗi UTF-16 từ khoá registry chỉ đọc.
+    // SAFETY: Asks for the length of a UTF-16 string in a registry key that is only read.
     let err = unsafe { RegGetValueW(hkey, None, name, flags, None, None, Some(&mut bytes)) };
     if err != ERROR_SUCCESS || bytes < 2 {
         return None;
     }
     let mut buf = vec![0u16; (bytes as usize).div_ceil(2)];
     let mut size = (buf.len() * 2) as u32;
-    // SAFETY: Đọc dữ liệu vào `buf` đúng kích thước `size`.
+    // SAFETY: Reads the data into `buf` with exactly the size `size`.
     let err = unsafe {
         RegGetValueW(hkey, None, name, flags, None, Some(buf.as_mut_ptr().cast()), Some(&mut size))
     };
@@ -517,7 +523,7 @@ fn reg_get_string(hkey: HKEY, name: PCWSTR) -> Option<String> {
 fn reg_get_u32(hkey: HKEY, name: PCWSTR) -> Option<u32> {
     let mut val = 0u32;
     let mut size = size_of::<u32>() as u32;
-    // SAFETY: Đọc 4 byte DWORD từ khoá registry chỉ đọc.
+    // SAFETY: Reads the 4 bytes of a DWORD from a registry key that is only read.
     let err = unsafe {
         RegGetValueW(
             hkey,
@@ -534,14 +540,14 @@ fn reg_get_u32(hkey: HKEY, name: PCWSTR) -> Option<u32> {
 
 fn reg_get_bytes(hkey: HKEY, name: PCWSTR) -> Option<Vec<u8>> {
     let mut bytes = 0u32;
-    // SAFETY: Truy vấn độ dài dữ liệu nhị phân `IconSnapshot` từ khoá registry chỉ đọc.
+    // SAFETY: Asks for the length of the binary data `IconSnapshot` in a registry key that is only read.
     let err = unsafe { RegGetValueW(hkey, None, name, RRF_RT_REG_BINARY, None, None, Some(&mut bytes)) };
     if err != ERROR_SUCCESS || bytes == 0 || bytes > 2 * 1024 * 1024 {
         return None;
     }
     let mut buf = vec![0u8; bytes as usize];
     let mut size = bytes;
-    // SAFETY: Đọc đúng `bytes` byte vào bộ đệm cục bộ.
+    // SAFETY: Reads exactly `bytes` bytes into a local buffer.
     let err = unsafe {
         RegGetValueW(
             hkey,
@@ -568,7 +574,7 @@ fn exe_basename(path: &str) -> String {
     path.rsplit(['\\', '/']).next().unwrap_or(path).to_ascii_lowercase()
 }
 
-/// Đổi tiền tố KnownFolder `{GUID}\...` của Windows thành đường dẫn đầy đủ trên đĩa.
+/// Turn the KnownFolder prefix `{GUID}\...` of Windows into a full path on disk.
 fn resolve_known_folder_path(raw: &str) -> String {
     let Some(rest_after_open) = raw.strip_prefix('{') else {
         return raw.to_string();
@@ -580,7 +586,7 @@ fn resolve_known_folder_path(raw: &str) -> String {
         return raw.to_string();
     };
     let g = GUID::from_u128(guid_val);
-    // SAFETY: `SHGetKnownFolderPath` cấp phát chuỗi UTF-16 và được giải phóng ngay bằng `CoTaskMemFree`.
+    // SAFETY: `SHGetKnownFolderPath` allocates a UTF-16 string, and `CoTaskMemFree` frees it at once.
     let folder = unsafe {
         let Ok(pw) = SHGetKnownFolderPath(&g, KF_FLAG_DEFAULT, None) else {
             return raw.to_string();
@@ -595,10 +601,10 @@ fn resolve_known_folder_path(raw: &str) -> String {
     }
 }
 
-/// Đọc chỉ-đọc toàn bộ các mục trong `HKCU\Control Panel\NotifyIconSettings`.
+/// Read every entry in `HKCU\Control Panel\NotifyIconSettings`, only for reading.
 fn read_notify_icon_settings(with_png: bool) -> Vec<RegIconEntry> {
     let mut root_raw = HKEY::default();
-    // SAFETY: Chỉ mở khoá registry với quyền `KEY_READ`, tuyệt đối không ghi.
+    // SAFETY: Only opens the registry key with the right `KEY_READ`, and never writes.
     if unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, NOTIFY_SETTINGS_PATH, None, KEY_READ, &mut root_raw) }
         != ERROR_SUCCESS
     {
@@ -611,7 +617,7 @@ fn read_notify_icon_settings(with_png: bool) -> Vec<RegIconEntry> {
     loop {
         let mut len = name_buf.len() as u32;
         let mut ft = FILETIME::default();
-        // SAFETY: Duyệt từng khoá con bằng bộ đệm cố định 256 UTF-16.
+        // SAFETY: Goes through the subkeys with a fixed buffer of 256 UTF-16 units.
         let err = unsafe {
             RegEnumKeyExW(
                 root.0,
@@ -629,7 +635,7 @@ fn read_notify_icon_settings(with_png: bool) -> Vec<RegIconEntry> {
             break;
         }
         let mut sub_raw = HKEY::default();
-        // SAFETY: `name_buf` đã được Windows ghi NUL tại `len`, mở khoá con chỉ đọc.
+        // SAFETY: Windows wrote a NUL into `name_buf` at `len`, and the subkey is only opened for reading.
         if unsafe { RegOpenKeyExW(root.0, PCWSTR(name_buf.as_ptr()), None, KEY_READ, &mut sub_raw) }
             != ERROR_SUCCESS
         {
@@ -659,7 +665,7 @@ fn read_notify_icon_settings(with_png: bool) -> Vec<RegIconEntry> {
 
 fn pid_of(h: HWND) -> u32 {
     let mut id = 0u32;
-    // SAFETY: Windows kiểm tra HWND, ghi PID vào biến cục bộ.
+    // SAFETY: Windows checks the HWND and writes the PID into a local variable.
     unsafe {
         GetWindowThreadProcessId(h, Some(&mut id));
     }
@@ -672,7 +678,7 @@ fn query_process_full_path(pid: u32) -> Option<String> {
     }
     let mut buf = [0u16; 1024];
     let mut len = buf.len() as u32;
-    // SAFETY: Mở tiến trình chỉ để đọc tên ảnh thực thi, đóng handle ngay lập tức.
+    // SAFETY: Only opens the process to read the name of its program file, and closes the handle at once.
     unsafe {
         let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
         let ok = QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len).is_ok();
@@ -727,7 +733,7 @@ pub(super) fn process_alive(pid: u32) -> bool {
     if pid == 0 {
         return false;
     }
-    // SAFETY: Kiểm tra tiến trình còn sống bằng quyền tối thiểu, đóng handle ngay sau khi đọc.
+    // SAFETY: Checks with the least rights whether the process is alive, and closes the handle right after reading.
     unsafe {
         match OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
             Ok(p) => {
@@ -736,14 +742,15 @@ pub(super) fn process_alive(pid: u32) -> bool {
                 let _ = CloseHandle(p);
                 alive
             }
-            // Bị từ chối nghĩa là tiến trình vẫn còn, chỉ là được Windows bảo vệ (chống gian lận, diệt virus).
-            // Không chụp danh sách tiến trình ở đây: mỗi lần chụp mất hơn 40 ms mà việc này chạy 5 giây một lần.
+            // Access denied means the process is still there, only protected by Windows (anti-cheat, antivirus).
+            // No snapshot of the processes is taken here: each one takes more than 40 ms, and this runs every 5
+            // seconds.
             Err(e) => e.code() == ERROR_ACCESS_DENIED.to_hresult(),
         }
     }
 }
 
-/// Bỏ qua các tiến trình nền chung của Windows để không sinh icon ma từ lịch sử registry.
+/// Leave out the general background processes of Windows, so the registry history does not bring back ghost icons.
 fn skip_fallback_exe(exe_lower: &str) -> bool {
     matches!(
         exe_lower,
@@ -764,7 +771,7 @@ fn load_running_fallbacks(store: &Store, slot_px: u32, win_dir: &str) -> Vec<Fal
         return Vec::new();
     }
     let mut entries = read_notify_icon_settings(true);
-    // Ưu tiên khoá được Windows cập nhật gần nhất nếu một app có nhiều mục cũ.
+    // When an app has several old entries, the key that Windows updated last comes first.
     entries.sort_by_key(|e| std::cmp::Reverse(e.last_write));
 
     let mut out = Vec::new();
@@ -795,7 +802,7 @@ fn load_running_fallbacks(store: &Store, slot_px: u32, win_dir: &str) -> Vec<Fal
         } else if Path::new(&resolved_path).is_file()
             && let Some(p) = procs.iter().find(|p| p.exe_lower == entry.exe_name && p.full_lower.is_none())
         {
-            // Tiến trình chạy quyền cao không đọc được đường dẫn đầy đủ -> đối chiếu theo tên file exe.
+            // For a process with higher rights the full path cannot be read -> compare by the name of the exe file.
             (p.pid, resolved_path)
         } else {
             continue;
@@ -852,18 +859,18 @@ fn runs_elevated(pid: u32) -> bool {
     }
 }
 
-// ---- Luồng cửa sổ ẩn `Shell_TrayWnd` ----
+// ---- The thread of the hidden `Shell_TrayWnd` window ----
 
 struct HostState {
     emit: Emit,
-    /// Cửa sổ taskbar gốc và pid của Explorer lúc tìm ra nó.
+    /// The Windows taskbar window, and the pid of Explorer when it was found.
     target: Option<(HWND, u32)>,
     win_dir: String,
     created_msg: u32,
     launch_msg: u32,
     resume_msg: u32,
     recheck_msg: u32,
-    /// Đang chờ kiểm tra một lần sau khi máy ngủ dậy 2 giây.
+    /// Waiting for the single check 2 seconds after the computer wakes up.
     resume_pending: bool,
     resume_baseline_target: Option<(isize, u32)>,
     resume_slipped: bool,
@@ -894,11 +901,12 @@ fn is_explorer(h: HWND) -> bool {
 fn perf_poll_tray() {
     use crate::worker::measure_poll;
     use windows::Win32::UI::WindowsAndMessaging::{LoadIconW, IDI_APPLICATION, GetDesktopWindow};
-    // SAFETY: Chỉ mượn icon chung và HWND desktop, không đăng ký cửa sổ hay chuyển tin.
+    // SAFETY: Only borrows a shared icon and the HWND of the desktop, without registering a window or passing messages
+    // on.
     let (icon, desktop) = unsafe { (LoadIconW(None, IDI_APPLICATION).unwrap(), GetDesktopWindow()) };
     measure_poll("kiểm khay", 60, 10000, || {
         let top = first_tray();
-        // SAFETY: Chỉ đọc thuộc tính và kiểm tra HWND.
+        // SAFETY: Only reads a property and checks the HWND.
         unsafe {
             let band = IsWindow(Some(HWND(GetPropW(desktop, TASKBAND).0)));
             for _ in 0..20 { let _ = std::hint::black_box(IsWindow(Some(desktop))); }
@@ -917,14 +925,15 @@ fn perf_poll_tray() {
 }
 
 fn first_tray() -> Option<HWND> {
-    // SAFETY: Tên lớp tĩnh, tìm trên desktop của luồng hiện tại.
+    // SAFETY: A fixed class name, searched on the desktop of the current thread.
     unsafe { FindWindowW(CLASS, None).ok() }
 }
 
 fn find_explorer() -> Option<HWND> {
     let mut prev = None;
     loop {
-        // SAFETY: Duyệt tuần tự các cửa sổ lớp `Shell_TrayWnd` trên desktop của luồng hiện tại.
+        // SAFETY: Goes through the windows of the class `Shell_TrayWnd` on the desktop of the current thread, one after
+        // another.
         let h = unsafe { FindWindowExW(None, prev, CLASS, None).ok()? };
         if is_explorer(h) {
             return Some(h);
@@ -934,7 +943,7 @@ fn find_explorer() -> Option<HWND> {
 }
 
 fn refresh_taskband(h: HWND, target: Option<HWND>) -> Result<(), u32> {
-    // SAFETY: Chỉ mượn giá trị thuộc tính `TaskbandHWND` từ Explorer khi còn là HWND hợp lệ.
+    // SAFETY: Only borrows the value of the property `TaskbandHWND` from Explorer while it is still a valid HWND.
     unsafe {
         let band = target.map(|t| GetPropW(t, TASKBAND)).unwrap_or_default();
         if band.is_invalid() || !IsWindow(Some(HWND(band.0))).as_bool() {
@@ -946,7 +955,7 @@ fn refresh_taskband(h: HWND, target: Option<HWND>) -> Result<(), u32> {
 }
 
 fn bring_front(h: HWND) -> Result<(), String> {
-    // SAFETY: Chỉ đổi thứ tự z của cửa sổ ẩn do luồng này sở hữu, không kích hoạt.
+    // SAFETY: Only changes the z-order of the hidden window that this thread owns, without activating it.
     unsafe {
         let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
         SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, flags)
@@ -960,10 +969,11 @@ fn bring_front(h: HWND) -> Result<(), String> {
     Ok(())
 }
 
-/// `None` khi Explorer không trả lời kịp.
+/// `None` when Explorer does not answer in time.
 fn forward_sync(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> Option<isize> {
     let mut result = 0usize;
-    // SAFETY: Tham số số nguyên hoặc `WM_COPYDATA` còn sống suốt lời gọi đồng bộ, quá 1 giây thì bỏ.
+    // SAFETY: The integer parameters or the `WM_COPYDATA` live through the synchronous call, which is dropped after 1
+    // second.
     unsafe {
         if SendMessageTimeoutW(
             h,
@@ -984,7 +994,8 @@ fn forward_sync(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> Option<isize> {
 }
 
 fn ensure_target(h: HWND, st: &mut HostState) -> Option<HWND> {
-    // Discord lúc chia sẻ màn hình hỏi taskbar hàng trăm lần mỗi giây, nên chỉ so pid chứ không mở tiến trình ra xem tên.
+    // While sharing the screen Discord asks the taskbar hundreds of times per second, so only the pid is compared,
+    // without opening the process for its name.
     if let Some((t, pid)) = st.target
         && pid_of(t) == pid
     {
@@ -993,7 +1004,7 @@ fn ensure_target(h: HWND, st: &mut HostState) -> Option<HWND> {
     retarget(h, st)
 }
 
-/// Tìm lại taskbar gốc, ví dụ sau khi Explorer khởi động lại.
+/// Look for the Windows taskbar again, for example after Explorer has restarted.
 fn retarget(h: HWND, st: &mut HostState) -> Option<HWND> {
     let t = find_explorer();
     st.target = t.map(|t| (t, pid_of(t)));
@@ -1005,7 +1016,8 @@ fn retarget(h: HWND, st: &mut HostState) -> Option<HWND> {
 fn schedule_emit(h: HWND, st: &mut HostState) {
     st.dirty = true;
     if !st.emit_armed && !st.paused.load(Ordering::Acquire) {
-        // SAFETY: Đặt hẹn giờ 30 ms một lần trên cửa sổ do luồng này sở hữu để gộp các tin tới dồn.
+        // SAFETY: Sets a one-time timer of 30 ms on a window that this thread owns, to join the messages that come
+        // together.
         if unsafe { SetTimer(Some(h), TIMER_EMIT, EMIT_COALESCE_MS, None) } != 0 {
             st.emit_armed = true;
         }
@@ -1024,7 +1036,7 @@ fn icon_reply(result: isize, first_add: bool) -> isize {
 
 fn notify_created(msg: u32) -> windows::core::Result<()> {
     use windows::Win32::UI::WindowsAndMessaging::HWND_MESSAGE;
-    // SAFETY: Tin đã đăng ký, không mang con trỏ. HWND_BROADCAST bỏ qua cửa sổ chỉ nhận tin.
+    // SAFETY: A registered message that carries no pointer. HWND_BROADCAST skips message-only windows.
     unsafe {
         SendNotifyMessageW(HWND_BROADCAST, msg, WPARAM(0), LPARAM(0))?;
         let mut prev = None;
@@ -1037,7 +1049,7 @@ fn notify_created(msg: u32) -> windows::core::Result<()> {
 }
 
 fn handle_copydata(h: HWND, w: WPARAM, l: LPARAM) -> LRESULT {
-    // SAFETY: Windows giữ `COPYDATASTRUCT` và bộ đệm `lpData` hợp lệ cho tới khi callback trả về.
+    // SAFETY: Windows keeps the `COPYDATASTRUCT` and the buffer `lpData` valid until the callback returns.
     let (dw_data, bytes) = unsafe {
         let Some(c) = (l.0 as *const COPYDATASTRUCT).as_ref() else {
             return LRESULT(0);
@@ -1050,7 +1062,8 @@ fn handle_copydata(h: HWND, w: WPARAM, l: LPARAM) -> LRESULT {
         (c.dwData, slice)
     };
 
-    // Hỏi vị trí icon (`Shell_NotifyIconGetRect`): trả thẳng ô trên Pilune (hoặc ô mũi tên nếu icon ẩn).
+    // A question about the place of an icon (`Shell_NotifyIconGetRect`): its slot on Pilune is returned directly (or
+    // the arrow when the icon is hidden).
     if dw_data == 3
         && let Some(query) = parse_rect_query(bytes)
     {
@@ -1075,7 +1088,7 @@ fn handle_copydata(h: HWND, w: WPARAM, l: LPARAM) -> LRESULT {
 
     let icon_msg = if dw_data == 1 { parse_icon(bytes) } else { None };
 
-    // Lấy target trước khi gửi sang Explorer (không giữ borrow RefCell trong lúc SendMessageTimeoutW).
+    // Get the target before sending it to Explorer (no RefCell borrow is held during SendMessageTimeoutW).
     let target = STATE.with_borrow_mut(|slot| slot.as_mut().and_then(|st| ensure_target(h, st)));
     let answer = target.and_then(|t| forward_sync(t, WM_COPYDATA, w, l));
     let mut result = answer.unwrap_or(0);
@@ -1083,14 +1096,15 @@ fn handle_copydata(h: HWND, w: WPARAM, l: LPARAM) -> LRESULT {
         STATE.with_borrow_mut(|slot| if let Some(st) = slot {
             match (&ask, answer) {
                 (Some(ask), Some(result)) => st.appbar.put(ask, result),
-                // Lệnh lạ hoặc Explorer không trả lời: không biết thanh còn như cũ không.
+                // An unknown command, or no answer from Explorer: it is not known whether the bar is still the same.
                 _ => st.appbar.clear(),
             }
         });
     }
 
     if let Some(msg) = icon_msg {
-        // Taskbar gốc cũng không biết icon này thì tin sửa là vô nghĩa, app sẽ tự gửi tin thêm mới.
+        // When the Windows taskbar does not know this icon either, the change means nothing, and the app will add it
+        // anew by itself.
         let unknown = msg.op == Op::Modify
             && result == 0
             && STATE.with_borrow(|slot| slot.as_ref().is_some_and(|st| !st.store.contains(&msg.key)));
@@ -1139,14 +1153,14 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
         let Some(t) = target else {
             return LRESULT(0);
         };
-        // SAFETY: Tin hàng đợi chuyển qua `PostMessageW`, tin đồng bộ qua `SendMessageTimeoutW`.
+        // SAFETY: Queued messages go through `PostMessageW`, and synchronous ones through `SendMessageTimeoutW`.
         unsafe {
             if InSendMessageEx(None) == ISMEX_NOSEND {
                 let _ = PostMessageW(Some(t), m, w, l);
                 return LRESULT(0);
             }
         }
-        // App chơi game và gọi thoại hỏi "có đang bận không" hàng trăm lần mỗi giây, câu trả lời hiếm khi đổi.
+        // Games and call apps ask "is it busy" hundreds of times per second, and the answer rarely changes.
         let ask = (m == appbar::ASK_BUSY).then_some((w.0, l.0));
         if let Some(ask) = ask
             && let Some(r) = STATE.with_borrow(|slot| slot.as_ref().and_then(|st| st.busy.as_ref()?.get(ask)))
@@ -1204,8 +1218,8 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
                 }
             }
         });
-        // Đặt lại bộ hẹn một lần 2 giây (gộp cả PBT_APMRESUMEAUTOMATIC và PBT_APMRESUMESUSPEND).
-        // SAFETY: Bộ hẹn một lần trên cửa sổ do chính luồng này sở hữu.
+        // Start the one-time 2-second timer again (which joins PBT_APMRESUMEAUTOMATIC and PBT_APMRESUMESUSPEND).
+        // SAFETY: A one-time timer on a window that this very thread owns.
         unsafe {
             let _ = SetTimer(Some(h), TIMER_RESUME, RESUME_DELAY_MS, None);
         }
@@ -1215,7 +1229,7 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
     if is_recheck {
         STATE.with_borrow_mut(|slot| {
             if let Some(st) = slot.as_mut() {
-                // SAFETY: Chỉ luồng sở hữu cửa sổ đặt và dừng bộ hẹn của nó.
+                // SAFETY: Only the thread that owns the window starts and stops its timers.
                 unsafe {
                     if st.paused.load(Ordering::Acquire) {
                         let _ = KillTimer(Some(h), TIMER_CHECK);
@@ -1225,7 +1239,7 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
                 }
                 let dropped = st.store.drop_dead(
                     |v| {
-                        // SAFETY: Chỉ kiểm tra cửa sổ còn tồn tại.
+                        // SAFETY: Only checks that the window still exists.
                         unsafe { IsWindow(Some(HWND(v as _))).as_bool() }
                     },
                     process_alive,
@@ -1268,12 +1282,12 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
         }
         WM_SETTINGCHANGE => {
             STATE.with_borrow_mut(|slot| if let Some(st) = slot { st.appbar.clear(); });
-            // SAFETY: Chuyển nguyên tham số cho Windows.
+            // SAFETY: Passes the parameters on to Windows unchanged.
             unsafe { DefWindowProcW(h, m, w, l) }
         }
         WM_TIMER => {
             if w.0 == TIMER_EMIT {
-                // SAFETY: Huỷ bộ hẹn một lần của chính cửa sổ này.
+                // SAFETY: Stops the one-time timer of this very window.
                 unsafe {
                     let _ = KillTimer(Some(h), TIMER_EMIT);
                 }
@@ -1290,7 +1304,7 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
                     emit(Event::Tray(list));
                 }
             } else if w.0 == TIMER_FALLBACK {
-                // SAFETY: Huỷ bộ hẹn một lần 3 giây sau khởi động.
+                // SAFETY: Stops the one-time timer 3 seconds after the start.
                 unsafe {
                     let _ = KillTimer(Some(h), TIMER_FALLBACK);
                 }
@@ -1305,12 +1319,12 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
                     }
                 });
             } else if w.0 == TIMER_RESUME {
-                // SAFETY: Huỷ ngay bộ hẹn một lần sau khi máy ngủ dậy, không quét định kỳ.
+                // SAFETY: Stops the one-time timer right after waking up, so there is no regular scan.
                 unsafe {
                     let _ = KillTimer(Some(h), TIMER_RESUME);
                 }
                 let on_top = first_tray() == Some(h);
-                // SAFETY: Kiểm tra thuộc tính `TaskbandHWND` gắn trên chính cửa sổ của luồng này.
+                // SAFETY: Checks the property `TaskbandHWND` on the very window of this thread.
                 let taskband_ok = unsafe { IsWindow(Some(HWND(GetPropW(h, TASKBAND).0))).as_bool() };
                 let (fix, created_msg) = STATE.with_borrow_mut(|slot| {
                     let Some(st) = slot.as_mut() else {
@@ -1326,7 +1340,7 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
                     let current_target = current_hwnd.map(|t| (t.0 as isize, pid_of(t)));
                     let has_dead_icons = st.store.has_dead(
                         |v| {
-                            // SAFETY: Chỉ kiểm tra cửa sổ còn tồn tại.
+                            // SAFETY: Only checks that the window still exists.
                             unsafe { IsWindow(Some(HWND(v as _))).as_bool() }
                         },
                         process_alive,
@@ -1346,7 +1360,7 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
                     if fix.drop_dead {
                         let dropped = st.store.drop_dead(
                             |v| {
-                                // SAFETY: Chỉ kiểm tra cửa sổ còn tồn tại.
+                                // SAFETY: Only checks that the window still exists.
                                 unsafe { IsWindow(Some(HWND(v as _))).as_bool() }
                             },
                             process_alive,
@@ -1362,7 +1376,8 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
                     let _ = bring_front(h);
                 }
                 if fix.ask_readd && created_msg != 0 {
-                    // SAFETY: Yêu cầu các app đăng ký lại icon bị lỡ, và nạp fallback một lần cho app quyền quản trị.
+                    // SAFETY: Asks the apps to register missed icons again, and loads the fallback once for apps with
+                    // administrator rights.
                     unsafe {
                         let _ = notify_created(created_msg);
                         let _ = SetTimer(Some(h), TIMER_FALLBACK, FALLBACK_DELAY_MS, None);
@@ -1380,7 +1395,7 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
                     if st.resume_pending && behind {
                         st.resume_slipped = true;
                     }
-                    // SAFETY: Kiểm tra thuộc tính `TaskbandHWND` trên chính cửa sổ của luồng này.
+                    // SAFETY: Checks the property `TaskbandHWND` on the very window of this thread.
                     let band_ok = unsafe { IsWindow(Some(HWND(GetPropW(h, TASKBAND).0))).as_bool() };
                     if st.target.is_none() || !band_ok {
                         retarget(h, st);
@@ -1389,7 +1404,7 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
                     let check_procs = st.check_ticks.is_multiple_of(5);
                     let dropped = st.store.drop_dead(
                         |v| {
-                            // SAFETY: Chỉ kiểm tra cửa sổ còn tồn tại.
+                            // SAFETY: Only checks that the window still exists.
                             unsafe { IsWindow(Some(HWND(v as _))).as_bool() }
                         },
                         |pid| !check_procs || process_alive(pid),
@@ -1403,27 +1418,27 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
             LRESULT(0)
         }
         WM_DESTROY => {
-            // SAFETY: Gỡ thuộc tính đã gắn lên cửa sổ riêng trước khi đóng.
+            // SAFETY: Removes the property from our own window before it closes.
             unsafe {
                 let _ = RemovePropW(h, TASKBAND);
             }
             LRESULT(0)
         }
         WM_CLOSE => {
-            // SAFETY: Yêu cầu thoát vòng lặp tin của luồng khay.
+            // SAFETY: Asks the message loop of the tray thread to end.
             unsafe {
                 PostQuitMessage(0);
             }
             LRESULT(0)
         }
         _ => {
-            // SAFETY: Chuyển tiếp các tin mặc định cho Windows.
+            // SAFETY: Leaves the default messages to Windows.
             unsafe { DefWindowProcW(h, m, w, l) }
         }
     }
 }
 
-// 0 đang chờ Explorer, -1 đã huỷ, còn lại là HWND của khay.
+// 0 is waiting for Explorer, -1 is cancelled, and anything else is the HWND of the tray.
 pub struct Host {
     hwnd: Arc<AtomicIsize>,
     paused: Arc<AtomicBool>,
@@ -1467,7 +1482,7 @@ impl Host {
         let resume = crate::status::register_resume_hook(move || {
             let hwnd = target.load(Ordering::Acquire);
             if hwnd == 0 || hwnd == -1 { return; }
-            // SAFETY: Chỉ gửi tin số nguyên tới cửa sổ của luồng khay.
+            // SAFETY: Only sends an integer message to the window of the tray thread.
             unsafe {
                 let _ = PostMessageW(Some(HWND(hwnd as _)), resume_msg, WPARAM(0), LPARAM(0));
             }
@@ -1491,7 +1506,7 @@ impl Host {
         self.paused.store(on, Ordering::Release);
         let h = self.hwnd.load(Ordering::Acquire);
         if h != 0 && h != -1 {
-            // SAFETY: Chỉ báo luồng khay đọc lại cờ, không truyền con trỏ.
+            // SAFETY: Only tells the tray thread to read the flag again, without passing a pointer.
             unsafe { let _ = PostMessageW(Some(HWND(h as _)), self.recheck_msg, WPARAM(0), LPARAM(0)); }
         }
     }
@@ -1508,7 +1523,8 @@ impl Host {
                 let Ok(mut q) = self.launch_queue.lock() else { return false };
                 q.push_back(path);
                 drop(q);
-                // SAFETY: Gửi tin nội bộ tới cửa sổ của chính luồng khay để mở app không chặn giao diện.
+                // SAFETY: Sends an internal message to the window of the tray thread itself, to open an app without
+                // blocking the interface.
                 unsafe {
                     PostMessageW(Some(HWND(self.hwnd.load(Ordering::Acquire) as _)), self.launch_msg, WPARAM(0), LPARAM(0)).is_ok()
                 }
@@ -1540,7 +1556,7 @@ impl Host {
         crate::worker::aside(move || {
             kill_process_verified(pid, start, tray_hwnd, &win_dir);
             if host_hwnd != 0 && recheck_msg != 0 {
-                // SAFETY: Báo luồng khay dọn ngay icon vừa tắt.
+                // SAFETY: Tells the tray thread to clean up at once the icons that were just closed.
                 unsafe {
                     let _ = PostMessageW(Some(HWND(host_hwnd as _)), recheck_msg, WPARAM(0), LPARAM(0));
                 }
@@ -1549,7 +1565,7 @@ impl Host {
     }
 }
 
-/// Trạng thái quan sát được 2 giây sau khi máy ngủ dậy.
+/// What is seen 2 seconds after the computer wakes up.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ResumeProbe {
     pub on_top: bool,
@@ -1560,7 +1576,7 @@ pub(crate) struct ResumeProbe {
     pub has_dead_icons: bool,
 }
 
-/// Việc cần làm sau khi máy ngủ dậy (chỉ sửa đúng lỗi gặp phải).
+/// What has to be done after waking up (only the very fault that was found is repaired).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ResumeFix {
     pub bring_front: bool,
@@ -1583,7 +1599,7 @@ impl Drop for Host {
     fn drop(&mut self) {
         let hwnd = self.hwnd.swap(-1, Ordering::AcqRel);
         if hwnd != 0 {
-            // SAFETY: Gửi `WM_CLOSE` tới cửa sổ khay riêng để luồng sở hữu huỷ cửa sổ gọn gàng.
+            // SAFETY: Sends `WM_CLOSE` to our own tray window, so the thread that owns it destroys it properly.
             crate::worker::post_shutdown(|| unsafe { PostMessageW(Some(HWND(hwnd as _)), WM_CLOSE, WPARAM(0), LPARAM(0)) });
         }
         if let Some(handle) = self.thread.take() {
@@ -1615,14 +1631,15 @@ fn run_thread(
     (ready, endpoint, paused): (Ready, Arc<AtomicIsize>, Arc<AtomicBool>),
 ) {
     let _com = crate::icons::ComGuard::init();
-    // SAFETY: Chỉ đặt DPI cho luồng khay để lấy đúng pixel vật lý, không đổi cài đặt tiến trình.
+    // SAFETY: Only sets the DPI awareness of the tray thread, to get physical pixels, without changing the process.
     unsafe {
         let _ = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
 
     let mut ready = Some(ready);
     let setup = (|| -> Result<(HWND, windows::Win32::Foundation::HINSTANCE), String> {
-        // SAFETY: Đăng ký tên tin tĩnh, tạo lớp và cửa sổ ẩn `Shell_TrayWnd` trên luồng riêng.
+        // SAFETY: Registers fixed message names, and makes the class and the hidden `Shell_TrayWnd` window on its own
+        // thread.
         unsafe {
             let created = RegisterWindowMessageW(w!("TaskbarCreated"));
             if created == 0 {
@@ -1642,7 +1659,7 @@ fn run_thread(
             }
             let messages = (launch_msg, resume_msg, recheck_msg);
             let shell = find_explorer().or_else(|| {
-                // Cho giao diện chạy tiếp trong khi luồng khay đợi Explorer lúc đăng nhập.
+                // The interface goes on while the tray thread waits for Explorer at sign-in.
                 ready.take()?.send(Ok(messages)).ok()?;
                 wait_explorer(&endpoint, find_explorer)
             }).ok_or_else(|| format!("Không tìm thấy Shell_TrayWnd của Explorer (mã {})", ERROR_NOT_FOUND.0))?;
@@ -1732,7 +1749,7 @@ fn run_thread(
                 return Err(format!("SendNotifyMessageW TaskbarCreated lỗi: {e}"));
             }
 
-            // Drop và công bố HWND dùng cùng một thao tác nguyên tử, không thể bỏ lỡ WM_CLOSE.
+            // Drop and the publishing of the HWND use the same atomic operation, so WM_CLOSE cannot be missed.
             if endpoint.compare_exchange(0, h.0 as isize, Ordering::AcqRel, Ordering::Acquire).is_err() {
                 let _ = DestroyWindow(h);
                 STATE.with_borrow_mut(|slot| *slot = None);
@@ -1761,7 +1778,7 @@ fn run_thread(
         }
     };
 
-    // SAFETY: Chạy vòng lặp tin của cửa sổ thuộc luồng này và huỷ cửa sổ khi kết thúc.
+    // SAFETY: Runs the message loop for a window of this thread, and destroys the window at the end.
     unsafe {
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
@@ -1802,7 +1819,7 @@ mod regression {
                     assert!(decode_png_to_bitmap(&[1], 20).is_none());
                 }
             }
-            // SAFETY: Luồng thử riêng đã thả STA. MTA chỉ mở được nếu không còn lần khởi tạo STA nào.
+            // SAFETY: The test thread has dropped its STA. MTA can only be opened when no STA is left.
             unsafe {
                 CoInitializeEx(None, COINIT_MULTITHREADED).ok().unwrap();
                 CoUninitialize();

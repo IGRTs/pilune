@@ -1,4 +1,4 @@
-//! Cổng đang mở trên máy và container Docker.
+//! The open ports of the computer and the Docker containers.
 
 use pilune_core::{t, tf};
 use std::{
@@ -53,25 +53,25 @@ struct State {
 pub struct Dev { worker: Worker, emit: Emit, state: Arc<Mutex<State>> }
 
 impl Dev {
-    /// `extra` là tên file exe người dùng muốn hiện thêm.
+    /// `extra` holds the names of exe files that the user also wants to see.
     pub fn start(worker: &Worker, extra: Vec<String>, emit: Emit) -> Self {
         let extra = extra.into_iter().map(|s| norm_exe(&s)).filter(|s| !s.is_empty()).collect();
         Self { worker: worker.clone(), emit, state: Arc::new(Mutex::new(State { extra, ..State::default() })) }
     }
 
-    /// Đọc cổng khi `ports`, đọc container khi `containers`. Cả hai tắt thì không chạy gì.
+    /// Reads the ports with `ports` and the containers with `containers`. With both off nothing runs.
     pub fn look(&self, ports: bool, containers: bool) {
         let mut st = self.state.lock().unwrap();
         let make = |ticks, docker| {
             let (weak, w, emit) = (Arc::downgrade(&self.state), self.worker.clone(), self.emit.clone());
             self.worker.every(ticks, move || kick(&weak, &w, &emit, docker))
         };
-        // ~5 giây và ~15 giây theo nhịp 2 giây của Worker.
+        // ~5 seconds and ~15 seconds with the 2-second beat of the Worker.
         if ports { st.ports_poll.get_or_insert_with(|| make(3, false)); } else { st.ports_poll = None; st.icons.clear(); }
         if containers { st.docker_poll.get_or_insert_with(|| make(8, true)); } else { st.docker_poll = None; }
     }
 
-    // Ghi nhận quan hệ cha con trước khi agent thoát, kể cả lúc thẻ cổng chưa mở.
+    // Note which process is the parent of which before the agent ends, also while the card of ports was never opened.
     pub fn agents(&self, running: bool) {
         let mut st = self.state.lock().unwrap();
         if !running {
@@ -100,7 +100,7 @@ impl Dev {
         }
     }
 
-    /// Tắt tiến trình đang giữ `port`, chỉ khi `pid` vẫn đang giữ cổng đó.
+    /// End the process that holds `port`, only while `pid` still holds it.
     pub fn kill(&self, port: u16, pid: u32) {
         let (weak, emit) = (Arc::downgrade(&self.state), self.emit.clone());
         self.worker.slow(move || {
@@ -110,7 +110,7 @@ impl Dev {
             };
             let holds = |p| tcp_listeners().iter().any(|l| l.port == port && l.pid == p);
             let ok = if meta.docker {
-                // Cổng Docker chỉ dừng container, không bao giờ tắt tiến trình Docker.
+                // A Docker port only stops the container, and never ends a process of Docker.
                 meta.container_id.as_deref().is_some_and(|cid| holds(pid) && docker_action(cid, false))
             } else {
                 kill_verified(pid, meta.start, holds)
@@ -174,14 +174,15 @@ fn refresh_ports(arc: &Arc<Mutex<State>>, emit: &Emit) {
     }
     let refreshed_docker = needs_docker && stale;
     if refreshed_docker { docker_ports = fetch_docker(false).map_or_else(HashMap::new, |(_, map)| map); }
-    // Hai tiến trình cùng giữ một cổng thì lần nào cũng phải chọn cùng một bên.
+    // When two processes hold one port, the same one has to be chosen every time.
     filtered.sort_by_key(|(l, _)| (l.port, l.pid));
 
     let (mut active, mut by_port) = (HashSet::new(), HashMap::new());
     for (l, info) in filtered {
         if by_port.contains_key(&l.port) { continue; }
         let dmatch = matches!(info.stem.as_str(), "com.docker.backend" | "wslrelay").then(|| docker_ports.get(&l.port)).flatten();
-        // `wslrelay` nối cổng cho cả WSL: tắt nó là đứt hết cổng của WSL, nên cũng không bao giờ tắt.
+        // `wslrelay` connects the ports of the whole WSL: ending it would cut off every port of WSL, so it is never
+        // ended either.
         let docker = matches!(info.stem.as_str(), "com.docker.backend" | "wslrelay");
         let db_port = matches!(l.port, 5432 | 6379 | 27017 | 3306 | 1433);
         let (name, logo, place, container_id, db) = if let Some((cid, img)) = dmatch {
@@ -208,7 +209,7 @@ fn refresh_ports(arc: &Arc<Mutex<State>>, emit: &Emit) {
     let mut pairs: Vec<_> = by_port.into_values().collect();
     pairs.sort_by_key(|(p, _)| (!p.web, p.port));
     pairs.truncate(MAX_ITEMS);
-    // Chỉ đọc icon của cổng hiện trên bảng, giữ lại những mục vẫn dùng.
+    // Only reads the icons of the ports shown on the panel, and keeps those that are still used.
     let visible: HashSet<_> = pairs.iter().filter(|(p, _)| p.logo.is_none())
         .filter_map(|(p, _)| infos.get(&p.pid)?.as_ref().map(|i| i.exe.to_lowercase())).collect();
     icon_cache.retain(|key, _| visible.contains(key));
@@ -246,7 +247,7 @@ fn refresh_docker(arc: &Arc<Mutex<State>>, emit: &Emit) {
     if let Some(list) = send { emit(Event::Containers(list)); }
 }
 
-// ---- Bảng TCP, PEB và tắt cây tiến trình ----
+// ---- The TCP table, the PEB, and ending a process tree ----
 
 #[derive(Clone, Copy)]
 struct TcpListener { port: u16, pid: u32, v4: bool, v6: bool }
@@ -255,18 +256,18 @@ struct ProcInfo { exe: String, stem: String, start: u64, cmdline: String, cwd: S
 
 fn tcp_rows<T: Copy>(af: u32, offset: usize, class: TCP_TABLE_CLASS) -> Vec<T> {
     let mut size = 0u32;
-    // SAFETY: Hỏi kích thước bộ đệm cần thiết trước khi cấp phát.
+    // SAFETY: Asks for the size of the buffer before it is allocated.
     if unsafe { GetExtendedTcpTable(None, &mut size, false, af, class, 0) } != ERROR_INSUFFICIENT_BUFFER.0 || size == 0 {
         return vec![];
     }
     for _ in 0..3 {
         let mut buf = vec![0u32; (size as usize).div_ceil(4) + 16];
         let mut cap = (buf.len() * 4) as u32;
-        // SAFETY: `buf` căn lề 4 byte và đủ `cap` byte cho bảng TCP.
+        // SAFETY: `buf` is aligned to 4 bytes and has `cap` bytes for the TCP table.
         let err = unsafe { GetExtendedTcpTable(Some(buf.as_mut_ptr().cast()), &mut cap, false, af, class, 0) };
         if err == 0 {
             let n = (buf[0] as usize).min((cap as usize).saturating_sub(offset) / size_of::<T>());
-            // SAFETY: Đã kiểm tra kích thước trả về chứa đủ `n` phần tử kiểu `T` căn lề 4 byte tại `offset`.
+            // SAFETY: The returned size was checked to hold `n` items of type `T`, aligned to 4 bytes, at `offset`.
             return unsafe { std::slice::from_raw_parts(buf.as_ptr().cast::<u8>().add(offset).cast::<T>(), n) }.to_vec();
         }
         if err != ERROR_INSUFFICIENT_BUFFER.0 { return vec![]; }
@@ -300,7 +301,7 @@ fn tcp_listeners() -> Vec<TcpListener> {
     map.into_values().collect()
 }
 
-/// Khớp bố cục `RTL_USER_PROCESS_PARAMETERS` để đọc cả `CurrentDirectory.DosPath` và `CommandLine`.
+/// Matches the layout of `RTL_USER_PROCESS_PARAMETERS`, to read both `CurrentDirectory.DosPath` and `CommandLine`.
 #[repr(C)]
 struct ProcParams {
     _head: [u8; 16], _handles: [*const c_void; 5], cwd: UNICODE_STRING, _cwd_h: *const c_void,
@@ -308,12 +309,12 @@ struct ProcParams {
 }
 
 pub(crate) fn open_proc(rights: PROCESS_ACCESS_RIGHTS, pid: u32) -> Option<OwnedHandle> {
-    // SAFETY: Handle tiến trình thuộc sở hữu riêng của `OwnedHandle`.
+    // SAFETY: The process handle belongs to `OwnedHandle` alone.
     unsafe { OpenProcess(rights, false, pid).ok().map(|h| OwnedHandle::from_raw_handle(h.0)) }
 }
 fn handle_start(h: HANDLE) -> Option<u64> {
     let (mut c, mut e, mut k, mut u) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
-    // SAFETY: Handle còn sống, 4 cấu trúc `FILETIME` nằm trên ngăn xếp.
+    // SAFETY: The handle is alive, and the 4 `FILETIME` structs are on the stack.
     unsafe { GetProcessTimes(h, &mut c, &mut e, &mut k, &mut u).ok()? };
     Some((u64::from(c.dwHighDateTime) << 32) | u64::from(c.dwLowDateTime))
 }
@@ -321,7 +322,7 @@ fn read_remote_us(h: HANDLE, us: UNICODE_STRING) -> Option<String> {
     let bytes = usize::from(us.Length);
     if bytes == 0 || !bytes.is_multiple_of(2) || bytes > 32_768 || us.Buffer.is_null() { return None; }
     let mut buf = vec![0u16; bytes / 2];
-    // SAFETY: Đọc `bytes` byte từ tiến trình đích vào bộ đệm riêng đủ chỗ.
+    // SAFETY: Reads `bytes` bytes of the target process into a buffer of our own that is large enough.
     unsafe { ReadProcessMemory(h, us.Buffer.0.cast(), buf.as_mut_ptr().cast(), bytes, None).ok()? };
     Some(String::from_utf16_lossy(&buf).trim_end_matches('\0').to_string())
 }
@@ -329,7 +330,8 @@ fn read_remote_us(h: HANDLE, us: UNICODE_STRING) -> Option<String> {
 pub(crate) fn read_peb(h: HANDLE, command: bool) -> Option<(String, String)> {
     const { assert!(size_of::<ProcParams>() == size_of::<RTL_USER_PROCESS_PARAMETERS>()) };
     let (mut pbi, mut ret, mut peb) = (PROCESS_BASIC_INFORMATION::default(), 0u32, PEB::default());
-    // SAFETY: Đọc địa chỉ PEB rồi đọc struct `PEB` và `ProcParams` (khớp `RTL_USER_PROCESS_PARAMETERS`) từ tiến trình đích.
+    // SAFETY: Reads the address of the PEB and then the structs `PEB` and `ProcParams` (which matches
+    // `RTL_USER_PROCESS_PARAMETERS`) from the target process.
     let params = unsafe {
         if NtQueryInformationProcess(h, ProcessBasicInformation, (&raw mut pbi).cast(), size_of::<PROCESS_BASIC_INFORMATION>() as u32, &mut ret).is_err() || pbi.PebBaseAddress.is_null() { return None; }
         ReadProcessMemory(h, pbi.PebBaseAddress.cast(), (&raw mut peb).cast(), size_of::<PEB>(), None).ok()?;
@@ -371,7 +373,7 @@ fn read_proc_info(pid: u32) -> Option<ProcInfo> {
 
 pub(crate) fn process_image(raw: HANDLE) -> Option<String> {
     let (mut buf, mut len) = (vec![0u16; 512], 512u32);
-    // SAFETY: Bộ đệm UTF-16 đủ `len` phần tử cho `QueryFullProcessImageNameW`.
+    // SAFETY: The UTF-16 buffer has `len` items for `QueryFullProcessImageNameW`.
     unsafe { QueryFullProcessImageNameW(raw, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len).ok()? };
     Some(String::from_utf16_lossy(&buf[..len as usize]))
 }
@@ -381,21 +383,21 @@ fn kill_verified(pid: u32, expected_start: u64, still_holds: impl FnOnce(u32) ->
     let raw = HANDLE(root.as_raw_handle());
     if handle_start(raw) != Some(expected_start) || !still_holds(pid) { return false; }
     let children = descendant_handles(pid, expected_start);
-    // SAFETY: Đã xác nhận đúng PID, đúng giờ bắt đầu và đang giữ cổng.
+    // SAFETY: The PID and the start time were checked, and the process still holds the port.
     let ok = unsafe { TerminateProcess(raw, 1) }.is_ok();
     for ch in children {
-        // SAFETY: Tiến trình con thuộc cây của `pid` và tạo không trước `expected_start`.
+        // SAFETY: The child process belongs to the tree of `pid` and was not made before `expected_start`.
         unsafe { let _ = TerminateProcess(HANDLE(ch.as_raw_handle()), 1); }
     }
-    // Chờ tiến trình tắt hẳn rồi mới trả lời, không thì lần đọc lại ngay sau đó vẫn thấy cổng còn mở.
-    // SAFETY: Handle còn sống và có quyền chờ.
+    // Wait until the process has really ended before answering, or the next reading would still see the port open.
+    // SAFETY: The handle is alive and has the right to wait.
     if ok { unsafe { WaitForSingleObject(raw, 2_000) }; }
     ok
 }
 
 fn descendant_handles(root_pid: u32, root_start: u64) -> Vec<OwnedHandle> {
     let mut by_parent: HashMap<u32, Vec<u32>> = HashMap::new();
-    // SAFETY: Snapshot tiến trình do `OwnedHandle` quản lý; đặt `dwSize` đúng chuẩn trước khi duyệt.
+    // SAFETY: `OwnedHandle` manages the snapshot of the processes, and `dwSize` is set before going through it.
     unsafe {
         let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return vec![] };
         let _snap = OwnedHandle::from_raw_handle(snap.0);
@@ -418,7 +420,7 @@ fn descendant_handles(root_pid: u32, root_start: u64) -> Vec<OwnedHandle> {
     out
 }
 
-// ---- Phân loại công cụ, dự án, HTTP và Docker ----
+// ---- Telling tools, projects, HTTP and Docker apart ----
 
 fn norm_exe(name: &str) -> String { let s = name.trim().to_ascii_lowercase(); s.strip_suffix(".exe").unwrap_or(&s).to_string() }
 
@@ -451,7 +453,7 @@ fn detect_tool(exe_path: &str, cmdline: &str) -> (String, Option<&'static str>) 
     if !cur.is_empty() { tokens.push(cur.to_ascii_lowercase()); }
     let segs: Vec<&str> = tokens.iter().flat_map(|t| t.split(['\\', '/'])).collect();
     let has = |want: &[&str]| segs.iter().any(|s| want.contains(s));
-    // Kiểm tra các framework dùng Vite (Remix/Nuxt/Astro) trước Vite để không nhận nhầm.
+    // The frameworks that use Vite (Remix/Nuxt/Astro) are checked before Vite, so they are not taken for it.
     for &(keys, name, logo) in &[
         (&["@remix-run", "remix", "remix.js"][..], "Remix", rt), (&["next", "next.js", "next-server"], "Next.js", rt),
         (&["nuxt", "nuxt.mjs", "nuxt.js", "nuxi"], "Nuxt", rt), (&["astro", "astro.js", "astro.mjs"], "Astro", rt),
@@ -510,7 +512,8 @@ fn probe_http(port: u16, try_v4: bool, try_v6: bool) -> bool {
     false
 }
 
-/// Docker có đang chạy không, xem qua kênh của nó. Chưa chạy thì khỏi gọi lệnh `docker`, mỗi lần mở bảng đỡ một tiến trình.
+/// Whether Docker is running, seen from its pipe. If it is not, the `docker` command is not called, which saves one
+/// process each time the panel opens.
 fn docker_up() -> bool {
     const PIPES: [&str; 3] = ["docker_engine", "dockerDesktopLinuxEngine", "dockerDesktopWindowsEngine"];
     std::env::var_os("DOCKER_HOST").is_some()
@@ -570,7 +573,7 @@ fn parse_docker_ps(raw: Option<&[u8]>, started: &HashMap<String, Unix>, limit: O
     Some(rows.into_iter().map(|(_, c)| c).collect())
 }
 
-/// Đọc mốc RFC3339 (`2026-12-24T05:05:00Z`) hoặc `CreatedAt` của Docker (`2026-12-24 12:05:00 +0700 +07`).
+/// Read a time in RFC3339 (`2026-12-24T05:05:00Z`) or the `CreatedAt` of Docker (`2026-12-24 12:05:00 +0700 +07`).
 fn parse_timestamp(s: &str) -> Option<Unix> {
     let b = s.as_bytes();
     if b.len() < 19 || b[4] != b'-' || b[7] != b'-' || b[13] != b':' || b[16] != b':' { return None; }
@@ -627,7 +630,7 @@ pub(crate) fn process_dirs() -> Option<Vec<std::path::PathBuf>> {
     Some(paths)
 }
 
-// Chỉ gắn nhãn khi đã thấy tiến trình cha còn sống. PID có thể được dùng lại.
+// The label is only added once the parent process was seen alive. A PID may be used again.
 fn forgotten(
     snapshot: &HashMap<u32, (u32, String)>,
     parents: &mut HashMap<(u32, u64), (u32, u64)>,
@@ -785,7 +788,7 @@ mod tests {
         assert!(!kill_verified(pid, start, |_| false) && guard.0.try_wait().unwrap().is_none());
         assert!(kill_verified(pid, start, |_| true));
         let deadline = Instant::now() + Duration::from_secs(2);
-        // Windows tắt tiến trình con không tức thì, nên phải chờ cả cây.
+        // Windows does not end child processes at once, so the whole tree has to be waited for.
         let mut gone = || guard.0.try_wait().unwrap().is_some() && descendant_handles(pid, start).is_empty();
         while !gone() && Instant::now() < deadline { thread::sleep(Duration::from_millis(30)); }
         assert!(gone());

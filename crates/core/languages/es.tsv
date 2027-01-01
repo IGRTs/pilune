@@ -304,14 +304,7 @@ Check the sign-in name.	Comprueba el nombre de inicio de sesión.
 Enter a password.	Escribe una contraseña.
 Overview	Resumen
 Bar	Barra
-Pill and panel	Cápsula y panel
 Appearance	Apariencia
-Notifications and focus	Notificaciones y concentración
-Start, windows and keys	Inicio, ventanas y teclas
-Time, mail and weather	Hora, correo y tiempo
-Files and cleanup	Archivos y limpieza
-AI and coding	IA y programación
-Plugins and services	Complementos y servicios
 System	Sistema
 Quick access to common settings, screen map and recent changes	Acceso rápido a ajustes frecuentes, mapa de pantallas y cambios recientes
 Position and hiding	Posición y ocultación
@@ -366,7 +359,6 @@ AI usage and agents	Uso de IA y agentes
 Choose AI quota sources and get notified when coding agents finish	Elige las fuentes de datos de las cuotas de IA y recibe avisos cuando terminen los agentes de programación
 Ask AI	Preguntar a la IA
 Enable quick Ask AI chat, set its shortcut and pick a provider	Activa el chat rápido de IA, configura su atajo y elige un proveedor
-GitHub, servers and dev tools	GitHub, servidores y desarrollo
 Connect GitHub, monitor server URLs, add quick commands and dev ports	Conecta GitHub, supervisa URL de servidores y añade comandos rápidos y puertos de desarrollo
 Connect web, store, finance and custom plugins to the bar or panel	Añade a la barra o al panel complementos web, de tiendas, financieros o personalizados
 Language	Idioma
@@ -1114,7 +1106,6 @@ Click a note to copy it	Haz clic en una nota para copiarla
 Clipboard	Portapapeles
 Clipboard [button]	Copias
 Last 30 items	Últimos 30 elementos
-File shelf	Estante de archivos
 Drop files on the pill for later	Suelta archivos en la cápsula para usarlos después
 Move files into folders by rule	Mueve archivos a carpetas según las reglas
 Capture, draw, extract text and see recent shots	Haz capturas, dibuja, extrae texto y consulta las capturas recientes
@@ -1823,22 +1814,12 @@ Delete {} worktrees?	¿Eliminar árboles de trabajo ({})?
 Edited {} · {size}	Editado {} · {size}
 Main	Principal
 Second [display]	Secundaria
-Starting…	Iniciando…
-Stopping…	Deteniendo…
-Windows denied access	Windows denegó el acceso
-Blocked by policy	Bloqueado por una directiva
-No connection	Sin conexión
-Unsupported	No compatible
 Unavailable	No disponible
-Hotspot	Zona Wi-Fi
 Mobile data	Datos móviles
 Restricted	Restringido
 Mobile hotspot	Zona con cobertura inalámbrica móvil
-Network name	Nombre de red
-Show	Mostrar
 Hide	Ocultar
 Password	Contraseña
-Open hotspot settings	Abrir configuración de la zona Wi-Fi
 Connected	Conectado
 View status	Ver estado
 No devices	Sin dispositivos
@@ -1945,7 +1926,6 @@ Power plans	Planes de energía
 More power settings	Más opciones de energía
 1 hour	1 hora
 Stops auto-sleep. You can still choose Sleep.	Evita la suspensión automática. Puedes seguir eligiendo Suspender.
-On · {n} connected	Activada · conectados: {n}
 Open {name}	Abrir {name}
 {} devices	Dispositivos: {}
 Until {}	Hasta {}
@@ -1995,7 +1975,6 @@ No commits	Sin commits
 Art	Arte
 Nature	Naturaleza
 Minimal	Minimalista
-Mine	Mis imágenes
 Offline with no saved images	Sin conexión ni imágenes guardadas
 No images in folder	La carpeta no contiene imágenes
 No images	Sin imágenes
@@ -2044,7 +2023,6 @@ Loading weather…	Cargando el tiempo…
 Open calendar	Abrir calendario
 No events	Sin eventos
 See calendar	Ver calendario
-Add: dentist at 15:00, or a task	Añade una cita, p. ej., dentista a las 15:00, o una tarea
 Seek	Avanzar o retroceder
 Choose what to show here	Elige qué mostrar aquí
 No tiles yet	Aún no hay mosaicos
@@ -2056,7 +2034,6 @@ No agents yet	Aún no hay agentes
 Claude and GPT · 5h	Claude y GPT · 5 h
 Claude and GPT · week	Claude y GPT · semana
 Signed out	Sesión cerrada
-Set a timer	Configurar temporizador
 Start a session	Iniciar una sesión
 Focus	Concentración
 No tasks yet	Aún no hay tareas
@@ -2484,7 +2461,6 @@ Windows Pictures	Imágenes de Windows
 Float away from edge	Flotar separado del borde
 Attach like a MacBook	Acoplar como en un MacBook
 appears during playback	aparece durante la reproducción
-appears after setting a location in Calendar and weather	aparece al elegir una ubicación en Calendario y tiempo
 appears when tools report agent status	aparece cuando las herramientas indican el estado del agente
 appears for active repos	aparece si hay repositorios activos
 appears when usage is available	aparece cuando hay datos de uso
@@ -2920,7 +2896,6 @@ Initials	Iniciales
 Folder {}, {} apps	Carpeta {}, aplicaciones: {}
 , {} uncommitted files	, archivos sin confirmar: {}
 , {} unpushed commits	, commits sin enviar: {}
-Jump to {}	Ir a {}
 Project, {}	Proyecto, {}
 {n} min timer	Temporizador de {n} min
 Focus for {n} min	Concentrarme {n} min
@@ -2931,7 +2906,6 @@ Minimized	Minimizada
 No matching windows	No hay ventanas coincidentes
 Type to find a window	Escribe para buscar una ventana
 next	siguiente
-jump to	ir a
 close	cerrar
 {} · {}	{} · {}
 Just recorded	Recién registrado
@@ -3761,3 +3735,52 @@ Windows backup	Copia de seguridad de Windows
 Your info	Tu información
 Fine-tune app position	Ajustar la posición de las apps
 Anywhere in the free space of the bar	En cualquier espacio libre de la barra
+AI	IA
+Pill	Cápsula
+Plugins	Complementos
+Windows	Windows
+GitHub and dev tools	GitHub y desarrollo
+Local	Locales
+Stash	Estante de archivos
+Start one	Iniciar uno
+jump	ir
+Add to today: Dentist 3pm, or a thing to do	Añade a hoy: dentista a las 15:00, o una tarea
+beside the clock on the home page once a location is set	junto al reloj en la página principal al elegir una ubicación
+Find a font	Buscar una fuente
+No fonts found	No se encontraron fuentes
+Not installed in Windows. Using Figtree	No está instalada en Windows. Se usa Figtree
+A strip along the whole screen edge	Una franja a lo largo del borde de la pantalla
+Background behind the pills	Fondo detrás de las cápsulas
+Buttons come out under the pointer	Los botones aparecen bajo el puntero
+Change folder	Cambiar carpeta
+Choose another folder	Elegir otra carpeta
+Choose the wallpaper folder	Elegir la carpeta de fondos
+Classic	Clásico
+Compact	Compacto
+Everyone in the channel and the time	Todos los del canal y el tiempo
+From the theme, or a code like #101418	Del tema, o un código como #101418
+Hide network from bar	Ocultar la red de la barra
+Hide sound from bar	Ocultar el sonido de la barra
+How much the image behind is blurred	Cuánto se desenfoca la imagen de detrás
+How strong the color is	Intensidad del color
+Letter edges	Bordes de las letras
+Logo, time and both switches	Logo, tiempo y ambos botones
+Look on the bar	Aspecto en la barra
+Name and wave of whoever speaks	Nombre y onda de quien habla
+Network and sound	Red y sonido
+Nothing planned today.	No hay nada previsto para hoy.
+Nothing to do	Nada pendiente
+Room	Sala
+Saturation	Saturación
+Sharp	Nítidos
+Show less	Mostrar menos
+Show {more} more	Mostrar {more} más
+Soft	Suaves
+Soft uses greys only, Sharp uses ClearType	Suaves usa solo grises, Nítidos usa ClearType
+Speaker	Quien habla
+Style	Estilo
+The colors behind it, 100% leaves them as they are	Los colores de detrás, 100 % los deja como están
+The logo turns into whoever speaks	El logo se convierte en quien habla
+Wave	Onda
+cancel	cancelar
+{app} · minimized	{app} · minimizada

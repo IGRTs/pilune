@@ -17,12 +17,12 @@ body{margin:0 auto;max-width:1920px;padding:24px}
 @property --ac{syntax:"<color>";inherits:true;initial-value:#888}
 @property --t1{syntax:"<color>";inherits:true;initial-value:#222}
 @property --t2{syntax:"<color>";inherits:true;initial-value:#111}
-/* ===== Chuẩn hình ảnh: mọi số đo ở đây lấy theo màn hình 1920×1080 ===== */
+/* ===== The visual standard: every measure here is for a 1920×1080 screen ===== */
 .pl{
-  --w:#fff; --g:rgba(255,255,255,.7); --g2:rgba(255,255,255,.7);        /* hai màu chữ, và chữ của ô trống */
+  --w:#fff; --g:rgba(255,255,255,.7); --g2:rgba(255,255,255,.7);        /* the two text colours, and the text of an empty field */
   --tile:rgba(255,255,255,.085); --tile2:rgba(255,255,255,.07);
-  --acl:color-mix(in srgb,var(--ac) 58%,#fff);                              /* màu nhấn nhạt, dùng trên thanh */
-  --ok:#3fd07c; --warn:#ffa22e; --bad:#ff6259; --info:#4aa8ff;              /* chỉ dùng cho trạng thái */
+  --acl:color-mix(in srgb,var(--ac) 58%,#fff);                              /* the light accent colour, used on the bar */
+  --ok:#3fd07c; --warn:#ffa22e; --bad:#ff6259; --info:#4aa8ff;              /* only used for states */
   font-family:Hanken,"Segoe UI Variable Text","Segoe UI",sans-serif;color:var(--w);font-size:14px;line-height:1.25;font-weight:500;
   font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;text-align:left}
 .pl *{box-sizing:border-box}
@@ -65,7 +65,7 @@ body{margin:0 auto;max-width:1920px;padding:24px}
 .bar .isl.off{opacity:0;transition:opacity .12s}.bar .isl.gone{display:none}.bar .isl.back{animation:clr .25s ease-out}
 [data-w=s] .bar .bn,[data-w=s] .bar .spk,[data-w=s] .bar .dt{display:none}
 
-/* ===== Viên thuốc ===== */
+/* ===== The pill ===== */
 .pill{position:relative;flex:none;overflow:hidden;border-radius:var(--rad,17px);background:linear-gradient(var(--t1),#000 210px);box-shadow:0 2px 10px rgba(0,0,0,.18);cursor:pointer;z-index:4;
   transition:width var(--d-mo) var(--e-mo),height var(--d-mo) var(--e-mo),border-radius .35s,box-shadow .35s,scale var(--d-bam) var(--e-bam);transform-origin:50% 0}
 .shrink{--d-mo:var(--d-dong);--e-mo:var(--e-dong)}.bar .pill:not(.big):hover{scale:1.03}.bar .pill:not(.big):active{scale:.97}
@@ -94,7 +94,7 @@ body{margin:0 auto;max-width:1920px;padding:24px}
 .edge{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .drop{display:flex;align-items:center;gap:13px;padding:13px 40px 13px 14px}.drop>span:first-child{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;background:color-mix(in srgb,var(--info) 26%,transparent);color:var(--info)}
 
-/* ===== Bảng chính ===== */
+/* ===== The main panel ===== */
 .home{width:438px;padding:0 18px 14px}
 .home header{display:flex;align-items:center;height:74px;padding:0 2px}
 .home h2{margin:0;font-size:20px;font-weight:650;letter-spacing:-.012em;line-height:1.2}.home header p{font-size:14px;color:var(--g);margin-top:2px}
@@ -113,7 +113,7 @@ body{margin:0 auto;max-width:1920px;padding:24px}
 .wk u{display:flex;justify-content:center;gap:3px;height:3px;margin-top:2px;text-decoration:none}.wk u i{width:3px;height:3px;border-radius:50%;background:var(--ac)}
 .ev{display:flex;align-items:center;height:35px;border-radius:11px;background:var(--tile2);padding:0 12px;margin-top:5px;font-size:14px;color:var(--g)}.ev b{font-size:16px;color:#fff;margin-left:34px}.ev.no{color:var(--g2)}
 
-/* ===== Thẻ ===== */
+/* ===== Cards ===== */
 .card{width:380px;border-radius:22px;padding:13px 15px 15px;font-size:14px;flex:none}
 .sf{position:relative;display:flex;justify-content:center;align-items:flex-start;overflow:hidden;border-radius:var(--rad,22px);background:linear-gradient(var(--t1),#000 190px);box-shadow:0 22px 60px rgba(0,0,0,.42);transition:height var(--d-mo) var(--e-mo)}
 .card h3{margin:0 0 12px;font-size:13px;font-weight:600;color:var(--g);display:flex;gap:8px;align-items:center}.card h4{margin:16px 0 7px;font-size:13px;font-weight:600;color:var(--g)}
@@ -154,25 +154,25 @@ body{margin:0 auto;max-width:1920px;padding:24px}
 .mx{display:flex;align-items:center;gap:11px;height:38px;padding:0 6px 0 10px;font-weight:600}.mx .c{font-size:21px}.mx .rn{margin:0 -4px 0 -9px}.mx>.el{width:112px}.mx .n1{width:24px;text-align:right}
 .four{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.four button{height:66px;border-radius:15px;background:var(--tile);text-align:center;font-size:12px;font-weight:600;color:var(--g)}.four .m{display:block;margin:0 auto 6px;font-size:20px;color:#fff}.four{position:relative}.four button{position:relative;transition:color .2s,scale var(--d-bam) var(--e-bam)}.four .m{transition:background-color .2s}.four [aria-pressed=true],.four [aria-pressed=true] .m{color:#000}.four>.ind{background:var(--ac);border-radius:15px}
 
-/* Nền chọn trượt */
+/* The sliding background of a choice */
 .sgm,.tb,.wins,.ress{position:relative}.ind{position:absolute;pointer-events:none;--a:var(--d-duoi) var(--e-duoi);--b:var(--d-truot) var(--e-truot);transition:left var(--a),right var(--a),top var(--a),bottom var(--a)}
 .ind[data-d=r]{transition:right var(--b),left var(--a),top var(--a),bottom var(--a)}.ind[data-d=l]{transition:left var(--b),right var(--a),top var(--a),bottom var(--a)}.ind[data-d=d]{transition:bottom var(--b),top var(--a),left var(--a),right var(--a)}.ind[data-d=u]{transition:top var(--b),bottom var(--a),left var(--a),right var(--a)}
-/* Nhấn */
+/* Pressing */
 .pl button{transition:scale var(--d-bam) var(--e-bam)}.pl button:active{scale:.95;transition-duration:.07s}.pl .tile:active,.pl .op:active,.pl .zn:active{scale:.98}.pl .nt>button:active,.pl .mo:active{scale:.98}
-/* Đổi chữ */
+/* Changing text */
 .roll{display:inline-grid}.roll>*{grid-area:1/1;display:inherit}.roll>.tx,.roll>.was{display:block;white-space:nowrap}.roll>.new{animation:rin var(--d-truot) var(--e-truot) backwards,clr .2s ease-out backwards}.roll>.was{animation:rout .16s ease-in both}
 @keyframes rin{from{transform:translateY(calc(var(--k)*75%))}}@keyframes rout{to{opacity:0;filter:blur(3px);transform:translateY(calc(var(--k)*-75%))}}
 .hd .r.roll{justify-items:end}.cl .roll>*,.cl .roll{justify-items:center}.lbc{display:inline-flex;align-items:center;gap:6px}.lbc.roll{display:inline-grid}.lbc.roll>*{display:flex;align-items:center;gap:6px}[data-r]{font-style:normal}
-/* Đổi trang trong khung */
+/* Changing the page in a frame */
 .card.out,.bd.out{position:absolute;top:0;pointer-events:none;animation:pgo .2s ease-in both}.bds{position:relative;transition:height var(--d-mo) var(--e-mo)}.bd{width:100%}.bd.out{left:0}
 .sf>.card.in[data-dir],.bd.in{animation:pgi var(--d-truot) var(--e-truot) backwards,clr .22s ease-out backwards .03s}[data-dir=f]{--x:34px}[data-dir=b]{--x:-34px}[data-dir=x]{--x:0px}
 @keyframes pgi{from{transform:translateX(var(--x))}}@keyframes pgo{to{opacity:0;filter:blur(8px);transform:translateX(calc(var(--x)*-1))}}
-/* Số liệu lớn dần khi thẻ vừa mở */
+/* Numbers grow when a card has just opened */
 .track i,.seg i,.meter i{transition:width var(--d-duoi) var(--e-duoi)}.in .track i,.in .seg{animation:grow var(--d-duoi) var(--e-duoi) backwards .06s;transform-origin:0 50%}@keyframes grow{from{transform:scaleX(0)}}
 .in .lim circle:nth-of-type(even),.in .bt circle:nth-of-type(2){animation:draw var(--d-duoi) var(--e-duoi) backwards .06s}@keyframes draw{from{stroke-dasharray:0 100}}
 .in .cr i{animation:up var(--d-duoi) var(--e-duoi) backwards .06s}@keyframes up{from{--c:0%}}@property --c{syntax:"<percentage>";inherits:false;initial-value:0%}
 .in .plot path:nth-child(n+2),.in .tb path{animation:wipe .5s cubic-bezier(.3,.7,.2,1) backwards .04s}@keyframes wipe{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 -2% 0 0)}}
-/* Icon phản hồi */
+/* Icons that react */
 .bop{animation:bop var(--d-truot) var(--e-truot)}@keyframes bop{from{transform:scale(.55)}}
 .act1.f-leaf-one{animation:leaf .7s ease-out}@keyframes leaf{0%{rotate:0deg}22%{rotate:-22deg}48%{rotate:15deg}72%{rotate:-7deg}to{rotate:0deg}}
 .act1.f-scales{animation:tilt .7s ease-out}@keyframes tilt{0%{rotate:0deg}22%{rotate:-15deg}48%{rotate:11deg}72%{rotate:-5deg}to{rotate:0deg}}
@@ -192,7 +192,7 @@ body{margin:0 auto;max-width:1920px;padding:24px}
 .pop.shut{--d-mo:var(--d-dong);--e-mo:var(--e-dong);animation:bye .1s linear both .2s;pointer-events:none}.pop.shut>.card{animation:clr .13s ease-in reverse both}@keyframes bye{to{opacity:0}}
 .bg{position:absolute;inset:0;background:center/cover}.bg.fade{animation:clrbg .6s ease-in-out backwards}@keyframes clrbg{from{opacity:0}}.stage{transition:--ac .5s,--t1 .5s,--t2 .5s}
 
-/* ===== Tìm kiếm và Alt+Tab ===== */
+/* ===== Search and Alt+Tab ===== */
 .find{width:646px;padding:0 20px 14px}.find.typing{width:760px}.find .q{display:flex;align-items:center;gap:11px;height:54px;cursor:text}.find .q .m{font-size:17px;color:var(--g)}.find .q input{flex:1;min-width:0;height:44px;border:0;outline:0;background:none;padding:0;font:600 15px/1.2 Hanken,sans-serif;color:#fff;caret-color:var(--ac)}.find .q input::placeholder{color:var(--g);font-weight:500}
 .sbs{position:relative;transition:height var(--d-mo) var(--e-mo)}.sb{width:100%}.sb.out{position:absolute;top:0;left:0;pointer-events:none;animation:pgo .16s ease-in both}.sb.in{animation:pgi var(--d-truot) var(--e-truot) backwards,clr .18s ease-out backwards .02s}
 .sh{display:flex;align-items:center;font-size:13px;font-weight:600;color:var(--g);margin:14px 2px 8px}.sb>.sh:first-child{margin-top:0}
@@ -242,7 +242,7 @@ body{margin:0 auto;max-width:1920px;padding:24px}
 [data-shape=notch] .pw::before{right:100%}[data-shape=notch] .pw::after{left:100%;transform:scaleX(-1)}
 [data-shape=notch] .art::after{background:linear-gradient(#000,rgba(0,0,0,.25) 24%,rgba(0,0,0,.2) 55%,rgba(0,0,0,.94))}
 
-/* ===== Phần còn lại của trang ===== */
+/* ===== The rest of the page ===== */
 .page h1{font:650 20px/1.3 Hanken,sans-serif;margin:34px 0 12px}
 .tools{display:flex;flex-wrap:wrap;gap:6px 18px;margin:12px 0 0;font:500 14px/1.3 Hanken,sans-serif}.tools div{display:flex;flex-wrap:wrap;gap:4px}
 .tools button{font:inherit;color:inherit;cursor:pointer;border:0;border-radius:9px;padding:7px 11px;background:color-mix(in srgb,currentColor 9%,transparent)}.tools button[aria-pressed=true]{background:color-mix(in srgb,currentColor 24%,transparent);font-weight:650}.tools button:focus-visible{outline:2px solid;outline-offset:2px}

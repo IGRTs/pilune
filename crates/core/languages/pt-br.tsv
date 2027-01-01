@@ -304,14 +304,7 @@ Check the sign-in name.	Confira o nome de entrada.
 Enter a password.	Digite uma senha.
 Overview	Visão geral
 Bar	Barra
-Pill and panel	Cápsula e painel
 Appearance	Aparência
-Notifications and focus	Notificações e foco
-Start, windows and keys	Iniciar, janelas e teclas
-Time, mail and weather	Hora, email e clima
-Files and cleanup	Arquivos e limpeza
-AI and coding	IA e programação
-Plugins and services	Plugins e serviços
 System	Sistema
 Quick access to common settings, screen map and recent changes	Acesso rápido a configurações comuns, mapa das telas e alterações recentes
 Position and hiding	Posição e ocultação
@@ -366,7 +359,6 @@ AI usage and agents	Uso de IA e agentes
 Choose AI quota sources and get notified when coding agents finish	Escolha as fontes de dados das cotas de IA e receba avisos quando os agentes de programação terminarem
 Ask AI	Perguntar à IA
 Enable quick Ask AI chat, set its shortcut and pick a provider	Ative o chat rápido com IA, configure o atalho e escolha um provedor
-GitHub, servers and dev tools	GitHub, servidores e desenvolvimento
 Connect GitHub, monitor server URLs, add quick commands and dev ports	Conecte o GitHub, monitore URLs de servidores e adicione comandos rápidos e portas de desenvolvimento
 Connect web, store, finance and custom plugins to the bar or panel	Adicione plugins da Web, de lojas, de finanças ou personalizados à barra ou ao painel
 Language	Idioma
@@ -1114,7 +1106,6 @@ Click a note to copy it	Clique em uma nota para copiá-la
 Clipboard	Área de transferência
 Clipboard [button]	Cópias
 Last 30 items	Últimos 30 itens
-File shelf	Prateleira de arquivos
 Drop files on the pill for later	Solte arquivos na cápsula para usar depois
 Move files into folders by rule	Mova arquivos para pastas de acordo com as regras
 Capture, draw, extract text and see recent shots	Capture, desenhe, extraia texto e veja capturas recentes
@@ -1823,22 +1814,12 @@ Delete {} worktrees?	Excluir worktrees ({})?
 Edited {} · {size}	Editado {} · {size}
 Main	Principal
 Second [display]	Secundária
-Starting…	Iniciando…
-Stopping…	Parando…
-Windows denied access	O Windows negou o acesso
-Blocked by policy	Bloqueado por política
-No connection	Sem conexão
-Unsupported	Incompatível
 Unavailable	Indisponível
-Hotspot	Hotspot
 Mobile data	Dados móveis
 Restricted	Restrito
 Mobile hotspot	Hotspot móvel
-Network name	Nome da rede
-Show	Mostrar
 Hide	Ocultar
 Password	Senha
-Open hotspot settings	Abrir configurações do hotspot
 Connected	Conectado
 View status	Ver status
 No devices	Nenhum dispositivo
@@ -1945,7 +1926,6 @@ Power plans	Planos de energia
 More power settings	Mais configurações de energia
 1 hour	1 hora
 Stops auto-sleep. You can still choose Sleep.	Impede a suspensão automática. Você ainda pode escolher Suspender.
-On · {n} connected	Ativado · conectados: {n}
 Open {name}	Abrir {name}
 {} devices	Dispositivos: {}
 Until {}	Até {}
@@ -1995,7 +1975,6 @@ No commits	Sem commits
 Art	Arte
 Nature	Natureza
 Minimal	Minimalista
-Mine	Minhas imagens
 Offline with no saved images	Offline e sem imagens salvas
 No images in folder	Nenhuma imagem na pasta
 No images	Sem imagens
@@ -2044,7 +2023,6 @@ Loading weather…	Carregando previsão…
 Open calendar	Abrir calendário
 No events	Sem eventos
 See calendar	Ver calendário
-Add: dentist at 15:00, or a task	Adicione um evento, como dentista às 15:00, ou uma tarefa
 Seek	Avançar ou voltar
 Choose what to show here	Escolha o que mostrar aqui
 No tiles yet	Ainda não há blocos
@@ -2056,7 +2034,6 @@ No agents yet	Ainda não há agentes
 Claude and GPT · 5h	Claude e GPT · 5 h
 Claude and GPT · week	Claude e GPT · semana
 Signed out	Sessão encerrada
-Set a timer	Definir temporizador
 Start a session	Iniciar sessão de foco
 Focus	Foco
 No tasks yet	Ainda não há tarefas
@@ -2484,7 +2461,6 @@ Windows Pictures	Imagens do Windows
 Float away from edge	Flutuar longe da borda
 Attach like a MacBook	Fixar como em um MacBook
 appears during playback	aparece durante a reprodução
-appears after setting a location in Calendar and weather	aparece após definir um local em Calendário e clima
 appears when tools report agent status	aparece quando as ferramentas informam o status dos agentes
 appears for active repos	aparece quando há repositórios ativos
 appears when usage is available	aparece quando há dados de uso
@@ -2920,7 +2896,6 @@ Initials	Iniciais
 Folder {}, {} apps	Pasta {}, apps: {}
 , {} uncommitted files	, arquivos sem commit: {}
 , {} unpushed commits	, commits sem push: {}
-Jump to {}	Ir para {}
 Project, {}	Projeto, {}
 {n} min timer	Temporizador de {n} min
 Focus for {n} min	Focar por {n} min
@@ -2931,7 +2906,6 @@ Minimized	Minimizada
 No matching windows	Nenhuma janela correspondente
 Type to find a window	Digite para localizar uma janela
 next	próxima
-jump to	ir para
 close	fechar
 {} · {}	{} · {}
 Just recorded	Registrado agora
@@ -3761,3 +3735,52 @@ Windows backup	Backup do Windows
 Your info	Suas informações
 Fine-tune app position	Ajustar a posição dos apps
 Anywhere in the free space of the bar	Em qualquer espaço livre da barra
+AI	IA
+Pill	Cápsula
+Plugins	Plugins
+Windows	Windows
+GitHub and dev tools	GitHub e desenvolvimento
+Local	Locais
+Stash	Prateleira de arquivos
+Start one	Iniciar um
+jump	ir
+Add to today: Dentist 3pm, or a thing to do	Adicione a hoje: dentista às 15:00, ou uma tarefa
+beside the clock on the home page once a location is set	ao lado do relógio na página inicial após definir um local
+Find a font	Buscar uma fonte
+No fonts found	Nenhuma fonte encontrada
+Not installed in Windows. Using Figtree	Não instalada no Windows. Usando Figtree
+A strip along the whole screen edge	Uma faixa ao longo de toda a borda da tela
+Background behind the pills	Fundo atrás das cápsulas
+Buttons come out under the pointer	Os botões aparecem sob o ponteiro
+Change folder	Alterar pasta
+Choose another folder	Escolher outra pasta
+Choose the wallpaper folder	Escolher a pasta de papéis de parede
+Classic	Clássico
+Compact	Compacto
+Everyone in the channel and the time	Todos no canal e o tempo
+From the theme, or a code like #101418	Do tema, ou um código como #101418
+Hide network from bar	Ocultar a rede da barra
+Hide sound from bar	Ocultar o som da barra
+How much the image behind is blurred	Quanto a imagem de trás é desfocada
+How strong the color is	Intensidade da cor
+Letter edges	Bordas das letras
+Logo, time and both switches	Logotipo, tempo e os dois botões
+Look on the bar	Aparência na barra
+Name and wave of whoever speaks	Nome e onda de quem fala
+Network and sound	Rede e som
+Nothing planned today.	Nada planejado para hoje.
+Nothing to do	Nada a fazer
+Room	Sala
+Saturation	Saturação
+Sharp	Nítidas
+Show less	Mostrar menos
+Show {more} more	Mostrar mais {more}
+Soft	Suaves
+Soft uses greys only, Sharp uses ClearType	Suaves usa só tons de cinza, Nítidas usa ClearType
+Speaker	Quem fala
+Style	Estilo
+The colors behind it, 100% leaves them as they are	As cores de trás, 100% as deixa como estão
+The logo turns into whoever speaks	O logotipo vira quem está falando
+Wave	Onda
+cancel	cancelar
+{app} · minimized	{app} · minimizada

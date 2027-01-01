@@ -21,7 +21,7 @@ use windows::{
     core::{BOOL, Error, PCWSTR, PWSTR, Result},
 };
 
-/// Các tiến trình hệ thống cốt lõi và chính Pilune: tuyệt đối không đóng hay buộc tắt bằng quyền cao.
+/// The core system processes and Pilune itself: never close them or force them to end with high rights.
 const CRITICAL_PROCESSES: &[&str] = &[
     "csrss.exe",
     "wininit.exe",
@@ -197,7 +197,7 @@ struct OwnedHandle(HANDLE);
 impl Drop for OwnedHandle {
     fn drop(&mut self) {
         if !self.0.is_invalid() && !self.0.0.is_null() {
-            // SAFETY: Handle thuộc sở hữu riêng của OwnedHandle.
+            // SAFETY: The handle belongs to OwnedHandle alone.
             unsafe {
                 let _ = CloseHandle(self.0);
             }
@@ -207,7 +207,7 @@ impl Drop for OwnedHandle {
 
 fn windows_dir() -> Result<String> {
     let mut buf = [0u16; 32768];
-    // SAFETY: GetWindowsDirectoryW đọc thư mục Windows trực tiếp từ hệ điều hành, không dùng biến môi trường.
+    // SAFETY: GetWindowsDirectoryW reads the Windows folder straight from the system, without environment variables.
     let n = unsafe { GetWindowsDirectoryW(Some(&mut buf)) } as usize;
     if n == 0 || n >= buf.len() {
         return Err(E_FAIL.into());
@@ -217,7 +217,7 @@ fn windows_dir() -> Result<String> {
 
 fn session_of(pid: u32) -> Result<u32> {
     let mut session = 0u32;
-    // SAFETY: `session` là biến hợp lệ trên stack.
+    // SAFETY: `session` is a valid variable on the stack.
     unsafe { ProcessIdToSessionId(pid, &mut session)? };
     Ok(session)
 }
@@ -229,14 +229,14 @@ fn process_start_time(h: HANDLE) -> Result<u64> {
         FILETIME::default(),
         FILETIME::default(),
     );
-    // SAFETY: `h` là handle tiến trình còn sống có quyền PROCESS_QUERY_LIMITED_INFORMATION.
+    // SAFETY: `h` is the handle of a living process with the right PROCESS_QUERY_LIMITED_INFORMATION.
     unsafe { GetProcessTimes(h, &mut c, &mut e, &mut k, &mut u)? };
     Ok((u64::from(c.dwHighDateTime) << 32) | u64::from(c.dwLowDateTime))
 }
 
 fn process_is_critical(h: HANDLE) -> Result<bool> {
     let mut crit = BOOL(0);
-    // SAFETY: `h` còn sống và `crit` nằm trên stack.
+    // SAFETY: `h` is still alive and `crit` is on the stack.
     unsafe { IsProcessCritical(h, &mut crit)? };
     Ok(crit.as_bool())
 }
@@ -244,19 +244,19 @@ fn process_is_critical(h: HANDLE) -> Result<bool> {
 fn process_exe_path(h: HANDLE) -> Result<String> {
     let mut buf = vec![0u16; 32768];
     let mut len = buf.len() as u32;
-    // SAFETY: `buf` đủ `len` phần tử UTF-16 cho QueryFullProcessImageNameW.
+    // SAFETY: `buf` has `len` UTF-16 units for QueryFullProcessImageNameW.
     unsafe { QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len)? };
     Ok(String::from_utf16_lossy(&buf[..len as usize]))
 }
 
 fn current() -> HANDLE {
-    // SAFETY: Handle giả của chính tiến trình, không cần đóng.
+    // SAFETY: The pseudo handle of the process itself, which need not be closed.
     unsafe { GetCurrentProcess() }
 }
 
 fn same_user(process: HANDLE) -> Result<bool> {
     let (me, other) = (pilune_platform::clean::owner(current())?, pilune_platform::clean::owner(process)?);
-    // SAFETY: Hai bộ đệm giữ TOKEN_USER và SID còn sống trong hàm này.
+    // SAFETY: Both buffers hold TOKEN_USER and the SID through this function.
     unsafe {
         Ok(EqualSid((*me.as_ptr().cast::<TOKEN_USER>()).User.Sid, (*other.as_ptr().cast::<TOKEN_USER>()).User.Sid).is_ok())
     }
@@ -266,10 +266,10 @@ fn close_window(hwnd_raw: usize, expected_pid: u32) -> Result<()> {
     let self_pid = std::process::id();
     let my_session = session_of(self_pid)?;
     let hwnd = HWND(hwnd_raw as *mut c_void);
-    // SAFETY: Kiểm tra tính hợp lệ, cửa sổ gốc và PID hiện tại của HWND trước khi mở tiến trình.
+    // SAFETY: Checks that the HWND is valid, its root window and its current PID before the process is opened.
     let (is_win, is_root, actual_pid) = unsafe {
         let is_win = IsWindow(Some(hwnd)).as_bool();
-        // Cửa sổ ẩn không phải thứ người dùng bấm đóng được.
+        // A hidden window is not something the user can click to close.
         let is_root = is_win && GetAncestor(hwnd, GA_ROOT) == hwnd && IsWindowVisible(hwnd).as_bool();
         let mut pid = 0u32;
         if is_win {
@@ -281,9 +281,9 @@ fn close_window(hwnd_raw: usize, expected_pid: u32) -> Result<()> {
         return Err(E_ACCESSDENIED.into());
     }
     let target_session = session_of(expected_pid)?;
-    // SAFETY: Mở tiến trình chỉ để kiểm tra danh tính và cờ tiến trình hệ thống trọng yếu.
+    // SAFETY: Opens the process only to check its identity and whether it is a critical system process.
     let proc_h = OwnedHandle(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, expected_pid)? });
-    // Chỉ đóng app của chính người đang dùng, không đụng tới cửa sổ của Windows hay của tài khoản khác.
+    // Only closes apps of the very user at the computer, and never touches windows of Windows or of other accounts.
     if !same_user(proc_h.0)? {
         return Err(E_ACCESSDENIED.into());
     }
@@ -301,9 +301,9 @@ fn close_window(hwnd_raw: usize, expected_pid: u32) -> Result<()> {
         critical,
         &exe,
     )?;
-    // Kiểm tra lại ngay trước khi gửi WM_CLOSE để tránh cửa sổ vừa đổi chủ.
+    // Checks again right before WM_CLOSE is sent, in case the window has just changed its owner.
     let mut recheck_pid = 0u32;
-    // SAFETY: Đọc lại PID và gửi WM_CLOSE bất đồng bộ sau khi đã xác minh đầy đủ chính sách an toàn.
+    // SAFETY: Reads the PID again and posts WM_CLOSE after every safety rule was checked.
     unsafe {
         if !IsWindow(Some(hwnd)).as_bool() {
             return Err(E_ACCESSDENIED.into());
@@ -324,7 +324,7 @@ fn kill_process(pid: u32, expected_start: u64) -> Result<()> {
     let my_session = session_of(self_pid)?;
     let target_session = session_of(pid)?;
     let win_dir = windows_dir()?;
-    // SAFETY: Mở tiến trình để kiểm tra giờ khởi động, cờ critical và đường dẫn trước khi quyết định tắt.
+    // SAFETY: Opens the process to check its start time, the critical flag and its path before deciding to end it.
     let proc_h = OwnedHandle(unsafe {
         OpenProcess(
             PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE | PROCESS_SYNCHRONIZE,
@@ -349,7 +349,8 @@ fn kill_process(pid: u32, expected_start: u64) -> Result<()> {
     if process_start_time(proc_h.0)? != expected_start {
         return Err(E_ACCESSDENIED.into());
     }
-    // SAFETY: Đã xác minh đúng PID, đúng giờ khởi động, cùng phiên đăng nhập và không phải tiến trình hệ thống.
+    // SAFETY: It was checked to have the right PID, the right start time and the same session, and not to be a system
+    // process.
     unsafe {
         TerminateProcess(proc_h.0, 1)?;
         WaitForSingleObject(proc_h.0, 2_000);
@@ -358,10 +359,12 @@ fn kill_process(pid: u32, expected_start: u64) -> Result<()> {
 }
 
 fn isolate() -> Result<()> {
-    // SAFETY: Chạy trước khi tạo luồng; bảng biến do Windows cấp, trả lại ngay sau khi chép.
+    // SAFETY: Runs before any thread is made. Windows allocates the table of variables, which is given back right after
+    // copying.
     unsafe {
         SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32)?;
-        // Không tin biến môi trường phía gọi đặt: thay bằng bộ biến của hệ thống. Windows từ chối bảng rỗng.
+        // The environment variables set by the caller are not trusted: the system's own set takes their place. Windows
+        // refuses an empty table.
         let mut env = std::ptr::null_mut();
         CreateEnvironmentBlock(&mut env, None, false)?;
         let set = SetEnvironmentStringsW(PCWSTR(env.cast())).ok();
@@ -377,7 +380,7 @@ fn isolate() -> Result<()> {
 }
 
 fn privileged(name: PCWSTR, run: impl FnOnce() -> Result<()>) -> Result<()> {
-    // SAFETY: Token riêng của helper, chỉ điều chỉnh một quyền, đóng cả khi có lỗi.
+    // SAFETY: The helper's own token, where only one privilege is adjusted, and which is closed on errors too.
     unsafe {
         let mut luid = LUID::default();
         LookupPrivilegeValueW(None, name, &mut luid)?;
@@ -404,9 +407,10 @@ fn privileged(name: PCWSTR, run: impl FnOnce() -> Result<()>) -> Result<()> {
     }
 }
 
-// Chỉ mở thiết bị đĩa cố định theo GUID Windows trả về, không đọc file.
+// Only opens fixed drives by the GUID that Windows returns, without reading files.
 fn flush_volumes() -> Result<()> {
-    // SAFETY: Bộ đệm đủ cho tên volume; bỏ dấu gạch cuối khi mở thiết bị, đóng từng handle.
+    // SAFETY: The buffer is large enough for the volume name. The last backslash is dropped to open the device, and
+    // each handle is closed.
     unsafe {
         let mut buf = [0; 128];
         let find = FindFirstVolumeW(&mut buf)?;
@@ -448,7 +452,8 @@ fn flush_volumes() -> Result<()> {
     }
 }
 
-// Nguồn ABI: phnt/ntexapi.h, SYSTEM_INFORMATION_CLASS, SYSTEM_MEMORY_LIST_COMMAND, MEMORY_COMBINE_INFORMATION.
+// The source of the ABI: phnt/ntexapi.h, SYSTEM_INFORMATION_CLASS, SYSTEM_MEMORY_LIST_COMMAND,
+// MEMORY_COMBINE_INFORMATION.
 #[link(name = "ntdll")]
 unsafe extern "system" {
     fn NtSetSystemInformation(class: u32, data: *mut std::ffi::c_void, len: u32) -> NTSTATUS;
@@ -461,7 +466,7 @@ struct Combine {
 }
 
 fn run(zone: u8) -> Result<()> {
-    // SAFETY: Mỗi lớp nhận đúng kiểu và kích thước trong suốt lời gọi đồng bộ.
+    // SAFETY: Each class gets the right type and size through the synchronous call.
     unsafe {
         match zone {
             2 => privileged(SE_INCREASE_QUOTA_NAME, || {
@@ -629,7 +634,8 @@ mod tests {
             assert!(is_protected_close_path(bad), "phải chặn đóng {bad}");
             assert!(is_protected_kill_path(bad, r"C:\Windows"), "phải chặn buộc tắt {bad}");
         }
-        // Đóng nhẹ cho phép cửa sổ quyền quản trị trong Windows (như cmd, regedit), nhưng buộc tắt phải chặn.
+        // A gentle close is allowed for windows with administrator rights in the Windows folder (like cmd, regedit),
+        // but forcing them to end has to be blocked.
         assert!(!is_protected_close_path(r"C:\Windows\System32\cmd.exe"));
         assert!(is_protected_kill_path(r"C:\Windows\System32\cmd.exe", r"C:\Windows"));
         assert!(is_protected_kill_path(r"c:\windows\regedit.exe", r"C:\Windows\"));
@@ -674,8 +680,8 @@ mod tests {
         assert!(kill_process(self_pid, 1).is_err());
         assert!(kill_process(4, 1).is_err());
 
-        // Tự mở một tiến trình ẩn không cửa sổ trong thư mục Windows để kiểm tra từ chối cả sai giờ khởi động
-        // lẫn từ chối tiến trình nằm trong thư mục Windows, rồi tự dọn sạch.
+        // Opens a hidden process without a window from the Windows folder, to check that both a wrong start time
+        // and a process in the Windows folder are refused, and then cleans it up.
         let mut child = std::process::Command::new("cmd.exe")
             .args(["/c", "ping", "-n", "15", "127.0.0.1"])
             .stdout(std::process::Stdio::null())
@@ -684,14 +690,14 @@ mod tests {
             .spawn()
             .expect("tạo tiến trình thử");
         let pid = child.id();
-        // SAFETY: Mở tiến trình con vừa tự tạo để đọc giờ khởi động thật.
+        // SAFETY: Opens the child process that was just made, to read its real start time.
         let h = OwnedHandle(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).unwrap() });
         let real_start = process_start_time(h.0).unwrap();
-        // Sai giờ khởi động -> từ chối.
+        // A wrong start time -> refused.
         assert!(kill_process(pid, real_start.saturating_add(1)).is_err());
-        // Đúng giờ khởi động nhưng là cmd.exe trong thư mục Windows -> vẫn phải từ chối.
+        // The right start time, but it is cmd.exe in the Windows folder -> it still has to be refused.
         assert!(kill_process(pid, real_start).is_err());
-        // Tiến trình con vẫn còn sống cho tới khi chính bài test dọn.
+        // The child process is still alive until the test itself cleans it up.
         assert!(child.try_wait().unwrap().is_none());
         let _ = child.kill();
         let _ = child.wait();

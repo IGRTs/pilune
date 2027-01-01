@@ -1,5 +1,5 @@
-//! Ba trang mở rộng của Trình quản lý tác vụ: Lịch sử, Kết nối và Khởi động.
-//! Tái sử dụng chung kiểu vẽ, bảng ảo, thanh cuộn, ô tìm kiếm và menu chuột phải từ `view/taskmgr.rs`.
+//! Three more pages of the Task Manager: History, Connections and Startup. They use the drawing, virtual table, scroll
+//! bar, search box and right-click menu of `view/taskmgr.rs`.
 
 use pilune_core::{t, tf};
 use pilune_core::color::{BAD, BLACK, Color, MUTED, OK, TILE, TILE2, WARN, WHITE};
@@ -22,14 +22,14 @@ use pilune_ui::node::{
 
 use super::{
     CHIP, CHIP_HOVER, HEAD_H, HOVER, PAD, SCROLLBAR_W, act, confirm_bar, menu_item,
-    menu_rule, mini_badge, pct1, rate_text, virtual_scrollbar,
+    menu_rule, mini_badge, pct1, rate_text, rolling,
 };
 use crate::view::cards::blank;
 use crate::view::{Cx, ellipsis};
 
 type N = Node<Action>;
 
-// ---- Định dạng mốc giờ địa phương cho trục thời gian Lịch sử ----
+// ---- Local times for the time axis of the History ----
 
 fn clock_offset_secs(c: &Clock) -> i64 {
     if c.year == 0 || c.month == 0 || c.day == 0 || c.unix == 0 {
@@ -168,7 +168,7 @@ fn search_field(
 }
 
 // ============================================================================
-// 1. TRANG LỊCH SỬ
+// 1. THE HISTORY PAGE
 // ============================================================================
 
 pub(super) fn history_page(cx: &Cx, tm: &TaskMgrState, content_w: f32, win_h: f32) -> N {
@@ -178,7 +178,7 @@ pub(super) fn history_page(cx: &Cx, tm: &TaskMgrState, content_w: f32, win_h: f3
     let recording_on = cx.app.config.task_manager.history;
     let offset = clock_offset_secs(&cx.app.clock);
 
-    // Thanh công cụ trên cùng: 1 giờ / 24 giờ / 7 ngày / 30 ngày + chú thích Ngủ / Tắt máy.
+    // The toolbar at the top: 1 hour / 24 hours / 7 days / 30 days + the legend Asleep / Off.
     let range_seg = segmented(
         &HistoryRange::ALL,
         tm.history_range,
@@ -236,7 +236,7 @@ pub(super) fn history_page(cx: &Cx, tm: &TaskMgrState, content_w: f32, win_h: f3
             .h(Len::Px(win_h - HEAD_H));
     }
 
-    // Chọn bản ghi đang xem chi tiết: ưu tiên `history_selected_ts`, mặc định bản ghi mới nhất.
+    // Choose the record whose details are shown: `history_selected_ts` first, the newest record by default.
     let selected = tm
         .history_selected_ts
         .and_then(|ts| slice.iter().copied().find(|r| r.ts == ts))
@@ -248,7 +248,7 @@ pub(super) fn history_page(cx: &Cx, tm: &TaskMgrState, content_w: f32, win_h: f3
     let chart_h = if compact { 118.0 } else { 154.0 };
     let top_h = (body_h - 34.0 - card_h - chart_h - 30.0).max(168.0);
 
-    // 4 ô số liệu CPU, RAM, Ổ đĩa, GPU đều có đường cong trong khoảng đang chọn.
+    // The 4 tiles for CPU, RAM, disk and GPU all have a line for the chosen period.
     let gap = 8.0;
     let tile_w = (inner_w - gap * 3.0) / 4.0;
     let mini_h = if compact { 12.0 } else { 16.0 };
@@ -330,7 +330,8 @@ pub(super) fn history_page(cx: &Cx, tm: &TaskMgrState, content_w: f32, win_h: f3
         .collect();
     let cards_row = row(metric_cards).gap(gap).w(Len::Px(inner_w)).h(Len::Px(card_h));
 
-    // Biểu đồ lớn tương tác: chia thành tối đa 24 cột bấm >= 30 px để chọn thời điểm không chồng nút.
+    // The large interactive chart: split into at most 24 columns of >= 30 px to click on a time, without buttons over
+    // each other.
     let chart = history_interactive_chart(
         accent,
         tm.history_metric,
@@ -342,7 +343,7 @@ pub(super) fn history_page(cx: &Cx, tm: &TaskMgrState, content_w: f32, win_h: f3
         chart_h,
     );
 
-    // Bảng 5 app dùng nhiều nhất tại thời điểm đang chọn.
+    // The table of the 5 most used apps at the chosen time.
     let top_panel = history_top_panel(accent, tm, selected, offset, inner_w, top_h);
 
     col([top_bar, cards_row, chart, top_panel])
@@ -387,7 +388,7 @@ fn history_interactive_chart(
         raw_pts.iter().map(|&v| (v / peak).clamp(0.0, 1.0)).collect()
     };
 
-    // Chia thành các cột bấm rộng >= 30 px (tối đa 24 cột) phủ đều chiều ngang vùng đồ thị.
+    // Split into click columns >= 30 px wide (at most 24) that cover the whole width of the chart.
     let max_bins = ((w / 30.0).floor() as usize).clamp(1, 24);
     let bins = slice.len().min(max_bins).max(1);
     let bin_w = w / bins as f32;
@@ -398,7 +399,7 @@ fn history_interactive_chart(
         let hi = (((b + 1) * slice.len()) / bins).max(lo + 1).min(slice.len());
         let group = &slice[lo..hi];
 
-        // Ưu tiên chọn bản ghi trùng `selected_ts`, rồi đến marker Ngủ/Tắt, rồi đỉnh lớn nhất trong nhóm.
+        // Prefers the record at `selected_ts`, then an Asleep/Off marker, then the highest peak of the group.
         let picked = group
             .iter()
             .copied()
@@ -618,7 +619,7 @@ fn history_top_panel(
 }
 
 // ============================================================================
-// 2. TRANG KẾT NỐI
+// 2. THE CONNECTIONS PAGE
 // ============================================================================
 
 pub(super) fn simple_list_bounds(win_h: f32, has_confirm: bool) -> (f32, f32) {
@@ -738,18 +739,10 @@ pub(super) fn connections_page(cx: &Cx, tm: &TaskMgrState, content_w: f32, win_h
         }
     }
 
-    let list_col = col(row_nodes)
-        .w(Len::Px(row_w))
-        .h(Len::Px(list_h))
-        .scroll()
-        .wheel(|steps| act(Do::ScrollSteps(steps)))
+    let list = rolling(tm, &vw, row_nodes, table_w, list_h)
         .key(Key::of("tm-conn-vlist"), Motion::Jump);
 
-    let sb = virtual_scrollbar(list_h, vw.thumb_h, vw.thumb_y, vw.max_scroll > 0.0);
-    let table = col([
-        header,
-        row([list_col, sb]).align(Align::Start).w(Len::Px(table_w)).h(Len::Px(list_h)),
-    ])
+    let table = col([header, list])
     .gap(2.0)
     .w(Len::Px(table_w));
 
@@ -900,8 +893,8 @@ pub(super) fn conn_context_menu_overlay(
     let est_h = (items.len() as f32) * 30.0 + 18.0;
     let (list_top, list_h) = simple_list_bounds(win_h, tm.confirm_kill.is_some());
     let vw = tm.page_virtual_window(list_h);
-    let rel_row = menu.anchor_row.saturating_sub(vw.start) as f32;
-    let fallback = (super::SIDE_W + PAD + 180.0, list_top + rel_row * ROW_H + 18.0);
+    let down = (menu.anchor_row as f32 * ROW_H - vw.scroll_px).max(0.0);
+    let fallback = (super::SIDE_W + PAD + 180.0, list_top + down + 18.0);
     let (x, y) = super::menu_spot(tm, fallback, (menu_w, est_h), (win_w, win_h));
 
     let card = col(items)
@@ -920,7 +913,7 @@ pub(super) fn conn_context_menu_overlay(
 }
 
 // ============================================================================
-// 3. TRANG KHỞI ĐỘNG (chỉ bật tắt và Mở vị trí file, không có nút xoá)
+// 3. THE STARTUP PAGE (only on/off and Open file location, without a delete button)
 // ============================================================================
 
 pub(super) fn startup_page(cx: &Cx, tm: &TaskMgrState, content_w: f32, win_h: f32) -> N {
@@ -1037,18 +1030,10 @@ pub(super) fn startup_page(cx: &Cx, tm: &TaskMgrState, content_w: f32, win_h: f3
         }
     }
 
-    let list_col = col(row_nodes)
-        .w(Len::Px(row_w))
-        .h(Len::Px(list_h))
-        .scroll()
-        .wheel(|steps| act(Do::ScrollSteps(steps)))
+    let list = rolling(tm, &vw, row_nodes, table_w, list_h)
         .key(Key::of("tm-startup-vlist"), Motion::Jump);
 
-    let sb = virtual_scrollbar(list_h, vw.thumb_h, vw.thumb_y, vw.max_scroll > 0.0);
-    let table = col([
-        header,
-        row([list_col, sb]).align(Align::Start).w(Len::Px(table_w)).h(Len::Px(list_h)),
-    ])
+    let table = col([header, list])
     .gap(2.0)
     .w(Len::Px(table_w));
 
@@ -1062,7 +1047,7 @@ pub(super) fn startup_page(cx: &Cx, tm: &TaskMgrState, content_w: f32, win_h: f3
         };
         let button = |label, bg: Color, action| row([text(label, 12.5, 600).color(WHITE)])
             .h(Len::Px(28.0)).pad(12.0, 0.0, 12.0, 0.0).center()
-            .bg(bg).hover(bg.alpha(0.85)).radius(8.0).button(label, act(action));
+            .bg(bg).hover(WHITE.alpha(0.15)).radius(8.0).button(label, act(action));
         parts.push(row([
             icon("f-warning", 16.0).color(BAD),
             ellipsis(msg, 13.0, 600).color(WHITE).grow(),
@@ -1238,8 +1223,8 @@ pub(super) fn startup_context_menu_overlay(
     let est_h = (items.len() as f32) * 30.0 + 16.0;
     let (list_top, list_h) = simple_list_bounds(win_h, tm.startup_confirm.is_some());
     let vw = tm.page_virtual_window(list_h);
-    let rel_row = menu.anchor_row.saturating_sub(vw.start) as f32;
-    let fallback = (super::SIDE_W + PAD + 180.0, list_top + rel_row * ROW_H + 18.0);
+    let down = (menu.anchor_row as f32 * ROW_H - vw.scroll_px).max(0.0);
+    let fallback = (super::SIDE_W + PAD + 180.0, list_top + down + 18.0);
     let (x, y) = super::menu_spot(tm, fallback, (menu_w, est_h), (win_w, win_h));
 
     let card = col(items)

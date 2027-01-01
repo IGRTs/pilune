@@ -289,7 +289,7 @@ fn both_languages_side_by_side() {
 
 #[test]
 fn switch_language_and_search() {
-    // Cờ dùng chung, chạy riêng để không đổi ngôn ngữ của các bài khác.
+    // A shared flag, run on its own so the language of the other tests does not change.
     if std::env::var_os("PILUNE_LANG_TEST").is_none() {
         let result = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "lang::switch_language_and_search"])

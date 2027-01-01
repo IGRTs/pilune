@@ -1,16 +1,17 @@
-//! Đo và dựng chữ bằng DirectWrite với phông Hanken Grotesk nhúng sẵn.
+//! Measuring and shaping text with DirectWrite and the embedded fonts.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::c_void;
-use std::sync::OnceLock;
+use std::sync::{OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::ERROR_INSUFFICIENT_BUFFER;
 use windows::Win32::Globalization::{NormalizationC, NormalizeString};
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_AXIS_TAG_WEIGHT, DWRITE_FONT_AXIS_VALUE,
-    DWRITE_FONT_FAMILY_MODEL_TYPOGRAPHIC, DWRITE_FONT_FEATURE,
+    DWRITE_FONT_FAMILY_MODEL_TYPOGRAPHIC, DWRITE_FONT_FEATURE, DWRITE_FONT_STRETCH_NORMAL,
+    DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_NORMAL,
     DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES, DWRITE_FONT_LINE_GAP_USAGE_DEFAULT,
     DWRITE_GRID_FIT_MODE_DEFAULT, DWRITE_HIT_TEST_METRICS, DWRITE_LINE_METRICS,
     DWRITE_LINE_SPACING, DWRITE_LINE_SPACING_METHOD_UNIFORM, DWRITE_PIXEL_GEOMETRY_FLAT,
@@ -18,17 +19,23 @@ use windows::Win32::Graphics::DirectWrite::{
     DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_UNICODE_RANGE,
     DWRITE_WORD_WRAPPING_NO_WRAP, DWRITE_WORD_WRAPPING_WRAP, DWriteCreateFactory, IDWriteFactory,
     IDWriteFactory3, IDWriteFactory5, IDWriteFactory6, IDWriteFontCollection,
-    IDWriteFontCollection2, IDWriteFontFallback, IDWriteInMemoryFontFileLoader,
+    IDWriteFontFamily, IDWriteFontCollection2, IDWriteFontFallback, IDWriteInMemoryFontFileLoader,
     IDWriteRenderingParams, IDWriteTextFormat3, IDWriteTextLayout, IDWriteTextLayout1,
     IDWriteTextLayout2, IDWriteTextLayout4, IDWriteTypography,
 };
-use windows::core::{Interface, PCWSTR, w};
+use windows::core::{HSTRING, Interface, PCWSTR, w};
 
 use crate::node::{Font, TextStyle};
 
-static HANKEN_LATIN_TTF: &[u8] = include_bytes!("../assets/hanken-grotesk-latin.ttf");
+static FIGTREE_TTF: &[u8] = include_bytes!("../assets/figtree.ttf");
+static GEIST_TTF: &[u8] = include_bytes!("../assets/geist.ttf");
 static HANKEN_VIETNAMESE_TTF: &[u8] = include_bytes!("../assets/hanken-grotesk-vietnamese.ttf");
 
+const FIGTREE_FAMILY: PCWSTR = w!("Figtree");
+const GEIST_FAMILY: PCWSTR = w!("Geist");
+/// Geist is wider than Figtree. At this share of the size, its letters are as tall and lines take the same room.
+const GEIST_SCALE: f32 = 0.973;
+/// Only for Vietnamese letters, which Figtree does not have.
 const HANKEN_FAMILY: PCWSTR = w!("Hanken Grotesk");
 const SEGOE_VAR_FAMILY: PCWSTR = w!("Segoe UI Variable Text");
 const SEGOE_UI_FAMILY: PCWSTR = w!("Segoe UI");
@@ -37,8 +44,61 @@ const MAX_DW_DIM: f32 = 1_000_000.0;
 const SHAPE_CACHE_MAX: usize = 256;
 const FORMAT_CACHE_MAX: usize = 128;
 
+/// The letters of everything but code and formulas.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Face {
+    #[default]
+    Figtree,
+    Geist,
+    /// A family of the system, by its place in [`INSTALLED`].
+    Installed(u16),
+}
+
+impl Face {
+    /// The family of the system with this name. `None` when it is not installed.
+    pub fn named(name: &str) -> Option<Self> {
+        let at = |list: &[(String, &'static FaceData)]| list.iter().position(|f| f.0.eq_ignore_ascii_case(name));
+        let known = at(&INSTALLED.read().ok()?);
+        let at = match known {
+            Some(at) => at,
+            None => {
+                let data = installed_face(name)?;
+                let mut list = INSTALLED.write().ok()?;
+                // Another thread may have been faster.
+                match at(&list) {
+                    Some(at) => at,
+                    None => {
+                        list.push((name.to_string(), Box::leak(Box::new(data))));
+                        list.len() - 1
+                    }
+                }
+            }
+        };
+        Some(Self::Installed(u16::try_from(at).ok()?))
+    }
+
+    pub(crate) fn id(self) -> u32 {
+        match self {
+            Self::Figtree => 0,
+            Self::Geist => 1,
+            Self::Installed(at) => 2 + u32::from(at),
+        }
+    }
+}
+
+/// How the edges of small letters are drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Edges {
+    /// With the red, green and blue thirds of each pixel, as ClearType does.
+    #[default]
+    Sharp,
+    /// In shades of grey only, as browsers draw on a see-through window.
+    Soft,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct FormatKey {
+    face: Face,
     size_bits: u32,
     weight: u32,
     line_bits: u32,
@@ -48,6 +108,7 @@ struct FormatKey {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct StyleKey {
+    face: Face,
     font: Font,
     size_bits: u32,
     weight: u32,
@@ -60,6 +121,7 @@ struct StyleKey {
 impl StyleKey {
     fn from_style(style: TextStyle) -> Self {
         Self {
+            face: face_of(style.font),
             font: style.font,
             size_bits: style.size.to_bits(),
             weight: style.weight,
@@ -108,7 +170,7 @@ impl TextCache {
     fn find_mut(&mut self, s: &str, style: StyleKey, dw_max_w: f32) -> Option<&mut CachedShape> {
         let tick = self.next_tick();
         let entries = self.shapes.get_mut(s)?;
-        // Khớp chính xác max_w hoặc một dòng chưa cắt mà vẫn lọt gọn trong max_w mới.
+        // Exactly the same max_w, or one line that was not cut and still fits into the new max_w.
         let idx = entries.iter().position(|e| {
             e.style == style
                 && (e.dw_max_w.to_bits() == dw_max_w.to_bits()
@@ -152,16 +214,47 @@ impl TextCache {
 
 thread_local! {
     static TEXT_CACHE: RefCell<TextCache> = RefCell::new(TextCache::new());
-    /// Độ lệch độ đậm chữ (-100, 0, +100) áp cho mọi chữ trên luồng này.
+    /// How much the weight of all text on this thread is shifted (-100, 0, +100).
     static WEIGHT_SHIFT: Cell<i32> = const { Cell::new(0) };
+    static LETTERS: Cell<(Face, Edges)> = const { Cell::new((Face::Figtree, Edges::Sharp)) };
 }
 
-/// Đặt độ dịch độ đậm chữ (-100 cho Mảnh, 0 cho Thường, +100 cho Đậm).
+/// Choose the letters of every text on this thread.
+pub fn set_letters(face: Face, edges: Edges) {
+    LETTERS.with(|l| l.set((face, edges)));
+}
+
+pub(crate) fn face() -> Face {
+    LETTERS.with(Cell::get).0
+}
+
+pub(crate) fn edges() -> Edges {
+    LETTERS.with(Cell::get).1
+}
+
+pub(crate) fn face_of(font: Font) -> Face {
+    if let Font::Of(face) = font { face } else { face() }
+}
+
+/// The style a text is really set in, with the weight and the size its letters ask for.
+fn resolved(style: TextStyle) -> TextStyle {
+    let style = TextStyle { weight: effective_weight(style.weight), ..style };
+    if matches!(style.font, Font::Math | Font::Code) { return style; }
+    let scale = match face_of(style.font) {
+        Face::Figtree => 1.0,
+        Face::Geist => GEIST_SCALE,
+        face @ Face::Installed(_) => engine().map_or(1.0, |e| e.face(face).scale),
+    };
+    if scale == 1.0 { return style; }
+    TextStyle { size: style.size * scale, line: style.line / scale, ..style }
+}
+
+/// Set how much the weight of text is shifted (-100 for Thin, 0 for Normal, +100 for Bold).
 pub fn set_weight_shift(delta: i32) {
     WEIGHT_SHIFT.with(|w| w.set(delta));
 }
 
-/// Bỏ bố cục của văn bản riêng tư khi đóng trình soạn.
+/// Drop the layouts of private text when the editor closes.
 pub fn forget_text(text:&str) {
     TEXT_CACHE.with(|c|{
         let mut cache=c.borrow_mut();
@@ -169,7 +262,7 @@ pub fn forget_text(text:&str) {
     });
 }
 
-/// Dung lượng phía Rust, không kể bộ nhớ nội bộ của DirectWrite.
+/// The size on the side of Rust, without the memory inside DirectWrite.
 pub fn cache_bytes() -> usize {
     TEXT_CACHE.with_borrow(|c| {
         c.formats.capacity() * size_of::<(FormatKey, IDWriteTextFormat3)>()
@@ -182,7 +275,7 @@ pub fn weight_shift() -> i32 {
     WEIGHT_SHIFT.with(Cell::get)
 }
 
-/// Áp độ dịch độ đậm chữ và chặn trong khoảng 300 tới 800.
+/// Shift the weight of the text and keep it between 300 and 800.
 pub fn effective_weight(weight: u32) -> u32 {
     let delta = weight_shift();
     if delta == 0 {
@@ -192,7 +285,7 @@ pub fn effective_weight(weight: u32) -> u32 {
     }
 }
 
-/// Bỏ các bố cục chữ không dùng tới suốt `age`, trả về số bố cục đã bỏ. Mỗi cái giữ chừng 37 KB.
+/// Drop the text layouts that were not used for `age`, and return how many were dropped. Each one takes about 37 KB.
 pub(crate) fn forget_unused(age: Duration) -> usize {
     TEXT_CACHE.with(|c| {
         let mut cache = c.borrow_mut();
@@ -206,7 +299,7 @@ pub(crate) fn forget_unused(age: Duration) -> usize {
     })
 }
 
-/// Dải Unicode khớp `@font-face` tiếng Việt trong `docs/mockup/index.html`.
+/// The Unicode range of the Vietnamese `@font-face` in `docs/mockup/index.html`.
 const VIETNAMESE_RANGES: &[DWRITE_UNICODE_RANGE] = &[
     DWRITE_UNICODE_RANGE { first: 0x0102, last: 0x0103 },
     DWRITE_UNICODE_RANGE { first: 0x0110, last: 0x0111 },
@@ -228,27 +321,54 @@ const ALL_UNICODE: &[DWRITE_UNICODE_RANGE] = &[DWRITE_UNICODE_RANGE {
     last: 0x10_FFFF,
 }];
 
+// SAFETY: Its name is kept for good, and the interfaces of a shared DirectWrite factory work from any thread.
+unsafe impl Send for FaceData {}
+// SAFETY: As above, and nothing in it changes after it was made.
+unsafe impl Sync for FaceData {}
+
+struct FaceData {
+    family: PCWSTR,
+    collection: IDWriteFontCollection,
+    fallback: IDWriteFontFallback,
+    /// Its natural height and baseline for each em.
+    natural_height_em: f32,
+    natural_baseline_em: f32,
+    /// The share of the size at which lines take the same room as in Figtree.
+    scale: f32,
+}
+
+/// The families of the system that were asked for, kept for good: few are ever chosen, and layouts point at them.
+static INSTALLED: RwLock<Vec<(String, &'static FaceData)>> = RwLock::new(Vec::new());
+
 struct TextEngine {
     factory: IDWriteFactory6,
     _loader: IDWriteInMemoryFontFileLoader,
-    latin_collection: IDWriteFontCollection,
-    fallback: IDWriteFontFallback,
+    figtree: FaceData,
+    geist: FaceData,
+    vietnamese: IDWriteFontCollection,
     tabular_typography: IDWriteTypography,
     rendering_params: IDWriteRenderingParams,
-    /// Chiều cao và đường chân chữ tự nhiên của Hanken Grotesk trên mỗi 1 em.
-    natural_height_em: f32,
-    natural_baseline_em: f32,
 }
 
-// SAFETY: IDWriteFactory6 tạo bằng DWRITE_FACTORY_TYPE_SHARED và mọi đối tượng giữ trong TextEngine
-// đều bất biến sau khởi tạo nên chia sẻ an toàn giữa các luồng trong OnceLock.
+impl TextEngine {
+    fn face(&self, face: Face) -> &FaceData {
+        match face {
+            Face::Figtree => &self.figtree,
+            Face::Geist => &self.geist,
+            Face::Installed(at) => INSTALLED.read().ok().and_then(|list| Some(list.get(usize::from(at))?.1)).unwrap_or(&self.figtree),
+        }
+    }
+}
+
+// SAFETY: IDWriteFactory6 is made with DWRITE_FACTORY_TYPE_SHARED, and nothing in the TextEngine changes after it was
+// set up, so the OnceLock can share it safely between threads.
 unsafe impl Send for TextEngine {}
-// SAFETY: Như trên, chỉ đọc đồng thời các COM interface an toàn luồng của DirectWrite.
+// SAFETY: As above: only reads the thread-safe COM interfaces of DirectWrite at the same time.
 unsafe impl Sync for TextEngine {}
 
 static ENGINE: OnceLock<TextEngine> = OnceLock::new();
 
-/// Kết quả dựng một đoạn chữ để đo bố cục và vẽ.
+/// The result of shaping some text, to measure its layout and draw it.
 pub struct ShapedText {
     pub layout: IDWriteTextLayout,
     pub width: f32,
@@ -263,7 +383,8 @@ fn build_font_collection(
     bytes: &'static [u8],
 ) -> windows::core::Result<IDWriteFontCollection2> {
     let base: IDWriteFactory = factory.cast()?;
-    // SAFETY: `bytes` sống suốt tiến trình ('static); ownerObject = None để DirectWrite tự quản lý bản sao.
+    // SAFETY: `bytes` lives for the whole process ('static), and ownerObject = None lets DirectWrite look after its own
+    // copy.
     let font_file = unsafe {
         loader.CreateInMemoryFontFileReference(
             &base,
@@ -273,7 +394,7 @@ fn build_font_collection(
         )?
     };
     let f5: IDWriteFactory5 = factory.cast()?;
-    // SAFETY: Tạo font set từ một font file hợp lệ vừa nạp.
+    // SAFETY: Makes a font set from a valid font file that was just loaded.
     unsafe {
         let builder = f5.CreateFontSetBuilder()?;
         builder.AddFontFile(&font_file)?;
@@ -282,38 +403,26 @@ fn build_font_collection(
     }
 }
 
-fn init_engine() -> windows::core::Result<TextEngine> {
-    // SAFETY: Tạo IDWriteFactory6 dùng chung (an toàn nhiều luồng).
-    let factory: IDWriteFactory6 = unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)? };
-    let f5: IDWriteFactory5 = factory.cast()?;
-    // SAFETY: Tạo và đăng ký InMemoryFontFileLoader; loader sống mãi trong OnceLock.
-    let loader = unsafe {
-        let l = f5.CreateInMemoryFontFileLoader()?;
-        factory.RegisterFontFileLoader(&l)?;
-        l
-    };
-
-    let latin_collection: IDWriteFontCollection =
-        build_font_collection(&factory, &loader, HANKEN_LATIN_TTF)?.cast()?;
-    let vietnamese_collection: IDWriteFontCollection =
-        build_font_collection(&factory, &loader, HANKEN_VIETNAMESE_TTF)?.cast()?;
-
-    // SAFETY: Chuỗi dự phòng: Hanken Việt -> Hanken Latin -> Segoe UI Variable / Segoe UI -> hệ thống (emoji, CJK, Ả Rập).
+/// One set of letters, with what stands in for the signs it does not have. `scale` is its size beside Figtree.
+fn make_face(factory: &IDWriteFactory6, collection: IDWriteFontCollection, vietnamese: &IDWriteFontCollection, family: PCWSTR, scale: f32) -> windows::core::Result<FaceData> {
+    // SAFETY: The fallback order: Hanken for Vietnamese -> the current font -> Segoe UI Variable / Segoe UI -> the
+    // system (emoji, CJK, Arabic).
     let fallback = unsafe {
         let fb = factory.CreateFontFallbackBuilder()?;
         let hanken = [HANKEN_FAMILY.as_ptr()];
+        let latin = [family.as_ptr()];
         fb.AddMapping(
             VIETNAMESE_RANGES,
             &hanken,
-            &vietnamese_collection,
+            vietnamese,
             LOCALE_VI,
             PCWSTR::null(),
             1.0,
         )?;
         fb.AddMapping(
             ALL_UNICODE,
-            &hanken,
-            &latin_collection,
+            &latin,
+            &collection,
             LOCALE_VI,
             PCWSTR::null(),
             1.0,
@@ -325,40 +434,15 @@ fn init_engine() -> windows::core::Result<TextEngine> {
         fb.CreateFontFallback()?
     };
 
-    // SAFETY: Bật chữ số rộng đều (`tnum`) cho đồng hồ và số liệu.
-    let tabular_typography = unsafe {
-        let typo = factory.CreateTypography()?;
-        typo.AddFontFeature(DWRITE_FONT_FEATURE {
-            nameTag: DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES,
-            parameter: 1,
-        })?;
-        typo
-    };
-
-    // SAFETY: Tham số vẽ chữ thang xám tăng độ nét cho chữ trắng trên nền tối.
-    let rendering_params: IDWriteRenderingParams = unsafe {
-        let f3: IDWriteFactory3 = factory.cast()?;
-        let p3 = f3.CreateCustomRenderingParams(
-            1.8,
-            1.0,
-            1.0,
-            0.0,
-            DWRITE_PIXEL_GEOMETRY_FLAT,
-            DWRITE_RENDERING_MODE1_NATURAL_SYMMETRIC,
-            DWRITE_GRID_FIT_MODE_DEFAULT,
-        )?;
-        p3.cast()?
-    };
-
-    // SAFETY: Đo chiều cao và đường chân chữ tự nhiên của Hanken Grotesk bằng layout mẫu trên factory hợp lệ.
+    // SAFETY: Measures the natural height and baseline of the font with a sample layout on a valid factory.
     let (natural_height_em, natural_baseline_em) = unsafe {
         let axes = [DWRITE_FONT_AXIS_VALUE {
             axisTag: DWRITE_FONT_AXIS_TAG_WEIGHT,
             value: 500.0,
         }];
         let probe_fmt = factory.CreateTextFormat(
-            HANKEN_FAMILY,
-            &latin_collection,
+            family,
+            &collection,
             &axes,
             100.0,
             LOCALE_VI,
@@ -374,17 +458,130 @@ fn init_engine() -> windows::core::Result<TextEngine> {
             (1.30, 1.00)
         }
     };
+    Ok(FaceData { family, collection, fallback, natural_height_em, natural_baseline_em, scale })
+}
+
+fn init_engine() -> windows::core::Result<TextEngine> {
+    // SAFETY: Makes a shared IDWriteFactory6 (safe for several threads).
+    let factory: IDWriteFactory6 = unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)? };
+    let f5: IDWriteFactory5 = factory.cast()?;
+    // SAFETY: Makes and registers the InMemoryFontFileLoader, which lives in the OnceLock for good.
+    let loader = unsafe {
+        let l = f5.CreateInMemoryFontFileLoader()?;
+        factory.RegisterFontFileLoader(&l)?;
+        l
+    };
+
+    let vietnamese_collection: IDWriteFontCollection =
+        build_font_collection(&factory, &loader, HANKEN_VIETNAMESE_TTF)?.cast()?;
+
+    // SAFETY: Turns on digits of equal width (`tnum`) for the clock and numbers.
+    let tabular_typography = unsafe {
+        let typo = factory.CreateTypography()?;
+        typo.AddFontFeature(DWRITE_FONT_FEATURE {
+            nameTag: DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES,
+            parameter: 1,
+        })?;
+        typo
+    };
+
+    // SAFETY: Grayscale text settings that make white text on a dark background sharper.
+    let rendering_params: IDWriteRenderingParams = unsafe {
+        let f3: IDWriteFactory3 = factory.cast()?;
+        let p3 = f3.CreateCustomRenderingParams(
+            1.8,
+            1.0,
+            1.0,
+            0.0,
+            DWRITE_PIXEL_GEOMETRY_FLAT,
+            DWRITE_RENDERING_MODE1_NATURAL_SYMMETRIC,
+            DWRITE_GRID_FIT_MODE_DEFAULT,
+        )?;
+        p3.cast()?
+    };
+
+    let figtree = make_face(&factory, build_font_collection(&factory, &loader, FIGTREE_TTF)?.cast()?, &vietnamese_collection, FIGTREE_FAMILY, 1.0)?;
+    let geist = make_face(&factory, build_font_collection(&factory, &loader, GEIST_TTF)?.cast()?, &vietnamese_collection, GEIST_FAMILY, GEIST_SCALE)?;
 
     Ok(TextEngine {
         factory,
         _loader: loader,
-        latin_collection,
-        fallback,
+        figtree,
+        geist,
+        vietnamese: vietnamese_collection,
         tabular_typography,
         rendering_params,
-        natural_height_em,
-        natural_baseline_em,
     })
+}
+
+/// The widest a family of the system is set beside Figtree, and the smallest it is made to get there.
+const INSTALLED_SCALE: (f32, f32) = (0.8, 1.0);
+
+fn system_fonts(factory: &IDWriteFactory6, fresh: bool) -> windows::core::Result<IDWriteFontCollection> {
+    // SAFETY: Only asks a valid factory for the fonts of the system.
+    unsafe { factory.GetSystemFontCollection(fresh, DWRITE_FONT_FAMILY_MODEL_TYPOGRAPHIC)?.cast() }
+}
+
+fn installed_face(name: &str) -> Option<FaceData> {
+    let eng = engine().ok()?;
+    let fonts = system_fonts(&eng.factory, true).ok()?;
+    let family = HSTRING::from(name);
+    let (mut at, mut exists) = (0, windows::core::BOOL(0));
+    // SAFETY: `family` ends in a zero and lives through the call, and both places to write to are valid.
+    unsafe { fonts.FindFamilyName(&family, &mut at, &mut exists).ok()? };
+    if !exists.as_bool() { return None; }
+    // The family is kept for good, like the face it belongs to.
+    let family = PCWSTR(Box::leak(Box::new(family)).as_ptr());
+    let width = |family, collection: &IDWriteFontCollection| {
+        let sample: Vec<u16> = "Settings and notifications 0123456789".encode_utf16().collect();
+        let axes = [DWRITE_FONT_AXIS_VALUE { axisTag: DWRITE_FONT_AXIS_TAG_WEIGHT, value: 600.0 }];
+        // SAFETY: Measures one line with a valid factory, family and collection.
+        unsafe {
+            let format = eng.factory.CreateTextFormat(family, collection, &axes, 100.0, LOCALE_VI)?;
+            Ok::<_, windows::core::Error>(metrics(&eng.factory.CreateTextLayout(&sample, &format, MAX_DW_DIM, 1000.0)?.cast()?).width)
+        }
+    };
+    let (own, ours) = (width(family, &fonts).ok()?, width(eng.figtree.family, &eng.figtree.collection).ok()?);
+    let scale = (ours / own.max(1.0)).clamp(INSTALLED_SCALE.0, INSTALLED_SCALE.1);
+    make_face(&eng.factory, fonts, &eng.vietnamese, family, scale).ok()
+}
+
+/// The names of all families of the system that can write words, in the order of the alphabet.
+pub fn installed_families() -> Vec<String> {
+    let read = || -> windows::core::Result<Vec<String>> {
+        let fonts = system_fonts(&engine()?.factory, true)?;
+        let mut names = vec![];
+        // SAFETY: Only reads the fonts of the collection, each with an index below its count.
+        unsafe {
+            for i in 0..fonts.GetFontFamilyCount() {
+                let Ok(family) = fonts.GetFontFamily(i) else { continue };
+                let letters = family
+                    .GetFirstMatchingFont(DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL)
+                    .is_ok_and(|f| !f.IsSymbolFont().as_bool() && ['A', 'g', '0'].iter().all(|&c| f.HasCharacter(c as u32).is_ok_and(|has| has.as_bool())));
+                if letters && let Some(name) = family_name(&family) { names.push(name); }
+            }
+        }
+        names.sort_by_key(|n| n.to_lowercase());
+        names.dedup();
+        Ok(names)
+    };
+    read().unwrap_or_default()
+}
+
+/// The English name of a family, which every version of Windows knows it by.
+fn family_name(family: &IDWriteFontFamily) -> Option<String> {
+    // SAFETY: Reads one name into a buffer with room for it and for the zero at its end.
+    unsafe {
+        let names = family.GetFamilyNames().ok()?;
+        let (mut at, mut exists) = (0, windows::core::BOOL(0));
+        let _ = names.FindLocaleName(w!("en-us"), &mut at, &mut exists);
+        if !exists.as_bool() { at = 0; }
+        let mut name = vec![0; names.GetStringLength(at).ok()? as usize + 1];
+        names.GetString(at, &mut name).ok()?;
+        name.pop();
+        // A name that starts with @ is the same font, turned for text from top to bottom.
+        String::from_utf16(&name).ok().filter(|n| !n.is_empty() && !n.starts_with('@'))
+    }
 }
 
 pub(crate) fn ensure_ready() -> windows::core::Result<()> {
@@ -396,6 +593,10 @@ pub(crate) fn rendering_params() -> Option<IDWriteRenderingParams> {
     engine().ok().map(|e| e.rendering_params.clone())
 }
 
+pub(crate) fn factory() -> windows::core::Result<IDWriteFactory3> {
+    engine()?.factory.cast()
+}
+
 fn engine() -> windows::core::Result<&'static TextEngine> {
     if let Some(e) = ENGINE.get() {
         return Ok(e);
@@ -405,7 +606,7 @@ fn engine() -> windows::core::Result<&'static TextEngine> {
     Ok(ENGINE.get().expect("TextEngine vừa được khởi tạo"))
 }
 
-/// Ghép dấu rời vào chữ.
+/// Join separate accents with their letters.
 pub(crate) fn joined(s: &str) -> String {
     String::from_utf16_lossy(&to_nfc_utf16(s, false))
 }
@@ -423,7 +624,7 @@ fn to_nfc_utf16(s: &str, single_line: bool) -> Vec<u16> {
     if src.is_empty() {
         return src;
     }
-    // SAFETY: Ước lượng độ dài bộ đệm đầu ra cho chuẩn hoá NFC.
+    // SAFETY: Estimates the size of the output buffer for NFC.
     let est = unsafe { NormalizeString(NormalizationC, &src, None) };
     if est <= 0 {
         return src;
@@ -431,7 +632,7 @@ fn to_nfc_utf16(s: &str, single_line: bool) -> Vec<u16> {
     let mut cap = est as usize + 8;
     for _ in 0..4 {
         let mut dst = vec![0u16; cap];
-        // SAFETY: `src` và `dst` là lát cắt UTF-16 hợp lệ trên bộ nhớ cục bộ.
+        // SAFETY: `src` and `dst` are valid UTF-16 slices in local memory.
         let written = unsafe { NormalizeString(NormalizationC, &src, Some(&mut dst)) };
         if written > 0 {
             dst.truncate(written as usize);
@@ -458,16 +659,17 @@ fn make_format(
         axisTag: DWRITE_FONT_AXIS_TAG_WEIGHT,
         value: weight,
     }];
+    let face = eng.face(face_of(style.font));
     let line_h = (style.size * style.line).max(1.0);
-    let nat_h = style.size * eng.natural_height_em;
-    let nat_b = style.size * eng.natural_baseline_em;
+    let nat_h = style.size * face.natural_height_em;
+    let nat_b = style.size * face.natural_baseline_em;
     let baseline = (nat_b + (line_h - nat_h) * 0.5).clamp(0.0, line_h);
 
-    // SAFETY: Tạo TextFormat3 với phông Hanken Grotesk, chiều cao dòng đều khớp CSS và chuỗi font dự phòng.
+    // SAFETY: Makes a TextFormat3 with the chosen font, the even line height of the CSS and the font fallback.
     let format3 = unsafe {
         let fmt = eng.factory.CreateTextFormat(
-            HANKEN_FAMILY,
-            &eng.latin_collection,
+            face.family,
+            &face.collection,
             &axes,
             style.size.max(1.0),
             LOCALE_VI,
@@ -494,7 +696,7 @@ fn make_format(
             };
             fmt.SetTrimming(&trimming, &ellipsis)?;
         }
-        fmt.SetFontFallback(&eng.fallback)?;
+        fmt.SetFontFallback(&eng.face(face_of(style.font)).fallback)?;
         fmt
     };
     Ok((format3, axes, line_h))
@@ -538,7 +740,8 @@ fn make_layout(
 ) -> windows::core::Result<IDWriteTextLayout> {
     #[cfg(feature = "measure")]
     let _span = crate::measure::span("DirectWrite");
-    // SAFETY: Tạo IDWriteTextLayout hợp lệ từ format3 đã cấu hình và áp trục weight/tnum/letter-spacing.
+    // SAFETY: Makes a valid IDWriteTextLayout from the format3 that was set up, with its weight, tnum and letter
+    // spacing.
     unsafe {
         let layout = eng
             .factory
@@ -567,9 +770,11 @@ fn make_layout(
                 Font::Italic => {
                     layout.SetFontStyle(windows::Win32::Graphics::DirectWrite::DWRITE_FONT_STYLE_ITALIC, range)?
                 }
-                Font::Normal => {}
+                Font::Normal | Font::Of(_) => {}
             }
-            layout.SetTypography(&eng.tabular_typography, range)?;
+            // Geist has two shapes of the 1. The wide one is for numbers that stand alone, and looks odd among words.
+            let words = || char::decode_utf16(utf16.iter().copied()).any(|c| c.is_ok_and(char::is_alphabetic));
+            if face_of(style.font) != Face::Geist || !words() { layout.SetTypography(&eng.tabular_typography, range)?; }
             if style.strikethrough {
                 layout.SetStrikethrough(true, range)?;
             }
@@ -577,7 +782,7 @@ fn make_layout(
                 let _ = layout4.SetFontAxisValues(axes, range);
             }
             if let Ok(layout2) = layout.cast::<IDWriteTextLayout2>() {
-                layout2.SetFontFallback(&eng.fallback)?;
+                layout2.SetFontFallback(&eng.face(face_of(style.font)).fallback)?;
             }
             if let Some(locale) = han_locale() {
                 for (start, end) in han_runs(utf16) {
@@ -596,7 +801,7 @@ fn make_layout(
 
 fn metrics(layout: &IDWriteTextLayout) -> DWRITE_TEXT_METRICS {
     let mut m = DWRITE_TEXT_METRICS::default();
-    // SAFETY: `layout` hợp lệ và `m` là vùng ghi hợp lệ.
+    // SAFETY: `layout` is valid and `m` is a valid place to write to.
     unsafe {
         let _ = layout.GetMetrics(&mut m);
     }
@@ -606,7 +811,7 @@ fn metrics(layout: &IDWriteTextLayout) -> DWRITE_TEXT_METRICS {
 fn line_metrics(layout: &IDWriteTextLayout, expected: u32) -> Vec<DWRITE_LINE_METRICS> {
     let mut buf = vec![DWRITE_LINE_METRICS::default(); expected.max(1) as usize];
     let mut actual = 0u32;
-    // SAFETY: `layout` hợp lệ; nếu buf chưa đủ thì cấp phát lại theo `actual`.
+    // SAFETY: `layout` is valid. When buf is too small it is allocated again with `actual`.
     unsafe {
         if layout.GetLineMetrics(Some(&mut buf), &mut actual).is_err() && actual > 0 {
             buf.resize(actual as usize, DWRITE_LINE_METRICS::default());
@@ -619,16 +824,16 @@ fn line_metrics(layout: &IDWriteTextLayout, expected: u32) -> Vec<DWRITE_LINE_ME
 
 fn snap_utf16_boundary(utf16: &[u16], mut idx: usize) -> usize {
     idx = idx.min(utf16.len());
-    // Tránh cắt giữa cặp surrogate UTF-16.
+    // Do not cut between the two halves of a UTF-16 surrogate pair.
     while idx > 0 && utf16.get(idx).is_some_and(|c| (0xDC00..=0xDFFF).contains(c)) {
         idx -= 1;
     }
     idx
 }
 
-/// Dựng bố cục DirectWrite cho chuỗi với `style` trong giới hạn ngang `max_w` (dùng bộ nhớ đệm).
+/// Make the DirectWrite layout of a text with `style` within the width `max_w` (from the cache when it is there).
 pub fn shape(s: &str, style: TextStyle, max_w: f32) -> windows::core::Result<ShapedText> {
-    let style = TextStyle { weight: effective_weight(style.weight), ..style };
+    let style = resolved(style);
     let dw_max_w = if max_w.is_finite() {
         max_w.clamp(0.0, MAX_DW_DIM)
     } else {
@@ -678,9 +883,9 @@ pub fn shape(s: &str, style: TextStyle, max_w: f32) -> windows::core::Result<Sha
     Ok(shaped)
 }
 
-/// Đo nhanh `(width, height)` từ bộ nhớ đệm mà không cần nhân bản `IDWriteTextLayout`.
+/// Measure `(width, height)` quickly from the cache, without cloning the `IDWriteTextLayout`.
 pub(crate) fn measure(s: &str, style: TextStyle, max_w: f32) -> windows::core::Result<(f32, f32)> {
-    let style = TextStyle { weight: effective_weight(style.weight), ..style };
+    let style = resolved(style);
     let dw_max_w = if max_w.is_finite() {
         max_w.clamp(0.0, MAX_DW_DIM)
     } else {
@@ -725,7 +930,7 @@ pub(crate) fn measure(s: &str, style: TextStyle, max_w: f32) -> windows::core::R
     Ok(out)
 }
 
-/// Toạ độ ngang (DIP) của con trỏ tại vị trí ký tự `char_idx` (tính theo `char`).
+/// The horizontal place (DIP) of the caret at the character `char_idx` (counted in `char`).
 pub(crate) fn caret_x(s: &str, style: TextStyle, max_w: f32, char_idx: usize) -> f32 {
     caret_xy(s, style, max_w, char_idx).0
 }
@@ -742,7 +947,7 @@ pub(crate) fn caret_xy(s: &str, style: TextStyle, max_w: f32, char_idx: usize) -
     let mut px = 0.0f32;
     let mut py = 0.0f32;
     let mut hm = DWRITE_HIT_TEST_METRICS::default();
-    // SAFETY: `shaped.layout` hợp lệ; các con trỏ đầu ra trỏ tới biến cục bộ hợp lệ.
+    // SAFETY: `shaped.layout` is valid, and the output pointers point to valid local variables.
     let ok = unsafe {
         shaped
             .layout
@@ -752,7 +957,7 @@ pub(crate) fn caret_xy(s: &str, style: TextStyle, max_w: f32, char_idx: usize) -
     if ok { (px, py) } else { (shaped.width, 0.0) }
 }
 
-/// Đo từng ký tự của một dòng chữ: trả về `(x, width)` cho từng `char` trong `s`.
+/// Measure each character of a line: returns `(x, width)` for each `char` in `s`.
 pub(crate) fn char_slots(s: &str, style: TextStyle, max_w: f32) -> Vec<(f32, f32)> {
     let chars: Vec<char> = s.chars().collect();
     let mut out = Vec::with_capacity(chars.len());
@@ -765,7 +970,7 @@ pub(crate) fn char_slots(s: &str, style: TextStyle, max_w: f32) -> Vec<(f32, f32
     out
 }
 
-/// Tìm chỉ số `char` gần nhất với hoành độ `x` (DIP) trong ô gõ một dòng.
+/// Find the index of the `char` nearest to the place `x` (DIP) in a text box with one line.
 pub(crate) fn char_index_at_x(s: &str, style: TextStyle, max_w: f32, x: f32) -> usize {
     if s.is_empty() || x <= 0.0 {
         return 0;
@@ -795,6 +1000,7 @@ fn cached_format(
     }];
     let line_h = (style.size * style.line).max(1.0);
     let fkey = FormatKey {
+        face: face_of(style.font),
         size_bits: style.size.to_bits(),
         weight: style.weight,
         line_bits: style.line.to_bits(),
@@ -857,7 +1063,7 @@ fn shape_uncached(
         });
     }
 
-    // Nhiều dòng có giới hạn: nếu vượt quá `style.lines` thì cắt cuối dòng cuối bằng dấu ba chấm.
+    // Several lines with a limit: with more than `style.lines`, the end of the last line is cut with an ellipsis.
     if style.lines > 0 && m.lineCount > style.lines {
         trimmed = true;
         let lines = line_metrics(&layout, m.lineCount);
@@ -869,7 +1075,8 @@ fn shape_uncached(
         let mut best = lo;
 
         while lo <= hi {
-            // `mid` không được lùi theo chỗ cắt, nếu không thì gặp emoji là khoảng tìm không hẹp lại nữa.
+            // `mid` must not move back with the place of the cut, or the search range would stop getting smaller at an
+            // emoji.
             let mid = lo + (hi - lo) / 2;
             let mut trimmed_end = snap_utf16_boundary(&utf16, mid);
             while trimmed_end > prefix && utf16[trimmed_end - 1] == b' ' as u16 {
@@ -921,8 +1128,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_installed_family_can_be_used() {
+        let names = installed_families();
+        assert!(names.len() > 20, "{names:?}");
+        assert!(names.iter().any(|n| n == "Segoe UI") && !names.iter().any(|n| n == "Wingdings"), "{names:?}");
+        let style = TextStyle::exact(14.0, 600);
+        let figtree = measure("Settings and sound", style, f32::INFINITY).unwrap();
+        let start = Instant::now();
+        for name in &names {
+            let face = Face::named(name).unwrap_or_else(|| panic!("{name} is listed"));
+            let own = measure("Settings and sound", TextStyle { font: Font::Of(face), ..style }, f32::INFINITY).unwrap();
+            // No line gets higher, and hardly any gets wider than in the font the app is laid out for.
+            assert!((own.1 - figtree.1).abs() < 0.01 && own.0 > 0.0 && own.0 < figtree.0 * 1.5, "{name}: {own:?} beside {figtree:?}");
+        }
+        println!("{} families in {:?}", names.len(), start.elapsed());
+        assert_eq!(Face::named("segoe ui"), Face::named("Segoe UI"));
+        assert_eq!(Face::named("No such font at all"), None);
+        // The whole app in it, and back again.
+        set_letters(Face::named("Segoe UI").unwrap(), Edges::Soft);
+        let segoe = measure("Settings and sound", style, f32::INFINITY).unwrap();
+        set_letters(Face::Figtree, Edges::Sharp);
+        assert!((segoe.0 - figtree.0).abs() > 0.1);
+        assert_eq!(measure("Settings and sound", style, f32::INFINITY).unwrap(), figtree);
+    }
+
+    #[test]
     fn long_text_with_emoji_is_cut_without_hanging() {
-        // Mọi cách xếp lệch của cặp surrogate, để chỗ cắt rơi vào giữa một emoji.
+        // Every way a surrogate pair can be off, so the cut falls in the middle of an emoji.
         for pad in 0..6 {
             for text in ["🚀".repeat(80), "tên 🚀 ".repeat(40)] {
                 let (send, done) = std::sync::mpsc::channel();

@@ -1,6 +1,6 @@
 # Discord voice on the bar
 
-Experimental and off by default. Only the application owner and invited testers can attempt sign-in. Registering an app does not guarantee Discord will grant restricted RPC access. Pilune needs the signed Discord desktop client in the same Windows session. The same steps, with buttons and copy fields, are in Settings → Pill and panel → Shape and opening → Discord.
+Experimental and off by default. Only the application owner and invited testers can attempt sign-in. Registering an app does not guarantee Discord will grant restricted RPC access. Pilune needs the signed Discord desktop client in the same Windows session. The same steps, with buttons and copy fields, are in Settings → Pill → Shape and opening → Discord.
 
 1. In the [Discord developer portal](https://discord.com/developers/applications), choose **New Application** and name it Pilune.
 2. On **General Information**, copy the **Application ID** and paste it into Pilune.

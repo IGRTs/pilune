@@ -24,15 +24,17 @@ pub fn stopped(c: &Cancel) -> bool {
 fn handle(f: &File) -> HANDLE {
     HANDLE(f.as_raw_handle())
 }
-/// Lúc quét chỉ thử mở file từ cỡ này: mở từng file nhỏ chậm gấp nhiều lần đọc danh mục, mà cộng lại chẳng bao nhiêu.
+/// While scanning, only files from this size on are opened as a test: opening each small file is many times slower than
+/// reading the folder, and they add up to little.
 const PROBE: u64 = 1 << 20;
 const LOOK: u32 = FILE_READ_ATTRIBUTES.0;
 const TAKE: u32 = FILE_READ_ATTRIBUTES.0 | DELETE.0;
-/// Ghim thư mục: không cho đổi tên hay tráo trong lúc giữ, vẫn cho duyệt con.
+/// Pin a folder: it cannot be renamed or swapped while it is held, and its contents can still be listed.
 const PIN: u32 = FILE_SHARE_READ.0 | FILE_SHARE_WRITE.0;
-/// Chỉ ngó qua thư mục: không cản app nào khác.
+/// Only look into the folder, without getting in the way of any other app.
 const SHARE: u32 = PIN | FILE_SHARE_DELETE.0;
-/// Kiểm tra file đang bị ghi: từ chối nếu có tiến trình giữ quyền ghi, kể cả khi nó chia sẻ xoá.
+/// Check whether a file is being written: it is refused when a process holds the right to write, even if that process
+/// shares deletion.
 const NO_WRITE: u32 = FILE_SHARE_READ.0 | FILE_SHARE_DELETE.0;
 fn open(p: &Path, access: u32, share: u32) -> Option<File> {
     OpenOptions::new()
@@ -76,7 +78,8 @@ fn path_shape(p: &Path) -> Option<(u8, usize)> {
     }
     (depth > 0).then_some((drive, depth))
 }
-/// Kiểm tra từng thành phần từ gốc ổ đĩa trước khi chuẩn hoá để không đi xuyên junction/symlink.
+/// Check each part from the root of the drive before the path is made standard, so it does not go through a junction or
+/// symlink.
 pub(super) fn no_reparse_in_path(p: &Path) -> bool {
     use std::path::Component;
     if !p.is_absolute()
@@ -107,7 +110,7 @@ pub(super) fn no_reparse_in_path(p: &Path) -> bool {
 }
 fn real(f: &File) -> Option<PathBuf> {
     let mut buf = [0u16; 1024];
-    // SAFETY: handle còn sống, Windows nhận đúng kích thước vùng ghi.
+    // SAFETY: the handle is alive, and Windows gets the real size of the memory to write to.
     let n =
         unsafe { GetFinalPathNameByHandleW(handle(f), &mut buf, FILE_NAME_NORMALIZED) } as usize;
     if n == 0 {
@@ -115,7 +118,7 @@ fn real(f: &File) -> Option<PathBuf> {
     }
     if n >= buf.len() {
         let mut long = vec![0; n + 1];
-        // SAFETY: Cùng handle, cấp đủ chỗ theo kết quả lần đầu.
+        // SAFETY: The same handle, with the room that the first call asked for.
         let len = unsafe { GetFinalPathNameByHandleW(handle(f), &mut long, FILE_NAME_NORMALIZED) }
             as usize;
         return (len > 0 && len < long.len()).then(|| OsString::from_wide(&long[..len]).into());
@@ -124,7 +127,7 @@ fn real(f: &File) -> Option<PathBuf> {
 }
 fn id(f: &File) -> Option<(u32, u32, u32)> {
     let mut i = BY_HANDLE_FILE_INFORMATION::default();
-    // SAFETY: cấu trúc đầu ra đúng kiểu và handle còn mở.
+    // SAFETY: the output struct has the right type, and the handle is open.
     unsafe { GetFileInformationByHandle(handle(f), &mut i) }.ok()?;
     Some((i.dwVolumeSerialNumber, i.nFileIndexHigh, i.nFileIndexLow))
 }
@@ -141,7 +144,7 @@ pub(super) fn protected() -> Option<Vec<PathBuf>> {
         FOLDERID_LocalAppData,
         FOLDERID_RoamingAppData,
     ] {
-        // SAFETY: Windows cấp chuỗi, sao chép trước khi trả bộ nhớ.
+        // SAFETY: Windows allocates the string, which is copied before the memory is given back.
         let p = unsafe {
             let a = SHGetKnownFolderPath(&k, KF_FLAG_DONT_VERIFY, None).ok()?;
             let p = a.to_string();
@@ -162,9 +165,10 @@ pub(super) fn fold(p: &Path) -> PathBuf {
             .to_lowercase(),
     )
 }
-/// Có file nào trong thư mục đang được app dùng không. File chương trình đang chạy vẫn mở được để xoá
-/// nhưng không mở được để ghi, nên phải thử cả hai. Lúc quét (`all` là false) chỉ thử file chương trình và
-/// file lớn ở ba tầng đầu, để khỏi đi cây hai lần. Trước khi xoá thì thử hết.
+/// Whether an app is using any file in the folder. The program file of a running app can still be opened for deleting
+/// but not for writing, so both have to be tried. While scanning (`all` is false) only program files and
+/// large files in the first three levels are tried, so the tree is not walked twice. Before deleting everything is
+/// tried.
 fn in_use(p: &Path, all: bool, c: &Cancel, depth: usize) -> bool {
     if !all && depth > 2 {
         return false;
@@ -310,14 +314,16 @@ impl Root {
                 r.kept += m.len();
                 continue;
             }
-            // App bung vào Temp rồi chạy từ đó hàng ngày trời: còn một file đang dùng thì để yên cả thư mục.
+            // Some apps unpack into Temp and run from there all day: while a single file is in use the whole folder is
+            // left alone.
             if self.temp && depth == 0 && m.is_dir() && in_use(&path, delete, c, 0) {
                 continue;
             }
             let mut held = None;
             if delete || m.is_file() && m.len() >= PROBE {
                 let want_dir = m.is_dir();
-                // File khi xoá mở độc quyền (share = 0) để không xoá file đang bị tiến trình khác ghi/đọc.
+                // A file is opened alone for deleting (share = 0), so a file that another process is writing or reading
+                // is not deleted.
                 let share = if delete {
                     if want_dir { PIN } else { 0 }
                 } else {
@@ -361,7 +367,8 @@ impl Root {
                             | FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE.0,
                     ),
                 };
-                // SAFETY: Cùng handle kiểm tra ở trên, không tra lại đường dẫn, Windows từ chối thư mục chưa rỗng.
+                // SAFETY: The very handle that was checked above, without looking up the path again, and Windows
+                // refuses a folder that is not empty.
                 if unsafe {
                     SetFileInformationByHandle(
                         handle(f),

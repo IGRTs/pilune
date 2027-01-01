@@ -1,4 +1,4 @@
-//! Số liệu nhẹ trên Worker; PDH chỉ được nạp động bên trong --probe.
+//! Light readings on the Worker. PDH is only loaded at run time inside --probe.
 use crate::worker::{PollHandle, Worker};
 use pilune_core::{
     data::{Amount, Detail, Gpu, Ram, Sample, TopApp},
@@ -61,7 +61,7 @@ pub(crate) fn ram() -> Option<Ram> {
         dwLength: size_of::<MEMORYSTATUSEX>() as u32,
         ..Default::default()
     };
-    // SAFETY: Đã đặt kích thước đúng với bộ đệm.
+    // SAFETY: The size was set to match the buffer.
     unsafe { GlobalMemoryStatusEx(&mut m).ok()? };
     Some(Ram {
         total: m.ullTotalPhys,
@@ -72,18 +72,18 @@ pub(crate) fn ram() -> Option<Ram> {
 }
 fn times() -> Option<(u64, u64)> {
     let (mut i, mut k, mut u) = Default::default();
-    // SAFETY: Ba FILETIME độc lập còn sống tới hết lời gọi.
+    // SAFETY: Three separate FILETIMEs live until the call is over.
     unsafe { GetSystemTimes(Some(&mut i), Some(&mut k), Some(&mut u)).ok()? }
     let ticks = |t: FILETIME| (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime);
     let total = ticks(k) + ticks(u);
     Some((total, total.checked_sub(ticks(i))?))
 }
 
-// GPU Engine, bộ đếm 2: cộng thời gian từng engine theo đơn vị 100 ns.
+// GPU Engine, counter 2: adds up the time of each engine in units of 100 ns.
 #[derive(Default)]
 struct EngineTimes {
     active: HashMap<u32, u64>,
-    // Phần lớn engine bằng 0. Chỉ tra danh sách này khi bộ đếm bắt đầu tăng.
+    // Most engines are at 0. This list is only looked up when a counter starts to rise.
     zero: Vec<u32>,
 }
 impl EngineTimes {
@@ -111,7 +111,7 @@ struct Engines {
 }
 impl Drop for Engines {
     fn drop(&mut self) {
-        // SAFETY: Một handle PerfLib duy nhất cho mỗi bộ đọc.
+        // SAFETY: A single PerfLib handle for each reader.
         unsafe {
             PerfCloseQueryHandle(HANDLE(self.query as _));
         }
@@ -137,7 +137,7 @@ impl Engines {
             name: [42, 0, 0, 0],
         };
         let mut q = HANDLE::default();
-        // SAFETY: Tên '*' kết thúc NUL nằm ngay sau header, kích thước gồm cả phần căn hàng.
+        // SAFETY: The name '*' ends with NUL and comes right after the header, and the size includes the padding.
         unsafe {
             if PerfOpenQueryHandle(None, &mut q) != 0 {
                 return None;
@@ -160,7 +160,7 @@ impl Engines {
     pub(crate) fn sample(&mut self, now: u64) -> Option<u8> {
         let mut bytes = 0;
         loop {
-            // SAFETY: Bộ đệm u64 căn hàng đủ cho mọi header của PerfLib.
+            // SAFETY: The u64 buffer is aligned enough for every PerfLib header.
             let code = unsafe {
                 PerfQueryCounterData(
                     HANDLE(self.query as _),
@@ -184,10 +184,10 @@ impl Engines {
             }
             break;
         }
-        // Các khối PERF_* của Windows được căn theo 8 byte. Không đọc vượt dwTotalSize.
+        // The PERF_* blocks of Windows are aligned to 8 bytes. Nothing is read beyond dwTotalSize.
         let payload = self.buf.get(..bytes as usize / 8)?;
         let mut words = payload.get(size_of::<PERF_DATA_HEADER>() / 8..)?;
-        // PERF_COUNTER_HEADER (status, type), tiếp theo là PERF_MULTI_INSTANCES.
+        // PERF_COUNTER_HEADER (status, type), followed by PERF_MULTI_INSTANCES.
         if *words.first()? != (PERF_MULTIPLE_INSTANCES.0 as u64) << 32 {
             return None;
         }
@@ -199,7 +199,7 @@ impl Engines {
         self.next.clear();
         let mut sums = HashMap::<&[u16], u64>::new();
         for _ in 0..count {
-            // PERF_INSTANCE_HEADER gồm kích thước và ID, sau tên là PERF_COUNTER_DATA.
+            // PERF_INSTANCE_HEADER has the size and the id, and after the name comes PERF_COUNTER_DATA.
             let header = *words.first()?;
             let size = header as u32 as usize / 8;
             let [counter, value, ..] = words.get(size..)? else { return None };
@@ -212,13 +212,14 @@ impl Engines {
             if value > 0 && let Some(&old) = self.prev.get(&id)
                 && value > old
             {
-                // Chỉ tách tên khi bộ đếm tăng. Phần lớn engine đang nghỉ.
+                // The name is only taken apart when the counter rises. Most engines are idle.
                 let name = words.get(1..size)?;
-                // SAFETY: u64 căn hàng cho u16, đọc đúng số byte trong tên, không thay đổi bộ đệm.
+                // SAFETY: u64 is aligned for u16, exactly the bytes of the name are read, and the buffer does not
+                // change.
                 let text = unsafe {
                     std::slice::from_raw_parts(name.as_ptr().cast::<u16>(), name.len() * 4)
                 };
-                // pid_N_luid_... : cùng bộ máy trên cùng GPU có chung hậu tố.
+                // pid_N_luid_... : the same engine on the same GPU has the same ending.
                 let key = text
                     .split(|c| *c == 0)
                     .next()?
@@ -247,7 +248,7 @@ pub(crate) struct Adapter {
 }
 impl Drop for Adapter {
     fn drop(&mut self) {
-        // SAFETY: Mỗi handle do EnumAdapters2 cấp chỉ có một chủ.
+        // SAFETY: Each handle from EnumAdapters2 has only one owner.
         unsafe {
             let _ = D3DKMTCloseAdapter(&D3DKMT_CLOSEADAPTER {
                 hAdapter: self.handle,
@@ -258,7 +259,7 @@ impl Drop for Adapter {
 impl Adapter {
     pub(crate) fn enumerate() -> Vec<Self> {
         let mut list = D3DKMT_ENUMADAPTERS2::default();
-        // SAFETY: Hỏi số lượng trước, giữ nguyên vùng nhớ khi Windows điền danh sách.
+        // SAFETY: Asks for the count first, and the memory stays where it is while Windows fills the list.
         unsafe {
             if D3DKMTEnumAdapters2(&mut list).is_err() {
                 return vec![];
@@ -280,7 +281,8 @@ impl Adapter {
                         segments: 0,
                         busy: None,
                     };
-                    // Màn hình ảo (Parsec, Spacedesk) mượn tên của card thật, để lại thì một card hiện hai lần.
+                    // A virtual display (Parsec, Spacedesk) borrows the name of the real card, and would make one card
+                    // appear twice.
                     const INDIRECT_DISPLAY: u32 = 1 << 6;
                     let kind: Option<D3DKMT_ADAPTERTYPE> = a.info(KMTQAITYPE_ADAPTERTYPE);
                     if kind.is_some_and(|k| k.Anonymous.Value & INDIRECT_DISPLAY != 0) {
@@ -322,7 +324,7 @@ impl Adapter {
         if kind == D3DKMT_QUERYSTATISTICS_SEGMENT {
             q.Anonymous.QuerySegment = D3DKMT_QUERYSTATISTICS_QUERY_SEGMENT { SegmentId: index }
         }
-        // SAFETY: Dùng con trỏ khả biến cho kết quả Windows ghi vào cùng cấu trúc.
+        // SAFETY: Uses a mutable pointer, as Windows writes the result into the same struct.
         unsafe { D3DKMTQueryStatistics(&raw mut q).ok().ok()? }
         Some(q.QueryResult)
     }
@@ -334,7 +336,7 @@ impl Adapter {
             pPrivateDriverData: (&raw mut data).cast(),
             PrivateDriverDataSize: size_of::<T>() as u32,
         };
-        // SAFETY: Hai nơi gọi nội bộ truyền đúng kiểu dữ liệu tương ứng với lớp KMT.
+        // SAFETY: Both callers in this module pass the type of data that goes with the KMT class.
         unsafe { D3DKMTQueryAdapterInfo(&mut q).ok().ok()? }
         Some(data)
     }
@@ -345,7 +347,7 @@ impl Adapter {
                 self.nodes[i] = None;
                 continue;
             };
-            // SAFETY: Truy vấn NODE thành công, RunningTime có đơn vị 100 ns.
+            // SAFETY: The NODE query succeeded, and RunningTime is in units of 100 ns.
             let running = unsafe { result.NodeInformation.GlobalInformation.RunningTime };
             let Ok(work) = u64::try_from(running) else {
                 continue;
@@ -364,7 +366,7 @@ impl Adapter {
             .filter(|(_, s)| s.adapter == (self.luid.LowPart, self.luid.HighPart))
             .map(|(i, _)| i)
             .collect();
-        // SAFETY: ADAPTERPERFDATA trả đúng cấu trúc D3DKMT_ADAPTER_PERFDATA.
+        // SAFETY: ADAPTERPERFDATA returns exactly the struct D3DKMT_ADAPTER_PERFDATA.
         let perf: Option<D3DKMT_ADAPTER_PERFDATA> =
             unsafe { self.info(KMTQAITYPE_ADAPTERPERFDATA) };
         let awake =
@@ -382,7 +384,7 @@ impl Adapter {
         if awake {
             for i in 0..self.segments {
                 if let Some(result) = self.stats(D3DKMT_QUERYSTATISTICS_SEGMENT, i) {
-                    // SAFETY: Truy vấn SEGMENT đã thành công.
+                    // SAFETY: The SEGMENT query succeeded.
                     let seg = unsafe { result.SegmentInformation };
                     if seg.Aperture == 0 {
                         gpu.mem_used += seg.BytesResident;
@@ -409,7 +411,7 @@ impl Watch {
         }
         self.data = Default::default();
     }
-    /// `ready` chạy khi có số liệu đầu tiên.
+    /// `ready` runs when the first readings are there.
     fn open(&mut self, ready: impl Fn() + Send + 'static) -> io::Result<()> {
         let mut child = Command::new(std::env::current_exe()?)
             .arg("--probe")
@@ -454,7 +456,7 @@ fn sample_visible_changed(old: Sample, next: Sample, exact_ram: bool) -> bool {
         || old.ram.percent() != next.ram.percent()
 }
 
-/// Trạng thái đọc, dùng chung giữa nhịp 2 giây và lần đọc ngay khi mở thẻ.
+/// The state of the readings, shared by the 2-second beat and the reading right when a card opens.
 struct Reader {
     emit: Emit,
     watch: Arc<Mutex<Watch>>,
@@ -486,7 +488,7 @@ impl Reader {
         let data = w.data.lock().unwrap().clone();
         (w.tab, data)
     }
-    /// Mức bận của GPU là hiệu hai lần đọc, nên lần đầu đọc hai lần cách nhau 120 ms.
+    /// How busy the GPU is comes from the difference of two readings, so the first time it reads twice, 120 ms apart.
     fn sample_cards(&mut self) -> Option<u8> {
         if self.cards.is_empty() {
             self.cards = Adapter::enumerate();
@@ -513,7 +515,7 @@ impl Reader {
         let now = self.now();
         let (tab, data) = self.watched();
         let want_gpu = self.need_gpu || tab == Some(Tab::Gpu) || self.has_gpu.is_none();
-        // Đọc gộp khi đóng thẻ: truy vấn KMT từng node tốn hơn 20 ms trên máy thử.
+        // Read together when the card is closed: asking KMT for each node took more than 20 ms on the test computer.
         let gpu = if want_gpu {
             let fast = self.engines.get_or_insert_with(Engines::new);
             let gpu = fast.as_mut().and_then(|e| e.sample(now));
@@ -554,7 +556,7 @@ impl Reader {
         }
         self.has_gpu.is_some()
     }
-    /// Gửi ngay phần chi tiết của ô vừa mở, không chờ nhịp sau.
+    /// Send the details of the tile that has just opened at once, without waiting for the next beat.
     fn show(&mut self) {
         if let Some(sample) = self.latest
             && self.last != Some(sample)
@@ -686,7 +688,7 @@ impl Machine {
     }
 }
 
-/// Tên hiển thị và icon đã tra, theo tên exe.
+/// The display names and icons that were looked up, by exe name.
 type Known = HashMap<String, Option<(String, Option<Glyph>)>>;
 
 fn detail(tab: Tab, v: &Value, cards: &[Adapter], known: &mut Known) -> Detail {
@@ -743,7 +745,7 @@ fn detail(tab: Tab, v: &Value, cards: &[Adapter], known: &mut Known) -> Detail {
     }
 }
 
-// Liên kết tĩnh dù chỉ gọi từ --probe cũng khiến Windows nạp PDH khi mở thanh.
+// Linking statically would make Windows load PDH when the bar opens, even though only --probe calls it.
 type Open = unsafe extern "system" fn(PCWSTR, usize, *mut PDH_HQUERY) -> u32;
 type Add = unsafe extern "system" fn(PDH_HQUERY, PCWSTR, usize, *mut PDH_HCOUNTER) -> u32;
 type Collect = unsafe extern "system" fn(PDH_HQUERY) -> u32;
@@ -765,7 +767,7 @@ struct Counters {
 }
 impl Drop for Counters {
     fn drop(&mut self) {
-        // SAFETY: Query do Open cấp, đóng cả các counter thuộc query.
+        // SAFETY: The query came from Open, and closing it closes its counters too.
         unsafe {
             (self.close)(self.query);
         }
@@ -773,7 +775,7 @@ impl Drop for Counters {
 }
 impl Counters {
     fn new() -> Option<Self> {
-        // SAFETY: ABI theo pdh.h; giữ module System32 đến khi tiến trình con thoát.
+        // SAFETY: The ABI follows pdh.h, and the System32 module is kept until the child process ends.
         unsafe {
             let dll = LoadLibraryExW(w!("pdh.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32).ok()?;
             macro_rules! get {
@@ -835,9 +837,9 @@ impl Counters {
         }
         let (mut bytes, mut count) = (0, 0);
         let size = size_of::<PDH_FMT_COUNTERVALUE_ITEM_W>();
-        // SAFETY: PDH báo số byte; mảng căn đúng hàng chứa cả các chuỗi tên.
+        // SAFETY: PDH reports the number of bytes, and the array is aligned and holds the names too.
         unsafe {
-            let format = PDH_FMT(PDH_FMT_DOUBLE.0 | 0x8000); // PDH_FMT_NOCAP100 trong pdh.h
+            let format = PDH_FMT(PDH_FMT_DOUBLE.0 | 0x8000); // PDH_FMT_NOCAP100 in pdh.h
             if (self.array)(h, format, &mut bytes, &mut count, std::ptr::null_mut())
                 != PDH_MORE_DATA
             {
@@ -861,7 +863,7 @@ impl Counters {
         values
     }
     fn sample(&self) -> Option<Value> {
-        // SAFETY: Query còn sống và chỉ được đọc trên luồng Worker.
+        // SAFETY: The query is alive and only read on the Worker thread.
         if unsafe { (self.collect)(self.query) } != 0 {
             return None;
         }
@@ -907,7 +909,7 @@ impl Counters {
             }
         }
         let mut system = Default::default();
-        // SAFETY: Windows ghi vào một SYSTEM_INFO hợp lệ.
+        // SAFETY: Windows writes into a valid SYSTEM_INFO.
         unsafe { windows::Win32::System::SystemInformation::GetSystemInfo(&mut system) }
         Some(json!({
             "cores": cores.into_iter().map(|(_,v)|v).collect::<Vec<_>>(),
@@ -924,7 +926,7 @@ pub fn probe() -> ExitCode {
     let Some(c) = Counters::new() else {
         return ExitCode::FAILURE;
     };
-    // Số phần trăm là hiệu hai lần đọc: đọc trước một lần để dòng đầu tiên đã đủ số.
+    // A percentage is the difference of two readings: one reading beforehand makes the very first line complete.
     c.sample();
     std::thread::sleep(Duration::from_millis(300));
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
@@ -1013,7 +1015,7 @@ mod tests {
     use super::*;
     #[test]
     fn closed_card_does_not_load_pdh() {
-        // SAFETY: Chỉ tra handle đã nạp, không mở DLL hay thay đổi refcount.
+        // SAFETY: Only looks up a handle that is loaded already, without opening a DLL or changing its refcount.
         let loaded = || unsafe { GetModuleHandleW(w!("pdh.dll")).is_ok() };
         assert!(!loaded());
         let worker = Worker::start();

@@ -1,4 +1,4 @@
-//! Dựng viên pill ở giữa thanh theo trạng thái hiện tại.
+//! Builds the pill in the middle of the bar for the current state.
 
 use pilune_core::{t, tf};
 use std::sync::{Arc, OnceLock};
@@ -10,17 +10,19 @@ use pilune_core::data::{
     Notice, Pic, Pull, Site, Timer, TimerKind,
 };
 use pilune_core::fmt;
-use pilune_core::msg::{Action, Menu, Page, Place};
+use pilune_core::msg::{Action, Card, Menu, Page, Place};
+use pilune_core::widget::intern;
 use pilune_ui::node::{
-    Align, Fill, Gesture, Key, Kind, Len, Motion, Node, Shape, TextStyle, col, icon, pic, row, shape,
-    stack, text,
+    Align, Fill, Gesture, Glide, Key, Kind, Len, Motion, Node, Shape, TextStyle, col, icon, pic, row, shape,
+    stack,
 };
 
 use pilune_ui::layout;
 
-use super::{Cx, digits, ellipsis, single_line, speaker_icon, tool_logo};
+use super::exact::{ellipsis, text};
+use super::{BAR_TEXT, Cx, Span, digits, single_line, speaker_icon, tool_logo};
 
-/// Chiều cao viên pill ở trạng thái thu gọn: luôn khớp với chiều cao thanh đang đặt (Nổi và Notch).
+/// The height of the closed pill: always the height of the bar (Floating and Notch).
 fn pill_h(cx: &Cx) -> f32 {
     let h = f32::from(cx.app.bar_size(true));
     if cx.app.terminal_alert.is_none() && cx.app.pill_visible_on(cx.monitor) && matches!(cx.app.pill, Pill::Notice(_)) {
@@ -28,24 +30,22 @@ fn pill_h(cx: &Cx) -> f32 {
     } else { h }
 }
 const MAX_PILL_W: f32 = 440.0;
-/// Bề rộng của pill nhạc. Bài có câu hát dài thì rộng thêm, nhiều nhất tới [`LYRIC_MAX_W`], dài nữa thì xuống hai dòng.
+/// The width of the pill with music. A long line makes it wider, up to [`LYRIC_MAX_W`], and a longer one slides.
 pub const LYRIC_W: f32 = 288.0;
-pub const LYRIC_MAX_W: f32 = 400.0;
-/// Pill đứng một mình ở mép kia thì không phải nhường ai.
-pub const LYRIC_ALONE_W: f32 = 480.0;
-/// Pill nhạc chỉ có tên bài thì ôm vừa tên, không hẹp hơn mức này.
+pub const LYRIC_MAX_W: f32 = 340.0;
+/// A pill alone at the other edge does not have to make room for anything.
+pub const LYRIC_ALONE_W: f32 = 410.0;
+/// A music pill with only the name of the track is just as wide as the name, but not narrower than this.
 const TITLE_MIN_W: f32 = 200.0;
 pub const SHOULDER_SZ: f32 = 9.0;
 pub const NOTCH_RADIUS: f32 = 13.0;
-/// Vạch còn lại ở mép màn hình khi pill đã thu vào.
+/// The line that stays at the edge of the screen when the pill is tucked in.
 pub const TUCKED: (f32, f32) = (112.0, 4.0);
 const CODE_DURATION_MS: f32 = 60_000.0;
 const CONFIG_ERR_PREFIX: &str = "File cấu hình sai";
 
 pub(crate) fn album_colors(cx: &Cx) -> Option<(Color, Color)> {
-    use pilune_core::color::{adjust_chroma, mix_color, theme};
     use pilune_core::config::AlbumBackground;
-    use std::sync::Weak;
 
     let app = cx.app;
     if app.terminal_alert.is_some() || !matches!(app.pill, Pill::Media(_))
@@ -54,7 +54,13 @@ pub(crate) fn album_colors(cx: &Cx) -> Option<(Color, Color)> {
     {
         return None;
     }
-    let cover = app.current_cover()?;
+    Some(cover_colors(app.current_cover()?))
+}
+
+/// A dark pair of colours taken from a cover, for the background behind white text.
+pub(super) fn cover_colors(cover: &pilune_core::data::Pic) -> (Color, Color) {
+    use pilune_core::color::{adjust_chroma, mix_color, theme};
+    use std::sync::Weak;
     // Sample once per image, including artwork that arrived after playback began.
     type Palette = (Weak<Bitmap>, (Color, Color));
     thread_local! {
@@ -62,7 +68,7 @@ pub(crate) fn album_colors(cx: &Cx) -> Option<(Color, Color)> {
     }
     LAST.with_borrow_mut(|last| {
         if let Some((source, colors)) = last && source.as_ptr() == Arc::as_ptr(&cover.0) {
-            return Some(*colors);
+            return *colors;
         }
         let palette = theme(&cover.0, None);
         let top = if palette.top.r == palette.top.g && palette.top.g == palette.top.b {
@@ -72,17 +78,40 @@ pub(crate) fn album_colors(cx: &Cx) -> Option<(Color, Color)> {
         };
         let colors = (top, mix_color(top, palette.deep, 0.65));
         *last = Some((Arc::downgrade(&cover.0), colors));
-        Some(colors)
+        colors
     })
 }
 
-/// Dựng viên pill. Ở dáng Notch, nút trả về gồm cả hai vai cong 9 px hai bên.
+/// The colour an app is known by, taken from its icon. White for an icon without colours.
+pub(super) fn icon_tint(icon: &pilune_core::data::Pic) -> Color {
+    use std::sync::Weak;
+    // The Start menu asks for the icons of all apps on every layout.
+    type Tints = std::collections::HashMap<usize, (Weak<Bitmap>, Color)>;
+    thread_local! {
+        static TINTS: std::cell::RefCell<Tints> = std::cell::RefCell::new(Tints::new());
+    }
+    TINTS.with_borrow_mut(|tints| {
+        let at = Arc::as_ptr(&icon.0) as usize;
+        if let Some((source, tint)) = tints.get(&at) && source.strong_count() > 0 {
+            return *tint;
+        }
+        if tints.len() >= 1024 { tints.retain(|_, (source, _)| source.strong_count() > 0); }
+        let palette = pilune_core::color::theme(&icon.0, None);
+        let gray = palette.top.r == palette.top.g && palette.top.g == palette.top.b;
+        let tint = if gray { WHITE } else { palette.accent };
+        tints.insert(at, (Arc::downgrade(&icon.0), tint));
+        tint
+    })
+}
+
+/// Build the pill. In the Notch shape the returned node also has the two curved 9 px shoulders at its sides.
 pub fn pill(cx: &Cx) -> Node<Action> {
     let body = pill_body(cx);
     if !cx.notch() {
         return body;
     }
-    // Nền bo hai góc phía trong màn hình 13 px: lớp dưới bo bốn góc, lớp trên phủ vuông phía dính mép.
+    // A background with 13 px corners on the inner side of the screen: the layer below has four round corners, and the
+    // one above covers the side at the edge with a square.
     let edge = if cx.below() { Align::End } else { Align::Start };
     let notch_bg = album_colors(cx).map_or(cx.theme().surface.notch, |c| c.0);
     let base = |h: Len| Node::new(Kind::Space).w(Len::Fill(1.0)).h(h).bg(notch_bg);
@@ -98,7 +127,7 @@ fn round(cx: &Cx, h: f32) -> f32 {
     h * cx.app.bar_radius() / cx.app.bar_height()
 }
 
-/// Phần thân của pill. Khoá đổi theo loại nội dung để hai loại mờ chéo sang nhau.
+/// The body of the pill. Its key changes with the kind of content, so two kinds fade into each other.
 pub fn pill_body(cx: &Cx) -> Node<Action> {
     let mut body = pill_content(cx);
     super::button_feedback(&mut body, Some("pill-button"));
@@ -108,7 +137,7 @@ pub fn pill_body(cx: &Cx) -> Node<Action> {
 fn pill_content(cx: &Cx) -> Node<Action> {
     let base_h = pill_h(cx);
     if let Some(id) = cx.app.terminal_alert {
-        let mut n = row([text("●", 12., 600).color(WARN), text(t!("Terminal đang chờ", "Terminal waiting"), 13., 550).color(WHITE)])
+        let mut n = row([text("●", 12., 600).color(WARN), text(t!("Terminal đang chờ", "Terminal waiting"), BAR_TEXT, 550).color(WHITE)])
             .center()
             .gap(8.)
             .size(174., base_h);
@@ -129,7 +158,7 @@ fn pill_content(cx: &Cx) -> Node<Action> {
             let title = t!("Có gì mới", "What's new");
             let action = |show| Action::Settings(pilune_core::settings::Do::ReleaseNotes(show));
             let body = row([
-                text(title, 13., 600).button(title, action(true)),
+                text(title, BAR_TEXT, 600).button(title, action(true)),
                 row([icon("f-dismiss", 12.).color(MUTED)]).size(24., h).center().button(t!("Đóng", "Dismiss"), action(false)),
             ]).gap(6.).center().h(Len::Px(h)).pad(14., 0., if show_wait { 16. } else { 6. }, 0.);
             ("release", body, None, None)
@@ -159,7 +188,7 @@ fn pill_content(cx: &Cx) -> Node<Action> {
             let back = t!("Quay lại việc", "Back to work");
             let allow = t!("Cho dùng 5 phút", "Allow 5 min");
             let content = row([
-                ellipsis(msg, 13., 600).grow().color(WHITE),
+                ellipsis(msg, BAR_TEXT, 600).grow().color(WHITE),
                 action_chip(cx, back).button(back, Action::FocusResume(false)),
                 action_chip(cx, allow).button(allow, Action::FocusResume(true)),
             ])
@@ -244,7 +273,7 @@ fn pill_content(cx: &Cx) -> Node<Action> {
     body.button("Pill", Action::PillClick).on(Gesture::Right, Action::Open(Place::Menu(Menu::Pill)))
 }
 
-/// Hai vai cong nối pill với mép màn hình ở dáng Notch.
+/// The two curved shoulders that join the pill with the edge of the screen in the Notch shape.
 pub fn shoulders(cx: &Cx) -> (Node<Action>, Node<Action>) {
     if let Some((color, _)) = album_colors(cx) {
         type Shoulders = (Color, bool, Pic, Pic);
@@ -265,32 +294,125 @@ pub fn shoulders(cx: &Cx) -> (Node<Action>, Node<Action>) {
 }
 
 fn pill_date(cx: &Cx, h: f32) -> Node<Action> {
-    row([ellipsis(cx.app.full_date(), 14.5, 600).color(WHITE)])
-        .h(Len::Px(h))
-        .pad(14.0, 0.0, 14.0, 0.0)
+    let mut kids = vec![date_time(cx)];
+    kids.extend(temperature(cx));
+    row(kids).gap(12.0).h(Len::Px(h)).pad(14.0, 0.0, 14.0, 0.0)
 }
 
-/// Bìa, sóng nhạc, lề và khe quanh chữ trong pill nhạc.
+/// The sky and the temperature, once a place is set and its weather was read.
+fn temperature(cx: &Cx) -> Option<Node<Action>> {
+    let w = pilune_core::widget::online::home_weather(cx.app)?;
+    Some(row([icon(w.icon, 15.0).color(sky(w.icon)), text(w.temp, BAR_TEXT, 600).color(WHITE)]).gap(6.0))
+}
+
+/// The date and the time next to it, each unless it is hidden in the settings.
+fn date_time(cx: &Cx) -> Node<Action> {
+    let bar = &cx.app.config.bar;
+    let time = bar.shows("time");
+    let mut kids = vec![];
+    if (bar.shows("date") && !cx.short_clock) || !time {
+        kids.push(ellipsis(cx.app.pill_date(), BAR_TEXT, 600).color(if time { WHITE.alpha(0.55) } else { WHITE }));
+    }
+    if time {
+        let label = cx.app.bar_time();
+        let (value, period) = label.split_once(' ').unwrap_or((&label, ""));
+        let mut parts = vec![digits("pill-time", value, BAR_TEXT, 600, WHITE)];
+        if !period.is_empty() {
+            parts.push(text(period, BAR_TEXT, 600).color(WHITE));
+        }
+        kids.push(row(parts).gap(4.0));
+    }
+    row(kids).gap(7.0)
+}
+
+/// The pill has grown into a panel on this screen, so what it shows at rest is covered.
+pub(crate) fn grown(cx: &Cx) -> bool {
+    !cx.apart() && cx.app.open.as_ref().is_some_and(|o| {
+        o.monitor == cx.monitor && matches!(o.place, Place::Panel(_) | Place::Chat | Place::Start)
+    })
+}
+
+/// Nothing but the date, the time and the weather is on the pill.
+fn resting(cx: &Cx) -> bool {
+    let hint = cx.app.release_hint && cx.monitor == 0;
+    let calm = matches!(cx.app.pill, Pill::Date) || !cx.app.pill_visible_on(cx.monitor);
+    calm && !hint && cx.app.terminal_alert.is_none()
+}
+
+/// Between the pill and [`side_pill`].
+pub const PILL_GAP: f32 = 6.0;
+const SUN: Color = Color::rgb(0xffc233);
+/// A clear day is the one sky with a colour of its own.
+pub(super) fn sky(icon: &str) -> Color {
+    if icon == "k-w-clear-day" { SUN } else { WHITE }
+}
+
+pub const SIDE_PILL: Key = super::key_const("side-pill");
+
+/// The small pill to the right of the main one. The date, the time and the weather move here whenever the main pill
+/// has something else to show or has grown into a panel, so they can always be read.
+pub fn side_pill(cx: &Cx) -> Option<Node<Action>> {
+    if resting(cx) && !grown(cx) {
+        return None;
+    }
+    let h = f32::from(cx.app.bar_size(true));
+    let card = |id| Action::Toggle(Place::Card(Card::Widget(intern(id))));
+    let weather = temperature(cx);
+    let right = if weather.is_some() { 6.0 } else { 14.0 };
+    let mut kids = vec![date_time(cx).h(Len::Px(h)).pad(14.0, 0.0, right, 0.0).button(t!("Lịch", "Calendar"), card("calendar"))];
+    kids.extend(weather.map(|w| w.h(Len::Px(h)).pad(6.0, 0.0, 14.0, 0.0).button(t!("Thời tiết", "Weather"), card("weather"))));
+    let mut body = row(kids);
+    super::button_feedback(&mut body, Some("side-pill-button"));
+    let mut body = body.h(Len::Px(h)).key(Key::of("side"), Motion::Slide);
+    if !cx.notch() {
+        let theme = cx.theme();
+        body = body.fill(Fill::Down(vec![(0.0, theme.top), (210.0, theme.surface.bottom)])).radius(round(cx, h));
+    }
+    Some(body.on(Gesture::Right, Action::Open(Place::Menu(Menu::Pill))))
+}
+
+/// The room the side pill takes, with the gap before it.
+pub(crate) fn side_room(cx: &Cx) -> f32 {
+    side_pill(cx).map_or(0.0, |n| PILL_GAP + layout(cx.ink, &n, f32::INFINITY, 100.0).rect.w)
+}
+
+/// The room of both pills. The main one stands in the very middle of the bar, the small one to the right of it.
+pub fn pills_span(cx: &Cx) -> Span {
+    Span::beside(layout(cx.ink, &pill(cx), cx.screen_w(), 100.0).rect.w, side_room(cx))
+}
+
+/// The cover keeps 6 px to the top and the bottom of the pill. This far from the side, its corners keep the same
+/// 6 px to the round end.
+const COVER: f32 = 22.0;
+const COVER_X: f32 = 10.0;
+
+/// The cover, the music wave, the margins and the gaps around the text of the music pill.
 fn around_lyric(show_wait: bool) -> f32 {
-    6.0 + 23.0 + 9.0 + 9.0 + 17.5 + if show_wait { 24.0 } else { 14.0 }
+    COVER_X + COVER + 9.0 + 9.0 + 17.5 + if show_wait { 24.0 } else { 14.0 }
 }
 
-/// Đủ rộng cho phần lớn câu hát của bài, và giữ nguyên lúc đang hát để các cụm hai bên không xê dịch theo từng câu.
+/// Wide enough for most lines of the song, and it stays the same during the song, so the clusters at its sides do not
+/// move with every line.
 fn lyric_pill_w(cx: &Cx, media: &Media, show_wait: bool, h: f32) -> f32 {
-    let need = |s: &str| (layout(cx.ink, &ellipsis(s, 14.5, 600), f32::INFINITY, h).rect.w + around_lyric(show_wait)).ceil();
+    let need = |s: &str| (layout(cx.ink, &ellipsis(s, BAR_TEXT, 600), f32::INFINITY, h).rect.w + around_lyric(show_wait)).ceil();
     let Some(line) = cx.app.lyric_for_width() else { return need(&media.title).clamp(TITLE_MIN_W, LYRIC_W) };
     let room = if cx.notch() { cx.lyric_room - SHOULDER_SZ * 2.0 } else { cx.lyric_room };
     need(line).min(room).max(LYRIC_W)
 }
 
-/// Câu hát dài hơn chỗ có thì xuống hai dòng chữ nhỏ, để vẫn đọc được trọn câu.
+/// A line longer than its place slides through it while it is sung. Without motion it takes two rows of small text,
+/// so it can still be read whole.
 fn lyric(cx: &Cx, line: &str, room: f32, h: f32) -> Node<Action> {
-    let one = ellipsis(line, 14.5, 600);
+    let mut one = ellipsis(line, BAR_TEXT, 600);
     if layout(cx.ink, &one, f32::INFINITY, h).rect.w <= room {
         return one;
     }
+    if !cx.app.reduced_motion && let Some((position, length, playing)) = cx.app.current_lyric_time() {
+        one.glide = Some(Box::new(Glide { position, length, playing }));
+        return one;
+    }
     let small = |size: f32, lines: u32| {
-        let style = TextStyle { lines, line: 1.2, ..TextStyle::new(size, 600) };
+        let style = TextStyle { lines, line: 1.2, ..TextStyle::exact(size, 600) };
         Node::new(Kind::Text(single_line(line), style))
     };
     let fits = |size: f32| layout(cx.ink, &small(size, 3).w(Len::Px(room)), room, 100.0).rect.h < size * 1.2 * 2.5;
@@ -304,8 +426,8 @@ pub(crate) fn wave_height(level: f32) -> f32 {
 fn pill_media(cx: &Cx, media: &Media, show_wait: bool, w: f32, h: f32) -> Node<Action> {
     let theme = cx.theme();
     let cover = match cx.app.current_cover().or(media.cover.as_ref()) {
-        Some(p) => pic(p, 23.0, 23.0).radius(6.5),
-        None => row([text("♪", 17., 600).color(MUTED)]).size(23., 23.).center(),
+        Some(p) => pic(p, COVER, COVER).radius(7.0),
+        None => row([text("♪", 17., 600).color(MUTED)]).size(COVER, COVER).center(),
     };
     let bars: Vec<Node<Action>> = cx
         .wave
@@ -327,7 +449,7 @@ fn pill_media(cx: &Cx, media: &Media, show_wait: bool, w: f32, h: f32) -> Node<A
             .h(Len::Px(h))
             .align(Align::Center)
             .button(t!("Lời bài hát", "Lyrics"), Action::Open(Place::Panel(Page::Lyrics))),
-        None => ellipsis(&media.title, 14.5, 600),
+        None => ellipsis(&media.title, BAR_TEXT, 600),
     };
     let label = label
         .color(WHITE)
@@ -336,7 +458,7 @@ fn pill_media(cx: &Cx, media: &Media, show_wait: bool, w: f32, h: f32) -> Node<A
 
     row([cover, label, eq])
         .size(w, h)
-        .pad(6.0, 0.0, right_pad, 0.0)
+        .pad(COVER_X, 0.0, right_pad, 0.0)
         .gap(9.0)
 }
 
@@ -345,9 +467,9 @@ fn pill_agent_waiting(cx: &Cx, agent: &Agent, h: f32) -> Node<Action> {
         AgentState::WaitingInput => tf!("{} hỏi bạn", "{} needs input", agent.name),
         _ => tf!("{} chờ duyệt", "{} needs approval", agent.name),
     };
-    let mut kids = vec![tool_logo(agent.tool, 16.0), ellipsis(lead, 14.5, 600).color(WHITE)];
+    let mut kids = vec![tool_logo(agent.tool, 16.0), ellipsis(lead, BAR_TEXT, 600).color(WHITE)];
     if !agent.title.is_empty() {
-        kids.push(ellipsis(&agent.title, 14.5, 500).color(MUTED));
+        kids.push(ellipsis(&agent.title, BAR_TEXT, 500).color(MUTED));
     }
     kids.push(action_chip(cx, t!("Mở", "Open")));
     row(kids).h(Len::Px(h)).pad(14.0, 0.0, 5.0, 0.0).gap(9.0)
@@ -360,9 +482,9 @@ fn pill_agent_done(agent: &Agent, h: f32) -> Node<Action> {
     } else {
         tf!("{} đã xong", "{} finished", agent.name)
     };
-    let mut kids = vec![tool_logo(agent.tool, 16.0), ellipsis(lead, 14.5, 600).color(WHITE)];
+    let mut kids = vec![tool_logo(agent.tool, 16.0), ellipsis(lead, BAR_TEXT, 600).color(WHITE)];
     if !agent.title.is_empty() {
-        kids.push(ellipsis(&agent.title, 14.5, 500).color(MUTED));
+        kids.push(ellipsis(&agent.title, BAR_TEXT, 500).color(MUTED));
     }
     if failed {
         kids.push(Node::new(Kind::Space).size(7.0, 7.0).bg(BAD).radius(3.5));
@@ -377,7 +499,7 @@ fn pill_time_up(cx: &Cx, kind: TimerKind, h: f32) -> Node<Action> {
         let yes = t!("Xong rồi", "Done");
         let no = t!("Chưa", "Not yet");
         return row([
-            ellipsis(tf!("Xong “{}” chưa?", "Finished “{}”?", task.1), 14., 600)
+            ellipsis(tf!("Xong “{}” chưa?", "Finished “{}”?", task.1), BAR_TEXT, 600)
                 .color(WHITE)
                 .grow(),
             action_chip(cx, no).button(no, Action::FocusAnswer(false)),
@@ -394,7 +516,7 @@ fn pill_time_up(cx: &Cx, kind: TimerKind, h: f32) -> Node<Action> {
     };
     row([
         icon(ic, 16.0).color(WARN),
-        ellipsis(label, 14.5, 600).color(WHITE),
+        ellipsis(label, BAR_TEXT, 600).color(WHITE),
         action_chip(cx, t!("Tắt", "Off")),
     ])
     .h(Len::Px(h))
@@ -414,7 +536,7 @@ fn pill_meter(glyph: &'static str, level: u8, h: f32, show_wait: bool) -> Node<A
         Len::Px(6.0),
     )
     .key(Key::of("pill-vol-bar"), Motion::Value);
-    let num = text(level.to_string(), 14.5, 600)
+    let num = text(level.to_string(), BAR_TEXT, 600)
         .w(Len::Px(30.0))
         .justify(Align::End)
         .color(WHITE);
@@ -439,8 +561,8 @@ fn pill_said(msg: &str, h: f32) -> Node<Action> {
         };
         return row([
             icon("f-error-circle", 16.0).color(WHITE),
-            ellipsis(t!("File cấu hình sai", "Invalid config file"), 14.5, 600).color(WHITE),
-            ellipsis(sub, 14.5, 500).color(MUTED),
+            ellipsis(t!("File cấu hình sai", "Invalid config file"), BAR_TEXT, 600).color(WHITE),
+            ellipsis(sub, BAR_TEXT, 500).color(MUTED),
         ])
         .h(Len::Px(h))
         .pad(14.0, 0.0, 14.0, 0.0)
@@ -450,7 +572,7 @@ fn pill_said(msg: &str, h: f32) -> Node<Action> {
     if let Some(bat) = parse_battery_said(&clean) {
         return row([
             pill_battery_icon(bat),
-            ellipsis(clean, 14.5, 600).color(WHITE),
+            ellipsis(clean, BAR_TEXT, 600).color(WHITE),
         ])
         .h(Len::Px(h))
         .pad(14.0, 0.0, 14.0, 0.0)
@@ -459,7 +581,7 @@ fn pill_said(msg: &str, h: f32) -> Node<Action> {
 
     row([
         icon("f-checkmark-circle", 16.0).color(WHITE),
-        ellipsis(clean, 14.5, 600).color(WHITE),
+        ellipsis(clean, BAR_TEXT, 600).color(WHITE),
     ])
     .h(Len::Px(h))
     .pad(14.0, 0.0, 14.0, 0.0)
@@ -520,7 +642,8 @@ fn pill_battery_icon(bat: BatterySaid) -> Node<Action> {
     }
 }
 
-/// Khung pin 24×14 lấy mẫu 4× theo bốn màu: đang sạc (`OK`), rút sạc (`WHITE`), cảnh báo 20% (`WARN`), đỏ 10% (`BAD`).
+/// A 24×14 battery with 4× sampling in four colors: charging (`OK`), on battery (`WHITE`), warning at 20% (`WARN`), red
+/// at 10% (`BAD`).
 fn pill_battery_shells() -> &'static [Pic; 4] {
     static CACHE: OnceLock<[Pic; 4]> = OnceLock::new();
     CACHE.get_or_init(|| {
@@ -560,7 +683,7 @@ fn build_pill_battery_shell(color: Color) -> Pic {
 
             let a = (border.max(nub) * color.a).clamp(0.0, 1.0);
             let i = ((y * W + x) * 4) as usize;
-            // BGRA nhân sẵn alpha.
+            // BGRA with premultiplied alpha.
             px[i] = (f32::from(color.b) * a).round() as u8;
             px[i + 1] = (f32::from(color.g) * a).round() as u8;
             px[i + 2] = (f32::from(color.r) * a).round() as u8;
@@ -576,21 +699,21 @@ fn pill_notice(notice: &Notice, w: f32, h: f32) -> Node<Action> {
         None => icon("f-alert", 24.).color(MUTED),
     };
     let title = if notice.title.trim().is_empty() { &notice.app } else { &notice.title };
-    let mut lines = vec![ellipsis(title, 15., 650).color(WHITE)];
+    let mut lines = vec![ellipsis(title, BAR_TEXT, 650).color(WHITE)];
     let body = if notice.body.trim().is_empty() { &notice.app } else { &notice.body };
     if !body.is_empty() && body != title {
-        lines.push(ellipsis(body, 14.5, 500).color(WHITE.alpha(0.84)));
+        lines.push(ellipsis(body, BAR_TEXT, 500).color(WHITE.alpha(0.84)));
     }
     row([row([mark]).size(36., 36.).center(), col(lines).gap(2.).grow().align(Align::Start)])
         .size(w, h).pad(14., 0., 22., 0.).gap(10.).align(Align::Center)
 }
 
-/// Tin hỏng: icon, việc gì, ở đâu, rồi chấm đỏ.
+/// News about a failure: an icon, what it is, where, and then a red dot.
 fn pill_broken(mark: &'static str, lead: String, place: String, h: f32) -> Node<Action> {
     row([
         icon(mark, 16.0).color(WHITE),
-        ellipsis(lead, 14.5, 600).color(WHITE),
-        ellipsis(place, 14.5, 500).color(MUTED),
+        ellipsis(lead, BAR_TEXT, 600).color(WHITE),
+        ellipsis(place, BAR_TEXT, 500).color(MUTED),
         Node::new(Kind::Space).size(7.0, 7.0).bg(BAD).radius(3.5),
     ])
     .h(Len::Px(h))
@@ -660,8 +783,8 @@ fn pill_timer(cx: &Cx, timer: &Timer, h: f32) -> (Node<Action>, f32) {
     let mmss = format!("{}:{:02}", left / 60, left % 60);
     let content = row([
         icon(ic, 16.0).color(WARN),
-        ellipsis(label, 14.5, 600).color(WHITE).grow(),
-        digits("timer-d", &mmss, 14.5, 600, WARN),
+        ellipsis(label, BAR_TEXT, 600).color(WHITE).grow(),
+        digits("timer-d", &mmss, BAR_TEXT, 600, WARN),
     ])
     .size(288.0, h)
     .pad(14.0, 0.0, if cx.app.waiting { 22.0 } else { 14.0 }, 0.0)
@@ -675,8 +798,8 @@ fn pill_calendar(cx: &Cx, ev: &CalendarPill, show_wait: bool, h: f32) -> Node<Ac
     let mins = ((diff + 59) / 60).clamp(1, 30);
     let right_pad = if show_wait { 22.0 } else { 14.0 };
     let label = row([
-        ellipsis(format!("{},", ev.title), 14.5, 600).color(WHITE).max_w(if link.is_some(){160.}else{250.}),
-        text(tf!("{mins} phút nữa", "in {mins} min"), 14.5, 500).color(MUTED),
+        ellipsis(format!("{},", ev.title), BAR_TEXT, 600).color(WHITE).max_w(if link.is_some(){160.}else{250.}),
+        text(tf!("{mins} phút nữa", "in {mins} min"), BAR_TEXT, 500).color(MUTED),
     ])
     .gap(4.0);
     let mut kids=vec![icon("f-calendar-ltr", 16.0).color(cx.theme().accent_light), label];
@@ -691,7 +814,7 @@ fn pill_calendar(cx: &Cx, ev: &CalendarPill, show_wait: bool, h: f32) -> Node<Ac
 }
 
 fn action_chip(cx: &Cx, label: &str) -> Node<Action> {
-    row([text(label, 13.0, 650).color(BLACK)])
+    row([text(label, BAR_TEXT, 650).color(BLACK)])
         .h(Len::Px(24.0))
         .pad(11.0, 0.0, 11.0, 0.0)
         .bg(cx.theme().accent)
@@ -713,8 +836,8 @@ fn format_otp(code: &str) -> String {
     trimmed.to_string()
 }
 
-/// Vai trái và phải cho mép trên, rồi cho mép dưới. Ảnh 9×9 (lấy mẫu 4× để sắc nét ở mọi DPI), khớp CSS
-/// `radial-gradient(circle at 0 100%, transparent 8.6px, #000 9px)`.
+/// The left and right shoulder for the top edge, then for the bottom edge. A 9×9 picture (4× sampling to be sharp at
+/// every DPI), like the CSS `radial-gradient(circle at 0 100%, transparent 8.6px, #000 9px)`.
 fn notch_shoulders() -> &'static [(Pic, Pic); 2] {
     static CACHE: OnceLock<[(Pic, Pic); 2]> = OnceLock::new();
     CACHE.get_or_init(|| [false, true].map(|below| (build_shoulder(false, below, BLACK), build_shoulder(true, below, BLACK))))
@@ -741,7 +864,7 @@ fn build_shoulder(right: bool, below: bool, color: Color) -> Pic {
     Pic(Arc::new(Bitmap { w: SZ, h: SZ, px }))
 }
 
-// ---- Việc 6: kéo file vào kệ và tai nghe Bluetooth ----
+// ---- Task 6: dragging files to the shelf, and Bluetooth headphones ----
 
 const DROP_PILL_H: f32 = 44.0;
 const DROP_PILL_W: f32 = 232.0;
@@ -749,7 +872,7 @@ const DROP_PILL_W: f32 = 232.0;
 fn pill_drop(cx: &Cx, h: f32) -> Node<Action> {
     row([
         icon("f-arrow-download", 18.0).color(cx.theme().accent_light),
-        text(t!("Thả vào kệ", "Drop on shelf"), 15.0, 600).color(WHITE),
+        text(t!("Thả vào kệ", "Drop on shelf"), BAR_TEXT, 600).color(WHITE),
     ])
     .size(DROP_PILL_W, h)
     .center()
@@ -763,7 +886,7 @@ fn pill_headset(cx: &Cx, h_dev: &Headset, h: f32) -> Node<Action> {
     };
     let mut kids = vec![
         icon(ic, 16.0).color(cx.theme().accent_light),
-        ellipsis(&h_dev.name, 14.5, 600).color(WHITE),
+        ellipsis(&h_dev.name, BAR_TEXT, 600).color(WHITE),
     ];
     match h_dev.battery {
         Some(pct) => {
@@ -771,19 +894,19 @@ fn pill_headset(cx: &Cx, h_dev: &Headset, h: f32) -> Node<Action> {
             let bat_col = if pct <= 20 { BAD } else { OK };
             let bat = row([
                 icon("f-battery-8", 15.0).color(bat_col),
-                text(format!("{pct}%"), 14.0, 600).color(bat_col),
+                text(format!("{pct}%"), BAR_TEXT, 600).color(bat_col),
             ])
             .gap(4.0);
             kids.push(bat);
         }
         None => {
-            kids.push(text(t!("Đã kết nối", "Connected"), 14.0, 500).color(MUTED));
+            kids.push(text(t!("Đã kết nối", "Connected"), BAR_TEXT, 500).color(MUTED));
         }
     }
     row(kids).h(Len::Px(h)).pad(14.0, 0.0, 14.0, 0.0).gap(9.0)
 }
 
-// ---- Tải file ----
+// ---- Downloads ----
 
 const KB: f64 = 1_024.0;
 const MB: f64 = 1_048_576.0;
@@ -802,7 +925,7 @@ fn fmt_speed(bps: u64) -> String {
     }
 }
 
-/// Cắt giữa tên file theo ký tự Unicode (không cắt giữa byte UTF-8) và giữ nguyên phần đuôi mở rộng.
+/// Cut the middle of a file name by Unicode characters (never inside a UTF-8 character), and keep its extension.
 pub(crate) fn middle_truncate(name: &str, max_chars: usize) -> String {
     let chars: Vec<char> = name.chars().collect();
     if chars.len() <= max_chars || max_chars < 4 {
@@ -842,7 +965,7 @@ pub(crate) fn middle_truncate(name: &str, max_chars: usize) -> String {
 }
 
 fn fit_middle_name(cx: &Cx, name: &str, size: f32, weight: u32, max_w: f32, h: f32) -> String {
-    let measure = |s: &str| layout(cx.ink, &text::<Action>(s, size, weight), f32::INFINITY, h).rect.w;
+    let measure = |s: &str| layout(cx.ink, &text(s, size, weight), f32::INFINITY, h).rect.w;
     if measure(name) <= max_w {
         return name.to_string();
     }
@@ -875,8 +998,8 @@ fn pill_download(cx: &Cx, list: &[ActiveDownload], show_wait: bool, max_w: f32, 
         let stat = if total_speed > 0 { fmt_speed(total_speed) } else { fmt::bytes(total_bytes) };
         return row([
             icon("f-arrow-download", 16.0).color(cx.theme().accent_light),
-            text(lead, 14.5, 600).color(WHITE),
-            text(stat, 14.0, 500).color(MUTED),
+            text(lead, BAR_TEXT, 600).color(WHITE),
+            text(stat, BAR_TEXT, 500).color(MUTED),
         ])
         .h(Len::Px(h))
         .pad(14.0, 0.0, right_pad, 0.0)
@@ -891,14 +1014,14 @@ fn pill_download(cx: &Cx, list: &[ActiveDownload], show_wait: bool, max_w: f32, 
     } else {
         fmt::bytes(dl.bytes)
     };
-    let stat_w = layout(cx.ink, &text::<Action>(&stat, 14.0, 500), f32::INFINITY, h).rect.w;
+    let stat_w = layout(cx.ink, &text(&stat, BAR_TEXT, 500), f32::INFINITY, h).rect.w;
     let name_room = (max_w - 14.0 - right_pad - 16.0 - 9.0 - 9.0 - stat_w).max(60.0);
-    let shown = fit_middle_name(cx, &dl.name, 14.5, 600, name_room, h);
+    let shown = fit_middle_name(cx, &dl.name, BAR_TEXT, 600, name_room, h);
 
     row([
         icon("f-arrow-download", 16.0).color(cx.theme().accent_light),
-        text(shown, 14.5, 600).color(WHITE),
-        text(stat, 14.0, 500).color(MUTED),
+        text(shown, BAR_TEXT, 600).color(WHITE),
+        text(stat, BAR_TEXT, 500).color(MUTED),
     ])
     .h(Len::Px(h))
     .pad(14.0, 0.0, right_pad, 0.0)
@@ -908,17 +1031,17 @@ fn pill_download(cx: &Cx, list: &[ActiveDownload], show_wait: bool, max_w: f32, 
 fn pill_download_done(cx: &Cx, done: &DownloadDone, show_wait: bool, max_w: f32, h: f32) -> Node<Action> {
     let right_pad = if show_wait { 24.0 } else { 14.0 };
     let prefix = t!("Đã tải xong ", "Downloaded ");
-    let prefix_w = layout(cx.ink, &text::<Action>(prefix, 14.5, 600), f32::INFINITY, h).rect.w;
+    let prefix_w = layout(cx.ink, &text(prefix, BAR_TEXT, 600), f32::INFINITY, h).rect.w;
     let name_room = (max_w - 14.0 - right_pad - 16.0 - 18.0 - 56.0 - prefix_w).max(0.0);
-    let shown = fit_middle_name(cx, &done.name, 14.5, 600, name_room, h);
+    let shown = fit_middle_name(cx, &done.name, BAR_TEXT, 600, name_room, h);
 
     row([
         icon("f-checkmark-circle", 16.0).color(OK),
-        ellipsis(format!("{prefix}{shown}"), 14.5, 600).color(WHITE),
+        ellipsis(format!("{prefix}{shown}"), BAR_TEXT, 600).color(WHITE),
         row([
-            row([icon("f-folder-open", 16.).color(WHITE)]).size(28., 28.).center().radius(8.).hover(WHITE.alpha(0.14))
+            row([icon("f-folder-open", 16.).color(WHITE)]).size(28., 28.).center().radius(14.).hover(WHITE.alpha(0.14))
                 .button(t!("Mở thư mục", "Open folder"), Action::RevealDownload).tip(t!("Mở thư mục", "Open folder")),
-            row([icon("f-dismiss", 14.).color(MUTED)]).size(28., 28.).center().radius(8.).hover(WHITE.alpha(0.14))
+            row([icon("f-dismiss", 14.).color(MUTED)]).size(28., 28.).center().radius(14.).hover(WHITE.alpha(0.14))
                 .button(t!("Đóng", "Dismiss"), Action::DismissDownload).tip(t!("Đóng", "Dismiss")),
         ]),
     ])
@@ -931,8 +1054,8 @@ fn pill_snap_copied(show_wait: bool, h: f32) -> Node<Action> {
     let right_pad = if show_wait { 24.0 } else { 14.0 };
     row([
         icon("f-checkmark-circle", 16.0).color(OK),
-        text(t!("Đã chép ảnh", "Image copied"), 14.5, 600).color(WHITE),
-        text(t!("Bấm để vẽ lại", "Click to redraw"), 13.5, 500).color(MUTED),
+        text(t!("Đã chép ảnh", "Image copied"), BAR_TEXT, 600).color(WHITE),
+        text(t!("Bấm để vẽ lại", "Click to redraw"), BAR_TEXT, 500).color(MUTED),
     ])
     .h(Len::Px(h))
     .pad(14.0, 0.0, right_pad, 0.0)

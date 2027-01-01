@@ -1,4 +1,5 @@
-//! Mọi lời gọi Windows của Pilune. Mỗi nguồn dữ liệu là một module có hàm `start`, gửi `Event` qua `Emit`.
+//! Every Windows call of Pilune. Each source of data is a module with a function `start` that sends `Event`s through
+//! `Emit`.
 
 pub mod agents;
 mod art_worker;

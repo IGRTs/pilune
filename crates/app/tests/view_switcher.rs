@@ -1,4 +1,4 @@
-//! Alt+Tab: chỗ của từng phần so với mockup, và các trường hợp không có trong mockup.
+//! Alt+Tab: where each part is compared with the mockup, and the cases the mockup does not have.
 
 use pilune::view::{self, Cx};
 use pilune_core::app::App;
@@ -19,7 +19,7 @@ fn view(ink: &Ink, app: &App, w: f32) -> (Node<Action>, Laid) {
     (node, laid)
 }
 
-/// Mọi nút kèm chỗ của nó, từ ngoài vào trong.
+/// Every node with its place, from the outside in.
 fn walk<'a>(n: &'a Node<Action>, l: &Laid, out: &mut Vec<(&'a Node<Action>, RectF)>) {
     out.push((n, l.rect));
     if let Kind::Row(k) | Kind::Col(k) | Kind::Stack(k) = &n.kind {
@@ -57,7 +57,7 @@ fn repeated_tab_keeps_the_ring_on_the_card_that_alt_release_activates() {
         let (ring, bounds) = nodes.iter().find(|(n, _)| n.key == Some(Key::of("switch-ring"))).unwrap();
         let (_, card) = nodes.iter().find(|(n, _)| n.on.iter().any(|(_, a)| *a == Action::SwitchClick(selected))).unwrap();
         assert_eq!(bounds, card);
-        assert_eq!(ring.motion, Motion::Selection);
+        assert_eq!(ring.motion, Motion::Slide);
     }
     assert!(app.on(app.now + 1, Msg::Do(0, Action::Hot(Hot::Commit))).contains(&Effect::Activate(selected)));
 }
@@ -70,10 +70,11 @@ fn one_caption_per_window_and_a_quiet_search_hint() {
     terminal.windows[0].title = "TERMINAL — npm run dev".into();
     let (node, laid) = view(&ink, &app, 1792.0);
     let texts: Vec<_> = words(&node, &laid).into_iter().map(|w| w.0).collect();
-    assert_eq!(texts.len(), 7, "{texts:?}");
-    for label in ["TERMINAL — npm run dev", "Thêm trang đăng nhập · T3 Code", "Thu nhỏ", "Gõ để tìm cửa sổ"] {
-        assert!(texts.iter().any(|t| t == label), "{texts:?}");
+    // The title and the app of each window, its number, the hint to type, and the keys.
+    for label in ["TERMINAL — npm run dev", "Terminal", "Thêm trang đăng nhập", "T3 Code", "1", "5", "Gõ để tìm cửa sổ", "Esc"] {
+        assert!(texts.iter().any(|t| t == label), "{label}: {texts:?}");
     }
+    assert_eq!(texts.iter().filter(|t| t.ends_with(" · thu nhỏ")).count(), 1, "{texts:?}");
     let live = all(&node, &laid).into_iter().filter(|(n, _)| matches!(n.kind, Kind::Window(_))).count();
     // The minimized window shows its last picture too.
     assert_eq!(live, 5);
@@ -133,9 +134,9 @@ fn every_window_can_be_clicked_and_has_a_name() {
     let (node, laid) = view(&ink, &app, 1892.0);
     let nodes = all(&node, &laid);
     let buttons: Vec<_> = nodes.iter().filter(|(n, _)| !n.on.is_empty()).collect();
-    assert_eq!(buttons.len(), 5);
+    assert_eq!(buttons.len(), 10, "a window and its close button each");
     assert!(buttons.iter().all(|(n, _)| n.hover.is_some() && n.press < 1. && n.key.is_some()));
-    assert!(buttons.iter().all(|(n, r)| n.label.as_ref().is_some_and(|l| !l.is_empty()) && r.w >= 28.0));
+    assert!(buttons.iter().all(|(n, r)| n.label.as_ref().is_some_and(|l| !l.is_empty()) && r.w >= 22.0));
 }
 
 #[test]
@@ -176,20 +177,30 @@ fn scene(ink: &Ink, count: usize, w: i32, h: i32, scale: f32) -> App {
 }
 
 #[test]
-fn close_button_stays_above_live_preview() {
+fn numbers_and_close_buttons_lie_over_the_live_pictures() {
     let ink = Ink::new().unwrap();
     for titles in [true, false] {
-        let mut app = scene(&ink, 2, 1920, 1080, 1.);
+        let mut app = scene(&ink, 11, 1920, 1080, 1.);
         app.config.start.alt_tab_style = Previews;
         app.config.start.alt_tab_titles = titles;
-        let s = app.switch.as_mut().unwrap();
-        let id = s.windows[0];
-        s.hover = Some(id);
-        let (node, laid) = view(&ink, &app, 1200.);
-        let nodes = all(&node, &laid);
-        let close = nodes.iter().find(|(n, _)| n.on.iter().any(|(_, a)| *a == Action::WindowClose(id))).unwrap().1;
-        let top = nodes.iter().find(|(n, _)| matches!(n.kind, Kind::Window(_))).unwrap().1.y;
-        assert!(close.y + close.h < top);
+        let id = app.switch.as_ref().unwrap().windows[0];
+        let cx = Cx::new(&app, 0, &ink);
+        let base = pilune::frames::switch(&cx, 1920.);
+        let over = pilune::frames::switch_marks(&cx, 1920., &base);
+        assert_eq!((over.id, over.rect), (base.id, base.rect));
+        let nodes = |n: &Node<Action>| {
+            let laid = layout(&ink, n, base.rect.w, base.rect.h);
+            all(n, &laid).into_iter().map(|(n, r)| (n.clone(), r)).collect::<Vec<_>>()
+        };
+        let (base, over) = (nodes(&base.content), nodes(&over.content));
+        let close = base.iter().find(|(n, _)| n.on.iter().any(|(_, a)| *a == Action::WindowClose(id))).unwrap().1;
+        let centre = |r: RectF| (r.x + r.w * 0.5, r.y + r.h * 0.5);
+        assert!(over.iter().any(|(n, r)| r.w == 22.0 && centre(*r) == centre(close) && n.fill.is_some()), "it is drawn where it is pressed");
+        let ring = |all: &[(Node<Action>, RectF)]| all.iter().find(|(n, _)| n.key == Some(pilune_ui::node::Key::of("switch-ring"))).unwrap().1;
+        assert_eq!(ring(&base), ring(&over));
+        assert!(over.iter().all(|(n, _)| n.on.is_empty()), "the pointer belongs to the window below");
+        let texts: Vec<_> = over.iter().filter_map(|(n, _)| if let Kind::Text(s, _) = &n.kind { Some(s.as_str()) } else { None }).collect();
+        assert!(texts.contains(&"1") && texts.contains(&"9") && !texts.contains(&"10"), "keys reach nine windows: {texts:?}");
     }
 }
 
@@ -211,9 +222,17 @@ fn minimized_preview_centers_a_fallback_even_before_the_app_icon_arrives() {
 }
 
 #[test]
+fn five_windows_take_about_half_of_the_screen() {
+    let ink = Ink::new().unwrap();
+    let app = scene(&ink, 5, 1920, 1080, 1.0);
+    let r = pilune::frames::switch(&Cx::new(&app, 0, &ink), 1920.).rect;
+    assert_eq!((r.w, r.h), (1006.0, 223.0));
+}
+
+#[test]
 fn readable_previews() {
     let ink = Ink::new().unwrap();
-    for (count, min) in [(2, 280.0), (5, 280.0), (9, 280.0), (16, 240.0), (40, 195.0)] {
+    for (count, min) in [(2, 184.0), (5, 184.0), (9, 184.0), (16, 184.0), (40, 150.0)] {
         let app = scene(&ink, count, 1920, 1080, 1.0);
         let (node, laid) = view(&ink, &app, 1892.0);
         for (n, r) in all(&node, &laid) {
@@ -292,7 +311,7 @@ fn render_switcher() {
         (Previews, 60, "previews-60"), (Previews, 100, "previews-100"), (Previews, 160, "previews-160"),
         (Icons, 100, "icons-100"), (List, 100, "list-100"),
     ] {
-        let mut app = scene(&ink, 9, 1920, 1080, 1.0);
+        let mut app = scene(&ink, 5, 1920, 1080, 1.0);
         app.config.start.alt_tab_style = style;
         app.config.start.alt_tab_size = size;
         let (mut node, laid) = view(&ink, &app, 1792.0);

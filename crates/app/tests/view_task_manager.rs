@@ -1,7 +1,7 @@
-//! Ảnh kiểm tra, danh sách ảo 2.000 dòng, tầng vẽ không vẽ lại thừa và mốc tốc độ
-//! cho cửa sổ Trình quản lý tác vụ (phần 1).
+//! Pictures to look at, a virtual list of 2,000 rows, a renderer that draws nothing twice, and speed marks
+//! for the Task Manager window (part 1).
 //!
-//! Đặt biến môi trường `PILUNE_OUT` là một thư mục thì ảnh PNG được ghi vào đó để soi bằng mắt.
+//! When the environment variable `PILUNE_OUT` is a folder, the PNG pictures are written there to be looked at.
 
 use std::collections::HashSet;
 use std::time::Instant;
@@ -48,7 +48,7 @@ fn collect_texts<A>(n: &Node<A>, out: &mut Vec<String>) {
     }
 }
 
-/// Bấm giữa từng mục của menu phải trúng đúng mục đó, không trúng dòng nằm dưới menu.
+/// A click in the middle of each menu entry has to hit that very entry, not the row below the menu.
 fn menu_gets_clicks(name: &str, n: &Node<Action>, laid: &Laid, items: &[&str]) {
     let tree = pilune_ui::hit::build(n, laid, (0.0, 0.0), &Default::default());
     for want in items {
@@ -62,7 +62,7 @@ fn menu_gets_clicks(name: &str, n: &Node<Action>, laid: &Laid, items: &[&str]) {
 fn check_buttons(name: &str, n: &Node<Action>, laid: &Laid, menu: bool) {
     use pilune_ui::hit::{at, build, rect_contains};
     let tree = build(n, laid, (0., 0.), &Default::default());
-    // Nền đóng menu chặn các nút dựng trước nó, kể cả nền trong suốt.
+    // The layer that closes the menu blocks the buttons built before it, even when it is transparent.
     let first = if menu {
         tree.targets.iter().position(|t| matches!(t.gesture(pilune_ui::node::Gesture::Click),
             Some(Action::TaskMgr(Do::CloseContextMenu) | Action::ShelfMenu(None)
@@ -141,7 +141,7 @@ fn look(name: &str, ink: &Ink, n: &Node<Action>, check_covered: bool) -> Laid {
 fn sample_task_procs(ink: &Ink) -> Vec<TaskProc> {
     let p = |name: &str| Some(sample_pic(ink, name));
     vec![
-        // Nhóm ứng dụng 1: VS Code (có tiến trình con, có cổng dev :5173, :9222).
+        // App group 1: VS Code (with child processes and the dev ports :5173, :9222).
         TaskProc {
             pid: 4120,
             ppid: 1000,
@@ -229,7 +229,7 @@ fn sample_task_procs(ink: &Ink) -> Vec<TaskProc> {
             priority: Some(ProcPriority::Normal),
             ports: vec![],
         },
-        // Ứng dụng đang treo (badge Không phản hồi).
+        // An app that hangs (the badge Not responding).
         TaskProc {
             pid: 5100,
             ppid: 1000,
@@ -258,7 +258,7 @@ fn sample_task_procs(ink: &Ink) -> Vec<TaskProc> {
             priority: Some(ProcPriority::Normal),
             ports: vec![],
         },
-        // Ứng dụng có nhãn rò rỉ handle (sẽ được bơm tăng dần 10 phút).
+        // An app with the label for leaking handles (they will be raised over 10 minutes).
         TaskProc {
             pid: 5300,
             ppid: 1000,
@@ -287,7 +287,7 @@ fn sample_task_procs(ink: &Ink) -> Vec<TaskProc> {
             priority: Some(ProcPriority::AboveNormal),
             ports: vec![ProcPort { proto: PortProto::Tcp, port: 3000 }],
         },
-        // Chạy nền có quyền quản trị + chế độ Tiết kiệm.
+        // Runs in the background with administrator rights + in Efficiency mode.
         TaskProc {
             pid: 6200,
             ppid: 1000,
@@ -316,7 +316,7 @@ fn sample_task_procs(ink: &Ink) -> Vec<TaskProc> {
             priority: Some(ProcPriority::Normal),
             ports: vec![ProcPort { proto: PortProto::Tcp, port: 2375 }],
         },
-        // Tiến trình hệ thống quan trọng (được bảo vệ).
+        // An important system process (protected).
         TaskProc {
             pid: 880,
             ppid: 600,
@@ -488,14 +488,15 @@ fn setup_taskmgr_app(ink: &Ink) -> App {
     app.home_dir = r"C:\Users\ban".into();
     app.on(1_000, Msg::Do(0, Action::TaskMgr(Do::Open { select: None })));
 
-    // Bơm 60 mẫu (11 phút rải đều) để đồ thị 60 giây đầy khung và kích hoạt cảnh báo rò rỉ handle.
+    // Adds 60 samples (spread evenly over 11 minutes), so the 60-second graph is full and the warning for leaking
+    // handles comes up.
     let base_procs = sample_task_procs(ink);
     let base_perf = sample_perf();
     let base_t = 10_000u64;
     for step in 0..60u64 {
         let now = base_t + step * (HANDLE_LEAK_WINDOW_MS / 50);
         let mut procs = base_procs.clone();
-        // T3 Code (PID 5300) tăng đều từ 3.400 lên 6.940 handle trong ~12 phút.
+        // T3 Code (PID 5300) rises evenly from 3,400 to 6,940 handles within ~12 minutes.
         if let Some(t3) = procs.iter_mut().find(|p| p.pid == 5300) {
             t3.handles = 3_400 + (step as u32) * 60;
         }
@@ -530,7 +531,7 @@ fn setup_taskmgr_app(ink: &Ink) -> App {
         );
     }
 
-    // Đồng bộ chiều cao khung danh sách cho cửa sổ 980×660.
+    // Sets the height of the list for a window of 980×660.
     let vh = view::taskmgr::list_viewport_height(view::taskmgr::SIZE.1, false);
     app.on(1_000_000, Msg::Do(0, Action::TaskMgr(Do::SetViewport(vh))));
     app
@@ -550,7 +551,8 @@ fn taskmgr_all_views_and_reference_settings_render_cleanly() {
     let edge = ProcKey { pid: 5100, start: 20_000 };
     let t3 = ProcKey { pid: 5300, start: 22_000 };
 
-    // 1. Trang Tiến trình: Theo app (bung VS Code, hiện đủ nhãn Không phản hồi, Tiết kiệm, Quản trị, rò rỉ handle).
+    // 1. The page Processes: By app (VS Code unfolded, with all the labels Not responding, Efficiency, Administrator,
+    //    leaking handles).
     app.on(1_000_100, Msg::Do(0, Action::TaskMgr(Do::ToggleExpand(vscode))));
     let n_grouped = render_tm(&ink, &app);
     let laid_grouped = look("tasks-by-app", &ink, &n_grouped, true);
@@ -574,19 +576,19 @@ fn taskmgr_all_views_and_reference_settings_render_cleanly() {
         assert!(joined.contains(want), "thiếu `{want}` ở tac-vu-theo-app: {joined}");
     }
 
-    // 2. Trang Tiến trình: Cây.
+    // 2. The page Processes: Tree.
     app.on(1_000_200, Msg::Do(0, Action::TaskMgr(Do::ViewMode(ViewMode::Tree))));
     let n_tree = render_tm(&ink, &app);
     let laid_tree = look("tasks-tree", &ink, &n_tree, true);
     assert_eq!((laid_tree.rect.w, laid_tree.rect.h), view::taskmgr::SIZE);
 
-    // 3. Trang Tiến trình: Danh sách phẳng.
+    // 3. The page Processes: Flat list.
     app.on(1_000_300, Msg::Do(0, Action::TaskMgr(Do::ViewMode(ViewMode::Flat))));
     let n_flat = render_tm(&ink, &app);
     let laid_flat = look("tasks-list", &ink, &n_flat, true);
     assert_eq!((laid_flat.rect.w, laid_flat.rect.h), view::taskmgr::SIZE);
 
-    // 4. Khung chi tiết 300 px đang mở (có chữ ký số, cổng mở, dòng lệnh, ưu tiên, Tiết kiệm).
+    // 4. The details of 300 px are open (with the signature, open ports, command line, priority, Efficiency).
     app.on(1_000_400, Msg::Do(0, Action::TaskMgr(Do::ViewMode(ViewMode::Grouped))));
     app.on(1_000_410, Msg::Do(0, Action::TaskMgr(Do::RowClick { key: vscode, ctrl: false, shift: false })));
     let fx = app.on(1_000_420, Msg::Do(0, Action::TaskMgr(Do::ToggleDetail)));
@@ -621,7 +623,7 @@ fn taskmgr_all_views_and_reference_settings_render_cleanly() {
         assert!(detail_joined.contains(want), "thiếu `{want}` ở tac-vu-chi-tiet");
     }
 
-    // 5. Đang tìm theo cổng :5173.
+    // 5. Searching by the port :5173.
     app.on(1_000_500, Msg::Do(0, Action::TaskMgr(Do::CloseDetail)));
     app.on(1_000_510, Msg::Do(0, Action::TaskMgr(Do::Query(":5173".into()))));
     let n_search = render_tm(&ink, &app);
@@ -631,7 +633,7 @@ fn taskmgr_all_views_and_reference_settings_render_cleanly() {
     assert!(t_search.iter().any(|s| s.contains("Visual Studio Code")));
     assert!(!t_search.iter().any(|s| s.contains("Microsoft Edge")));
 
-    // 6. Chọn nhiều dòng + menu chuột phải mở kèm menu con Ưu tiên.
+    // 6. Several rows chosen + the right-click menu open with the submenu Priority.
     app.on(1_000_600, Msg::Do(0, Action::TaskMgr(Do::ClearQuery)));
     app.on(1_000_610, Msg::Do(0, Action::TaskMgr(Do::RowClick { key: vscode, ctrl: false, shift: false })));
     app.on(1_000_620, Msg::Do(0, Action::TaskMgr(Do::RowClick { key: edge, ctrl: true, shift: false })));
@@ -648,7 +650,7 @@ fn taskmgr_all_views_and_reference_settings_render_cleanly() {
         assert!(menu_joined.contains(want), "thiếu `{want}` ở tac-vu-chon-nhieu-menu");
     }
 
-    // 7. Thanh xác nhận kết thúc cả cây (báo số tiến trình).
+    // 7. The bar to confirm ending the whole tree (with the number of processes).
     app.on(1_000_700, Msg::Do(0, Action::TaskMgr(Do::CloseContextMenu)));
     app.on(1_000_710, Msg::Do(0, Action::TaskMgr(Do::KillTree(vscode))));
     let vh_confirm = view::taskmgr::list_viewport_height(view::taskmgr::SIZE.1, true);
@@ -663,7 +665,7 @@ fn taskmgr_all_views_and_reference_settings_render_cleanly() {
     );
     app.on(1_000_720, Msg::Do(0, Action::TaskMgr(Do::CancelKill)));
 
-    // 8–12. Trang Hiệu năng: CPU (P/E), RAM, Ổ đĩa, Mạng, GPU.
+    // 8–12. The page Performance: CPU (P/E), RAM, Drives, Network, GPU.
     app.on(1_000_800, Msg::Do(0, Action::TaskMgr(Do::Page(Page::Performance))));
     let perf_cases = [
         ("tasks-performance-cpu", PerfTarget::Cpu, &["Intel Core Ultra 7 155H", "P · Nhân mạnh", "E · Nhân tiết kiệm"][..]),
@@ -685,7 +687,7 @@ fn taskmgr_all_views_and_reference_settings_render_cleanly() {
         }
     }
 
-    // 13. Cửa sổ thấp 520 px (màn hình 1366×576 -> window_size ra 980×520).
+    // 13. A low window of 520 px (a 1366×576 screen -> window_size gives 980×520).
     app.on(1_000_900, Msg::Do(0, Action::TaskMgr(Do::Page(Page::Processes))));
     app.monitors[0].rect.h = 576;
     app.monitors[0].scale = 1.0;
@@ -697,7 +699,7 @@ fn taskmgr_all_views_and_reference_settings_render_cleanly() {
     let laid_short = look("tasks-short-520", &ink, &n_short, true);
     assert_eq!((laid_short.rect.w, laid_short.rect.h), (980.0, 520.0));
 
-    // 14. Ảnh Cài đặt tham khảo (đặt cạnh để soi sự đồng nhất phong cách + kiểm tra mục Ctrl+Shift+Esc).
+    // 14. The Settings picture as a reference (side by side to compare the style + check the entry Ctrl+Shift+Esc).
     app.monitors[0].rect.h = 1080;
     let s = Settings { tab: SetTab::Keys, hello: false, ..Settings::default() };
     let sf = frames::settings(&Cx::new(&app, 0, &ink), &s);
@@ -766,7 +768,8 @@ fn count_vlist_rows(node: &Node<Action>) -> usize {
     }
     let vlist = find_vlist(node).expect("phải có khung tm-vlist");
     match &vlist.kind {
-        Kind::Col(kids) => kids.len(),
+        // Without the empty room before and after them.
+        Kind::Col(kids) => kids.len() - 2,
         _ => 0,
     }
 }
@@ -802,7 +805,7 @@ fn virtual_list_2000_rows_and_layer_diff_only_repaints_changed_row() {
         })),
     );
 
-    // 1. Với 2.000 tiến trình, cây giao diện chỉ dựng đúng cửa sổ nhìn thấy + overscan (<= 20 nút, không phải 2.000).
+    // 1. With 2,000 processes the tree only holds the visible window + overscan (<= 20 nodes, not 2,000).
     let node1 = render_tm(&ink, &app);
     let rendered_rows = count_vlist_rows(&node1);
     let max_expected = (vh / ROW_H).ceil() as usize + OVERSCAN_ROWS;
@@ -811,7 +814,7 @@ fn virtual_list_2000_rows_and_layer_diff_only_repaints_changed_row() {
         "danh sách ảo phải dựng <= {max_expected} dòng, thực tế dựng {rendered_rows}"
     );
 
-    // Ghi lại tập khoá của các dòng đang hiện.
+    // Notes the keys of the rows that show.
     let tm = app.taskmgr.as_ref().unwrap();
     let vw1 = tm.virtual_window(vh);
     let row_keys: HashSet<Key> = tm.rows()[vw1.start..vw1.end]
@@ -819,13 +822,14 @@ fn virtual_list_2000_rows_and_layer_diff_only_repaints_changed_row() {
         .map(|r| Key::at("tm-row", r.row_id))
         .collect();
 
-    // 2. So sánh layer::diff: dữ liệu giống hệt -> 0 Repaint toàn cửa sổ.
+    // 2. Compares with layer::diff: exactly the same data -> 0 Repaint in the whole window.
     let laid1 = layout(&ink, &node1, view::taskmgr::SIZE.0, view::taskmgr::SIZE.1);
     let tree1 = layer::extract(Key::of("taskmgr"), &node1, &laid1);
     let same_ops = layer::diff(&tree1, &tree1);
     assert!(same_ops.is_empty(), "frame y hệt không được phát op vẽ lại: {same_ops:?}");
 
-    // 3. Đổi CPU của ĐÚNG 1 tiến trình đang hiện (không đổi thứ tự, giữ summary y hệt để tách riêng lớp dòng).
+    // 3. Changes the CPU of EXACTLY 1 visible process (without changing the order, and with the same summary, to look
+    //    at the row layer alone).
     let mut procs2 = procs.clone();
     procs2[1].cpu += 0.2;
     app.on(
@@ -855,12 +859,13 @@ fn virtual_list_2000_rows_and_layer_diff_only_repaints_changed_row() {
         "đổi 1 dòng phải chỉ vẽ lại đúng 1 lớp tm-row, thực tế: {repainted_rows:?} (all ops: {diff_ops:?})"
     );
 
-    // 4. Cuộn xuống tận cùng danh sách 2.000 dòng -> thấy tiến trình cuối cùng và thanh cuộn chạm đáy.
-    app.on(3_000, Msg::Do(0, Action::TaskMgr(Do::ScrollTo(999_999.0))));
+    // 4. Scrolls to the very end of the list of 2,000 rows -> the last process shows, and the scroll bar touches the
+    //    bottom.
+    app.on(3_000, Msg::Do(0, Action::TaskMgr(Do::ScrollTo(999_999.0, false))));
     let tm_end = app.taskmgr.as_ref().unwrap();
     let vw_end = tm_end.virtual_window(vh);
     assert_eq!(vw_end.end, 2_000);
-    assert!((vw_end.thumb_y + vw_end.thumb_h - vh).abs() <= 0.5);
+    assert_eq!(vw_end.scroll_px, vw_end.max_scroll);
     let node_end = render_tm(&ink, &app);
     assert!(count_vlist_rows(&node_end) <= max_expected);
     let mut end_texts = vec![];
@@ -876,7 +881,7 @@ fn hover_400_processes_keeps_layers_unchanged() {
     use windows::Win32::System::{Threading::GetCurrentThread, WindowsProgramming::QueryThreadCycleTime};
     fn cycles() -> u64 {
         let mut n = 0;
-        // SAFETY: Chỉ đọc chu kỳ luồng thử.
+        // SAFETY: Only reads the cycles of the test thread.
         unsafe { QueryThreadCycleTime(GetCurrentThread(), &mut n).unwrap() };
         n
     }
@@ -901,7 +906,7 @@ fn hover_400_processes_keeps_layers_unchanged() {
         layer::extract(Key::of("taskmgr"), &node, &laid)
     };
     let base = tree(&app);
-    // So hai đường xử lý cùng chuỗi sang dòng và rời bảng. Lớp phủ do Win quản lý riêng.
+    // Compares the two ways to handle the same moves onto rows and out of the table. Win manages the overlay by itself.
     for _ in 0..5 {
         for rebuild in [true, false] {
             let start = cycles();
@@ -1004,7 +1009,7 @@ fn benchmark_400_and_2000_mock_processes_ui_and_core() {
             sort_ms,
             switch_ms
         );
-        // Ngưỡng bảo vệ rộng rãi trên bản debug (bản release sẽ nhanh hơn nhiều lần).
+        // A generous limit for the debug build (the release build is many times faster).
         assert!(sort_ms < 250.0, "đổi sắp xếp {count} tiến trình quá chậm: {sort_ms:.2}ms");
         assert!(switch_ms < 250.0, "chuyển sang Hiệu năng quá chậm: {switch_ms:.2}ms");
     }
@@ -1013,7 +1018,8 @@ fn benchmark_400_and_2000_mock_processes_ui_and_core() {
 fn sample_history_store() -> HistoryStore {
     let mut store = HistoryStore::new();
     let now = sample::NOW;
-    // Nạp dữ liệu 7 ngày trước (gộp 10 phút) + mốc tắt máy + 1 giờ gần nhất có máy ngủ và đỉnh lag CPU.
+    // Loads data of the last 7 days (joined every 10 minutes) + a shutdown + the last hour with sleep and a CPU lag
+    // peak.
     let old_start = now - 5 * 86_400;
     for i in 0..12i64 {
         let ts = old_start + i * 60;
@@ -1042,7 +1048,7 @@ fn sample_history_store() -> HistoryStore {
             Some(old_start - 3_600),
         );
     }
-    // 1 giờ gần nhất (60 phút), có khoảng ngủ máy ở phút 18..26 và đợt lag CPU ở phút 42.
+    // The last hour (60 minutes), with sleep in minutes 18..26 and a CPU lag in minute 42.
     let hour_start = now - 58 * 60;
     for m in 0..58i64 {
         if (18..=25).contains(&m) {
@@ -1284,7 +1290,7 @@ fn taskmgr_part2_history_connections_startup_and_privacy_settings_render_cleanly
     let ink = Ink::new().unwrap();
     let mut app = setup_taskmgr_app(&ink);
 
-    // 1. Trang Lịch sử — chưa có dữ liệu.
+    // 1. The page History — without data yet.
     app.on(1_000_100, Msg::Do(0, Action::TaskMgr(Do::Page(Page::History))));
     app.on(1_000_105, Msg::Event(Event::TaskMgr(Data::History(Box::new(HistoryStore::new())))));
     let n_hist_empty = render_tm(&ink, &app);
@@ -1293,7 +1299,7 @@ fn taskmgr_part2_history_connections_startup_and_privacy_settings_render_cleanly
     collect_texts(&n_hist_empty, &mut t);
     assert!(t.iter().any(|s| s.contains("Chưa có dữ liệu lịch sử")));
 
-    // 2. Trang Lịch sử — 1 giờ đầy đủ dữ liệu, chọn mốc lag CPU để hiện Top 5 app.
+    // 2. The page History — 1 hour with all the data, and the CPU lag chosen to show the Top 5 apps.
     let hist = sample_history_store();
     let spike_ts = hist
         .records
@@ -1321,7 +1327,7 @@ fn taskmgr_part2_history_connections_startup_and_privacy_settings_render_cleanly
         assert!(j_hist.contains(want), "tac-vu-lich-su thiếu `{want}`");
     }
 
-    // 3. Trang Lịch sử — bấm vào mốc Máy ngủ.
+    // 3. The page History — a click on the mark for Sleep.
     app.on(1_000_125, Msg::Do(0, Action::TaskMgr(Do::HistoryPick(sleep_ts))));
     let n_sleep = render_tm(&ink, &app);
     look("tasks-history-sleep", &ink, &n_sleep, true);
@@ -1329,7 +1335,7 @@ fn taskmgr_part2_history_connections_startup_and_privacy_settings_render_cleanly
     collect_texts(&n_sleep, &mut t_sleep);
     assert!(t_sleep.iter().any(|s| s.contains("Máy ngủ lúc")));
 
-    // 4. Trang Lịch sử — 7 ngày (có mẫu gộp 10 phút) + cửa sổ thấp 520 px.
+    // 4. The page History — 7 days (with samples joined every 10 minutes) + a low window of 520 px.
     app.on(1_000_130, Msg::Do(0, Action::TaskMgr(Do::HistoryRange(HistoryRange::Days7))));
     let n_7d = render_tm(&ink, &app);
     look("tasks-history-7-days", &ink, &n_7d, true);
@@ -1343,7 +1349,7 @@ fn taskmgr_part2_history_connections_startup_and_privacy_settings_render_cleanly
     assert_eq!((l_hist_520.rect.w, l_hist_520.rect.h), (980.0, 520.0));
     app.monitors[0].rect.h = 1080;
 
-    // 5. Trang Kết nối — chưa có dữ liệu.
+    // 5. The page Connections — without data yet.
     app.on(1_000_200, Msg::Do(0, Action::TaskMgr(Do::Page(Page::Connections))));
     let vh_conn = view::taskmgr::list_viewport_height_for(view::taskmgr::SIZE.1, Page::Connections, false);
     app.on(1_000_201, Msg::Do(0, Action::TaskMgr(Do::SetViewport(vh_conn))));
@@ -1354,7 +1360,7 @@ fn taskmgr_part2_history_connections_startup_and_privacy_settings_render_cleanly
     collect_texts(&n_conn_empty, &mut t_ce);
     assert!(t_ce.iter().any(|s| s.contains("Chưa có kết nối nào")));
 
-    // 6. Trang Kết nối — có đủ TCP/TCP6/UDP/UDP6, 1 địa chỉ đã tra tên theo yêu cầu.
+    // 6. The page Connections — with TCP/TCP6/UDP/UDP6 and 1 address whose name was looked up on request.
     app.on(
         1_000_210,
         Msg::Event(Event::TaskMgr(Data::Connections {
@@ -1379,7 +1385,8 @@ fn taskmgr_part2_history_connections_startup_and_privacy_settings_render_cleanly
         assert!(j_conn.contains(want), "tac-vu-ket-noi thiếu `{want}`");
     }
 
-    // 7. Trang Kết nối — menu chuột phải trên cổng đang nghe (có Mở http://localhost:5173) và trên kết nối đang nối (có Tra tên).
+    // 7. The page Connections — the right-click menu on a listening port (with Open http://localhost:5173) and on an
+    //    open connection (with Look up the name).
     app.on(1_000_220, Msg::Do(0, Action::TaskMgr(Do::ConnFilter(ConnFilter::All))));
     let vscode_row = app
         .taskmgr
@@ -1411,7 +1418,7 @@ fn taskmgr_part2_history_connections_startup_and_privacy_settings_render_cleanly
     look("tasks-connections-confirm", &ink, &render_tm(&ink, &app), true);
     app.on(1_000_240, Msg::Do(0, Action::TaskMgr(Do::CancelKill)));
 
-    // 8. Trang Khởi động — chưa có dữ liệu.
+    // 8. The page Startup — without data yet.
     app.on(1_000_300, Msg::Do(0, Action::TaskMgr(Do::Page(Page::Startup))));
     let vh_st = view::taskmgr::list_viewport_height_for(view::taskmgr::SIZE.1, Page::Startup, false);
     app.on(1_000_301, Msg::Do(0, Action::TaskMgr(Do::SetViewport(vh_st))));
@@ -1422,7 +1429,7 @@ fn taskmgr_part2_history_connections_startup_and_privacy_settings_render_cleanly
     collect_texts(&n_st_empty, &mut t_se);
     assert!(t_se.iter().any(|s| s.contains("Chưa có mục khởi động nào")));
 
-    // 9. Trang Khởi động — có đủ 5 nguồn, "File không còn", chỉ xoá được mục hỏng.
+    // 9. The page Startup — with all 5 sources and "The file is gone", where only the broken entry can be deleted.
     app.on(1_000_310, Msg::Event(Event::TaskMgr(Data::Startup(sample_startup(&ink)))));
     let n_st = render_tm(&ink, &app);
     let l_st = look("tasks-startup", &ink, &n_st, true);
@@ -1450,7 +1457,7 @@ fn taskmgr_part2_history_connections_startup_and_privacy_settings_render_cleanly
     assert!(j_st.contains("Xoá mục hỏng (1)"));
     menu_gets_clicks("tasks-startup", &n_st, &l_st, &["Xoá mục hỏng (1)", "Xoá Trình cập nhật cũ khỏi khởi động"]);
 
-    // 10. Menu chỉ cho xoá mục có file đích chắc chắn không còn.
+    // 10. The menu only lets an entry be deleted when its target file is certainly gone.
     app.on(1_000_320, Msg::Do(0, Action::TaskMgr(Do::StartupContextMenu { row_id: 1, anchor_row: 0 })));
     let n_st_menu = render_tm(&ink, &app);
     let l_st_menu = look("tasks-startup-menu", &ink, &n_st_menu, false);
@@ -1469,7 +1476,7 @@ fn taskmgr_part2_history_connections_startup_and_privacy_settings_render_cleanly
     let laid = look("tasks-startup-delete", &ink, &confirm, true);
     menu_gets_clicks("tasks-startup-delete", &confirm, &laid, &["Xoá", "Huỷ"]);
 
-    // 11. Cài đặt -> Riêng tư: có công tắc Ghi lịch sử tác vụ và nút Xoá lịch sử.
+    // 11. Settings -> Privacy: with the switch Record task history and the button Delete history.
     let s_priv = Settings { tab: SetTab::Privacy, hello: false, ..Settings::default() };
     let pf = frames::settings(&Cx::new(&app, 0, &ink), &s_priv);
     let pn = pf.content.fill(pf.fill);
@@ -1490,11 +1497,12 @@ fn taskmgr_restored_pos_keeps_title_bar_visible_after_monitor_unplug() {
     let top = Rect { x: 0, y: -1080, w: 1920, h: 1080 };
     let size = view::taskmgr::SIZE;
 
-    // 1. Khi còn đủ hai màn xếp dọc, cửa sổ đặt vắt qua hai màn ở (200, -400) được giữ nguyên.
+    // 1. While both displays, one above the other, are there, a window across both at (200, -400) stays where it is.
     let kept = view::taskmgr::restore_pos(Some((200, -400)), &[(primary, 1.0), (top, 1.0)], 0, size);
     assert_eq!(kept, (200, -400, 1.0));
 
-    // 2. Sau khi rút màn trên, chỉ còn màn chính ở dưới: tiêu đề và nút Đóng phải nằm trong vùng làm việc.
+    // 2. After the upper display is unplugged only the main one below is left: the title and the Close button have to
+    //    be in the work area.
     let (ox, oy, sc) = view::taskmgr::restore_pos(Some((200, -400)), &[(primary, 1.0)], 0, size);
     assert_eq!(sc, 1.0);
     let w_px = (size.0 * sc).ceil() as i32;
@@ -1508,18 +1516,19 @@ fn taskmgr_restored_pos_keeps_title_bar_visible_after_monitor_unplug() {
         "cửa sổ lệch ngang khỏi màn chính: origin=({ox},{oy}) w={w_px} work={primary:?}"
     );
 
-    // 3. Rút màn phải khi cửa sổ vắt sang phải -> kéo nút Đóng vào lại trong màn chính.
+    // 3. The right display is unplugged while the window reaches into it -> the Close button is pulled back into the
+    //    main display.
     let (rx, ry, _) = view::taskmgr::restore_pos(Some((1500, 120)), &[(primary, 1.0)], 0, size);
     assert!(
         rx >= primary.x && rx + w_px <= primary.x + primary.w && ry >= primary.y,
         "rút màn phải làm mất nút Đóng: origin=({rx},{ry}) w={w_px} work={primary:?}"
     );
 
-    // 4. Rút màn trên khi cửa sổ nằm trọn trên màn trên -> căn giữa màn chính.
+    // 4. The upper display is unplugged while the whole window was on it -> it is centered on the main display.
     let (cx0, cy0, _) = view::taskmgr::restore_pos(Some((200, -900)), &[(primary, 1.0)], 0, size);
     assert_eq!((cx0, cy0), (470, 48 + (1032 - 660) / 2));
 
-    // Dựng ảnh đặt Trình quản lý tác vụ tại vị trí khôi phục trên màn 1920x1080 để soi bằng mắt.
+    // Draws Task Manager in the place it gets back on a 1920x1080 display, to look at it.
     if let Ok(dir) = std::env::var("PILUNE_OUT") {
         let ink = Ink::new().unwrap();
         let mut app = setup_taskmgr_app(&ink);
@@ -1555,7 +1564,7 @@ fn taskmgr_restored_pos_keeps_title_bar_visible_after_monitor_unplug() {
     }
 }
 
-/// Chạy riêng vì lựa chọn ngôn ngữ dùng chung toàn tiến trình.
+/// Runs by itself because the choice of language is shared by the whole process.
 #[test]
 #[ignore = "chạy riêng để đổi ngôn ngữ giao diện"]
 fn startup_english_and_narrow() {

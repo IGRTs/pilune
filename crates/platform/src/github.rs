@@ -1,4 +1,4 @@
-//! PR, CI và số đóng góp trên GitHub, qua lệnh `gh` người dùng đã đăng nhập.
+//! PRs, CI and the number of contributions on GitHub, through the `gh` command that the user has signed in to.
 
 use std::cmp::Reverse;
 use std::os::windows::process::CommandExt;
@@ -20,9 +20,9 @@ const GH_TIMEOUT: Duration = Duration::from_secs(20);
 const POLL_SECS: u64 = 300;
 const MAX_BACKOFF_SECS: u64 = 1_800;
 const LOOK_STALE: Duration = Duration::from_secs(60);
-/// Kiểm tra hẹn chạy mỗi 30 giây trên nhịp 2 giây chung.
+/// The schedule is checked every 30 seconds on the shared 2-second beat.
 const CHECK_TICKS: u32 = 15;
-/// Giữ 27 tuần (189 ngày) để luôn đủ 26 tuần đầy đủ tính từ thứ hai.
+/// 27 weeks (189 days) are kept, so there are always 26 whole weeks counted from Monday.
 const MAX_CONTRIB_DAYS: usize = 27 * 7;
 
 const QUERY: &str = "\
@@ -85,7 +85,7 @@ impl GitHubSource {
         Self { state: Some(state), _poll: Some(poll) }
     }
 
-    /// Thẻ GitHub vừa mở hoặc đóng.
+    /// The GitHub card has just opened or closed.
     pub fn look(&self, open: bool) {
         if open && let Some(state) = &self.state {
             maybe_fetch(&Arc::downgrade(state), true);
@@ -93,7 +93,8 @@ impl GitHubSource {
     }
 }
 
-/// Mở cửa sổ dòng lệnh chạy `gh auth login`: người dùng đăng nhập trên trình duyệt, xong thì đọc lại ngay.
+/// Open a command window that runs `gh auth login`: the user signs in in the browser, and then it is read again at
+/// once.
 impl GitHubSource {
     pub fn login(&self) {
         let Some(state) = &self.state else { return };
@@ -187,7 +188,7 @@ fn apply_outcome(st: &mut State, outcome: FetchOutcome) -> Option<(Emit, GitHub)
         }
     };
 
-    // Chỉ gửi khi trạng thái hoặc dữ liệu hiển thị thay đổi.
+    // Only sent when the state or the data on screen changes.
     if st.last_sent.as_ref().is_some_and(|prev| same_visible(prev, &next)) {
         return None;
     }
@@ -268,7 +269,7 @@ fn is_auth_error(msg: &str) -> bool {
     .any(|p| low.contains(p))
 }
 
-// ---- Đọc JSON GraphQL ----
+// ---- Reading the GraphQL JSON ----
 
 fn parse_graphql(json: &str, now: Unix) -> FetchOutcome {
     let Ok(root) = serde_json::from_str::<Value>(json) else {
@@ -305,7 +306,7 @@ fn parse_graphql(json: &str, now: Unix) -> FetchOutcome {
     FetchOutcome::Ok(GitHub { state: GitHubState::Ok, read_at: now, reviews, mine, days, last_day })
 }
 
-// GitHub trả ngày lịch chứ không phải mốc UTC. Không dịch ngày theo giờ chạy gh.
+// GitHub returns calendar days and not UTC times. The day is not shifted by the time zone in which gh runs.
 fn contribution_days<'a>(entries: impl Iterator<Item = &'a Value>) -> (Vec<u32>, Option<i64>) {
     use pilune_core::widget::time::{date_of, day_number};
     let mut dated = Vec::new();

@@ -1,7 +1,7 @@
-// Dựng các đoạn phim ngắn cho README từ khung của bộ vẽ. Cần Node 22 trở lên và Chrome hoặc Edge.
-//   PILUNE_SCENES=<thư mục> cargo test -p pilune --test scenes -- --ignored readme::pictures::film readme::pictures::tools
-//   node tools/readme-film.mjs <thư mục> [tên đoạn...]       ghi docs/media/<tên>.webp
-//   node tools/readme-film.mjs <thư mục> --sheet [tên đoạn...]  một tờ xem nhanh cho mỗi đoạn, ghi vào <thư mục>/preview/
+// Makes the short films for the README from the frames of the renderer. Needs Node 22 or later and Chrome or Edge.
+//   PILUNE_SCENES=<folder> cargo test -p pilune --test scenes -- --ignored readme::pictures::film readme::pictures::tools
+//   node tools/readme-film.mjs <folder> [film names...]       writes docs/media/<name>.webp
+//   node tools/readme-film.mjs <folder> --sheet [film names...]  a contact sheet for each film, written to <folder>/preview/
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -13,11 +13,11 @@ import FILMS from './readme-film-scenes.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const [dir, ...flags] = process.argv.slice(2), sheet = flags.includes('--sheet'), picked = flags.filter(c => c !== '--sheet');
-if (!dir) throw new Error('Thiếu thư mục chứa khung');
+if (!dir) throw new Error('The folder with the frames is missing');
 const url = f => pathToFileURL(resolve(f)).href, art = t => url(join(root, `docs/mockup/assets/${t}.webp`));
 const FPS = 20, WIDTH = 1200;
 
-// Khung giống hệt nhau thì dùng chung một file, để thanh đứng yên không nhấp nháy khi đổi cảnh.
+// Frames that are exactly the same share one file, so a bar that stands still does not flicker between scenes.
 const sharedName = new Map(), first = new Map();
 const share = f => { if (!sharedName.has(f)) { const h = createHash('sha1').update(readFileSync(join(dir, f))).digest('hex'); if (!first.has(h)) first.set(h, f); sharedName.set(f, first.get(h)); } return sharedName.get(f); };
 const cache = new Map();
@@ -36,13 +36,13 @@ const scene = name => {
   }));
   return cache.get(name);
 };
-// [lúc, cảnh, nền?] và [lúc, đích, việc?], đích là [x, y] hoặc 'cảnh:nhãn nút'.
+// [time, scene, background?] and [time, target, action?], where the target is [x, y] or 'scene:button label'.
 const compose = p => {
   const scenes = p.scenes.map(([t, name, backdrop = 'cole']) => ({ t, backdrop: art(backdrop), frames: scene(name) }));
   const pointer = (p.pointer || []).map(([t, target, v = '', o]) => {
     let x, y; if (Array.isArray(target)) [x, y] = target; else {
       const m = target.split(":"), c = m[0], label = m[1], dx = m[2] ?? .5, h = scene(c).flatMap(f => f.hits).filter(h => h[0].trim().startsWith(label)).pop();
-      if (!h) throw new Error(`Không thấy "${label}" trong ${c}`); [x, y] = [h[1] + h[3] * dx, h[2] + h[4] / 2];
+      if (!h) throw new Error(`"${label}" was not found in ${c}`); [x, y] = [h[1] + h[3] * dx, h[2] + h[4] / 2];
     }
     return { t, x, y, click: v === 'click' || v === 'hold', hold: v === 'hold', drag: v === 'drag', o };
   });
@@ -51,14 +51,14 @@ const compose = p => {
 
 const u24 = n => Buffer.from([n & 255, n >> 8 & 255, n >> 16 & 255]);
 const chunk = (name, d) => { const b = Buffer.alloc(8); b.write(name); b.writeUInt32LE(d.length, 4); return Buffer.concat([b, d, Buffer.alloc(d.length & 1)]); };
-const payload = b => { for (let i = 12; i < b.length;) { const name = b.toString('latin1', i, i + 4), n = b.readUInt32LE(i + 4); if (name === 'VP8 ' || name === 'VP8L') return chunk(name, b.subarray(i + 8, i + 8 + n)); i += 8 + n + (n & 1); } throw new Error('Không thấy hình trong WebP'); };
-// Mỗi khung chỉ mang phần đổi so với khung trước, nên ảnh nhẹ mà vẫn nét.
+const payload = b => { for (let i = 12; i < b.length;) { const name = b.toString('latin1', i, i + 4), n = b.readUInt32LE(i + 4); if (name === 'VP8 ' || name === 'VP8L') return chunk(name, b.subarray(i + 8, i + 8 + n)); i += 8 + n + (n & 1); } throw new Error('There is no picture in the WebP'); };
+// Each frame only holds what has changed since the one before, so the picture is light and still sharp.
 const mux = (ks, w, h) => {
   const body = Buffer.concat([Buffer.from('WEBP'), chunk('VP8X', Buffer.concat([Buffer.from([2, 0, 0, 0]), u24(w - 1), u24(h - 1)])), chunk('ANIM', Buffer.alloc(6)),
     ...ks.map(k => chunk('ANMF', Buffer.concat([u24(k.x / 2), u24(k.y / 2), u24(k.w - 1), u24(k.h - 1), u24(k.ms), Buffer.from([2]), payload(k.image)])))]);
   const b = Buffer.alloc(8); b.write('RIFF'); b.writeUInt32LE(body.length, 4); return Buffer.concat([b, body]);
 };
-// Giải PNG 8 bit của Chrome thành điểm ảnh để so hai khung.
+// Decodes Chrome's 8-bit PNG into pixels to compare two frames.
 const png = b => {
   let i = 8, w, h, channels; const d = [];
   while (i < b.length) { const n = b.readUInt32BE(i), t = b.toString('latin1', i + 4, i + 8), p = b.subarray(i + 8, i + 8 + n); if (t === 'IHDR') { w = p.readUInt32BE(0); h = p.readUInt32BE(4); channels = p[9] === 6 ? 4 : 3; } if (t === 'IDAT') d.push(p); i += 12 + n; }
@@ -73,9 +73,9 @@ const png = b => {
   }
   return { o, w, h, channels };
 };
-// Chrome vẽ lệch một hai mức màu giữa hai lần dù cảnh không đổi, nên lệch nhỏ thì bỏ qua.
+// Chrome draws one or two colour steps differently each time even when the scene is the same, so small differences are ignored.
 const TOLERANCE = 4;
-// `a` là hình đang hiện, được chép thêm phần vừa đổi, nên phần bỏ qua không cộng dồn.
+// `a` is the picture that shows, with the changed part copied into it, so what is ignored does not add up.
 const changed = (a, b) => {
   const { w, h, channels } = b, stride = w * channels; let x0 = stride, x1 = -1, y0 = -1, y1 = 0;
   for (let y = 0; y < h; y++) {
@@ -91,7 +91,7 @@ const changed = (a, b) => {
 
 const browser = [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA].filter(Boolean)
   .flatMap(d => [join(d, 'Google/Chrome/Application/chrome.exe'), join(d, 'Microsoft/Edge/Application/msedge.exe')]).find(existsSync);
-if (!browser) throw new Error('Không thấy Chrome hoặc Edge');
+if (!browser) throw new Error('Chrome or Edge was not found');
 const template = readFileSync(join(root, 'tools/readme-film.html'), 'utf8');
 async function build(name) {
   const p = compose(FILMS[name]), profile = mkdtempSync(join(tmpdir(), 'pilune-film-')), page = join(profile, 'page.html');
@@ -113,7 +113,7 @@ async function build(name) {
     if (sheet) {
       mkdirSync(join(dir, 'preview'), { recursive: true }); const n = 16;
       for (let i = 0; i < n; i++) { await draw(p.duration * (i + .5) / n); writeFileSync(join(dir, 'preview', `${name}-${String(i).padStart(2, '0')}.webp`), await shoot('webp', full, 70)); }
-      return console.log(name, 'đã chụp để xem');
+      return console.log(name, 'was captured to look at');
     }
     const ks = []; let shown;
     for (let i = 0, n = Math.round(p.duration * FPS); i < n; i++) {
@@ -123,8 +123,8 @@ async function build(name) {
     }
     const f = mux(ks, WIDTH, p.height); writeFileSync(join(root, `docs/media/${name}.webp`), f);
     console.log(name, `${p.duration} giây, ${ks.length} khung, ${Math.round(f.length / 1024)} KB`);
-  } finally { await call('Browser.close').catch(() => {}); await new Promise(ok => c.exitCode === null ? c.on('exit', ok) : ok()); try { rmSync(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 }); } catch { /* Chrome chưa nhả hồ sơ tạm, Windows tự dọn sau. */ } }
+  } finally { await call('Browser.close').catch(() => {}); await new Promise(ok => c.exitCode === null ? c.on('exit', ok) : ok()); try { rmSync(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 }); } catch { /* Chrome has not let go of the temporary profile yet, and Windows cleans it up later. */ } }
 }
 const jobs = Object.keys(FILMS).filter(t => !picked.length || picked.includes(t));
-// Bốn trình duyệt chạy cùng lúc.
+// Four browsers run at the same time.
 await Promise.all(Array.from({ length: 4 }, async () => { while (jobs.length) { const t = jobs.shift(); try { await build(t); } catch (e) { console.error(t, e.message); process.exitCode = 1; } } }));

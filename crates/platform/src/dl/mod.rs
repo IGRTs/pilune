@@ -1,4 +1,4 @@
-//! Bộ tải nhiều kết nối bằng WinHTTP và cầu nối hyperdownload.
+//! The downloader over several WinHTTP connections, and the hyperdownload bridge.
 
 pub mod engine;
 pub mod hyper;

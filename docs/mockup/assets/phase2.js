@@ -1,4 +1,4 @@
-/* Trạng thái của Đợt 2: Start, tìm kiếm, Control Center và Alt+Tab. Danh sách tên nằm ở D2.ten, chụp bằng tools/mockup-capture.mjs. */
+/* The states of round 2: Start, search, Control Center and Alt+Tab. The names are listed in D2.ten, and tools/mockup-capture.mjs captures them. */
 (()=>{
 const go2=(state,card=null,view=null,sw=false)=>go({state,card,view,sw,shape:'float'});
 const go_=q=>{const i=sEl().querySelector('input');i.value=q;sGo('res')};

@@ -1,7 +1,8 @@
-//! Nguồn dữ liệu cho nhóm ngày giờ: múi giờ thế giới (tính DST qua Windows), theo dõi nghỉ mắt và lịch ICS.
+//! The data for the date and time group: world clocks (with daylight saving from Windows), eye breaks and ICS
+//! calendars.
 //!
-//! Không tạo luồng thường trực: dùng `Worker::every` và `worker::aside`.
-//! Không ghi log, không ghi file cho địa chỉ lịch hay nội dung sự kiện.
+//! There is no permanent thread: it uses `Worker::every` and `worker::aside`.
+//! Calendar addresses and the content of events are never written to a log or a file.
 
 use pilune_core::t;
 use std::collections::HashMap;
@@ -29,23 +30,24 @@ use crate::http;
 use crate::secrets;
 use crate::worker::{self, PollHandle, Worker};
 
-/// 15 phút tính lại độ lệch múi giờ một lần (450 nhịp 2 giây).
+/// The offsets of the time zones are worked out again every 15 minutes (450 beats of 2 seconds).
 const ZONES_EVERY: u32 = 450;
-/// 30 giây kiểm tra thời gian rời chuột phím một lần (15 nhịp 2 giây).
+/// How long the mouse and the keyboard were left alone is checked every 30 seconds (15 beats of 2 seconds).
 const BREAK_EVERY: u32 = 15;
 const BREAK_AWAY_MS: u32 = 5 * 60 * 1_000;
 
-/// Tải lịch ICS 15 phút một lần, tối đa 5 MB, hạn giờ 20 giây cho mỗi nguồn.
+/// ICS calendars are downloaded every 15 minutes, with 5 MB and 20 seconds at most for each source.
 const CAL_INTERVAL: Duration = Duration::from_secs(15 * 60);
-/// Nhịp 2 giây mà cách nhau quá chừng này thì máy vừa ngủ dậy, không phải luồng nền đang bận việc khác.
+/// When two of the 2-second beats are further apart than this, the computer has just woken up, and it is not the
+/// background thread being busy.
 const CAL_RESUME_GAP: Duration = Duration::from_secs(60);
 const CAL_LIMIT: usize = 5 * 1024 * 1024;
 const CAL_TIMEOUT: Duration = Duration::from_secs(20);
-/// Chênh lệch giữa gốc FILETIME (1/1/1601) và gốc Unix (1/1/1970) tính bằng giây.
+/// The seconds between the start of FILETIME (1/1/1601) and of Unix time (1/1/1970).
 const EPOCH_DIFF_SECS: i64 = 11_644_473_600;
 const TICKS_PER_SEC: i64 = 10_000_000;
 
-/// Bảng mọi múi giờ động trên Windows, đọc một lần duy nhất.
+/// The table of every dynamic time zone in Windows, read only once.
 fn all_zones() -> &'static HashMap<String, DYNAMIC_TIME_ZONE_INFORMATION> {
     static MAP: OnceLock<HashMap<String, DYNAMIC_TIME_ZONE_INFORMATION>> = OnceLock::new();
     MAP.get_or_init(|| {
@@ -53,7 +55,7 @@ fn all_zones() -> &'static HashMap<String, DYNAMIC_TIME_ZONE_INFORMATION> {
         let mut idx = 0u32;
         loop {
             let mut info = DYNAMIC_TIME_ZONE_INFORMATION::default();
-            // SAFETY: `info` là vùng ghi hợp lệ do hàm khởi tạo và điền từng mục theo `idx`.
+            // SAFETY: `info` can be written, and the function fills it for each `idx`.
             let code = unsafe { EnumDynamicTimeZoneInformation(idx, &mut info) };
             if code != 0 {
                 break;
@@ -71,7 +73,7 @@ fn all_zones() -> &'static HashMap<String, DYNAMIC_TIME_ZONE_INFORMATION> {
 
 fn filetime_ticks(st: &SYSTEMTIME) -> Option<i64> {
     let mut ft = FILETIME::default();
-    // SAFETY: `st` và `ft` đều là con trỏ hợp lệ sống qua lời gọi.
+    // SAFETY: `st` and `ft` are valid pointers that live through the call.
     unsafe { SystemTimeToFileTime(st, &mut ft).ok()? };
     Some(((u64::from(ft.dwHighDateTime) << 32) | u64::from(ft.dwLowDateTime)) as i64)
 }
@@ -84,7 +86,7 @@ fn unix_to_systemtime(unix: Unix) -> Option<SYSTEMTIME> {
     let u = ticks as u64;
     let ft = FILETIME { dwLowDateTime: u as u32, dwHighDateTime: (u >> 32) as u32 };
     let mut st = SYSTEMTIME::default();
-    // SAFETY: `ft` và `st` đều hợp lệ suốt lời gọi.
+    // SAFETY: `ft` and `st` are valid through the call.
     unsafe { FileTimeToSystemTime(&ft, &mut st).ok()? };
     Some(st)
 }
@@ -94,30 +96,31 @@ fn systemtime_to_unix(st: &SYSTEMTIME) -> Option<Unix> {
 }
 
 fn utc_now_systemtime() -> SYSTEMTIME {
-    // SAFETY: Không có điều kiện đầu vào; Windows trả về giờ UTC hiện tại.
+    // SAFETY: It needs nothing, and Windows returns the current time in UTC.
     unsafe { GetSystemTime() }
 }
 
-/// Độ lệch phút so với UTC của giờ địa phương trên máy tại thời điểm `utc`.
+/// The offset of the computer's local time from UTC in minutes at the time `utc`.
 pub(crate) fn local_offset_at(utc: &SYSTEMTIME) -> Option<i16> {
     let mut local = SYSTEMTIME::default();
-    // SAFETY: `None` yêu cầu Windows dùng múi giờ hiện tại của máy; cả hai con trỏ hợp lệ.
+    // SAFETY: `None` asks Windows to use the current time zone of the computer, and both pointers are valid.
     unsafe { SystemTimeToTzSpecificLocalTimeEx(None, utc, &mut local).ok()? };
     let diff = (filetime_ticks(&local)? - filetime_ticks(utc)?) / 600_000_000;
     i16::try_from(diff).ok()
 }
 
-/// Tính độ lệch phút so với UTC của một mã múi giờ Windows tại thời điểm UTC cho trước (có tính giờ mùa hè).
+/// Work out the offset of a Windows time zone from UTC in minutes at a given time in UTC (with daylight saving).
 pub(crate) fn zone_offset_at(tz_key: &str, utc: &SYSTEMTIME) -> Option<i16> {
     let info = all_zones().get(tz_key)?;
     let mut local = SYSTEMTIME::default();
-    // SAFETY: `info`, `utc` và `local` đều là con trỏ hợp lệ sống suốt lời gọi.
+    // SAFETY: `info`, `utc` and `local` are valid pointers that live through the call.
     unsafe { SystemTimeToTzSpecificLocalTimeEx(Some(info), utc, &mut local).ok()? };
     let diff = (filetime_ticks(&local)? - filetime_ticks(utc)?) / 600_000_000;
     i16::try_from(diff).ok()
 }
 
-/// Đổi ngày giờ địa phương thuộc múi giờ Windows `win_tz` (`None` là giờ máy) sang `Unix`, có tính DST.
+/// Turn a local date and time in the Windows time zone `win_tz` (`None` is the computer's own) into `Unix`, with
+/// daylight saving.
 pub(crate) fn tz_local_to_unix(win_tz: Option<&str>, dt: LocalDateTime) -> Option<Unix> {
     if win_tz == Some("UTC") {
         let dn = time::day_number(dt.year, dt.month, dt.day);
@@ -139,16 +142,17 @@ pub(crate) fn tz_local_to_unix(win_tz: Option<&str>, dt: LocalDateTime) -> Optio
         None => None,
     };
     let mut utc = SYSTEMTIME::default();
-    // SAFETY: `tz_ptr` trỏ tới bảng tĩnh sống suốt tiến trình (hoặc `None`), `st` và `utc` hợp lệ.
+    // SAFETY: `tz_ptr` points to a static table that lives as long as the process (or is `None`), and `st` and `utc`
+    // are valid.
     unsafe { TzSpecificLocalTimeToSystemTimeEx(tz_ptr, &st, &mut utc).ok()? };
     systemtime_to_unix(&utc)
 }
 
-/// Đổi `Unix` sang `(day_number, hour, minute)` theo giờ địa phương của máy (có tính DST).
+/// Turn `Unix` into `(day_number, hour, minute)` in the computer's local time (with daylight saving).
 fn unix_to_local_host(unix: Unix) -> (i64, u8, u8) {
     if let Some(utc) = unix_to_systemtime(unix) {
         let mut local = SYSTEMTIME::default();
-        // SAFETY: `None` dùng múi giờ hiện tại của máy; `utc` và `local` hợp lệ.
+        // SAFETY: `None` uses the current time zone of the computer, and `utc` and `local` are valid.
         if unsafe { SystemTimeToTzSpecificLocalTimeEx(None, &utc, &mut local) }.is_ok() {
             let dn = time::day_number(i32::from(local.wYear), local.wMonth as u8, local.wDay as u8);
             return (dn, local.wHour as u8, local.wMinute as u8);
@@ -163,7 +167,8 @@ fn emit_zone_offsets(names: &[String], emit: &Emit) {
     let utc = utc_now_systemtime();
     let local = local_offset_at(&utc).unwrap_or(420);
     let offset = |c: &zones::City| zone_offset_at(c.tz, &utc).unwrap_or(c.offset);
-    // Danh sách chọn trong Cài đặt cần giờ của mọi nơi; tên trong cấu hình có thể viết khác đi một chút.
+    // The list in Settings needs the time of every place, and a name in the configuration may be written slightly
+    // differently.
     let known = zones::CITIES.iter().map(|c| (c.name.to_string(), offset(c)));
     let written = names.iter().filter_map(|n| Some((n.clone(), offset(zones::find(n)?))));
     let cities = known.chain(written).collect();
@@ -207,11 +212,11 @@ pub fn start_zones(ctx: &Ctx) -> Box<dyn Source> {
     Box::new(ZonesSource { worker: ctx.worker.clone(), emit: ctx.emit.clone(), names, _poll: poll })
 }
 
-// ---- Nghỉ mắt ----
+// ---- Eye breaks ----
 
 fn still_ms() -> u32 {
     let mut info = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
-    // SAFETY: `info` có kích thước đúng và chỉ được ghi trong lời gọi.
+    // SAFETY: `info` has the right size and is only written during the call.
     unsafe { if GetLastInputInfo(&mut info).as_bool() { GetTickCount().wrapping_sub(info.dwTime) } else { 0 } }
 }
 
@@ -230,13 +235,14 @@ pub fn start_breaks(ctx: &Ctx) -> Box<dyn Source> {
         let gap = now.saturating_duration_since(last_tick);
         last_tick = now;
         let idle = still_ms();
-        // Khoảng trống >= 5 phút nghĩa là máy vừa ngủ hoặc khoá màn hình đủ lâu để tính là đã nghỉ.
+        // A gap of >= 5 minutes means the computer slept or was locked long enough to count as a break.
         let away_ms = if gap >= Duration::from_millis(u64::from(BREAK_AWAY_MS)) {
             gap.as_millis().min(u32::MAX as u128) as u32
         } else {
             idle
         };
-        // Chỉ báo lúc bắt đầu nghỉ và lúc trở lại, không đánh thức giao diện suốt thời gian vắng mặt.
+        // Only reported when a break starts and when the user is back, without waking the interface during the whole
+        // absence.
         let was = std::mem::replace(&mut resting, if away_ms >= BREAK_AWAY_MS { away_ms } else { 0 });
         if (was == 0) != (resting == 0) || gap >= Duration::from_millis(u64::from(BREAK_AWAY_MS)) {
             emit(Event::Widget(Data::Time(time::Data::BreakIdle(was.max(resting)))));
@@ -245,14 +251,14 @@ pub fn start_breaks(ctx: &Ctx) -> Box<dyn Source> {
     Box::new(BreaksSource { _poll: poll })
 }
 
-// ---- Tải ICS ----
+// ---- Downloading ICS ----
 
 pub(crate) enum FetchReply {
     NotModified,
     Ok { body: Vec<u8>, etag: Option<String> },
 }
 
-/// Hỏi file lịch, kèm `etag` của lần trước để khỏi tải lại khi chưa có gì mới.
+/// Ask for the calendar file with the `etag` of last time, so it is not downloaded again when nothing is new.
 pub(crate) fn fetch_ics(url: &str, etag: Option<&str>, limit: usize, timeout: Duration) -> io::Result<FetchReply> {
     let since: Vec<(&str, &str)> = etag.map(|t| ("If-None-Match", t)).into_iter().collect();
     let reply = http::send("GET", url, &since, None, limit, timeout, http::Redirects::Follow)?;
@@ -263,11 +269,12 @@ pub(crate) fn fetch_ics(url: &str, etag: Option<&str>, limit: usize, timeout: Du
     }
 }
 
-// ---- Nguồn lịch ICS ----
+// ---- The source for ICS calendars ----
 
 #[derive(Default)]
 struct CachedFeed {
-    /// Địa chỉ và ngày lúc đọc. Khác đi thì phải tải lại từ đầu, vì lịch lặp chỉ được trải quanh ngày đó.
+    /// The address and the day of the reading. When they differ everything is downloaded again, as repeated events are
+    /// only spread around that day.
     url: String,
     day: i64,
     etag: Option<String>,
@@ -279,14 +286,14 @@ struct CalShared {
     names: Vec<String>,
     cache: HashMap<String, CachedFeed>,
     dirty: bool,
-    /// Lần đọc trước có lịch nào lỗi không.
+    /// Whether any calendar failed in the last reading.
     failed: bool,
 }
 
 fn today_day_host() -> i64 {
     let utc = utc_now_systemtime();
     let mut local = SYSTEMTIME::default();
-    // SAFETY: `None` dùng múi giờ hiện tại của máy; `utc` và `local` hợp lệ.
+    // SAFETY: `None` uses the current time zone of the computer, and `utc` and `local` are valid.
     if unsafe { SystemTimeToTzSpecificLocalTimeEx(None, &utc, &mut local) }.is_ok() {
         time::day_number(i32::from(local.wYear), local.wMonth as u8, local.wDay as u8)
     } else {
@@ -338,7 +345,7 @@ fn refresh_calendars(shared: &Arc<Mutex<CalShared>>, dead: &Arc<AtomicBool>, emi
 
     let merged: Vec<CalendarEvent> = {
         let mut st = shared.lock().unwrap();
-        // Máy chủ báo không có gì mới thì giao diện cũng không cần dựng lại.
+        // When the server says that nothing is new, the interface need not be built again either.
         if !forced && updates.is_empty() && st.failed == failed {
             return;
         }
@@ -576,7 +583,7 @@ mod tests {
         assert_eq!(zone_offset_at("SE Asia Standard Time", &winter), Some(420));
         assert_eq!(zone_offset_at("Tokyo Standard Time", &summer), Some(540));
 
-        // Đổi giờ địa phương ở Mỹ (có DST) sang Unix.
+        // Turn a local time in the US (with daylight saving) into Unix time.
         let win_u = tz_local_to_unix(
             Some("Pacific Standard Time"),
             LocalDateTime { year: 2026, month: 1, day: 15, hour: 9, minute: 0, second: 0 },
@@ -587,7 +594,7 @@ mod tests {
             LocalDateTime { year: 2026, month: 7, day: 15, hour: 9, minute: 0, second: 0 },
         )
         .unwrap();
-        // 09:00 PST (UTC-8) là 17:00 UTC; 09:00 PDT (UTC-7) là 16:00 UTC.
+        // 09:00 PST (UTC-8) is 17:00 UTC, and 09:00 PDT (UTC-7) is 16:00 UTC.
         assert_eq!(win_u.rem_euclid(86_400), 17 * 3_600);
         assert_eq!(sum_u.rem_euclid(86_400), 16 * 3_600);
 

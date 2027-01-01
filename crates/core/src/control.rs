@@ -1,16 +1,18 @@
-//! Control Center: những gì đọc được từ Windows. Phần nào là `None` thì máy không có, giao diện ẩn phần đó.
+//! The Control Center: what can be read from Windows. A part that is `None` does not exist on this PC, and the
+//! interface hides it.
 
 use crate::app::{App, Open, is_finished};
 use crate::data::{BtDevice, Displays, MonitorId, Ms, Power, PowerPlan, Radios, Sound, Unix, Volume, Wifi};
 use crate::msg::{Action, Card, ControlPage, Effect, Event, Menu, Place, Set, Sys};
 
-/// Màn hình rời trả lời chậm, gửi dày hơn thì lệnh dồn lại và thanh bị trễ.
+/// An external screen answers slowly. Sending faster would pile up commands and make the slider late.
 const BRIGHTNESS_GAP_MS: Ms = 100;
-/// Sau lần kéo cuối, số cũ báo về trong khoảng này không được kéo thanh ngược lại.
+/// After the last step of a drag, an old number that comes within this time must not pull the slider back.
 const HOLD_MS: Ms = 1_000;
 const CONFIRM_MS: Ms = 3_000;
 const MIN_CONFIRM_MS: Ms = 400;
-/// Đổi tần số quét mà không bấm "Giữ" trong khoảng này thì trả lại như cũ, giống Cài đặt của Windows.
+/// When the refresh rate is changed without clicking "Keep" within this time, it goes back, like in the Settings of
+/// Windows.
 const RATE_MS: Ms = 15_000;
 
 pub const TOOL_KEYS: &[(u8, Sys)] = &[
@@ -22,14 +24,14 @@ pub const POWER_KEYS: &[(u8, Sys)] = &[
     (b'H', Sys::Hibernate), (b'I', Sys::SignOut),
 ];
 
-/// Giữ máy thức.
+/// Keep the PC awake.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Awake {
     #[default]
     Off,
-    /// Tới khi không còn agent nào chạy hay chờ duyệt.
+    /// Until no agent is running or waiting for approval any more.
     Agents,
-    /// Tới mốc này, giây Unix.
+    /// Until this time, in Unix seconds.
     Until(Unix),
     Always,
 }
@@ -75,22 +77,22 @@ pub struct Control {
     pub wifi: Option<Wifi>,
     pub wifi_ui: crate::wifi::State,
     pub bt: crate::bluetooth::State,
-    /// Thiết bị đã ghép đôi.
+    /// The devices that were paired.
     pub devices: Vec<BtDevice>,
     pub sound: Option<Sound>,
     pub displays: Option<Displays>,
     pub power: Power,
     pub plans: Vec<PowerPlan>,
     pub awake: Awake,
-    /// Tắt máy hoặc khởi động lại đã bấm một lần, chờ bấm lần hai.
+    /// Shut down or restart was clicked once and waits for the second click.
     pub confirm: Option<Sys>,
     pub power_keys: bool,
-    /// Mỗi màn hình tối đa một mục.
+    /// At most one item for each screen.
     pub rate_checks: Vec<RateCheck>,
     pub(crate) private: Private,
 }
 
-/// Tần số quét vừa đổi, chờ người dùng xác nhận là vẫn thấy hình.
+/// The refresh rate that was just changed, waiting for the user to confirm that the picture is still there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RateCheck {
     pub monitor: MonitorId,
@@ -98,17 +100,17 @@ pub struct RateCheck {
     pub old: u32,
 }
 
-/// Phần giao diện không cần biết.
+/// What the interface does not need to know.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Private {
     confirm_until: Option<Ms>,
     awake_sent: bool,
     held: Vec<Held>,
-    /// Lần gửi độ sáng gần nhất của từng màn, và giá trị đang chờ gửi.
+    /// The last brightness sent to each screen, and the value that waits to be sent.
     brightness: Vec<(MonitorId, Ms, Option<u8>)>,
 }
 
-/// Thanh người dùng vừa kéo. Số Windows báo về trong lúc này được cất lại, hết hạn mới dùng.
+/// The slider the user just dragged. Numbers from Windows during this time are put aside and used when it is over.
 #[derive(Clone, Debug, PartialEq)]
 struct Held {
     what: Slider,
@@ -145,7 +147,8 @@ impl App {
         }
     }
 
-    /// Đổi ngay trong trạng thái để nút và thanh không trễ, rồi mới nhờ Windows. Windows báo lại thì theo Windows.
+    /// Changed right away in the state, so buttons and sliders are not late, and only then asked from Windows. What
+    /// Windows tells afterwards wins.
     fn control_set(&mut self, set: Set, fx: &mut Vec<Effect>) {
         let c = &mut self.control;
         match &set {
@@ -188,7 +191,7 @@ impl App {
                 if d.hz == hz {
                     return;
                 }
-                // Đổi tiếp khi chưa xác nhận thì vẫn trả về tần số của lúc đầu.
+                // When it is changed again before it was confirmed, it still goes back to the first rate.
                 let old = c.rate_checks.iter().find(|r| r.monitor == monitor).map_or(d.hz, |r| r.old);
                 d.hz = hz;
                 c.rate_checks.retain(|r| r.monitor != monitor);
@@ -204,12 +207,13 @@ impl App {
             }
             Set::Volume(v) => {
                 let v = (*v).min(100);
-                // Kéo về 0 thì không có gì để nghe, giữ nguyên trạng thái tắt tiếng.
+                // Dragged to 0 there is nothing to hear, so mute stays as it is.
                 let unmute = self.volume.muted && v > 0;
                 self.volume = Volume { level: v, muted: self.volume.muted && !unmute };
                 self.hold(Slider::Volume);
                 fx.push(Effect::SetVolume(v));
-                // Kéo thanh là muốn nghe, kể cả khi kéo tới mức thấp hơn lúc tắt tiếng.
+                // Dragging the slider means the user wants to hear something, even when it goes lower than it was when
+                // muted.
                 if unmute {
                     fx.push(Effect::Set(Set::Mute(false)));
                 }
@@ -278,7 +282,7 @@ impl App {
         }
     }
 
-    /// Đăng xuất, khởi động lại và tắt máy phải bấm hai lần trong 3 giây.
+    /// Sign out, restart and shut down have to be clicked twice within 3 seconds.
     fn system(&mut self, mon: MonitorId, what: Sys, fx: &mut Vec<Effect>) {
         if what.closes_apps() {
             let in_start = matches!(self.open, Some(Open { place: Place::Start, .. }));
@@ -307,12 +311,12 @@ impl App {
         (self.start.confirm, self.control.confirm, self.control.private.confirm_until) = (None, None, None);
     }
 
-    /// Còn agent đang chạy hoặc chờ duyệt.
+    /// An agent is still running or waiting for approval.
     pub fn agents_busy(&self) -> bool {
         self.agents.iter().flatten().any(|a| !is_finished(a.state))
     }
 
-    /// Thôi giữ máy thức khi hết lý do. Chỉ báo Windows khi trạng thái thật sự đổi.
+    /// Stop keeping the PC awake when there is no reason any more. Windows is only told when the state really changes.
     pub(crate) fn awake_check(&mut self, fx: &mut Vec<Effect>) {
         let over = match self.control.awake {
             Awake::Agents => !self.agents_busy(),
@@ -356,7 +360,8 @@ impl App {
         held.push(Held { what, until: self.now + HOLD_MS, late: None });
     }
 
-    /// Số Windows vừa báo cho một thanh. Đang kéo thanh đó thì cất lại và trả số đang hiện.
+    /// The number Windows just told for a slider. While that slider is dragged it is put aside, and the number that is
+    /// shown is returned.
     fn settle(held: &mut [Held], what: Slider, told: u8, shown: Option<u8>) -> u8 {
         match held.iter_mut().find(|h| h.what == what) {
             Some(h) => {
@@ -379,7 +384,7 @@ impl App {
         !held.iter().any(|h| h.what == slider)
     }
 
-    /// Âm lượng chung do `status` báo. Trả số nên hiện.
+    /// The main volume told by `status`. Returns the number to show.
     pub(crate) fn told_volume(&mut self, told: Volume) -> Volume {
         let shown = self.volume.level;
         let level = Self::settle(&mut self.control.private.held, Slider::Volume, told.level, Some(shown));
@@ -397,7 +402,7 @@ impl App {
         fx.push(Effect::Set(Set::Brightness(monitor, v)));
     }
 
-    // ---- Tin từ Windows ----
+    // ---- News from Windows ----
 
     pub(crate) fn control_event(&mut self, ev: Event, fx: &mut Vec<Effect>) {
         let c = &mut self.control;
@@ -453,7 +458,7 @@ impl App {
         }
     }
 
-    /// `open` vừa đổi, `before` là nơi mở trước đó.
+    /// `open` just changed, and `before` is what was open before.
     pub(crate) fn control_moved(&mut self, before: Option<&Open>, fx: &mut Vec<Effect>) {
         let now = page(self.open.as_ref());
         // A question asked in the quick menu ends with it.
@@ -478,7 +483,7 @@ impl App {
         }
     }
 
-    /// Khoá máy thì thôi đọc trang đang mở, mở máy lại thì đọc tiếp.
+    /// When the PC is locked the open page is no longer read, and it goes on after unlocking.
     pub(crate) fn watch_control(&self, fx: &mut Vec<Effect>) {
         if let Some(page) = page(self.open.as_ref()) {
             fx.push(Effect::WatchControl((!self.away).then_some(page)));
@@ -497,12 +502,13 @@ impl App {
                 && let Some(v) = waiting
             {
                 self.send_brightness(monitor, v, fx);
-                // Số Windows báo về từ trước lần gửi này đã cũ.
+                // A number that Windows told before this was sent is old.
                 self.hold(Slider::Brightness(monitor));
             }
         }
         for r in self.control.rate_checks.extract_if(.., |r| now >= r.until) {
-            // Trả lại dù danh sách đang nói gì: màn đang đen thì danh sách có thể đã cũ hoặc không còn màn đó.
+            // Give it back whatever the list says: while the screen is black, the list can be old or no longer have
+            // that screen.
             if let Some(d) = self.control.displays.iter_mut().flat_map(|d| &mut d.list).find(|d| d.monitor == r.monitor) {
                 d.hz = r.old;
             }
@@ -517,7 +523,7 @@ impl App {
         }
     }
 
-    /// Mốc sớm nhất mà `control_tick` có việc.
+    /// The earliest time `control_tick` has something to do.
     pub(crate) fn control_wake(&self) -> Option<Ms> {
         let p = &self.control.private;
         let awake = match self.control.awake {
@@ -526,7 +532,7 @@ impl App {
         };
         let brightness = p.brightness.iter().filter(|b| b.2.is_some()).map(|b| b.1 + BRIGHTNESS_GAP_MS);
         let held = p.held.iter().filter(|h| h.late.is_some()).map(|h| h.until);
-        // Đếm lùi từng giây trên nút "Giữ", chỉ khi có người nhìn.
+        // The countdown on the "Keep" button, only while someone looks at it.
         let seen = page(self.open.as_ref()) == Some(ControlPage::Display) && !self.away;
         let step = |until: Ms| if seen { until - until.saturating_sub(self.now + 1) / 1_000 * 1_000 } else { until };
         let rate = self.control.rate_checks.iter().map(|r| step(r.until));
@@ -620,19 +626,19 @@ mod tests {
         let tick = |app: &mut App, at| app.on(at, Msg::Event(Event::Wake));
         let old = hz(&app);
         assert_eq!(set(&mut app, 0, Set::Rate(0, 60)), [Effect::Set(Set::Rate(0, 60)), Effect::Wake(Some(1_000))]);
-        // Thử tiếp một mức khác thì vẫn trả về mức của lúc đầu.
+        // When another rate is tried after that, it still goes back to the first one.
         set(&mut app, 5_000, Set::Rate(0, 75));
         assert_eq!(hz(&app), 75);
         tick(&mut app, 19_999);
         assert_eq!(hz(&app), 75);
         assert!(tick(&mut app, 20_000).contains(&Effect::Set(Set::Rate(0, old))));
         assert_eq!((hz(&app), app.control.rate_checks.len()), (old, 0));
-        // Bấm "Giữ" thì ghi vào Windows và không trả lại nữa.
+        // "Keep" saves it in Windows, and it does not go back any more.
         set(&mut app, 30_000, Set::Rate(0, 60));
         assert!(set(&mut app, 31_000, Set::KeepRate(0)).contains(&Effect::Set(Set::KeepRate(0))));
         tick(&mut app, 60_000);
         assert_eq!(hz(&app), 60);
-        // Tự quay về mức cũ thì không cần hỏi.
+        // Going back to the old rate needs no question.
         set(&mut app, 70_000, Set::Rate(0, old));
         set(&mut app, 71_000, Set::Rate(0, 60));
         assert!(app.control.rate_checks.is_empty());
@@ -653,7 +659,8 @@ mod tests {
 
     #[test]
     fn a_black_screen_always_comes_back() {
-        // Đổi cả hai màn, rồi một bản đọc cũ hoặc danh sách trống chen vào: màn nào cũng phải được trả lại.
+        // Both screens are changed, and then an old reading or an empty list comes in between: every screen has to go
+        // back.
         for blank in [false, true] {
             let mut app = app();
             let before = app.control.displays.clone();
@@ -662,12 +669,12 @@ mod tests {
             set(&mut app, 0, Set::Rate(0, 75));
             set(&mut app, 1_000, Set::Rate(1, 50));
             app.on(1_500, Msg::Event(Event::Displays(if blank { None } else { before.clone() })));
-            // Đóng thẻ thì chỉ thức đúng lúc phải trả lại.
+            // With the card closed it only wakes up exactly when it has to go back.
             assert!(act(&mut app, 2_000, Action::Dismiss).contains(&Effect::Wake(Some(15_000))));
             assert!(app.on(15_000, Msg::Event(Event::Wake)).contains(&Effect::Set(Set::Rate(0, old(0)))));
             assert!(app.on(16_000, Msg::Event(Event::Wake)).contains(&Effect::Set(Set::Rate(1, old(1)))));
         }
-        // Rút màn thì số thứ tự đổi, không được trả nhầm sang màn khác.
+        // Unplugging a screen changes the numbers, and it must not go back on the wrong screen.
         let mut app = app();
         set(&mut app, 0, Set::Rate(1, 50));
         app.on(1_000, Msg::Event(Event::Monitors(app.monitors[..1].to_vec())));
@@ -752,7 +759,7 @@ mod tests {
         told.as_mut().unwrap().list[0].brightness = Some(72);
         app.on(1_200, Msg::Event(Event::Displays(told.clone())));
         assert_eq!(brightness(&app), 30);
-        // Màn hình chỉ nhận tới 28: hết lúc giữ thì hiện số thật.
+        // The screen only goes up to 28: after the hold the real number is shown.
         told.as_mut().unwrap().list[0].brightness = Some(28);
         app.on(1_300, Msg::Event(Event::Displays(told.clone())));
         assert_eq!(brightness(&app), 30);
@@ -792,7 +799,7 @@ mod tests {
         app.on(4_000, Msg::Event(Event::Wake));
         assert_eq!(app.control.confirm, None);
         assert!(!sys(&mut app, 5_000, Sys::ShutDown));
-        // Đổi ý sang việc khác thì phải bấm lại từ đầu.
+        // With another choice in between, the clicks start again.
         assert!(!sys(&mut app, 5_100, Sys::Restart));
         assert!(!sys(&mut app, 5_200, Sys::ShutDown));
         assert!(!sys(&mut app, 5_300, Sys::ShutDown));
@@ -803,7 +810,7 @@ mod tests {
         app.on(7_000, Msg::Do(0, Action::StartButton));
         assert!(!sys(&mut app, 7_100, Sys::Restart));
         assert_eq!((app.start.confirm, app.control.confirm), (Some(Sys::Restart), None));
-        // Đóng rồi mở lại không được coi là đã bấm một lần.
+        // Closing and opening again does not count as the first click.
         app.on(7_200, Msg::Do(0, Action::StartButton));
         app.on(7_300, Msg::Do(0, Action::StartButton));
         assert!(!sys(&mut app, 7_400, Sys::Restart));
@@ -937,10 +944,10 @@ mod tests {
         let fx = app.on(4, Msg::Event(Event::Agents(Some(vec![agent(AgentState::Done)]))));
         assert!(fx.contains(&Effect::KeepAwake(false)));
         assert_eq!(app.control.awake, Awake::Off);
-        // Không còn ai chạy thì chọn cũng không giữ.
+        // With nothing running any more, choosing it does not keep the PC awake.
         act(&mut app, 5, Action::Awake(Awake::Agents));
         assert_eq!(app.control.awake, Awake::Off);
-        // Không đọc được agent thì bỏ qua.
+        // When agents cannot be read, it is ignored.
         app.on(6, Msg::Event(Event::Agents(None)));
         assert!(!act(&mut app, 7, Action::Awake(Awake::Agents)).iter().any(|e| matches!(e, Effect::KeepAwake(_))));
     }
@@ -1005,7 +1012,7 @@ mod tests {
         app.control.power.quiet = None;
         let fx = set(&mut app, 3, Set::Quiet(true));
         assert!(fx.contains(&Effect::Sys(Sys::SettingsQuiet)) && !fx.contains(&Effect::Set(Set::Quiet(true))));
-        // Máy không có Bluetooth thì máy bay không tạo ra nó.
+        // On a PC without Bluetooth, airplane mode does not make one.
         app.control.radios = Radios { wifi: Some(true), bluetooth: None, mobile: None };
         set(&mut app, 4, Set::Airplane(true));
         assert_eq!(app.control.radios, Radios { wifi: Some(false), bluetooth: None, mobile: None });
@@ -1027,7 +1034,7 @@ mod tests {
         assert!(fx.contains(&Effect::Set(Set::PowerPlan("b".into()))));
         assert_eq!(app.control.plans.iter().map(|p| p.active).collect::<Vec<_>>(), [false, true]);
 
-        // Bị từ chối -> Windows gửi lại danh sách cũ và trả dấu chọn về cũ.
+        // Refused -> Windows sends the old list again and the check mark goes back.
         app.on(4, Msg::Event(Event::PowerPlans(plans)));
         assert_eq!(app.control.plans.iter().map(|p| p.active).collect::<Vec<_>>(), [true, false]);
     }

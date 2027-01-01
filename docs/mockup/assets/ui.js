@@ -2,10 +2,10 @@ const $=(s,r=document)=>r.querySelector(s),B=window.ASSET||(n=>`assets/${n}.webp
 const f=n=>`<i class="m f-${n}"></i>`,k=n=>`<i class="c k-${n}"></i>`,logo=(n,m)=>`<i class="${m?'m':'c'} i-${n}"></i>`;
 const paint=(el,key)=>{const w=W[key];for(const v of['ac','t1','t2'])el.style.setProperty('--'+v,w[v]);el.style.setProperty('--cover',`url(${B('cover')})`)};
 
-/* ---- số liệu mẫu ---- */
+/* ---- sample data ---- */
 const ring=(a,b,s=18)=>{const c=s/2,o=(r,v,col,w)=>`<circle cx="${c}" cy="${c}" r="${r}" fill="none" stroke="rgba(255,255,255,.18)" stroke-width="${w}"/><circle cx="${c}" cy="${c}" r="${r}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round" pathLength="100" stroke-dasharray="${v} 100" transform="rotate(-90 ${c} ${c})"/>`;
   return s<30?`<svg width="${s}" height="${s}">${o(7.6,a,'var(--acl)',2.4)}${o(3.9,b,'#fff',2)}</svg>`:`<svg width="${s}" height="${s}">${o(33.5,a,'var(--ac)',8)}${o(22.8,b,'var(--acl)',8)}<text x="${c}" y="${c+1}" text-anchor="middle" fill="#fff" font-size="16" font-weight="700">${100-a}</text><text x="${c}" y="${c+11.5}" text-anchor="middle" fill="rgba(255,255,255,.62)" font-size="10" font-weight="600">còn</text></svg>`};
-/* Số đóng góp mỗi ngày trong 26 tuần, mỗi tuần bắt đầu từ thứ hai, hôm nay là thứ năm. */
+/* The contributions of each day for 26 weeks, where a week starts on Monday and today is Thursday. */
 const HM=(()=>{let s=7;return Array.from({length:182},(_,i)=>{s=(s*1103515245+12345)%2147483648;const v=s/2147483648*(i%7>4?.45:1);return i>177?(i==178?13:0):v<.24?0:Math.min(16,Math.round(v*(.35+.65*i/182)*16))})})();
 const I={
   pc:()=>`<span class="pt" data-pt="cpu">${k('cpu')}18%</span>`,
@@ -21,7 +21,7 @@ const I={
   ports:()=>`${k('plug')}:5173 <span class="g">4 cổng</span>`,
 };
 const isl=(n,c='')=>`<button class="isl ${n=='apps'?'apps':n=='walls'?'thumb':''} ${c}" data-card="${n}" aria-label="${T[n]||'Ứng dụng'}">${I[n]()}</button>`;
-/* Khay: icon do app gửi tới. menu là menu của chính app, Pilune chỉ báo cho app biết vừa được bấm. */
+/* The tray: the icons come from the apps. menu is the app's own menu, and Pilune only tells the app that it was clicked. */
 const TRAY=[['unikey','t-v','UniKey: tiếng Việt',1],['claude','t-claude','Claude'],['rusty','t-rusty','RustyFiles'],['docker','t-docker','Docker: 2 container đang chạy'],['ollama','t-ollama','Ollama'],['nvidia','t-nvidia','NVIDIA'],['temp','t-temp','LibreHardwareMonitor'],['amd','t-amd','AMD Software'],['fx','t-fx','FxSound: đang bật'],['discord','i-app-discord','Discord: 2 tin nhắn mới'],['spotify','i-app-spotify','Spotify'],['ytm','i-app-ytm','ytm-rs: Jeux de vagues'],['steam','t-steam','Steam'],['usb','t-usb','Tháo thiết bị an toàn']].map(([id,ic,tip,pin])=>({id,ic,tip,pin:!!pin}));
 const tcell=t=>`<span class="tc" role="button" tabindex="0" data-tr="${t.id}" aria-label="${t.tip}"><i class="${t.ic[0]=='f'?'m':'c'} ${t.ic}"></i></span>`;
 const pins=()=>TRAY.filter(t=>t.pin).map(tcell).join('');
@@ -119,7 +119,7 @@ const clean=c=>{const b=c.querySelector('[data-clean]'),l=b.querySelector('.lbc'
     for(const e of document.querySelectorAll('[data-r]'))count(e,ram[e.dataset.r],e.dataset.r=='p'?0:1);document.querySelectorAll('.seg [data-w]').forEach(e=>e.style.flex=`${ram[e.dataset.w]} 1 0`);document.querySelectorAll('.pt .meter i').forEach(e=>e.style.width=ram.p+'%');
     document.querySelectorAll('[data-note]').forEach(e=>roll(e,ram.note));roll(l,`${f('checkmark')}Đã dọn xong`);later(()=>{roll(l,`${f('broom')}Dọn RAM`,-1);b.disabled=false},1800)},1100)};
 
-/* ---- viên thuốc ---- */
+/* ---- the pill ---- */
 let run=0;
 const tile=(ic,l,r,v,o='')=>`<button class="tile ${/w2/.test(o)?'w2':''}" data-do="${(o.match(/set|focus|stop/)||[''])[0]}"><span class="lb">${f(ic)}<span class="el">${l}</span>${r?`<span class="r">${r}</span>`:''}</span><span class="vl ${/no/.test(o)?'no':''}">${v}</span></button>`;
 const spk=v=>v?v<40?'speaker-1':'speaker-2':'speaker-mute',mmss=t=>Math.floor(t/60)+':'+String(t%60).padStart(2,0);
@@ -152,7 +152,7 @@ const RAD={vol:17,done:17,clock:17,music:17,agent:17,code:17,timer:17,ci:17,even
 const desk=$('#desk');
 desk.innerHTML=`<div class="bar"><div class="cor trai">${isl('walls')}${isl('weather')}</div><div class="side l">${isl('repo')}${isl('pc')}${isl('ai')}</div><div class="pw"><div class="pill" id="pill" role="button" tabindex="0" aria-label="Viên thuốc"><div class="art"></div></div></div><div class="side r">${isl('apps')}${isl('github')}</div><div class="cor phai">${isl('quick')}</div></div><div id="lay"></div>`;
 const pill=$('#pill'),lay=$('#lay');
-/* Thiếu chỗ thì cụm kém quan trọng nhất ẩn trước, tính theo độ rộng pill sắp có. Cụm góc phải không bao giờ ẩn. */
+/* Without enough room the least important group is hidden first, for the width the pill is about to have. The group in the right corner is never hidden. */
 const room=w=>{desk.toggleAttribute('data-idle',pill.dataset.s=='clock');const free=(desk.clientWidth-w)/2-14,all=[...desk.querySelectorAll('.bar .isl')],was=all.map(e=>e.classList.contains('gone')||e.classList.contains('off'));all.forEach(e=>{clearTimeout(e._h);e.classList.remove('gone','off')});
   for(const o of[['ai','pc','repo','weather','walls'],['quick','apps','github']]){let sum=14;for(const n of o){const e=desk.querySelector(`.bar .isl[data-card=${n}]`),d=e.offsetWidth+6,hide=n!='quick'&&sum+d>free;if(!hide)sum+=d;
     if(hide){e.classList.add('off');if(was[all.indexOf(e)])e.classList.add('gone');else e._h=later(()=>e.classList.add('gone'),130)}else if(was[all.indexOf(e)])play(e,'back',300)}}};
@@ -165,7 +165,7 @@ function show(s){pill.querySelectorAll('.v.out').forEach(e=>e.remove());const ol
 const tick=()=>{if(--st.left<=0){clearInterval(run);run=0;st.bg='music';if(st.state=='timer')go({state:'music'});return}const t=mmss(st.left),e=pill.querySelector('.v:not(.out) [data-left]'),p=pill.querySelector('.v:not(.out) .edge path'),k=pill.querySelector('[data-tile]');if(e)digits(e,t);if(p)p.style.strokeDasharray=`${st.left/st.total*100} 100`;if(k)k.textContent=t};
 const start=(label,s,tot=s)=>{clearInterval(run);Object.assign(st,{label,left:s,total:tot,bg:'timer'});run=setInterval(tick,1000)};
 
-/* Thẻ mở ra từ chính cụm vừa bấm. Đang mở thẻ này mà bấm cụm khác thì khung trượt sang, không đóng rồi mở lại. */
+/* A card opens from the very group that was clicked. A click on another group while it is open slides the frame over, without closing and opening again. */
 let pop=null;const top0=()=>st.shape=='notch'?0:10;
 const from=key=>{if(key=='tray'){const b=desk.querySelector('.phai .isl'),t=b.querySelector('.trb');return{l:b.parentNode.offsetLeft+t.offsetLeft,w:t.offsetWidth}}const b=key=='sw'?null:desk.querySelector(`.isl[data-card=${key}]`);return b&&b.offsetWidth?{l:b.offsetLeft+(b.closest('.cor')?.offsetLeft||0),w:b.offsetWidth}:{l:(desk.clientWidth-pill.offsetWidth)/2,w:pill.offsetWidth}};
 const put=(e,g,now)=>{if(now)e.style.transition='none';for(const[a,p]of[['l','left'],['t','top'],['w','width'],['h','height']])if(a in g)e.style[p]=g[a]===''?'':g[a]+'px';if(g.r)e.style.setProperty('--rad',g.r+'px');if(now){void e.offsetWidth;e.style.transition=''}};
@@ -221,7 +221,7 @@ Trang đăng nhập đã có hai bước: nhập email rồi nhập mã. Phần 
   ['app-edge','Cleveland Museum of Art',`<div style="position:absolute;inset:0;background:url(${B('pourville-small')}) center/cover"></div>`,'Microsoft Edge'],
   ['app-ytm','Jeux de vagues',`<div class="ctr">${logo('app-ytm')}</div>`,'ytm-rs, thu nhỏ']];
 
-/* ---- dựng trang ---- */
+/* ---- building the page ---- */
 const NAMES={clock:'Rảnh',music:'Nhạc',agent:'Agent chờ duyệt',code:'Mã đăng nhập',timer:'Hẹn giờ',ci:'CI lỗi',home:'Bảng chính',search:'Start',sw:'Alt+Tab'};
 $('#tools').innerHTML=`<div>${Object.entries({float:'Nổi',notch:'Notch'}).map(([v,n])=>`<button data-shape-to="${v}">${n}</button>`).join('')}</div><div>${Object.entries(NAMES).map(([v,n])=>`<button data-to="${v}">${n}</button>`).join('')}</div><div>${['quick','tray','pc','agents','ports'].map(n=>`<button data-open="${n}">${T[n]}</button>`).join('')}</div>`;
 let shown;
@@ -264,9 +264,9 @@ document.addEventListener('click',e=>{const t=e.target,q=s=>t.closest(s);let b;i
   if(!q('.pop'))go({state:/home|search/.test(st.state)?st.bg:st.state,card:null,sw:false})});
 document.addEventListener('input',e=>{const s=e.target.closest('.sl');if(!s)return;const v=+e.target.value;s.style.setProperty('--v',v);const n=s.parentNode.querySelector('.n1');if(n)n.textContent=v;
   const m=s.querySelector('[class*=f-speaker]'),c=spk(v);if(e.target.getAttribute('aria-label')=='Âm lượng'&&pop?.el.contains(s))st.vol=v;if(m&&!m.classList.contains('f-'+c)){m.className='m f-'+c;play(m,'bop');if(pop?.el.contains(m)){const e=desk.querySelector('.spk .m');e.className=m.className;play(e,'bop')}}});
-/* Kéo thanh thì bám sát tay, bấm nhảy thì trượt tới bằng lò xo. Thanh chọn cũng kéo qua lại được. */
+/* A dragged slider follows the hand, and a click makes it slide there with a spring. The selector can be dragged back and forth too. */
 document.addEventListener('pointermove',e=>{if(!e.buttons)return;const s=e.target.closest?.('.sl');if(s)s.classList.add('drag');const g=e.target.closest?.('.sgm [data-pick]');if(g&&g.getAttribute('aria-pressed')!='true')g.click()});
-/* ---- khay hệ thống ---- */
+/* ---- the system tray ---- */
 const tray=id=>TRAY.find(t=>t.id==id);
 const drawTray=()=>{desk.querySelector('.pins').innerHTML=pins();const g=lay.querySelector('.pop:not(.shut) .trg');if(g){const n=TRAY.filter(t=>!t.pin);g.innerHTML=n.map(tcell).join('');g.classList.toggle('none',!n.length)}room(parseFloat(pill.style.width));if(pop?.key=='tray')put(pop.el,goal('tray',pop.el.firstChild.offsetWidth))};
 const setTray=(id,o)=>{Object.assign(tray(id),o);document.querySelectorAll(`#desk [data-tr=${id}]`).forEach(e=>{e.outerHTML=tcell(tray(id))});document.querySelectorAll(`#desk [data-tr=${id}] i`).forEach(i=>play(i,'bop'))};
@@ -275,25 +275,25 @@ const trayClick=id=>{const t=tray(id);if(id=='unikey')return setTray(id,t.ic=='t
   document.querySelectorAll(`#desk [data-tr=${id}] i`).forEach(i=>play(i,'bop'));if(/^i-app/.test(t.ic))openApp(t.ic.slice(2));if(id!='usb')go({card:null})};
 let tipT,tipOn=0;
 const tip=e=>{clearTimeout(tipT);lay.querySelector('.tip')?.remove();if(!e||menuEl)return;const show=()=>{tipOn=Date.now();const d=document.createElement('div');d.className='tip';d.textContent=e.getAttribute('aria-label');lay.append(d);const z=desk.getBoundingClientRect(),k=z.width/desk.clientWidth,q=e.getBoundingClientRect(),x=(q.left+q.width/2-z.left)/k;d.style.left=Math.max(10,Math.min(desk.clientWidth-d.offsetWidth-10,x-d.offsetWidth/2))+'px';d.style.top=(q.bottom-z.top)/k+6+'px'};Date.now()-tipOn<600?show():tipT=setTimeout(show,380)};
-/* Menu này mô phỏng menu của chính app, nên mang kiểu của Windows chứ không phải của Pilune. */
+/* This menu imitates the app's own menu, so it has the style of Windows and not of Pilune. */
 let menuEl=null;
 const menu=(id,x,y)=>{menuEl?.remove();menuEl=null;if(!id)return;tip(0);const t=tray(id),L={unikey:[['vi','Tiếng Việt',t.ic=='t-v'],['en','Tiếng Anh',t.ic=='t-e'],0,['','Bảng điều khiển'],['quit','Kết thúc']],usb:[['','Tháo USB SanDisk']]}[id]||[['open','Mở '+t.tip.split(':')[0]],['','Cài đặt'],0,['quit','Thoát']];
   menuEl=document.createElement('div');menuEl.className='mnu';menuEl.innerHTML=L.map(a=>a?`<button data-m="${a[0]}" data-id="${id}">${a[2]?f('checkmark'):'<i></i>'}${a[1]}</button>`:'<hr>').join('');lay.append(menuEl);menuEl.style.left=Math.max(8,Math.min(desk.clientWidth-menuEl.offsetWidth-8,x))+'px';menuEl.style.top=y+'px'};
 const at=e=>{const z=desk.getBoundingClientRect(),k=z.width/desk.clientWidth;return[(e.clientX-z.left)/k,(e.clientY-z.top)/k]};
 desk.addEventListener('contextmenu',e=>{const c=e.target.closest('[data-tr]');if(c||e.target.closest('.phai,.pop'))e.preventDefault();if(c)menu(c.dataset.tr,...at(e))});
 desk.addEventListener('pointerover',e=>{const c=e.target.closest('[data-tr]');if(!c||!c.contains(e.relatedTarget))tip(drag?.on?0:c)});
-/* Kéo: lên thanh thì ghim, ra khỏi thanh thì bỏ ghim, thả lên icon khác thì đổi thứ tự. */
+/* Dragging: onto the bar pins it, off the bar unpins it, and onto another icon changes the order. */
 let drag=null,eaten=0;
 desk.addEventListener('pointerdown',e=>{const c=e.target.closest('[data-tr]');if(c&&e.button==0)drag={id:c.dataset.tr,x:e.clientX,y:e.clientY,pin:!!c.closest('.pins')}});
 document.addEventListener('pointermove',e=>{if(!drag)return;if(!drag.on){if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<6)return;tip(0);menu(0);const g=document.createElement('div');g.className='gho';g.innerHTML=tcell(tray(drag.id));lay.append(g);drag.on=g;desk.querySelectorAll(`[data-tr=${drag.id}]`).forEach(x=>x!=g.firstChild&&x.classList.add('lift'))}
   const[x,y]=at(e);drag.on.style.translate=`${x-20}px ${y-20}px`;desk.querySelector('.phai .isl').classList.toggle('drop',!drag.pin&&y<52&&x>desk.clientWidth*.6)});
 document.addEventListener('pointerup',e=>{const d=drag;drag=null;if(!d?.on)return;eaten=Date.now();const[x,y]=at(e);d.on.remove();desk.querySelector('.phai .isl').classList.remove('drop');const t=tray(d.id),bar=y<52&&x>desk.clientWidth*.6,over=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-tr]')?.dataset.tr;t.pin=bar;if(over&&over!=d.id&&tray(over).pin==t.pin){const a=TRAY.indexOf(t),b=TRAY.indexOf(tray(over));TRAY.splice(a,1);TRAY.splice(b,0,t)}drawTray();desk.querySelectorAll(`[data-tr=${d.id}] i`).forEach(i=>play(i,'bop'))});
 
-/* Rê chuột vào pill 250 ms thì mở, rời 500 ms thì đóng. Bấm thì giữ mở. Tin báo thì không mở, để còn kịp bấm. */
+/* The pill opens after the mouse was over it for 250 ms and closes 500 ms after it has left. A click keeps it open. It does not open on a notice, so there is time to click that. */
 let hov=0,ht;
 pill.addEventListener('pointerenter',()=>{clearTimeout(ht);if(!NEWS.test(st.state)&&!pill.matches('.big')&&!st.card&&!st.sw)ht=setTimeout(()=>{hov=1;go({state:'home'})},250)});
 pill.addEventListener('pointerleave',()=>{clearTimeout(ht);if(hov)ht=setTimeout(()=>{if(hov&&st.state=='home'){hov=0;go({state:st.bg})}},500)});
-/* Cuộn trên cụm góc phải để chỉnh âm lượng, như taskbar Windows 11. */
+/* Scroll over the group in the right corner to change the volume, like on the Windows 11 taskbar. */
 desk.querySelector('.phai .isl').addEventListener('wheel',e=>{e.preventDefault();st.vol=Math.max(0,Math.min(100,st.vol-Math.sign(e.deltaY)*2));const i=desk.querySelector('#lay [aria-label="Âm lượng"]'),b=desk.querySelector('.spk .m');b.className='m f-'+spk(st.vol);
   if(i){i.value=st.vol;return i.dispatchEvent(new Event('input',{bubbles:true}))}if(st.state=='vol'){const v=pill.querySelector('.v:not(.out)');v.querySelector('.track i').style.width=st.vol+'%';v.querySelector('.num').textContent=st.vol;v.querySelector('.m').className=b.className;clearTimeout(bgT);bgT=setTimeout(()=>go({state:st.bg}),1300)}else if(!pill.matches('.big'))go({state:'vol'})},{passive:false});
 document.addEventListener('pointerup',()=>document.querySelectorAll('.sl.drag').forEach(s=>s.classList.remove('drag')));

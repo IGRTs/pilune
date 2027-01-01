@@ -1,5 +1,5 @@
-//! Nguồn số liệu của các tiện ích. Chỉ nguồn có tiện ích đang nằm trên thanh hoặc đang mở thẻ mới chạy, còn lại
-//! không tốn RAM hay CPU.
+//! The sources of the widgets. Only those whose widget is on the bar or whose card is open run, and the others
+//! use neither RAM nor CPU.
 
 mod about;
 pub use about::windows_build;
@@ -26,27 +26,27 @@ mod money;
 mod news;
 mod weather;
 
-/// Thứ mọi nguồn đều cần.
+/// What every source needs.
 pub struct Ctx {
     pub worker: Worker,
     pub emit: Emit,
-    /// `%LOCALAPPDATA%\Pilune`, để giữ dữ liệu tải về.
+    /// `%LOCALAPPDATA%\Pilune`, for downloaded data.
     pub local: PathBuf,
     pub config: Config,
 }
 
-/// Một nguồn đang chạy. Bỏ đi là nguồn dừng hẳn và trả hết bộ nhớ.
+/// A source that is running. Dropping it stops the source completely and gives all its memory back.
 pub trait Source {
-    /// Thẻ của một trong các tiện ích dùng nguồn này vừa mở hoặc đóng.
+    /// The card of one of the widgets with this source has just opened or closed.
     fn open(&mut self, _on: bool) {}
-    /// Người dùng vừa đổi cấu hình.
+    /// The user has just changed the configuration.
     fn config(&mut self, _config: &Config) {}
-    /// Người dùng vừa cất một khoá bí mật của `_owner`.
+    /// The user has just saved a secret key of `_owner`.
     fn secret(&mut self, _owner: &str) {}
 }
 
 struct Kind {
-    /// Các tiện ích dùng chung nguồn này.
+    /// The widgets that share this source.
     ids: &'static [&'static str],
     start: fn(&Ctx) -> Box<dyn Source>,
 }
@@ -82,7 +82,7 @@ pub struct Widgets {
     mail: mail::Mail,
     dl: crate::dl::manager::Manager,
     ctx: Ctx,
-    /// Cùng thứ tự với [`KINDS`].
+    /// In the same order as [`KINDS`].
     running: Vec<Option<(Box<dyn Source>, bool)>>,
 }
 
@@ -92,7 +92,7 @@ impl Widgets {
         Self { mail: mail::Mail::new(&ctx), dl, ctx, running: KINDS.iter().map(|_| None).collect() }
     }
 
-    /// `on` là các tiện ích trên thanh, `open` là tiện ích đang mở thẻ.
+    /// `on` are the widgets on the bar, and `open` the one whose card is open.
     pub fn want(&mut self, on: &[WidgetId], open: Option<WidgetId>) {
         let opened = open == Some("mail");
         self.mail.want(&self.ctx, opened || on.contains(&"mail"), opened);
@@ -171,7 +171,7 @@ impl Widgets {
                 });
             }
             Ask::Time(pilune_core::widget::time::Ask::Zones) => calendar::read_zones(&self.ctx),
-            // Cần một lớp phủ của giao diện nên `app` tự làm.
+            // It needs a layer over the interface, so `app` does it itself.
             Ask::PickColor => {}
         }
     }

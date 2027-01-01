@@ -1,5 +1,5 @@
-//! Đọc và bật tắt các mục khởi động cùng Windows đúng chuẩn `StartupApproved`,
-//! kèm giao thức pipe với `pilune-clean` chỉ truyền mã số mục trong danh sách vừa đọc.
+//! Reads the entries that start with Windows and turns them on and off, exactly in the way of `StartupApproved`,
+//! with a pipe to `pilune-clean` that only carries the number of an entry in the list that was just read.
 
 use pilune_core::{t, tf};
 use std::collections::HashMap;
@@ -72,7 +72,7 @@ const SYSTEM_APP_DATA: &str =
 struct RegKey(HKEY);
 impl Drop for RegKey {
     fn drop(&mut self) {
-        // SAFETY: Handle registry mở riêng bởi `RegKey`, đóng đúng một lần.
+        // SAFETY: `RegKey` alone opened the registry handle, and closes it exactly once.
         unsafe {
             let _ = RegCloseKey(self.0);
         }
@@ -93,12 +93,13 @@ fn fnv1a_64(parts: &[&str]) -> u64 {
 }
 
 fn now_filetime() -> u64 {
-    // SAFETY: `GetSystemTimeAsFileTime` trả về UTC FILETIME hiện tại.
+    // SAFETY: `GetSystemTimeAsFileTime` returns the current FILETIME in UTC.
     let ft = unsafe { GetSystemTimeAsFileTime() };
     (u64::from(ft.dwHighDateTime) << 32) | u64::from(ft.dwLowDateTime)
 }
 
-/// Giải mã giá trị nhị phân `StartupApproved` (12 byte): byte đầu chẵn (0x02, 0x06) là bật, lẻ (0x03, 0x07) là tắt.
+/// Decode the binary value of `StartupApproved` (12 bytes): an even first byte (0x02, 0x06) is on, and an odd one
+/// (0x03, 0x07) is off.
 pub fn parse_approved(bytes: &[u8]) -> Option<bool> {
     if bytes.len() < 4 {
         return None;
@@ -106,7 +107,7 @@ pub fn parse_approved(bytes: &[u8]) -> Option<bool> {
     Some((bytes[0] & 1) == 0)
 }
 
-/// Tạo giá trị nhị phân `StartupApproved` đúng chuẩn Task Manager (12 byte).
+/// Make the binary value of `StartupApproved` just like Task Manager (12 bytes).
 pub fn encode_approved(enable: bool, filetime: u64) -> [u8; 12] {
     let mut out = [0u8; 12];
     if enable {
@@ -123,13 +124,13 @@ fn expand_env_win32(s: &str) -> String {
         return s.to_string();
     }
     let src = encode_wide_nul(s);
-    // SAFETY: Hỏi kích thước bộ đệm rồi mở rộng chuỗi biến môi trường.
+    // SAFETY: Asks for the buffer size and then expands the environment variables.
     let needed = unsafe { ExpandEnvironmentStringsW(PCWSTR(src.as_ptr()), None) };
     if needed == 0 || needed > 32_768 {
         return s.to_string();
     }
     let mut dst = vec![0u16; needed as usize];
-    // SAFETY: `dst` đủ `needed` ký tự UTF-16.
+    // SAFETY: `dst` has `needed` UTF-16 characters.
     let n = unsafe { ExpandEnvironmentStringsW(PCWSTR(src.as_ptr()), Some(&mut dst)) };
     if n == 0 {
         return s.to_string();
@@ -144,7 +145,7 @@ fn search_path_win32(name: &str) -> Option<String> {
     }
     let wname = encode_wide_nul(name);
     let mut buf = [0u16; 1024];
-    // SAFETY: Tra file thực thi theo thứ tự tìm kiếm chuẩn của Windows (chỉ đọc).
+    // SAFETY: Looks up the program file in the usual search order of Windows (only for reading).
     let n = unsafe {
         SearchPathW(
             PCWSTR::null(),
@@ -160,7 +161,7 @@ fn search_path_win32(name: &str) -> Option<String> {
     Some(String::from_utf16_lossy(&buf[..n]))
 }
 
-/// Tách đường dẫn file chạy từ chuỗi lệnh trong khoá `Run` (có dấu ngoặc kép, khoảng trắng, biến môi trường).
+/// Take the path of the program file out of a command in the `Run` key (with quotes, spaces and environment variables).
 pub fn extract_exe_path(
     cmd: &str,
     expand_env: impl Fn(&str) -> String,
@@ -175,7 +176,7 @@ pub fn extract_exe_path(
         let exe = after_q.split('"').next().unwrap_or("").trim();
         return (!exe.is_empty()).then(|| exe.to_string());
     }
-    // Đường dẫn không có ngoặc kép nhưng chứa khoảng trắng: thử cắt dần tại các vị trí khoảng trắng.
+    // A path without quotes but with spaces: try cutting it at each space.
     if exists(trimmed) {
         return Some(trimmed.to_string());
     }
@@ -190,7 +191,7 @@ pub fn extract_exe_path(
             return Some(cand.to_string());
         }
     }
-    // Không tìm thấy file trên đĩa: nhận diện điểm kết thúc đuôi file chạy phổ biến.
+    // The file was not found on disk: recognize where a common program ending ends.
     let lower = trimmed.to_ascii_lowercase();
     for ext in [".exe", ".bat", ".cmd", ".com", ".vbs", ".msc", ".lnk", ".ps1"] {
         if let Some(pos) = lower.find(ext) {
@@ -204,7 +205,7 @@ pub fn extract_exe_path(
     trimmed.split_whitespace().next().map(str::to_string)
 }
 
-/// Chỉ kết luận mất file khi ổ đĩa hoặc thư mục chia sẻ vẫn truy cập được.
+/// A file only counts as missing when its drive or shared folder can still be reached.
 fn gone_for_good(path: &str) -> bool {
     let p = Path::new(path);
     if !p.is_absolute() || path.contains(['%', '\u{fffd}', '"']) {
@@ -220,11 +221,12 @@ fn gone_for_good(path: &str) -> bool {
 }
 
 fn missing_command(exe: &str) -> bool {
-    // Lệnh không có đuôi có thể được Windows tự nối .exe.
+    // For a command without an ending Windows may add .exe itself.
     Path::new(exe).extension().is_some() && gone_for_good(exe)
 }
 
-/// Chỉ coi là mất khi Windows nói chắc: bị từ chối truy cập hoặc còn biến môi trường chưa mở ra thì chưa biết.
+/// It is only missing when Windows says so for certain: with access denied or an environment variable left it is not
+/// known.
 fn target_missing(path: &str, exists: std::io::Result<bool>) -> bool {
     matches!(exists, Ok(false)) && !path.contains('%')
 }
@@ -249,7 +251,7 @@ fn resolve_command_target(cmd: &str) -> (String, bool) {
     (exe, true)
 }
 
-// ---- Phạm vi registry: thật hoặc vùng cô lập `HKCU\Software\PiluneTest\<id>` cho test ----
+// ---- The registry it works on: the real one, or the separate `HKCU\Software\PiluneTest\<id>` for tests ----
 
 #[derive(Clone, Debug)]
 enum RegScope {
@@ -308,7 +310,7 @@ impl RegScope {
 }
 
 fn known_folder(id: &windows::core::GUID) -> Option<PathBuf> {
-    // SAFETY: Đọc thư mục Startup chuẩn từ Windows và giải phóng bằng `CoTaskMemFree`.
+    // SAFETY: Gets the standard Startup folder from Windows and frees it with `CoTaskMemFree`.
     unsafe {
         let raw = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;
         let s = raw.to_string().ok();
@@ -320,7 +322,7 @@ fn known_folder(id: &windows::core::GUID) -> Option<PathBuf> {
 fn open_key_read(root: HKEY, subkey: &str, extra_sam: REG_SAM_FLAGS) -> Option<RegKey> {
     let wsub = encode_wide_nul(subkey);
     let mut h = HKEY::default();
-    // SAFETY: Mở khoá đã có với quyền đọc và cờ bổ sung của nguồn tương ứng.
+    // SAFETY: Opens an existing key for reading, with the extra flag of its source.
     let err = unsafe { RegOpenKeyExW(root, PCWSTR(wsub.as_ptr()), None, KEY_READ | extra_sam, &mut h) };
     (err == ERROR_SUCCESS).then_some(RegKey(h))
 }
@@ -328,7 +330,7 @@ fn open_key_read(root: HKEY, subkey: &str, extra_sam: REG_SAM_FLAGS) -> Option<R
 fn create_key_write(root: HKEY, subkey: &str, extra_sam: REG_SAM_FLAGS) -> Result<RegKey, String> {
     let wsub = encode_wide_nul(subkey);
     let mut h = HKEY::default();
-    // SAFETY: Mở hoặc tạo khoá `StartupApproved` với quyền ghi giá trị.
+    // SAFETY: Opens or makes the `StartupApproved` key with the right to write values.
     let err = unsafe {
         RegCreateKeyExW(
             root,
@@ -349,7 +351,7 @@ fn create_key_write(root: HKEY, subkey: &str, extra_sam: REG_SAM_FLAGS) -> Resul
     }
 }
 
-/// Mọi giá trị chữ của một khoá thuộc người dùng.
+/// Every text value of a key that belongs to the user.
 pub(crate) fn user_strings(subkey: &str) -> Vec<(String, String)> {
     open_key_read(HKEY_CURRENT_USER, subkey, REG_SAM_FLAGS(0)).map_or_else(Vec::new, |key| enum_reg_strings(&key))
 }
@@ -363,7 +365,7 @@ fn enum_reg_strings(key: &RegKey) -> Vec<(String, String)> {
         let mut name_len = name_buf.len() as u32;
         let mut data_len = data_buf.len() as u32;
         let mut val_type = 0u32;
-        // SAFETY: Bộ đệm đủ cỡ theo `name_len` và `data_len`.
+        // SAFETY: The buffers have the sizes `name_len` and `data_len`.
         let err = unsafe {
             RegEnumValueW(
                 key.0,
@@ -411,7 +413,7 @@ fn enum_reg_strings(key: &RegKey) -> Vec<(String, String)> {
 
 fn read_approved_map(scope: &RegScope, is_hklm: bool, subkey: &str) -> HashMap<String, bool> {
     let mut map = HashMap::new();
-    // `StartupApproved\Run`, `Run32`, `StartupFolder` đều nằm dưới nhánh 64-bit chuẩn trên HKLM/HKCU.
+    // `StartupApproved\Run`, `Run32` and `StartupFolder` are all in the standard 64-bit branch of HKLM/HKCU.
     let (root, path, sam) = scope.resolve_key(is_hklm, subkey, false);
     let Some(key) = open_key_read(root, &path, sam) else {
         return map;
@@ -423,7 +425,7 @@ fn read_approved_map(scope: &RegScope, is_hklm: bool, subkey: &str) -> HashMap<S
         let mut name_len = name_buf.len() as u32;
         let mut data_len = data_buf.len() as u32;
         let mut val_type = 0u32;
-        // SAFETY: Bộ đệm đủ cỡ cho `StartupApproved` (12 byte `REG_BINARY`).
+        // SAFETY: The buffer is large enough for `StartupApproved` (12 bytes of `REG_BINARY`).
         let err = unsafe {
             RegEnumValueW(
                 key.0,
@@ -457,7 +459,7 @@ fn write_approved(scope: &RegScope, is_hklm: bool, subkey: &str, value_name: &st
     let key = create_key_write(root, &path, sam)?;
     let wname = encode_wide_nul(value_name);
     let bytes = encode_approved(enable, now_filetime());
-    // SAFETY: Ghi 12 byte `REG_BINARY` đúng chuẩn Windows `StartupApproved`.
+    // SAFETY: Writes 12 bytes of `REG_BINARY` as Windows expects for `StartupApproved`.
     let err = unsafe { RegSetValueExW(key.0, PCWSTR(wname.as_ptr()), None, REG_BINARY, Some(&bytes)) };
     if err == ERROR_SUCCESS {
         Ok(())
@@ -472,7 +474,7 @@ fn enum_subkeys(key: &RegKey) -> Vec<String> {
     let mut buf = vec![0u16; 512];
     loop {
         let mut len = buf.len() as u32;
-        // SAFETY: Liệt kê tên khoá con vào bộ đệm cục bộ.
+        // SAFETY: Lists the names of the subkeys into a local buffer.
         let err = unsafe {
             RegEnumKeyExW(
                 key.0,
@@ -499,7 +501,7 @@ fn read_dword(key: &RegKey, value_name: &str) -> Option<u32> {
     let mut ty = REG_VALUE_TYPE::default();
     let mut val = 0u32;
     let mut len = size_of::<u32>() as u32;
-    // SAFETY: Đọc `REG_DWORD` vào biến `val` trên stack.
+    // SAFETY: Reads a `REG_DWORD` into the variable `val` on the stack.
     let err = unsafe {
         RegQueryValueExW(
             key.0,
@@ -516,7 +518,7 @@ fn read_dword(key: &RegKey, value_name: &str) -> Option<u32> {
 fn write_dword(key: &RegKey, value_name: &str, value: u32) -> Result<(), String> {
     let wname = encode_wide_nul(value_name);
     let bytes = value.to_le_bytes();
-    // SAFETY: Ghi `REG_DWORD` 4 byte vào khoá đang mở có quyền ghi.
+    // SAFETY: Writes a `REG_DWORD` of 4 bytes to a key that is open for writing.
     let err = unsafe { RegSetValueExW(key.0, PCWSTR(wname.as_ptr()), None, REG_DWORD, Some(&bytes)) };
     if err == ERROR_SUCCESS {
         Ok(())
@@ -526,7 +528,7 @@ fn write_dword(key: &RegKey, value_name: &str, value: u32) -> Result<(), String>
 }
 
 fn read_link_command(lnk_path: &Path) -> Option<(String, String)> {
-    // SAFETY: Chỉ đọc đường dẫn đích của file `.lnk` qua `IShellLinkW::GetPath`, không gọi `Resolve`.
+    // SAFETY: Only reads the target path of a `.lnk` file through `IShellLinkW::GetPath`, without calling `Resolve`.
     unsafe {
         let hr = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let init_ok = hr.is_ok();
@@ -560,7 +562,7 @@ fn read_link_command(lnk_path: &Path) -> Option<(String, String)> {
     }
 }
 
-// ---- Nguồn 1 & 2: Khoá Run của người dùng và của máy (64-bit và 32-bit) ----
+// ---- Sources 1 & 2: the Run keys of the user and of the computer (64-bit and 32-bit) ----
 
 fn collect_run(
     scope: &RegScope,
@@ -610,7 +612,7 @@ fn collect_run(
     }
 }
 
-// ---- Nguồn 3: Thư mục Startup của người dùng và của máy ----
+// ---- Source 3: the Startup folders of the user and of the computer ----
 
 fn collect_folder(
     scope: &RegScope,
@@ -695,13 +697,13 @@ fn collect_folder(
     }
 }
 
-// ---- Nguồn 4: App Store (StartupTask trong SystemAppData) ----
+// ---- Source 4: Store apps (StartupTask in SystemAppData) ----
 
 fn package_install_dir(pfn: &str) -> Option<PathBuf> {
     let wpfn = encode_wide_nul(pfn);
     let mut count = 0u32;
     let mut buf_len = 0u32;
-    // SAFETY: Hỏi kích thước danh sách gói theo PackageFamilyName.
+    // SAFETY: Asks for the size of the list of packages by PackageFamilyName.
     let _ = unsafe {
         GetPackagesByPackageFamily(PCWSTR(wpfn.as_ptr()), &mut count, None, &mut buf_len, None)
     };
@@ -710,7 +712,7 @@ fn package_install_dir(pfn: &str) -> Option<PathBuf> {
     }
     let mut full_ptrs = vec![PWSTR::null(); count as usize];
     let mut names_buf = vec![0u16; buf_len as usize];
-    // SAFETY: `full_ptrs` và `names_buf` đủ cỡ theo `count` và `buf_len`.
+    // SAFETY: `full_ptrs` and `names_buf` have the sizes `count` and `buf_len`.
     let err = unsafe {
         GetPackagesByPackageFamily(
             PCWSTR(wpfn.as_ptr()),
@@ -724,13 +726,13 @@ fn package_install_dir(pfn: &str) -> Option<PathBuf> {
         return None;
     }
     let mut path_len = 0u32;
-    // SAFETY: Hỏi độ dài đường dẫn cài đặt gói.
+    // SAFETY: Asks for the length of the installation path of the package.
     let _ = unsafe { GetPackagePathByFullName(PCWSTR(full_ptrs[0].0), &mut path_len, None) };
     if path_len == 0 || path_len > 32_768 {
         return None;
     }
     let mut path_buf = vec![0u16; path_len as usize];
-    // SAFETY: `path_buf` đủ `path_len` ký tự UTF-16.
+    // SAFETY: `path_buf` has `path_len` UTF-16 characters.
     let err = unsafe {
         GetPackagePathByFullName(
             PCWSTR(full_ptrs[0].0),
@@ -864,7 +866,7 @@ fn toggle_store_app(scope: &RegScope, pfn: &str, task_id: &str, enable: bool) ->
     Ok(())
 }
 
-// ---- Nguồn 5: Tác vụ đã lên lịch chạy lúc đăng nhập không phải của Microsoft ----
+// ---- Source 5: scheduled tasks that run at sign-in and are not from Microsoft ----
 
 struct RawLogonTask {
     task_path: String,
@@ -877,7 +879,7 @@ struct RawLogonTask {
 }
 
 fn connect_scheduler() -> Option<ITaskService> {
-    // SAFETY: Kết nối COM tới dịch vụ Task Scheduler cục bộ.
+    // SAFETY: Connects to the local Task Scheduler service through COM.
     unsafe {
         let service: ITaskService = CoCreateInstance(&TaskScheduler, None, CLSCTX_INPROC_SERVER).ok()?;
         let v = VARIANT::default();
@@ -891,7 +893,7 @@ fn bstr_string(b: &BSTR) -> String {
 }
 
 fn walk_logon_tasks(folder: &ITaskFolder, out: &mut Vec<RawLogonTask>) {
-    // SAFETY: Duyệt chỉ đọc thư mục và tác vụ của Task Scheduler trong cùng COM apartment.
+    // SAFETY: Goes through the folders and tasks of Task Scheduler in the same COM apartment, only for reading.
     unsafe {
         let folder_path = folder.Path().map(|b| bstr_string(&b)).unwrap_or_default();
         let low_folder = folder_path.to_ascii_lowercase();
@@ -923,7 +925,7 @@ fn walk_logon_tasks(folder: &ITaskFolder, out: &mut Vec<RawLogonTask>) {
 }
 
 fn inspect_logon_task(task: &IRegisteredTask) -> Option<RawLogonTask> {
-    // SAFETY: Đọc thuộc tính chỉ đọc của `IRegisteredTask`.
+    // SAFETY: Reads properties of an `IRegisteredTask`, only for reading.
     unsafe {
         let task_path = bstr_string(&task.Path().ok()?);
         let low_path = task_path.to_ascii_lowercase();
@@ -1012,7 +1014,7 @@ fn enumerate_logon_tasks() -> Vec<RawLogonTask> {
     let Some(service) = connect_scheduler() else {
         return Vec::new();
     };
-    // SAFETY: `service` vừa kết nối thành công trong COM apartment hiện tại.
+    // SAFETY: `service` was just connected successfully in the current COM apartment.
     let Ok(root) = (unsafe { service.GetFolder(&BSTR::from("\\")) }) else {
         return Vec::new();
     };
@@ -1048,7 +1050,7 @@ fn collect_scheduled_tasks(out: &mut Vec<StartupItem>) {
 
 fn set_scheduled_task_enabled(task_path: &str, enable: bool) -> Result<(), windows::core::Error> {
     let service = connect_scheduler().ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))?;
-    // SAFETY: Mở trực tiếp tác vụ theo đường dẫn trong kho đã kiểm duyệt rồi bật/tắt `Enabled`.
+    // SAFETY: Opens the task directly by its path in the checked store, and then sets `Enabled`.
     unsafe {
         let root = service.GetFolder(&BSTR::from("\\"))?;
         let task = root.GetTask(&BSTR::from(task_path))?;
@@ -1056,7 +1058,7 @@ fn set_scheduled_task_enabled(task_path: &str, enable: bool) -> Result<(), windo
     }
 }
 
-// ---- Danh sách các mục cần quyền quản trị (chỉ đánh số nội bộ bên trong `pilune-clean`) ----
+// ---- The entries that need administrator rights (only numbered inside `pilune-clean`) ----
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum AdminTargetKind {
@@ -1069,7 +1071,7 @@ enum AdminTargetKind {
 #[derive(Clone, Debug)]
 struct AdminTarget {
     kind: AdminTargetKind,
-    /// Tên giá trị registry, tên file trong CommonStartup, hoặc đường dẫn tác vụ non-Microsoft.
+    /// The name of a registry value, the name of a file in CommonStartup, or the path of a non-Microsoft task.
     key_name: String,
     id: String,
     fingerprint: u64,
@@ -1134,7 +1136,7 @@ fn enumerate_admin_targets(scope: &RegScope) -> Vec<AdminTarget> {
             });
         }
     }
-    // 4. Non-Microsoft logon scheduled tasks (chỉ trong phạm vi máy thật)
+    // 4. Non-Microsoft logon scheduled tasks (only on the real computer)
     if scope.is_real() {
         for t in enumerate_logon_tasks() {
             let id = format!("task:{}", t.task_path);
@@ -1167,7 +1169,7 @@ fn apply_admin_target(scope: &RegScope, target: &AdminTarget, enable: bool) -> R
     }
 }
 
-// ---- Giao thức pipe với `pilune-clean --startup <id> <pid>` (giống `sweep/admin.rs`) ----
+// ---- The pipe to `pilune-clean --startup <id> <pid>` (like `sweep/admin.rs`) ----
 
 fn pipe_path(id: &str) -> Option<String> {
     (id.len() == 32 && id.bytes().all(|x| x.is_ascii_hexdigit()))
@@ -1180,14 +1182,14 @@ fn raw_handle(f: &File) -> HANDLE {
 
 fn pipe_avail(f: &File) -> Option<u32> {
     let mut n = 0u32;
-    // SAFETY: Handle pipe còn sống, chỉ hỏi số byte chờ đọc.
+    // SAFETY: The pipe handle is alive, and only the number of waiting bytes is asked for.
     unsafe { PeekNamedPipe(raw_handle(f), None, 0, None, Some(&mut n), None) }.ok()?;
     Some(n)
 }
 
 fn pipe_peer(f: &File, client: bool, expected: u32) -> bool {
     let mut pid = 0u32;
-    // SAFETY: PID lấy trực tiếp từ kernel cho kết nối pipe hiện tại.
+    // SAFETY: The PID comes straight from the kernel for the current connection.
     let ok = unsafe {
         if client {
             GetNamedPipeClientProcessId(raw_handle(f), &mut pid)
@@ -1200,7 +1202,7 @@ fn pipe_peer(f: &File, client: bool, expected: u32) -> bool {
 
 fn pipe_server(id: &str) -> Option<File> {
     let name = HSTRING::from(pipe_path(id)?);
-    // SAFETY: DACL chỉ cấp quyền chủ sở hữu và Administrators, pipe cục bộ một phiên duy nhất.
+    // SAFETY: The DACL only gives rights to the owner and Administrators, and it is a local pipe with a single session.
     unsafe {
         let mut sd = PSECURITY_DESCRIPTOR::default();
         ConvertStringSecurityDescriptorToSecurityDescriptorW(
@@ -1291,7 +1293,7 @@ fn toggle_via_admin_pipe(id: &str, enable: bool) -> Result<(), String> {
 
 fn admin_session() -> Result<(File, Vec<u64>), String> {
     let guid = {
-        // SAFETY: Tạo GUID mới cho tên pipe một lần dùng.
+        // SAFETY: Makes a new GUID for the name of a pipe that is used once.
         unsafe { windows::Win32::System::Com::CoCreateGuid() }
             .map_err(|_| t!("Không tạo được phiên xin quyền", "Cannot start elevation").to_string())?
     };
@@ -1303,7 +1305,7 @@ fn admin_session() -> Result<(File, Vec<u64>), String> {
     let process = crate::clean::launch(&helper, &format!("--startup {pipe_id} {}", std::process::id()))
         .map_err(|_| t!("Người dùng đã huỷ hoặc không xin được quyền quản trị", "Administrator access cancelled or denied").to_string())?;
     let start = Instant::now();
-    // SAFETY: Giữ handle tiến trình đến khi xác minh đúng PID kết nối vào pipe.
+    // SAFETY: The process handle is held until the PID connected to the pipe was checked.
     let connected = unsafe {
         let pid = GetProcessId(process);
         while start.elapsed() < Duration::from_secs(15)
@@ -1341,7 +1343,7 @@ fn serve_admin_with(name: &str, pid: &str, scope: &RegScope) -> Option<()> {
     }
     f.write_all(&header).ok()?;
 
-    // Chỉ nhận chỉ số và cờ. Mỗi phiên xoá xử lý tối đa một lượt danh sách.
+    // Only takes indexes and flags. Each deleting session goes through the list once at most.
     for _ in 0..targets.len() {
         if wait_bytes(&f, 5, Duration::from_secs(10)).is_none() {
             break;
@@ -1397,7 +1399,7 @@ fn delete_run(scope: &RegScope, id: &str, name: &str, machine: bool, wow32: bool
     let approved = if wow32 { APPROVED_RUN32 } else { APPROVED_RUN };
     let (root, path, sam) = scope.resolve_key(machine, approved, false);
     let mut h = HKEY::default();
-    // SAFETY: Chỉ mở khoá trạng thái tương ứng, không tạo khoá nếu chưa có.
+    // SAFETY: Only opens the state key that goes with it, and does not make one when it is missing.
     let status = unsafe { RegOpenKeyExW(root, &HSTRING::from(path), None, sam | KEY_SET_VALUE, &mut h) };
     let state = match status {
         ERROR_SUCCESS => Some(RegKey(h)),
@@ -1409,7 +1411,7 @@ fn delete_run(scope: &RegScope, id: &str, name: &str, machine: bool, wow32: bool
         return None;
     }
     let value = HSTRING::from(name);
-    // SAFETY: Tên lấy từ chính khoá Run vừa đọc lại, cả hai handle còn hiệu lực.
+    // SAFETY: The name comes from the very Run key that was just read again, and both handles are still valid.
     unsafe {
         RegDeleteValueW(key.0, &value).ok().ok()?;
         if let Some(state) = state {
@@ -1440,7 +1442,7 @@ fn archive_link(scope: &RegScope, id: &str, folder: PathBuf, name: &str) -> Opti
     if read_link_command(&link)?.1 != command || !gone_for_good(&target) {
         return None;
     }
-    // SAFETY: Hai đường dẫn đầy đủ còn sống trong lời gọi. MoveFileW không ghi đè bản cũ.
+    // SAFETY: Both full paths live during the call. MoveFileW does not overwrite an old copy.
     unsafe { windows::Win32::Storage::FileSystem::MoveFileW(&HSTRING::from(link.as_path()), &HSTRING::from(dest.as_path())) }.ok()
 }
 
@@ -1450,7 +1452,7 @@ fn delete_in_scope(scope: &RegScope, id: &str) -> windows::core::Result<()> {
         let service = connect_scheduler().ok_or_else(invalid)?;
         let (parent, name) = path.rsplit_once('\\').ok_or_else(invalid)?;
         let parent = if parent.is_empty() { "\\" } else { parent };
-        // SAFETY: Chỉ xoá tác vụ đăng nhập vừa kiểm lại trong đúng thư mục Task Scheduler.
+        // SAFETY: Only deletes the sign-in task that was just checked again, in this very Task Scheduler folder.
         unsafe {
             let folder = service.GetFolder(&BSTR::from(parent))?;
             let name = BSTR::from(name);
@@ -1482,11 +1484,11 @@ fn delete_in_scope(scope: &RegScope, id: &str) -> windows::core::Result<()> {
     }.ok_or_else(invalid)
 }
 
-/// Mỗi lô chỉ mở một phiên quản trị, kể cả khi nhiều tác vụ bị từ chối quyền.
+/// Each batch only opens one administrator session, even when the rights are refused for several tasks.
 pub(super) fn delete_items(ids: &[String]) -> usize {
     let mut admin = Vec::new();
     let mut failed = 0;
-    // Nếu đã cần quyền cho mục của máy, xin quyền trước khi thay đổi bất kỳ mục nào.
+    // If rights are needed for an entry of the computer, ask for them before any entry changes.
     let (local, others): (Vec<_>, Vec<_>) = ids.iter().partition(|id| id.starts_with("hkcu:"));
     let machine = others.iter().any(|id| id.starts_with("hklm:"));
     for id in others {
@@ -1555,7 +1557,7 @@ fn toggle_in_scope(scope: &RegScope, id: &str, enable: bool) -> Result<(), Strin
         if !scope.is_real() {
             return Err("Không thử tác vụ lịch trên vùng test".into());
         }
-        // Thử bật tắt trực tiếp trước; nếu Windows từ chối quyền thì nhờ `pilune-clean`.
+        // Try to turn it on or off directly first. If Windows refuses, `pilune-clean` does it.
         let _com = crate::icons::ComGuard::init();
         if set_scheduled_task_enabled(task_path, enable).is_ok() {
             return Ok(());
@@ -1569,7 +1571,7 @@ fn toggle_in_scope(scope: &RegScope, id: &str, enable: bool) -> Result<(), Strin
         if scope.is_real() {
             return toggle_via_admin_pipe(id, enable);
         }
-        // Trong test cô lập dưới HKCU\Software\PiluneTest: cho phép kiểm thử trực tiếp hàm apply_admin_target.
+        // In a separate test under HKCU\Software\PiluneTest: apply_admin_target may be tested directly.
         let targets = enumerate_admin_targets(scope);
         let t = targets
             .iter()
@@ -1580,18 +1582,20 @@ fn toggle_in_scope(scope: &RegScope, id: &str, enable: bool) -> Result<(), Strin
     Err(t!("Mã mục khởi động không hợp lệ", "Invalid startup ID").into())
 }
 
-/// Liệt kê toàn bộ mục khởi động trên máy (chỉ đọc).
+/// List every startup entry of the computer (only for reading).
 pub fn list_all() -> Vec<StartupItem> {
     list_in_scope(&RegScope::Real)
 }
 
-/// Bật hoặc tắt một mục khởi động theo `id` ổn định. Mục của máy tự chuyển sang `pilune-clean` qua pipe mã số.
+/// Turn a startup entry on or off by its stable `id`. An entry of the computer goes to `pilune-clean` through the pipe,
+/// as a number.
 pub fn toggle_item(id: &str, enable: bool) -> Result<(), String> {
     toggle_in_scope(&RegScope::Real, id, enable)
 }
 
-/// Điểm vào chạy trong tiến trình `pilune-clean --startup <id> <pid>` có quyền quản trị.
-/// Tự đọc lại danh sách mục của máy, chỉ nhận chỉ số mục (u32) + cờ tắt/bật/xoá (u8), tuyệt đối không nhận đường dẫn khoá.
+/// The entry point inside the process `pilune-clean --startup <id> <pid>`, which has administrator rights.
+/// It reads the list of the computer's entries again by itself, and only takes an index (u32) + a flag for
+/// off/on/delete (u8), and never the path of a key.
 pub fn serve_admin(name: &str, pid: &str) -> Option<()> {
     serve_admin_with(name, pid, &RegScope::Real)
 }
@@ -1637,7 +1641,7 @@ mod tests {
             let wname = encode_wide_nul(name);
             let wval = encode_wide_nul(value);
             let bytes: Vec<u8> = wval.iter().flat_map(|u| u.to_le_bytes()).collect();
-            // SAFETY: Ghi giá trị `REG_SZ` vào khoá test dưới `HKCU\Software\PiluneTest`.
+            // SAFETY: Writes a `REG_SZ` value to a test key under `HKCU\Software\PiluneTest`.
             let err = unsafe { RegSetValueExW(k.0, PCWSTR(wname.as_ptr()), None, REG_SZ, Some(&bytes)) };
             assert_eq!(err, ERROR_SUCCESS);
         }
@@ -1653,7 +1657,7 @@ mod tests {
     impl Drop for TestSandbox {
         fn drop(&mut self) {
             let wsub = encode_wide_nul(&self.reg_prefix);
-            // SAFETY: Chỉ xoá đúng khoá test tạm dưới `HKCU\Software\PiluneTest`.
+            // SAFETY: Only deletes the very temporary test key under `HKCU\Software\PiluneTest`.
             unsafe {
                 let _ = RegDeleteTreeW(HKEY_CURRENT_USER, PCWSTR(wsub.as_ptr()));
             }
@@ -1672,7 +1676,7 @@ mod tests {
         assert_eq!(u64::from_le_bytes(off[4..12].try_into().unwrap()), 133_500_000_000_000_000);
         assert_eq!(parse_approved(&off), Some(false));
 
-        // Windows cũng ghi 0x06 (bật) và 0x07 (tắt) trên một số mục HKLM.
+        // Windows also writes 0x06 (on) and 0x07 (off) for some HKLM entries.
         assert_eq!(parse_approved(&[6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), Some(true));
         assert_eq!(parse_approved(&[7, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8]), Some(false));
         assert_eq!(parse_approved(&[2, 0]), None);
@@ -1734,7 +1738,7 @@ mod tests {
         sb.put_store_state("DemoStoreApp_12345", "StartTask", 2);
         sb.put_store_state("LockedStore_12345", "PolicyTask", 3);
 
-        // File trong thư mục Startup của người dùng (cả desktop.ini để chắc chắn bị bỏ qua).
+        // Files in the user's Startup folder (also desktop.ini, to be certain that it is skipped).
         if let RegScope::Test { ref user_folder, ref common_folder, .. } = sb.scope {
             std::fs::write(user_folder.join("desktop.ini"), "[.ShellClassInfo]").unwrap();
             std::fs::write(user_folder.join("helper.cmd"), "@echo off").unwrap();
@@ -1760,19 +1764,19 @@ mod tests {
         let locked = find("store:LockedStore_12345:PolicyTask");
         assert!(!locked.enabled && locked.policy_locked);
 
-        // Tắt UserRun -> ghi 12 byte StartupApproved (b0 == 3) và đọc lại thấy enabled=false.
+        // Turn off UserRun -> 12 bytes of StartupApproved are written (b0 == 3), and reading again gives enabled=false.
         toggle_in_scope(&sb.scope, "hkcu:run:UserApp", false).unwrap();
         assert!(!list_in_scope(&sb.scope).iter().find(|x| x.id == "hkcu:run:UserApp").unwrap().enabled);
-        // Bật lại -> ghi b0 == 2.
+        // Turn it on again -> b0 == 2 is written.
         toggle_in_scope(&sb.scope, "hkcu:run:UserApp", true).unwrap();
         assert!(list_in_scope(&sb.scope).iter().find(|x| x.id == "hkcu:run:UserApp").unwrap().enabled);
 
-        // Tắt StoreApp -> ghi State=1; mục khoá theo chính sách phải báo lỗi.
+        // Turn off StoreApp -> State=1 is written, and an entry locked by a policy has to return an error.
         toggle_in_scope(&sb.scope, "store:DemoStoreApp_12345:StartTask", false).unwrap();
         assert!(!list_in_scope(&sb.scope).iter().find(|x| x.id == "store:DemoStoreApp_12345:StartTask").unwrap().enabled);
         assert!(toggle_in_scope(&sb.scope, "store:LockedStore_12345:PolicyTask", true).is_err());
 
-        // Tắt mục HKLM 32-bit trong sandbox -> ghi vào StartupApproved\Run32.
+        // Turn off a 32-bit HKLM entry in the sandbox -> StartupApproved\Run32 is written.
         toggle_in_scope(&sb.scope, "hklm:run32:Legacy32", false).unwrap();
         assert!(!list_in_scope(&sb.scope).iter().find(|x| x.id == "hklm:run32:Legacy32").unwrap().enabled);
     }
@@ -1791,7 +1795,7 @@ mod tests {
     }
 
     fn make_link(path: &Path, target: &Path) {
-        // SAFETY: Chỉ tạo shortcut cho dữ liệu giả trong thư mục tạm của bài thử.
+        // SAFETY: Only makes a shortcut for made-up data in the temporary folder of the test.
         unsafe {
             let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).unwrap();
             link.SetPath(&HSTRING::from(target)).unwrap();
@@ -1855,7 +1859,7 @@ mod tests {
             return;
         }
 
-        // Chặn tên pipe không phải 32 ký tự hex (ngăn path traversal).
+        // Refuse a pipe name that is not 32 hex characters (against path traversal).
         assert!(pipe_path("../bad").is_none());
         assert!(pipe_path("short").is_none());
 
@@ -1871,7 +1875,7 @@ mod tests {
         write_approved(&sb.scope, true, APPROVED_RUN32, "Gone32", false).unwrap();
 
         let guid = {
-            // SAFETY: Tạo GUID dành riêng cho bài test pipe.
+            // SAFETY: Makes a GUID only for the pipe test.
             unsafe { windows::Win32::System::Com::CoCreateGuid() }.unwrap()
         };
         let id = format!("{:032x}", guid.to_u128());
@@ -1890,7 +1894,7 @@ mod tests {
             assert!(start.elapsed() < Duration::from_secs(10));
             std::thread::sleep(Duration::from_millis(20));
         }
-        // Sai PID phải bị từ chối.
+        // A wrong PID has to be refused.
         assert!(!pipe_peer(&server, true, std::process::id()));
 
         let want_fp = fnv1a_64(&["hklm:run32:AdminTool32"]);
@@ -1902,7 +1906,7 @@ mod tests {
         client_request(&mut server, &fps, want_fp, 0).unwrap();
         assert!(child.wait().unwrap().success());
 
-        // Xác nhận chỉ đúng mục AdminTool32 bị tắt qua StartupApproved\Run32, AdminTool giữ nguyên bật.
+        // Check that only AdminTool32 is turned off through StartupApproved\Run32, and AdminTool stays on.
         let items = list_in_scope(&sb.scope);
         assert_eq!(items.len(), 2);
         assert!(!read_approved_map(&sb.scope, true, APPROVED_RUN32).contains_key("gone32"));
@@ -1914,7 +1918,7 @@ mod tests {
     fn reads_real_startup_items_readonly_without_modifying_anything() {
         let _com = crate::icons::ComGuard::init();
         let items = list_all();
-        // Chỉ in tổng số lượng theo từng loại, không in tên app hay đường dẫn cá nhân.
+        // Only the number of each kind is printed, and never the name of an app or a private path.
         let run_u = items.iter().filter(|i| i.source == StartupSource::UserRun).count();
         let run_m = items
             .iter()

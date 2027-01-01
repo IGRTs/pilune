@@ -1,4 +1,4 @@
-//! Hồ sơ MCP của Hỏi AI: `chat-mcp.toml` cạnh `config.toml`, giá trị bí mật trong Credential Manager.
+//! The MCP profiles of Ask AI: `chat-mcp.toml` next to `config.toml`, with the secret values in Credential Manager.
 use pilune_core::{
     config::{ChatConfig, Provider},
     data::Secret,
@@ -81,7 +81,7 @@ fn import_file(cli: McpCli) -> &'static str {
     }
 }
 
-/// Chỉ đọc file của công cụ khác, không bao giờ ghi.
+/// The files of other tools are only read, never written.
 fn read_import(cli: McpCli) -> Result<Vec<Found>> {
     let home = env::var_os("USERPROFILE")
         .map(PathBuf::from)
@@ -117,13 +117,13 @@ fn import_all() -> Vec<ImportRow> {
     McpCli::ALL.into_iter().flat_map(rows).collect()
 }
 
-/// Phần MCP của một câu hỏi. Trống khi không chọn hồ sơ.
+/// The MCP part of a question. Empty when no profile is chosen.
 #[derive(Default)]
 pub struct Mcp {
     pub names: Vec<String>,
-    /// File cấu hình cho CLI, chỉ có tên biến, không có giá trị.
+    /// The configuration file for the CLI, with the names of the variables only and never their values.
     pub json: String,
-    /// Giá trị bí mật, chỉ đưa vào môi trường của tiến trình con.
+    /// The secret values, only given to the environment of the child process.
     pub env: Vec<(String, String)>,
 }
 
@@ -180,7 +180,8 @@ fn mcp_data(job: McpJob) -> Data {
     }
 }
 
-/// Thêm máy chủ: xét tên trước khi chạm vào Credential Manager, để không đè khoá của máy chủ đang có.
+/// Add a server: the name is checked before Credential Manager is touched, so the key of an existing server is never
+/// overwritten.
 fn add(
     store: Store,
     server: Server,

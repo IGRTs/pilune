@@ -1,4 +1,5 @@
-//! Đo thời gian dựng một khung của Start. Chạy tay: `cargo test --release -p pilune --test latency -- --ignored --nocapture`.
+//! Measures how long a frame of Start takes to build. Run by hand: `cargo test --release -p pilune --test latency --
+//! --ignored --nocapture`.
 
 use std::time::Instant;
 

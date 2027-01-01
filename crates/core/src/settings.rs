@@ -1,7 +1,7 @@
-//! Cửa sổ Cài đặt: đang mở trang nào, và đổi từng khoá trong file cấu hình.
+//! The Settings window: which page is open, and changing each key of the configuration file.
 //!
-//! Các thay đổi đi qua [`Edit`]: ghi vào file rồi cấu hình mới quay lại bằng [`crate::msg::Event::Config`],
-//! nên sửa bằng tay hay bằng cửa sổ này đều cho cùng kết quả.
+//! Changes go through [`Edit`]: they are written to the file, and the new configuration comes back as
+//! [`crate::msg::Event::Config`]. So editing by hand and editing in this window give the same result.
 
 use crate::app::{App, Open};
 use crate::color::Color;
@@ -129,29 +129,29 @@ pub struct Settings {
     pub display: usize,
     pub monitor: MonitorId,
     pub tab: Tab,
-    /// Lần chạy đầu: trang Tổng quan có thêm nút Xong.
+    /// The first run: the Overview page also has a Done button.
     pub hello: bool,
-    /// Lần chuyển gần nhất là quay lại, nên trang mới vào từ bên trái.
+    /// The last change of page went back, so the new page enters from the left.
     pub back: bool,
-    /// Nhóm đang lọc và chữ đang tìm trong kho tiện ích.
+    /// The group filter and the search text in the widget store.
     pub group: Option<Group>,
     pub query: String,
-    /// Cụm đang chọn trong mô hình của thanh.
+    /// The cluster selected in the model of the bar.
     pub picked: Option<WidgetId>,
-    /// Plugin đang xem chi tiết.
+    /// The plugin whose details are shown.
     pub plugin: Option<WidgetId>,
     pub show_key: bool,
     pub plugin_form: PluginForm,
-    /// Chỉ lưu số thứ tự clipboard, không giữ khoá người dùng chưa đồng ý.
+    /// Keeps only the sequence number of the clipboard, never a key the user did not agree to.
     pub key_watch: Option<u32>,
     pub key_offer: Option<u32>,
-    /// Ô đang gõ, chữ trong ô, và số lần mở ô để ô biết lúc nào phải lấy chữ mới.
+    /// The box being typed in, its text, and how often a box was opened, so it knows when to take new text.
     pub editing: Option<Slot>,
     pub text: String,
     pub turn: u32,
     pub mail: mail::Wizard,
     pub discord: discord::Wizard,
-    /// Thời điểm viên thuốc xem thử chuyển động co lại về cỡ nghỉ.
+    /// When the small pill that previews the motion shrinks back to its resting size.
     pub motion_pulse_until: Option<Ms>,
     pub wheel_preview: Option<u8>,
     pub background_opacity: Option<u8>,
@@ -166,22 +166,22 @@ pub struct Settings {
     pub spacing: bool,
     pub switch_slider: Option<(bool, u8)>,
     pub window: Option<(f32, f32)>,
-    /// Chữ đang gõ trong ô "Tìm cài đặt" ở đầu cột trái.
+    /// The text in the "Find a setting" box at the top of the left column.
     pub find: String,
-    /// Dòng cài đặt vừa nhảy tới từ kết quả tìm, đang sáng lên một nhịp.
+    /// The row of settings that a search result just jumped to, which lights up once.
     pub highlight: Option<String>,
     pub highlight_until: Option<Ms>,
-    /// Kết quả xuất hoặc nhập file cấu hình `.pilune` (`true` khi lỗi).
+    /// The result of exporting or importing a `.pilune` configuration file (`true` for an error).
     pub io_note: Option<(String, bool)>,
     pub diagnostics_note: Option<&'static str>,
-    /// Trang Thanh và trang Pill: đang xem phần sắp xếp (`false` là "Kiểu dáng").
+    /// The Bar and Pill pages: the arranging part is open (`false` is "Style").
     pub arrange: bool,
     /// Right column lists apps to add as pill pages.
     pub app_pick: bool,
     pub delete_page: bool,
-    /// Ô vừa được thêm hoặc chọn từ pill thật, để pill giả lập cuộn tới đúng ô đó.
+    /// The tile that was just added, or picked on the real pill, so the model of the pill scrolls to it.
     pub pill_reveal: Option<(WidgetId, u32)>,
-    /// Danh sách model CLI trong trang Hỏi AI.
+    /// The list of CLI models on the Ask AI page.
     pub cli_models_open: bool,
     pub cli_models_loading: bool,
     pub cli_models: Vec<String>,
@@ -191,7 +191,7 @@ pub struct Settings {
     pub cli_model_err: Option<&'static str>,
     pub cli_setup: Option<(crate::config::Provider, crate::ask::Setup)>,
     pub cli_setup_ask: bool,
-    /// Kho chủ đề (chỉ nạp vào RAM khi mở, đóng là thả ngay).
+    /// The Theme library (loaded only when it opens, and dropped as soon as it closes).
     pub catalog_open: bool,
     pub mcp: Option<Result<crate::mcp::Store, &'static str>>,
     pub mcp_import: Option<Vec<crate::mcp::ImportRow>>,
@@ -205,25 +205,28 @@ pub struct Settings {
     pub catalog: Option<Vec<CatalogEntry>>,
     pub catalog_hits: Vec<usize>,
     pub catalog_query: String,
-    pub catalog_scroll: usize,
-    /// Danh sách chọn Chất liệu nền đang mở.
+    pub catalog_roll: crate::roll::Roll,
+    /// The list of background materials is open.
     pub material_menu: bool,
-    /// Danh sách chọn Ngôn ngữ đang mở.
+    /// The list of languages is open.
     pub language_menu: bool,
-    /// Danh sách chọn việc khi bấm chỗ trống đang mở (`Some(false)` bấm đôi, `Some(true)` bấm giữa).
+    /// The list of fonts, while it is open.
+    pub fonts: Option<FontMenu>,
+    /// The list of actions for clicks on an empty space is open (`Some(false)` double click, `Some(true)` middle
+    /// click).
     pub blank_menu: Option<bool>,
     pub pad_menu: Option<&'static str>,
     pub pad_preview: Option<&'static str>,
-    /// Thông báo kết quả chép / dán mã chia sẻ chủ đề (`true` là lỗi).
+    /// The result of copying or pasting a theme share code (`true` is an error).
     pub share_note: Option<(String, bool)>,
-    /// Chủ đề riêng đang chờ bấm lần hai trong 4 giây để xoá.
+    /// The theme of the user that waits for a second click within 4 seconds to be deleted.
     pub delete_theme_confirm: Option<(String, Ms)>,
-    /// Kho ảnh ở trang Hình nền, và màn hình sẽ nhận ảnh (`None` là tất cả).
+    /// The picture library on the Wallpaper page, and the screen that gets the picture (`None` is all of them).
     pub wall: WallTab,
     pub wall_on: Option<MonitorId>,
 }
 
-/// Chỉ giữ bản nháp trong trang hiện tại. Khoá chưa kiểm tra không vào cấu hình.
+/// The draft stays on this page only. A key that was not checked does not get into the configuration.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct PluginForm {
     pub draft: std::collections::BTreeMap<String, String>,
@@ -231,7 +234,7 @@ pub struct PluginForm {
     pub result: Option<Result<String, String>>,
 }
 
-/// Bản nháp thêm máy chủ MCP. Giá trị bí mật không in ra nhật ký.
+/// The draft for adding an MCP server. Secret values are not printed to the log.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct McpDraft {
     pub add_open: bool,
@@ -262,7 +265,7 @@ pub struct PluginCheck {
     pub secrets: std::collections::BTreeMap<String, String>,
 }
 
-// Bản nháp có cả ô công khai lẫn khoá. Không in giá trị khi ghi chẩn đoán.
+// The draft has both public fields and keys. No values are printed in diagnostics.
 impl std::fmt::Debug for PluginForm {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PluginForm").field("checking", &self.checking).finish_non_exhaustive()
@@ -276,7 +279,7 @@ impl std::fmt::Debug for PluginCheck {
 }
 
 impl Settings {
-    /// Ảnh mà trang Hình nền đang cần.
+    /// The pictures the Wallpaper page needs.
     pub fn wall_ask(&self) -> WallAsk {
         WallAsk { tab: self.wall, big: true }
     }
@@ -291,7 +294,7 @@ impl Settings {
     }
 }
 
-/// Ô màu đang chọn bằng kính lúp lấy màu trên màn hình.
+/// The color box that is picking a color from the screen with the magnifier.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ThemeColorSlot {
     Accent,
@@ -299,7 +302,7 @@ pub enum ThemeColorSlot {
     Deep,
 }
 
-/// Bản chụp chủ đề trước khi đổi để "Hoàn tác" trong 10 giây.
+/// The theme before the change, for "Undo" within 10 seconds.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ThemeSnapshot {
     pub theme: String,
@@ -315,16 +318,16 @@ pub struct ThemeSnapshot {
     pub accent: String,
 }
 
-/// Trạng thái nút Hoàn tác chủ đề (tự biến mất sau 10 giây).
+/// The state of the theme Undo button (it goes away by itself after 10 seconds).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ThemeUndo {
     pub prev: ThemeSnapshot,
     pub until: Ms,
 }
 
-/// Hạn nút Hoàn tác chủ đề: 10 giây.
+/// The time for the theme Undo button: 10 seconds.
 pub const THEME_UNDO_MS: Ms = 10_000;
-/// Hạn bấm lần hai để xoá chủ đề riêng: 4 giây.
+/// The time for the second click that deletes a theme of the user: 4 seconds.
 const THEME_DELETE_MS: Ms = 4_000;
 
 pub fn key_matches(hint: &str, text: &str) -> bool {
@@ -336,48 +339,70 @@ pub fn key_matches(hint: &str, text: &str) -> bool {
 pub mod mail;
 pub mod discord;
 
-/// Một ô gõ được.
+/// A box to type in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Slot {
     FocusSite,
     FocusApp,
     PageName,
     Engine(Option<usize>),
-    /// Mục và khoá trong file cấu hình.
+    /// A section and a key of the configuration file.
     Text(String, String),
-    /// Thêm một dòng vào danh sách.
+    /// Add a line to a list.
     Append(String, String),
-    /// Thêm server cần theo dõi: tên rồi tới địa chỉ, cách nhau bằng dấu cách.
+    /// Add a server to watch: its name and then its address, with a space between them.
     Site,
-    /// Thêm lịch: tên rồi tới địa chỉ ICS. Địa chỉ là bí mật.
+    /// Add a calendar: its name and then its ICS address. The address is a secret.
     Calendar,
-    /// Tìm thành phố cho nơi xem thời tiết.
+    /// Find a city for the place of the weather.
     City,
-    /// Chọn thành phố cho Giờ thế giới.
+    /// Pick a city for the World clock.
     Zone,
-    /// Khoá bí mật của plugin.
+    /// A secret key of a plugin.
     Secret(WidgetId, String),
-    /// Lưu chủ đề hiện tại thành chủ đề riêng mới.
+    /// Save the current theme as a new theme of the user.
     ThemeSaveName,
-    /// Đổi tên một chủ đề riêng theo `id`.
+    /// Rename a theme of the user by its `id`.
     ThemeRename(String),
-    /// Gõ hoặc dán tay mã chia sẻ `pilune-1:…`.
+    /// Type or paste a `pilune-1:…` share code by hand.
     ThemePasteCode,
 }
 
-/// Cụm đang được kéo đi, ngay trên thanh hoặc trong Cài đặt. Thứ tự trong `config` đổi theo từng bước kéo, thả ra mới ghi.
+/// The open list of fonts.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FontMenu {
+    /// What is installed in Windows. `None` while it is being read.
+    pub installed: Option<Vec<String>>,
+    pub query: String,
+}
+
+impl FontMenu {
+    /// The fonts that match the text, with the two that come with Pilune first.
+    pub fn hits(&self) -> Vec<&str> {
+        const OWN: [&str; 2] = ["Figtree", "Geist"];
+        let wanted = self.query.trim().to_lowercase();
+        let installed = self.installed.iter().flatten().map(String::as_str);
+        OWN.into_iter()
+            .chain(installed.filter(|f| !OWN.iter().any(|own| own.eq_ignore_ascii_case(f))))
+            .filter(|f| f.to_lowercase().contains(&wanted))
+            .collect()
+    }
+}
+
+/// A cluster that is being dragged, on the bar itself or in Settings. The order in `config` changes with every step and
+/// is written only when it is dropped.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sorting {
     pub id: WidgetId,
-    /// Màn hình có thanh đang bị kéo. `None` là kéo trong Cài đặt.
+    /// The screen whose bar is being dragged on. `None` is a drag in Settings.
     pub bar: Option<MonitorId>,
-    /// Đã ra khỏi hàng: thả tay là bỏ cụm.
+    /// Out of the row: letting go removes the cluster.
     pub away: bool,
-    /// Thứ tự lúc chưa kéo.
+    /// The order before the drag.
     before: [Vec<String>; 4],
 }
 
-/// Một phần của cụm mà người dùng chọn hiện hay không trên thanh.
+/// A part of a cluster that the user can show on the bar or not.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
     Machine(crate::msg::Tab),
@@ -397,11 +422,27 @@ impl Part {
     }
 }
 
-/// Bên nào của pill.
+/// Which side of the pill.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
     Left,
     Right,
+}
+
+/// What can be set on the strip behind the bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BackdropPart {
+    Blur,
+    Opacity,
+    Saturation,
+}
+
+impl BackdropPart {
+    pub const ALL: [Self; 3] = [Self::Blur, Self::Opacity, Self::Saturation];
+
+    pub const fn most(self) -> u8 {
+        if matches!(self, Self::Saturation) { 200 } else { 100 }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -433,27 +474,28 @@ pub enum Do {
     Advanced,
     ConfirmReset,
     Display(usize),
-    /// Mở cửa sổ ở trang này, hoặc chuyển trang khi đã mở.
+    /// Open the window at this page, or change the page when it is already open.
     Open(Tab),
     Close,
     Group(Option<Group>),
     Plugin(Option<WidgetId>),
     Put(String, String, Value),
-    /// Bỏ một dòng khỏi danh sách.
+    /// Remove a line from a list.
     Remove(String, String, String),
     RemoveSite(String),
     RemoveCalendar(String),
     Mail(mail::Do),
     Discord(discord::Do),
-    /// Đặt lên thanh, hoặc bỏ xuống khi `None`.
+    /// Put it on the bar, or take it off with `None`.
     Place(WidgetId, Option<Side>),
     /// Move a cluster to one of the four places.
     Zone(WidgetId, Zone),
-    /// Hiện hoặc ẩn một phần của cụm trên thanh. Phần cuối cùng còn lại thì không ẩn được.
+    /// Show or hide a part of a cluster on the bar. The last part that is left cannot be hidden.
     Part(WidgetId, Part),
-    /// Một bước kéo cụm có mã `id`. Mốc có thể là một cụm khác, hoặc chỗ trống của [`zone_mark`].
+    /// A step in dragging the cluster with this `id`. The mark can be another cluster, or the empty space of
+    /// [`zone_mark`].
     Sort { id: u64, step: Sorted, bar: bool },
-    /// Thêm một ô vào cuối bảng chính của pill, hoặc bỏ ô đó.
+    /// Add a tile to the end of the main panel of the pill, or remove it.
     Tile(WidgetId, bool),
     PillPage(usize),
     AddPage(bool),
@@ -462,26 +504,26 @@ pub enum Do {
     /// Open the app list in the pill Arrange editor.
     AppPages,
     DeletePage(bool),
-    /// Một bước kéo ô có mã `id` trong bảng chính, ở pill thật hay trong Cài đặt.
+    /// A step in dragging the tile with this `id` in the main panel, on the real pill or in Settings.
     TileSort { id: u64, step: Sorted },
-    /// Mở trang Pill và chọn sẵn ô này.
+    /// Open the Pill page with this tile selected.
     Tiles(Option<WidgetId>),
-    /// Chuyển giữa phần "Kiểu dáng" (`false`) và phần sắp xếp (`true`) trong trang Thanh hoặc Pill.
+    /// Switch between "Style" (`false`) and arranging (`true`) on the Bar or Pill page.
     Arrange(bool),
-    /// Mở kho tiện ích của thanh.
+    /// Open the widget store of the bar.
     Widgets,
-    /// Chữ trong ô tìm tiện ích.
+    /// The text in the widget search box.
     Query(String),
-    /// Chọn một cụm trong mô hình của thanh, hoặc một ô ở trang Pill.
+    /// Select a cluster in the model of the bar, or a tile on the Pill page.
     Pick(Option<WidgetId>),
     Edit(Option<Slot>),
-    /// Chữ trong ô vừa đổi.
+    /// The text in the box changed.
     Typing(String),
-    /// Enter trong ô đang gõ.
+    /// Enter in the box being typed in.
     Typed(String),
-    /// Ghi chữ đang có trong ô.
+    /// Save the text that is in the box.
     Save,
-    /// `Esc`: thôi gõ, thôi xem chi tiết, rồi mới đóng cửa sổ.
+    /// `Esc`: stop typing, leave the details, and only then close the window.
     Escape,
     Minimize,
     /// Fill the screen, or go back.
@@ -496,9 +538,9 @@ pub enum Do {
     KeyPage,
     UseKey,
     SkipKey,
-    /// Xoá khoá đã lưu của plugin.
+    /// Delete the stored key of a plugin.
     Forget(WidgetId, String),
-    /// Chạy lại viên thuốc xem thử chuyển động trong trang Giao diện.
+    /// Play the small pill that previews the motion on the Appearance page again.
     PreviewMotion,
     PreviewWheel(i32),
     StatusIcon(&'static str),
@@ -513,92 +555,98 @@ pub enum Do {
     ToggleSpacing,
     SwitchSlider(bool, u8),
     FinishSize,
-    /// Chữ đang gõ trong ô "Tìm cài đặt" ở cột trái.
+    /// The text in the "Find a setting" box in the left column.
     Find(String),
-    /// Bấm một dòng trong kết quả tìm: nhảy tới đúng trang và làm sáng dòng đó một nhịp.
+    /// A click on a search result: jump to its page and light up the row once.
     Jump { tab: Tab, row: String },
     CopyDiagnostics,
-    /// Xuất cấu hình sang file `.pilune`.
+    /// Export the configuration to a `.pilune` file.
     ExportConfig,
-    /// Nhập cấu hình từ file `.pilune`.
+    /// Import the configuration from a `.pilune` file.
     ImportConfig,
-    /// Xoá toàn bộ bộ nhớ đệm bìa album động.
+    /// Delete the whole cache of animated album covers.
     ClearArtworkCache,
-    /// Chọn một chủ đề có sẵn, trong kho (`store:<id>`) hoặc riêng (`custom:<id>`).
+    /// Pick a built-in theme, one from the library (`store:<id>`) or one of the user (`custom:<id>`).
     PickTheme(String),
-    /// Hoàn tác về chủ đề trước đó trong vòng 10 giây.
+    /// Undo to the theme before, within 10 seconds.
     UndoTheme,
-    /// Mở/đóng danh sách chọn Chất liệu nền.
+    /// Open or close the list of background materials.
     ToggleMaterialMenu,
-    /// Mở/đóng danh sách chọn Ngôn ngữ.
+    /// Open or close the list of languages.
     ToggleLanguageMenu,
-    /// Mở/đóng danh sách chọn việc khi bấm chỗ trống (`false` bấm đôi, `true` bấm giữa).
+    /// Open or close the list of fonts.
+    ToggleFontMenu,
+    /// Filter the open list of fonts.
+    FontQuery(String),
+    /// Open or close the list of actions for clicks on an empty space (`false` double click, `true` middle click).
     ToggleBlankMenu(bool),
     PadMenu(&'static str),
     PadPreview(Option<&'static str>),
     WindowsTouchpad,
-    /// Đổi việc khi bấm chỗ trống (`false` bấm đôi, `true` bấm giữa) và đóng danh sách.
+    /// Change the action for clicks on an empty space (`false` double click, `true` middle click) and close the list.
     SetBlank(bool, crate::config::BlankAction),
     SetBrightness(crate::look::Brightness),
-    /// Đổi chất liệu nền (độc lập với chủ đề).
+    /// Change the background material (independent of the theme).
     SetMaterial(Material),
-    /// Chỉnh ba thanh kéo Kính mờ (`0..=100`).
+    /// Set the three Frosted glass sliders (`0..=100`).
     SetGlass { blur: Option<u8>, opacity: Option<u8>, tint: Option<u8> },
-    /// Đặt ba thanh kéo Kính mờ về mặc định.
+    /// How strong one part of the strip behind the bar is.
+    Backdrop(BackdropPart, u8),
+    /// Set the three Frosted glass sliders back to their defaults.
     ResetGlass,
-    /// Đổi mức bo góc khung.
+    /// Change how round the corners of frames are.
     SetCorners(Corners),
-    /// Bật/tắt viền mảnh 1 px quanh khung nổi.
+    /// Turn the thin 1 px outline around floating frames on or off.
     SetThinBorder(bool),
-    /// Mở công cụ lấy màu trên màn hình cho màu nhấn / nền trên / nền dưới.
+    /// Open the tool that picks a color from the screen for the accent / top background / bottom background.
     PickThemeColor(ThemeColorSlot),
-    /// Nhận màu vừa chấm trên màn hình (`None` khi nhấn Esc).
+    /// Take the color that was just picked from the screen (`None` after Esc).
     ApplyPickedColor(ThemeColorSlot, Option<Color>),
-    /// Xoá chỉnh thêm màu nền trên/dưới để trở về màu gốc của chủ đề.
+    /// Clear the top/bottom background colors of the user, to go back to those of the theme.
     ResetThemeColors,
-    /// Mở hoặc đóng Kho chủ đề (đóng là thả RAM ngay).
+    /// Open or close the Theme library (closing it gives its memory back at once).
     CatalogOpen(bool),
     WallTab(WallTab),
     WallOn(Option<MonitorId>),
-    /// Một việc `Action::Wall*` cho màn hình đang chọn.
+    /// An `Action::Wall*` for the selected screen.
     Wall(Box<Action>),
-    /// Tìm theo tên hoặc tác giả trong Kho chủ đề.
+    /// Search the Theme library by name or author.
     CatalogQuery(String),
-    /// Cuộn danh sách ảo Kho chủ đề theo số nấc chuột (dương là lên).
-    CatalogScroll(i32),
-    /// Cuộn tới hàng chỉ định trong Kho chủ đề.
-    CatalogScrollTo(usize),
-    /// Nhân bản một chủ đề riêng.
+    /// Scroll the virtual list of the Theme library.
+    CatalogRoll(crate::roll::Do),
+    /// Duplicate a theme of the user.
     DuplicateTheme(String),
-    /// Xoá một chủ đề riêng (bấm hai lần).
+    /// Delete a theme of the user (click twice).
     DeleteTheme(String),
-    /// Chép mã chia sẻ `pilune-1:…` vào clipboard.
+    /// Copy the `pilune-1:…` share code to the clipboard.
     CopyThemeCode,
-    /// Đọc mã chia sẻ từ clipboard rồi áp dụng.
+    /// Read a share code from the clipboard and use it.
     PasteThemeCode,
-    /// Áp dụng chuỗi mã chia sẻ (từ clipboard hoặc ô nhập).
+    /// Use a share code (from the clipboard or the text box).
     ApplyShareCode(String),
-    /// Mở danh sách model cho nguồn CLI hiện tại.
+    /// Open the list of models of the current CLI source.
     CliModelsLoad,
-    /// Lọc danh sách model đang mở.
+    /// Filter the open list of models.
     CliModelsQuery(String),
-    /// Mở xác nhận cài và đăng nhập CLI.
+    /// Open the question whether to install the CLI and sign in.
     CliSetupAsk,
     CliSetupCancel,
-    /// Đã xác nhận: cài nếu thiếu (hoặc cài Node.js), rồi đăng nhập khi cần.
+    /// It was confirmed: install it when it is missing (or install Node.js), then sign in when needed.
     CliSetupRun,
-    /// Đăng nhập CLI khi đã cài nhưng chưa đăng nhập.
+    /// Sign in to a CLI that is installed but not signed in.
     CliSignIn,
-    /// Kiểm tra lại CLI.
+    /// Check the CLI again.
     CliSetupCheck,
 }
 
-/// Kết quả việc nền cho Cài đặt.
+/// The result of background work for Settings.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Data {
-    /// Kèm nguồn đã hỏi, để kết quả tới trễ không hiện cho nguồn khác.
+    /// With the source that was asked, so a late result is not shown for another source.
     CliModels(crate::config::Provider, Result<Vec<String>, String>),
     CliSetup(crate::config::Provider, CliSetupJob, crate::ask::Setup),
+    /// The fonts installed in Windows.
+    Fonts(Vec<String>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -608,7 +656,7 @@ pub enum Account {
     Logout,
 }
 
-/// Việc `platform` phải làm.
+/// Work for `platform`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Ask {
     PreviewGlaze,
@@ -619,7 +667,7 @@ pub enum Ask {
     DiscordSignIn(u64, String, bool),
     CancelDiscordSignIn(u64),
     DiscordForget(String),
-    /// Cất vào Credential Manager. Trống là xoá.
+    /// Put it into the Credential Manager. Empty deletes it.
     Secret(String, String, String),
     CheckPlugin(Box<PluginCheck>),
     Account(WidgetId, Account),
@@ -634,15 +682,17 @@ pub enum Ask {
     ExportConfig,
     ImportConfig,
     ClearArtworkCache,
-    /// Ghi `%APPDATA%\Pilune\themes.toml` ở luồng nền.
+    /// Write `%APPDATA%\Pilune\themes.toml` on a background thread.
     SaveThemes(String),
-    /// Mở công cụ lấy màu màn hình sẵn có cho ô màu của chủ đề.
+    /// Open the screen color picker that is already there, for a color box of the theme.
     PickColor(ThemeColorSlot),
-    /// Đọc văn bản trên clipboard để dán mã chia sẻ chủ đề.
+    /// Read the text on the clipboard to paste a theme share code.
     PasteThemeCode,
-    /// Chạy `--list-models` (hoặc danh sách cố định) cho một nguồn CLI.
+    /// Read the names of the fonts installed in Windows.
+    ListFonts,
+    /// Run `--list-models` (or use the fixed list) for a CLI source.
     ListCliModels(crate::config::Provider),
-    /// Cài đặt hoặc kiểm tra Cursor CLI / Command Code.
+    /// Install or check Cursor CLI / Command Code.
     CliSetup(crate::config::Provider, CliSetupJob),
 }
 
@@ -650,7 +700,7 @@ pub enum Ask {
 pub enum CliSetupJob {
     Check,
     Install,
-    /// Cài Node.js rồi cài công cụ.
+    /// Install Node.js and then the tool.
     InstallNode,
     SignIn,
 }
@@ -707,6 +757,13 @@ pub(crate) fn event(app: &mut App, data: Data) -> Vec<Effect> {
     let Some(s) = &mut app.settings else { return vec![] };
     let mut fx = vec![];
     match data {
+        Data::Fonts(list) => {
+            if let Some(menu) = &mut s.fonts {
+                menu.installed = Some(list);
+                // So the list comes with the font in use in sight.
+                s.turn = s.turn.wrapping_add(1);
+            }
+        }
         Data::CliModels(source, _) if source != now || !s.cli_models_loading => {}
         Data::CliModels(_, res) => {
             s.cli_models_loading = false;
@@ -731,7 +788,7 @@ pub(crate) fn event(app: &mut App, data: Data) -> Vec<Effect> {
                 CliSetupJob::SignIn => Setup::SigningIn,
                 _ => Setup::Installing,
             };
-            // Kết quả tới trễ, không còn ai chờ.
+            // A late result that nobody waits for any more.
             if s.cli_setup != Some((source, waiting)) {
                 return fx;
             }
@@ -746,7 +803,7 @@ pub(crate) fn event(app: &mut App, data: Data) -> Vec<Effect> {
     fx
 }
 
-/// Việc nền cho kho MCP trong trang Hỏi AI.
+/// Background work for the MCP store on the Ask AI page.
 #[derive(Clone, PartialEq, Eq)]
 pub enum McpJob {
     Load,
@@ -796,7 +853,7 @@ pub(crate) fn mcp_result(app: &mut App, id: u64, data: McpData, fx: &mut Vec<Eff
                         put(fx, "chat", "mcp_profile", Value::Text(name));
                     }
                 }
-                // Bản đọc được trước đó vẫn đúng: lần đổi này không được ghi.
+                // What was read before is still right: this change must not be written.
                 Err(e) if matches!(s.mcp, Some(Ok(_))) => s.mcp_err = Some(e),
                 Err(e) => s.mcp = Some(Err(e)),
             }
@@ -818,7 +875,8 @@ fn mcp_store_ok(s: &Settings) -> bool {
     matches!(s.mcp, Some(Ok(_)))
 }
 
-/// Thử thay đổi trên bản đang thấy trước, để báo lỗi ngay và không đụng tới gì. Nền sẽ làm lại trên file thật.
+/// Try the change on the copy shown here first, to tell about an error at once without touching anything. The
+/// background thread does it again on the real file.
 fn mcp_push(
     fx: &mut Vec<Effect>,
     change: crate::mcp::McpChange,
@@ -840,7 +898,8 @@ fn mcp_push(
     true
 }
 
-/// Mốc ở cuối bên trái (sát pill) và cuối bên phải, cho lúc bên đó không còn cụm nào.
+/// The marks at the end of the left side (next to the pill) and of the right side, for when that side has no clusters
+/// left.
 pub const LEFT_END: u64 = 0;
 pub const RIGHT_END: u64 = 1;
 /// The empty places at the screen edges.
@@ -865,7 +924,8 @@ pub fn zone_name(zone: Zone) -> &'static str {
         Zone::RightEdge => crate::t!("Mép phải", "Far right"),
     }
 }
-/// Tên của cụm trạng thái trong `[bar]`. Không nằm trong `left` hay `right` thì nằm góc phải mặc định.
+/// The name of the status cluster in `[bar]`. When it is in neither `left` nor `right`, it is in the right corner by
+/// default.
 pub const STATUS_ID: WidgetId = "status";
 
 pub const MAX_SIDE_GAP: u8 = 64;
@@ -880,19 +940,19 @@ pub const STATUS_ICONS: crate::lang::Table<(&'static str, &'static str)> = crate
     ("battery_percent", label("Phần trăm pin", "Battery percent")), ("date", label("Ngày", "Date")), ("time", label("Giờ", "Time")), ("tray", label("Mũi tên khay", "Tray arrow")),
 ]);
 
-/// Mã số của một cụm, dùng khi kéo đổi chỗ.
+/// The number of a cluster, used to drag it to another place.
 pub fn code(id: &str) -> u64 {
     id.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)) | 2
 }
 
-/// Tên mục chứa khoá bí mật của các lịch, dùng làm tên plugin khi cất.
+/// The section with the secrets of the calendars, used as the plugin name when they are stored.
 pub const CALENDARS: &str = "calendar";
-/// Tên chủ trong Credential Manager cho mật khẩu ứng dụng của các hòm thư.
+/// The owner in the Credential Manager for the app passwords of the mailboxes.
 pub const MAIL: &str = "mail";
 pub const DISCORD: &str = "discord";
 
 impl App {
-    /// Cụm này đang nằm bên nào của pill.
+    /// Which side of the pill this cluster is on.
     pub fn side_of(&self, id: &str) -> Option<Side> {
         self.config.bar.zone_of(id).map(|zone| match zone {
             Zone::LeftEdge | Zone::Left => Side::Left,
@@ -1013,7 +1073,7 @@ impl App {
                 }
             }
             Do::Open(tab) => {
-                // Bấm sang trang khác ngay trong cửa sổ thì nó đang ở trước rồi.
+                // With a click to another page inside the window, it is already in front.
                 self.settings_up = self.settings.is_none() || self.open.is_some();
                 self.set_open(None, fx);
                 let old = self.settings.take();
@@ -1069,7 +1129,7 @@ impl App {
                 }
             }
             Do::Plugin(id) => {
-                // Mở từ kho tiện ích hay từ menu trên thanh thì phải sang trang Plugin trước.
+                // Opened from the widget store or from a menu of the bar, it has to go to the Plugins page first.
                 if id.is_some() && (self.open.is_some() || self.settings.as_ref().is_none_or(|s| s.tab != Tab::Plugins)) {
                     self.settings_do(mon, Do::Open(Tab::Plugins), fx);
                 }
@@ -1088,7 +1148,8 @@ impl App {
                 if section == "touchpad" && let Some(s) = &mut self.settings {
                     s.pad_menu = None;
                 }
-                // Cập nhật trực tiếp cấu hình màu/giao diện để người dùng và test thấy ngay không chờ đĩa.
+                // Change the colors in the configuration right here, so the user and the tests see it at once without
+                // waiting for the disk.
                 if section == "chat" && key == "provider" && let Some(s) = &mut self.settings {
                     close_mcp_draft(s);
                     s.editing = None;
@@ -1136,7 +1197,7 @@ impl App {
                     s.cli_model_err = None;
                     close_cli_models(s);
                 }
-                // Cấu hình mới chưa tới nên lấy nguồn vừa chọn từ chính giá trị này.
+                // The new configuration has not come yet, so the source just picked is taken from this value.
                 let picked = match &value {
                     Value::Text(t) if section == "chat" && key == "provider" => match t.as_str() {
                         "cursor" => Some(crate::config::Provider::Cursor),
@@ -1167,6 +1228,10 @@ impl App {
                 } else {
                     value
                 };
+                // The place of the bar is meant for every display. One that was put elsewhere on its own would stay there.
+                if section == "bar" && key == "position" && !self.config.bar.screen_edges.is_empty() {
+                    put(fx, "bar", "screen_edges", Value::List(vec![]));
+                }
                 put(fx, &section, &key, value);
                 if let Some(provider) = picked {
                     cli_setup_maybe_check(self, provider, fx);
@@ -1217,11 +1282,8 @@ impl App {
                 let c = &mut self.config.bar;
                 c.take(id);
                 match side {
-                    // Cụm mới nằm ngoài cùng, ngay sau hình nền ở góc: không chen vào chỗ các cụm đang quen mắt.
-                    Some(Side::Left) => {
-                        let at = usize::from(c.left.first().is_some_and(|x| x == "wallpaper") && id != "wallpaper");
-                        c.left.insert(at, id.into());
-                    }
+                    // A new cluster goes to the outer end, not between the clusters the eye is used to.
+                    Some(Side::Left) => c.left.insert(0, id.into()),
                     Some(Side::Right) => c.right.push(id.into()),
                     None => {}
                 }
@@ -1237,7 +1299,7 @@ impl App {
                 match zone {
                     Zone::RightEdge if id == STATUS_ID => {}
                     Zone::LeftEdge | Zone::Right => c.zone_mut(zone).push(id.into()),
-                    Zone::Left => c.left.insert(usize::from(c.left.first().is_some_and(|x| x == "wallpaper")), id.into()),
+                    Zone::Left => c.left.insert(0, id.into()),
                     Zone::RightEdge => c.right_edge.insert(0, id.into()),
                 }
                 self.put_bar(fx);
@@ -1254,6 +1316,11 @@ impl App {
             }
             Do::Display(i) => {
                 if let Some(s) = &mut self.settings { s.display = i; }
+            }
+            Do::StatusIcon("notices") => {
+                self.config.pill.notice_icon = false;
+                put(fx, "pill", "notice_icon", Value::Bool(false));
+                self.set_open(None, fx);
             }
             Do::StatusIcon(id) => {
                 let bar = &mut self.config.bar;
@@ -1355,7 +1422,7 @@ impl App {
                 if form.checking.is_some() {
                     return;
                 }
-                // Có thể đóng rồi mở lại cùng plugin trước khi đồng hồ cập nhật.
+                // The same plugin can be closed and opened again before the clock is updated.
                 use std::sync::atomic::{AtomicU64, Ordering};
                 static NEXT_CHECK: AtomicU64 = AtomicU64::new(1);
                 let turn = NEXT_CHECK.fetch_add(1, Ordering::Relaxed);
@@ -1422,6 +1489,7 @@ impl App {
                     Some(s) if s.material_menu => s.material_menu = false,
                     Some(s) if s.language_menu => s.language_menu = false,
                     Some(s) if s.pad_menu.is_some() => s.pad_menu = None,
+                    Some(s) if s.fonts.is_some() => s.fonts = None,
                     Some(s) if s.blank_menu.is_some() => s.blank_menu = None,
                     Some(s) if s.cli_models_open => close_cli_models(s),
                     Some(s) if s.cli_setup_ask => close_cli_setup(s),
@@ -1430,7 +1498,7 @@ impl App {
                         s.catalog = None;
                         s.catalog_hits.clear();
                         s.catalog_query.clear();
-                        s.catalog_scroll = 0;
+                        s.catalog_roll = Default::default();
                         s.back = true;
                     }
                     Some(s) if !s.find.is_empty() => {
@@ -1816,6 +1884,7 @@ impl App {
                     s.editing = None;
                     s.material_menu = false;
                     s.language_menu = false;
+                    s.fonts = None;
                     s.blank_menu = None;
                     s.spacing = row == spacing_name();
                     s.highlight = Some(row);
@@ -2000,6 +2069,23 @@ impl App {
                     s.pad_menu = (s.pad_menu != Some(key)).then_some(key);
                 }
             }
+            Do::ToggleFontMenu => {
+                if let Some(s) = &mut self.settings {
+                    s.fonts = if s.fonts.is_some() { None } else { Some(FontMenu::default()) };
+                    s.turn = s.turn.wrapping_add(1);
+                    if s.fonts.is_some() {
+                        fx.push(Effect::Settings(Ask::ListFonts));
+                    }
+                }
+            }
+            Do::FontQuery(query) => {
+                if let Some(s) = &mut self.settings
+                    && let Some(menu) = &mut s.fonts
+                {
+                    menu.query = query;
+                    s.turn = s.turn.wrapping_add(1);
+                }
+            }
             Do::ToggleBlankMenu(middle) => {
                 if let Some(s) = &mut self.settings {
                     s.blank_menu = if s.blank_menu == Some(middle) { None } else { Some(middle) };
@@ -2036,6 +2122,17 @@ impl App {
                 put(fx, "appearance", "material", Value::Text(mat.key().into()));
                 put(fx, "appearance", "glass", Value::Bool(glass_on));
                 self.tint();
+            }
+            Do::Backdrop(part, value) => {
+                let value = value.min(part.most());
+                let bar = &mut self.config.bar;
+                let (at, key) = match part {
+                    BackdropPart::Blur => (&mut bar.backdrop_blur, "backdrop_blur"),
+                    BackdropPart::Opacity => (&mut bar.backdrop_opacity, "backdrop_opacity"),
+                    BackdropPart::Saturation => (&mut bar.backdrop_saturation, "backdrop_saturation"),
+                };
+                *at = value;
+                put(fx, "bar", key, Value::Int(value.into()));
             }
             Do::SetGlass { blur, opacity, tint } => {
                 if let Some(v) = blur {
@@ -2107,7 +2204,7 @@ impl App {
                     s.back = !open && s.catalog_open;
                     s.catalog_open = open;
                     s.material_menu = false;
-                    s.catalog_scroll = 0;
+                    s.catalog_roll = Default::default();
                     if open {
                         let list = look::load_catalog();
                         s.catalog_hits = (0..list.len()).collect();
@@ -2115,7 +2212,7 @@ impl App {
                         s.catalog_query.clear();
                         s.turn = s.turn.wrapping_add(1);
                     } else {
-                        // Đóng kho là thả Vec để trả RAM ngay.
+                        // Closing the library drops the Vec to give its memory back at once.
                         s.catalog = None;
                         s.catalog_hits.clear();
                         s.catalog_query.clear();
@@ -2125,7 +2222,7 @@ impl App {
             Do::CatalogQuery(q) => {
                 if let Some(s) = &mut self.settings {
                     s.catalog_query = q;
-                    s.catalog_scroll = 0;
+                    s.catalog_roll = Default::default();
                     if let Some(list) = &s.catalog {
                         s.catalog_hits = list
                             .iter()
@@ -2136,20 +2233,8 @@ impl App {
                     }
                 }
             }
-            Do::CatalogScroll(delta) => {
-                if let Some(s) = &mut self.settings {
-                    let rows = s.catalog_hits.len().div_ceil(3);
-                    let max_top = rows.saturating_sub(4);
-                    let next = (s.catalog_scroll as isize - delta as isize).clamp(0, max_top as isize) as usize;
-                    s.catalog_scroll = next;
-                }
-            }
-            Do::CatalogScrollTo(row) => {
-                if let Some(s) = &mut self.settings {
-                    let rows = s.catalog_hits.len().div_ceil(3);
-                    let max_top = rows.saturating_sub(4);
-                    s.catalog_scroll = row.min(max_top);
-                }
+            Do::CatalogRoll(what) => {
+                if let Some(s) = &mut self.settings { s.catalog_roll.on(what); }
             }
             Do::DuplicateTheme(id) => {
                 if let Some(orig) = self.custom_themes.iter().find(|t| t.id == id).cloned() {
@@ -2321,7 +2406,7 @@ impl App {
         }
     }
 
-    /// Chữ đang có của một ô. Khoá bí mật không bao giờ được đọc lại để hiện.
+    /// The current text of a box. A secret key is never read back to be shown.
     fn text_of(&self, slot: &Slot) -> String {
         match slot {
             Slot::PageName => self.page_name().to_owned(),
@@ -2342,6 +2427,7 @@ impl App {
                 match (section.as_str(), key.as_str()) {
                     ("clock", "pattern") => c.clock.pattern.clone(),
                     ("color", "accent") => c.color.accent.clone(),
+                    ("bar", "backdrop_color") => c.bar.backdrop_color.clone(),
                     ("appearance", "background_top") => c.appearance.background_top.clone(),
                     ("appearance", "background_bottom") => c.appearance.background_bottom.clone(),
                     ("start", "web_search") => c.start.web_search.clone(),
@@ -2440,7 +2526,8 @@ impl App {
                 c.right.push(id.into());
             }
             Sorted::Away => {
-                // Cụm trạng thái không kéo ra khỏi thanh được: trả tạm về chỗ cũ để thả ngoài thì về chỗ cũ.
+                // The status cluster cannot be dragged off the bar: it goes back to its place for now, so letting go
+                // outside leaves it there.
                 if id == STATUS_ID {
                     [c.left_edge, c.left, c.right, c.right_edge] = sorting.before.clone();
                     sorting.away = false;
@@ -2485,7 +2572,7 @@ impl App {
         }
     }
 
-    /// Danh sách đang có của một khoá mà cửa sổ Cài đặt cho thêm bớt từng dòng.
+    /// The current list of a key whose lines can be added and removed in the Settings window.
     fn list(&self, section: &str, key: &str) -> Vec<String> {
         let c = &self.config;
         match (section, key) {
@@ -2504,7 +2591,7 @@ impl App {
     }
 
     fn typed(&mut self, slot: Slot, text: &str, fx: &mut Vec<Effect>) {
-        // "Tên địa chỉ": địa chỉ là từ cuối cùng.
+        // "Name address": the address is the last word.
         let pair = || text.rsplit_once(char::is_whitespace).map(|(a, b)| (a.trim().to_string(), b.to_string()));
         match slot {
             Slot::PageName => self.rename_page(text, fx),
@@ -2593,7 +2680,7 @@ impl App {
             }
             Slot::Calendar => {
                 let mut list = self.config.calendar.sources.clone();
-                // Không đặt tên thì tự chọn tên chưa dùng, để không ghi đè lịch đã thêm.
+                // Without a name a free one is chosen, so a calendar that was added before is not overwritten.
                 let free = || {
                     let named = (2..).map(|i| crate::tf!("Lịch {i}", "Calendar {i}"));
                     std::iter::once(crate::t!("Lịch", "Calendar").to_string()).chain(named).find(|n| !list.contains(n)).unwrap_or_default()
@@ -2606,7 +2693,7 @@ impl App {
                 if !list.contains(&name) {
                     list.push(name.clone());
                 }
-                // Cất địa chỉ trước, để lúc cấu hình mới tới thì đã đọc được.
+                // Store the address first, so it can be read when the new configuration comes.
                 fx.push(Effect::Settings(Ask::Secret(CALENDARS.into(), name, url)));
                 put(fx, "calendar", "sources", Value::List(list));
             }
@@ -2621,7 +2708,7 @@ impl App {
             }
             Slot::Zone => {
                 let mut list = self.config.world_clock.places.clone();
-                // Không khớp nơi nào thì giữ ô để gõ lại, không thêm một dòng không ra giờ.
+                // Nothing matches: the box stays to type again, and no line is added that never shows a time.
                 match zones::search(text, &list).first().filter(|_| !text.is_empty()) {
                     Some(city) => {
                         list.push(city.name.into());
@@ -2705,7 +2792,7 @@ impl App {
         }
     }
 
-    /// Tên để hiện của một cụm, có sẵn hay của plugin.
+    /// The name to show for a cluster, built in or from a plugin.
     pub fn cluster_name<'a>(&'a self, id: &'a str) -> &'a str {
         if id == STATUS_ID {
             return crate::t!("Trạng thái", "Status");
@@ -2714,7 +2801,8 @@ impl App {
         find_tile(id).map(|i| i.name).or_else(plugin).unwrap_or(id)
     }
 
-    /// Các phần chọn được của cụm `id`, và phần nào đang hiện trên thanh. Luôn có ít nhất một phần hiện.
+    /// The parts of the cluster `id` that can be chosen, and which of them are on the bar. At least one is always
+    /// shown.
     pub fn bar_parts(&self, id: &str) -> Vec<(Part, bool)> {
         use crate::data::QuotaState;
         use crate::msg::Tab;
@@ -2740,14 +2828,13 @@ impl App {
         all.iter().enumerate().map(|(i, p)| (*p, if any { on(p) } else { i < usual })).collect()
     }
 
-    /// Mọi cụm trên thanh theo thứ tự đang hiện.
-    /// The clusters in the four places of the bar.
+    /// The clusters in the four places of the bar, in the order they are shown.
     pub fn bar_order(&self) -> [Vec<WidgetId>; 4] {
         self.config.bar.zones().map(|v| v.iter().map(|x| intern(x)).collect())
     }
 }
 
-/// Tiện ích khớp với chữ đang tìm: theo tên trước, rồi theo lời giới thiệu và nhóm.
+/// The widgets that match the search text: by name first, then by description and group.
 pub fn search(query: &str) -> Vec<&'static Info> {
     let mut hits: Vec<(f32, &Info)> = widget::ALL
         .iter()
@@ -2767,7 +2854,7 @@ pub fn search(query: &str) -> Vec<&'static Info> {
     hits.into_iter().map(|h| h.1).collect()
 }
 
-/// Một món tên `name` có lời giới thiệu `about` khớp tới đâu với chữ đang tìm.
+/// How well something called `name` with the description `about` matches the search text.
 pub fn fits(query: &str, name: &str, about: &str) -> Option<f32> {
     use crate::search::{bare, matches, ways};
     let (name, about) = (bare(name), bare(about));
@@ -2955,7 +3042,7 @@ mod tests {
     fn a_new_widget_goes_to_the_outer_end_and_comes_off_again() {
         let mut app = app();
         run(&mut app, Do::Place(intern("weather"), Some(Side::Left)));
-        assert_eq!(app.config.bar.left, ["wallpaper", "weather", "project", "machine", "quota"]);
+        assert_eq!(app.config.bar.left, ["weather", "wallpaper", "project", "machine", "quota"]);
         run(&mut app, Do::Place(intern("weather"), Some(Side::Right)));
         assert_eq!(app.config.bar.left, ["wallpaper", "project", "machine", "quota"]);
         assert_eq!(app.config.bar.right, ["apps", "github", "weather"]);
@@ -2976,12 +3063,12 @@ mod tests {
         step(&mut app, "github", Sorted::Near(code("machine"), true));
         assert_eq!(app.config.bar.left, ["wallpaper", "project", "machine", "github", "quota"]);
         assert_eq!(app.config.bar.right, ["apps"]);
-        // Esc trả về đúng như cũ, không ghi gì.
+        // Esc brings back exactly what was there and writes nothing.
         assert_eq!(step(&mut app, "github", Sorted::Cancel), []);
         assert_eq!((&app.config.bar.left, &app.config.bar.right), (&left, &right));
         assert_eq!(app.sorting, None);
 
-        // Kéo qua bên kia, tới mốc cuối mỗi bên.
+        // Dragged to the other side, to the mark at the end of each side.
         step(&mut app, "project", Sorted::Start);
         step(&mut app, "project", Sorted::Near(RIGHT_END, false));
         assert_eq!(app.config.bar.right, ["apps", "github", "project"]);
@@ -2989,7 +3076,7 @@ mod tests {
         assert_eq!(app.config.bar.left, ["wallpaper", "machine", "quota", "project"]);
         assert_eq!(step(&mut app, "project", Sorted::Drop).len(), 4, "ghi cả bốn chỗ");
 
-        // Nhấc lên rồi đặt lại chỗ cũ thì không ghi, mã lạ thì bỏ qua.
+        // Picked up and put back in its place is not written, and an unknown id is ignored.
         step(&mut app, "project", Sorted::Start);
         assert_eq!(step(&mut app, "project", Sorted::Drop), []);
         step(&mut app, "missing", Sorted::Start);
@@ -3019,7 +3106,7 @@ mod tests {
         step(&mut app, Sorted::Away);
         assert!(app.sorting.as_ref().unwrap().away);
         assert_eq!(app.pill, crate::app::Pill::Said("Thả tay để bỏ GitHub".into()));
-        // Đưa về lại thì vẫn còn.
+        // Brought back, it is still there.
         step(&mut app, Sorted::Near(code("apps"), true));
         assert_eq!(app.config.bar.right, ["apps", "github"]);
         step(&mut app, Sorted::Away);
@@ -3052,7 +3139,7 @@ mod tests {
         assert_eq!(fx, [Effect::EditConfig(Edit::Put("machine".into(), "show".into(), list(&["ram", "disk"])))]);
         assert!(app.bar_parts("machine").into_iter().any(|(p, on)| p == Part::Disk && on));
 
-        // Máy không có GPU rời mà cấu hình chỉ chọn GPU: vẫn có gì đó để hiện.
+        // A PC without a separate GPU while the configuration asks for the GPU only: there is still something to show.
         app.config.machine.show = vec!["gpu".into()];
         app.sample.gpu = None;
         assert_eq!(app.bar_parts("machine"), [(cpu, true), (ram, false), (disk, false)]);
@@ -3256,13 +3343,13 @@ mod tests {
         run(&mut app, Do::Open(Tab::Clock));
         let fx = run(&mut app, Do::Edit(Some(Slot::Zone)));
         assert_eq!(fx, [Effect::Widget(crate::widget::Ask::Time(crate::widget::time::Ask::Zones))]);
-        // Gõ tên nước cũng ra, và ghi tên thật của thành phố.
+        // The name of a country works too, and the real name of the city is written.
         let fx = run(&mut app, Do::Typed("đức".into()));
         let list = |items: &[&str]| Value::List(items.iter().map(|s| s.to_string()).collect());
         assert_eq!(fx, [Effect::EditConfig(Edit::Put("world_clock".into(), "places".into(), list(&["Tokyo", "Berlin"])))]);
         assert_eq!(app.settings.as_ref().unwrap().editing, None);
 
-        // Gõ thứ không có, hay chưa gõ gì, thì ô vẫn mở và không thêm gì.
+        // With something that does not exist, or nothing typed yet, the box stays open and nothing is added.
         for text in ["qqqq", ""] {
             run(&mut app, Do::Edit(Some(Slot::Zone)));
             assert_eq!(run(&mut app, Do::Typed(text.into())), []);
@@ -3336,7 +3423,7 @@ mod tests {
     #[test]
     fn status_cluster_drags_between_corner_left_right_and_never_leaves_bar() {
         let mut app = app();
-        // Đang mở Control Center -> kéo cụm trạng thái phải đóng Control Center trước.
+        // With the Control Center open -> dragging the status cluster has to close it first.
         app.open = Some(Open {
             monitor: 0,
             place: Place::Card(crate::msg::Card::Control(crate::msg::ControlPage::Main)),
@@ -3354,7 +3441,7 @@ mod tests {
         assert!(app.config.bar.left.contains(&STATUS_ID.to_string()));
         assert_eq!(step(&mut app, Sorted::Drop).len(), 4);
 
-        // Kéo ra khỏi thanh rồi thả -> phải về đúng chỗ cũ, không mất khỏi thanh.
+        // Dragged off the bar and dropped -> it has to go back to its place and not disappear from the bar.
         let before_trai = app.config.bar.left.clone();
         step(&mut app, Sorted::Start);
         step(&mut app, Sorted::Near(code("apps"), true));
@@ -3363,7 +3450,7 @@ mod tests {
         assert!(step(&mut app, Sorted::Drop).is_empty());
         assert_eq!(app.config.bar.left, before_trai);
 
-        // Thả ở góc phải (`RIGHT_EDGE`) -> gỡ khỏi cả hai danh sách để về góc phải mặc định.
+        // Dropped in the right corner (`RIGHT_EDGE`) -> removed from both lists, to be in the right corner by default.
         step(&mut app, Sorted::Start);
         step(&mut app, Sorted::Near(RIGHT_EDGE, false));
         assert_eq!(app.side_of(STATUS_ID), None);
@@ -3393,12 +3480,13 @@ mod tests {
         run(&mut app, Do::Find("kính".into()));
         assert_eq!(app.settings.as_ref().unwrap().find, "kính");
 
-        // Esc lần đầu xoá ô tìm trước khi đóng cửa sổ Cài đặt.
+        // The first Esc clears the search box before it closes the Settings window.
         run(&mut app, Do::Escape);
         assert_eq!(app.settings.as_ref().unwrap().find, "");
         assert!(app.settings.is_some());
 
-        // Bấm kết quả tìm -> nhảy tới đúng trang, xoá chữ tìm, bật sáng một nhịp rồi tự tắt.
+        // A click on a search result -> jumps to its page, clears the search text, lights up once and goes dark by
+        // itself.
         run(&mut app, Do::Find("am luong".into()));
         let fx = app.on(500, Msg::Do(0, Action::Settings(Do::Jump {
             tab: Tab::Start,
@@ -3431,7 +3519,7 @@ mod tests {
         assert!(!app.settings.as_ref().unwrap().arrange);
         assert!(app.settings.as_ref().unwrap().back);
 
-        // Nhảy từ ô tìm tới một dòng của trang Pill -> mở phần "Kiểu dáng" và làm sáng dòng đó.
+        // From the search box to a row of the Pill page -> opens "Style" and lights up that row.
         run(&mut app, Do::Open(Tab::Bar));
         run(&mut app, Do::Jump { tab: Tab::Pill, row: "Lời bài hát".into() });
         let s = app.settings.as_ref().unwrap();
@@ -3439,7 +3527,7 @@ mod tests {
         assert!(!s.arrange);
         assert_eq!(s.highlight.as_deref(), Some("Lời bài hát"));
 
-        // Do::Tiles mở "Sắp xếp ô", chọn ô và đánh dấu cuộn tới nó.
+        // Do::Tiles opens "Arrange tiles", selects the tile and asks to scroll to it.
         run(&mut app, Do::Tiles(Some("todos")));
         let s = app.settings.as_ref().unwrap();
         assert_eq!(s.tab, Tab::Tiles);
@@ -3457,7 +3545,7 @@ mod tests {
         ];
         run(&mut app, Do::Open(Tab::Look));
 
-        // 1. Chọn từng bộ có sẵn đều áp ngay cho mọi màn hình, rồi hoàn tác trong 10 giây.
+        // 1. Each built-in set is used at once on every screen, and can be undone within 10 seconds.
         let orig_t0 = app.themes[0].clone();
         let fx = app.on(1_000, Msg::Do(0, Action::Settings(Do::PickTheme("deep-tide".into()))));
         assert_eq!(app.config.appearance.theme, "deep-tide");
@@ -3470,12 +3558,12 @@ mod tests {
         assert_eq!(app.themes[0], orig_t0);
         assert!(app.theme_undo.is_none());
 
-        // Quá 10 giây nút hoàn tác tự tắt.
+        // After 10 seconds the undo button goes away by itself.
         app.on(10_000, Msg::Do(0, Action::Settings(Do::PickTheme("vampire".into()))));
         app.on(20_000, Msg::Event(crate::msg::Event::Wake));
         assert!(app.theme_undo.is_none());
 
-        // 2. Lưu thành chủ đề riêng, đổi tên, nhân bản, xoá hai lần.
+        // 2. Save as a theme of the user, rename, duplicate, delete with two clicks.
         app.on(21_000, Msg::Do(0, Action::Settings(Do::Edit(Some(Slot::ThemeSaveName)))));
         let fx = app.on(21_100, Msg::Do(0, Action::Settings(Do::Typed("Đêm riêng".into()))));
         assert_eq!(app.custom_themes.len(), 1);
@@ -3490,14 +3578,15 @@ mod tests {
         app.on(21_400, Msg::Do(0, Action::Settings(Do::DuplicateTheme(cid.clone()))));
         assert_eq!(app.custom_themes.len(), 2);
 
-        // Xoá lần 1 chỉ hiện xác nhận, lần 2 mới xoá thật và trả về Theo hình nền.
+        // The first click only asks, the second one really deletes and goes back to From the wallpaper.
         app.on(21_500, Msg::Do(0, Action::Settings(Do::DeleteTheme(cid.clone()))));
         assert_eq!(app.custom_themes.len(), 2);
         app.on(22_000, Msg::Do(0, Action::Settings(Do::DeleteTheme(cid))));
         assert_eq!(app.custom_themes.len(), 1);
         assert_eq!(app.config.appearance.theme, WALLPAPER_ID);
 
-        // 3. Mở Kho chủ đề mới nạp RAM, lọc theo tên/tác giả, đóng kho trả RAM ngay.
+        // 3. Opening the Theme library loads it, it can be filtered by name/author, and closing it gives the memory
+        //    back at once.
         assert!(app.settings.as_ref().unwrap().catalog.is_none());
         app.on(23_000, Msg::Do(0, Action::Settings(Do::CatalogOpen(true))));
         let loaded = app.settings.as_ref().unwrap().catalog.as_ref().unwrap().len();
@@ -3511,9 +3600,14 @@ mod tests {
         app.on(23_300, Msg::Do(0, Action::Settings(Do::CatalogOpen(false))));
         assert!(app.settings.as_ref().unwrap().catalog.is_none());
 
-        // 4. Chia sẻ: chép mã, dán mã sai không đổi gì, dán mã đúng khôi phục đủ.
+        // 4. Sharing: copy the code, a wrong code changes nothing, a right code brings everything back.
         app.on(24_000, Msg::Do(0, Action::Settings(Do::SetMaterial(Material::FrostedGlass))));
         app.on(24_100, Msg::Do(0, Action::Settings(Do::SetGlass { blur: Some(75), opacity: Some(55), tint: Some(80) })));
+        for (part, sent, kept) in [(BackdropPart::Blur, 200, 100), (BackdropPart::Opacity, 20, 20), (BackdropPart::Saturation, 180, 180)] {
+            app.on(24_150, Msg::Do(0, Action::Settings(Do::Backdrop(part, sent))));
+            let bar = &app.config.bar;
+            assert_eq!([bar.backdrop_blur, bar.backdrop_opacity, bar.backdrop_saturation][part as usize], kept);
+        }
         let fx = app.on(24_200, Msg::Do(0, Action::Settings(Do::CopyThemeCode)));
         let code = fx.iter().find_map(|e| if let Effect::Copy(c) = e { Some(c.clone()) } else { None }).unwrap();
         assert!(code.starts_with(look::SHARE_PREFIX));
@@ -3536,7 +3630,8 @@ mod tests {
         app.on(0, Msg::Do(0, Action::Settings(Do::Open(Tab::Look))));
         assert_eq!(app.settings.as_ref().unwrap().blank_menu, None);
 
-        // Mở danh sách bấm đôi, chuyển sang bấm giữa thì tự đóng bấm đôi, Esc thì đóng hẳn.
+        // Open the double click list, switch to the middle click one and the first closes by itself. Esc closes it for
+        // good.
         app.on(10, Msg::Do(0, Action::Settings(Do::ToggleBlankMenu(false))));
         assert_eq!(app.settings.as_ref().unwrap().blank_menu, Some(false));
         app.on(20, Msg::Do(0, Action::Settings(Do::ToggleBlankMenu(true))));
@@ -3545,7 +3640,7 @@ mod tests {
         assert_eq!(app.settings.as_ref().unwrap().blank_menu, None);
         assert!(app.settings.is_some());
 
-        // Chọn một việc thì cập nhật ngay cấu hình, ghi file và đóng danh sách.
+        // Picking an action changes the configuration at once, writes the file and closes the list.
         app.on(40, Msg::Do(0, Action::Settings(Do::ToggleBlankMenu(false))));
         let fx = app.on(50, Msg::Do(0, Action::Settings(Do::SetBlank(false, BlankAction::Desktop))));
         assert_eq!(app.settings.as_ref().unwrap().blank_menu, None);
@@ -3575,7 +3670,7 @@ mod tests {
         assert!(!app.settings.as_ref().unwrap().language_menu);
         assert!(fx.iter().any(|e| matches!(e, Effect::EditConfig(_))));
         // The shell switches the texts when the saved settings differ from these.
-        assert_eq!(app.config.appearance.language, Language::Auto);
+        assert_eq!(app.config.appearance.language, Language::default());
         let mut saved = app.config.clone();
         saved.appearance.language = Language::Other(2);
         app.on(50, Msg::Event(crate::msg::Event::Config(Box::new(saved))));
@@ -3629,12 +3724,50 @@ mod tests {
         );
         assert!(fx.contains(&Effect::Settings(Ask::CliSetup(Provider::Cursor, CliSetupJob::SignIn))));
 
-        // Vừa chọn nguồn khác: hỏi đúng nguồn mới dù cấu hình chưa đổi và nguồn cũ còn đang chạy.
+        // Another source was just picked: the new one has to be asked, even while the configuration is old and the old
+        // source still runs.
         let fx = run(&mut app, Do::Put("chat".into(), "provider".into(), Value::Text("command_code".into())));
         assert!(fx.contains(&Effect::Settings(Ask::CliSetup(Provider::CommandCode, CliSetupJob::Check))));
         app.config.chat.provider = Provider::CommandCode;
         app.on(3, Msg::Event(Event::Settings(Data::CliSetup(Provider::CommandCode, CliSetupJob::Check, Setup::NeedsNode))));
         let fx = run(&mut app, Do::CliSetupRun);
         assert!(fx.contains(&Effect::Settings(Ask::CliSetup(Provider::CommandCode, CliSetupJob::InstallNode))));
+    }
+
+    #[test]
+    fn the_place_of_the_bar_is_for_every_display() {
+        let mut app = App::new(Config::default(), Saved::default());
+        let writes = |fx: Vec<Effect>| fx.into_iter().filter_map(|e| match e {
+            Effect::EditConfig(Edit::Put(section, key, value)) => Some((format!("{section}.{key}"), value)),
+            _ => None,
+        }).collect::<Vec<_>>();
+        let top = || Do::Put("bar".into(), "position".into(), Value::Text("top".into()));
+        let place = ("bar.position".to_string(), Value::Text("top".into()));
+        assert_eq!(writes(run(&mut app, top())), std::slice::from_ref(&place));
+        app.config.bar.screen_edges = vec!["one:bottom".into()];
+        assert_eq!(writes(run(&mut app, top())), [("bar.screen_edges".to_string(), Value::List(vec![])), place]);
+    }
+
+    #[test]
+    fn the_list_of_fonts_opens_filters_and_keeps_the_choice() {
+        let mut app = App::new(Config::default(), Default::default());
+        app.settings = Some(Settings { tab: Tab::Text, ..Settings::default() });
+        let fx = app.on(1, Msg::Do(0, Action::Settings(Do::ToggleFontMenu)));
+        assert!(fx.contains(&Effect::Settings(Ask::ListFonts)));
+        let installed = ["Arial", "Geist", "Segoe UI"].map(String::from).to_vec();
+        app.on(2, Msg::Event(crate::msg::Event::Settings(Data::Fonts(installed))));
+        let hits = |app: &App| app.settings.as_ref().unwrap().fonts.as_ref().unwrap().hits().join(",");
+        assert_eq!(hits(&app), "Figtree,Geist,Arial,Segoe UI");
+        app.on(3, Msg::Do(0, Action::Settings(Do::FontQuery(" SEG".into()))));
+        assert_eq!(hits(&app), "Segoe UI");
+        app.on(4, Msg::Do(0, Action::Settings(Do::ToggleFontMenu)));
+        assert!(app.settings.as_ref().unwrap().fonts.is_none());
+        // Late, when the list is closed again.
+        app.on(5, Msg::Event(crate::msg::Event::Settings(Data::Fonts(vec![]))));
+        assert!(app.settings.as_ref().unwrap().fonts.is_none());
+        for (written, name) in [("geist", "Geist"), ("figtree", "Figtree"), ("Segoe UI", "Segoe UI"), ("", "Figtree")] {
+            let config = crate::config::parse(&format!("[appearance]\nfont = \"{written}\"")).unwrap();
+            assert_eq!(config.appearance.font.name(), name);
+        }
     }
 }

@@ -1,4 +1,5 @@
-//! Quét thư mục trực tiếp, lọc file luôn bỏ qua, từ chối thư mục hệ thống/dự án, đọc `Zone.Identifier`.
+//! Scans a folder directly, leaves out files that are always skipped, refuses system and project folders, and reads
+//! `Zone.Identifier`.
 
 use pilune_core::{t, tf};
 use std::collections::{HashMap, HashSet};
@@ -45,7 +46,7 @@ use windows::core::{GUID, HSTRING, PCWSTR};
 pub(crate) const SHARE_ALL: u32 = FILE_SHARE_READ.0 | FILE_SHARE_WRITE.0 | FILE_SHARE_DELETE.0;
 pub(crate) const SHARE_PIN: u32 = FILE_SHARE_READ.0 | FILE_SHARE_WRITE.0;
 
-/// Đuôi của các file đang tải dở hoặc tệp tạm trình duyệt/trình tải xuống.
+/// The endings of unfinished downloads and temporary files of browsers and downloaders.
 pub(crate) const UNFINISHED_EXTS: [&str; 21] = [
     ".part",
     ".partial",
@@ -70,7 +71,7 @@ pub(crate) const UNFINISHED_EXTS: [&str; 21] = [
     ".pilune-part.json",
 ];
 
-/// Khoá tài liệu và bản lưu tạm của trình soạn thảo.
+/// Document locks and temporary copies of editors.
 const LOCK_PATTERNS: [&str; 9] = [
     "~$*",
     "*~",
@@ -83,7 +84,7 @@ const LOCK_PATTERNS: [&str; 9] = [
     "*.part-frag*",
 ];
 
-/// File hệ thống nằm lẫn trong thư mục người dùng.
+/// System files that lie among the user's folders.
 const HOUSEKEEPING: [&str; 4] = ["desktop.ini", "thumbs.db", "ehthumbs.db", "icon\r"];
 
 const VCS_DIRS: [&str; 5] = [".git", ".hg", ".svn", ".jj", ".bzr"];
@@ -203,7 +204,7 @@ pub(crate) fn is_cloud_only(attrs: u32) -> bool {
         != 0
 }
 
-/// Thêm tiền tố `\\?\` cho đường dẫn tuyệt đối để hỗ trợ đường dẫn dài hơn 260 ký tự.
+/// Add the prefix `\\?\` to an absolute path, to support paths longer than 260 characters.
 pub(crate) fn to_extended(path: &Path) -> PathBuf {
     let s = path.to_string_lossy().replace('/', "\\");
     if s.starts_with(r"\\?\") || s.starts_with(r"\\.\") {
@@ -249,14 +250,14 @@ pub(crate) fn open_no_follow(path: &Path, access: u32, share: u32) -> io::Result
 pub(crate) fn final_path_of(f: &File) -> io::Result<String> {
     let h = HANDLE(f.as_raw_handle());
     let mut buf = [0u16; 1024];
-    // SAFETY: `h` là handle mở hợp lệ, `buf` đủ ghi và truyền đúng độ dài.
+    // SAFETY: `h` is an open and valid handle, and `buf` can be written with the length that is passed.
     let n = unsafe { GetFinalPathNameByHandleW(h, &mut buf, FILE_NAME_NORMALIZED) } as usize;
     if n == 0 {
         return Err(io::Error::last_os_error());
     }
     let raw = if n >= buf.len() {
         let mut long = vec![0u16; n + 1];
-        // SAFETY: Cùng handle hợp lệ, cấp đủ kích thước theo kết quả lần đầu.
+        // SAFETY: The same valid handle, with the size that the first call returned.
         let len = unsafe { GetFinalPathNameByHandleW(h, &mut long, FILE_NAME_NORMALIZED) } as usize;
         if len == 0 || len >= long.len() {
             return Err(io::Error::last_os_error());
@@ -277,7 +278,7 @@ pub(crate) fn file_info(f: &File) -> io::Result<FileStat> {
 pub(crate) fn file_info_no_path(f: &File) -> io::Result<FileStat> {
     let h = HANDLE(f.as_raw_handle());
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
-    // SAFETY: `h` là handle đang mở, `info` là cấu trúc đầu ra hợp lệ.
+    // SAFETY: `h` is an open handle, and `info` is a valid output struct.
     unsafe { GetFileInformationByHandle(h, &mut info) }.map_err(io::Error::from)?;
     let index = (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow);
     let size = (u64::from(info.nFileSizeHigh) << 32) | u64::from(info.nFileSizeLow);
@@ -305,7 +306,7 @@ pub(crate) fn filetime_to_unix(ft: FILETIME) -> i64 {
 pub(crate) fn filetime_to_local_ymd(ft: FILETIME) -> (i32, u8, u8) {
     let mut local = FILETIME::default();
     let mut st = SYSTEMTIME::default();
-    // SAFETY: Hai cấu trúc `local` và `st` là bộ nhớ hợp lệ trên stack.
+    // SAFETY: Both structs `local` and `st` are valid memory on the stack.
     let ok = unsafe {
         FileTimeToLocalFileTime(&ft, &mut local).is_ok()
             && FileTimeToSystemTime(&local, &mut st).is_ok()
@@ -317,7 +318,7 @@ pub(crate) fn filetime_to_local_ymd(ft: FILETIME) -> (i32, u8, u8) {
     }
 }
 
-/// Kiểm tra có tiến trình nào đang mở file này để ghi không (không cho phép `FILE_SHARE_WRITE`).
+/// Check whether any process has this file open for writing (without allowing `FILE_SHARE_WRITE`).
 pub(crate) fn is_in_use_write(path: &Path) -> bool {
     let res = OpenOptions::new()
         .read(true)
@@ -388,7 +389,7 @@ pub(crate) fn is_always_ignored(
 
 fn known_folder(id: &GUID, verify: bool) -> Option<PathBuf> {
     let flags = if verify { KF_FLAG_DEFAULT } else { KF_FLAG_DONT_VERIFY };
-    // SAFETY: `SHGetKnownFolderPath` cấp chuỗi UTF-16 qua CoTaskMem, sao chép xong giải phóng ngay.
+    // SAFETY: `SHGetKnownFolderPath` allocates a UTF-16 string through CoTaskMem, which is freed right after copying.
     unsafe {
         let ptr = SHGetKnownFolderPath(id, flags, None).ok()?;
         let s = OsString::from_wide(ptr.as_wide());
@@ -417,7 +418,7 @@ pub(crate) fn default_folders() -> Vec<Folder> {
     out
 }
 
-/// Kiểm tra ổ đĩa chứa `path` có cho phép mở handle theo dõi không (từ chối ổ rời và ổ mạng).
+/// Check whether the drive of `path` allows a handle for watching (removable and network drives are refused).
 pub(crate) fn drive_watchable(path: &Path) -> Result<(), String> {
     let text = strip_extended(path).replace('/', "\\");
     if text.starts_with(r"\\") {
@@ -429,7 +430,7 @@ pub(crate) fn drive_watchable(path: &Path) -> Result<(), String> {
     }
     let root = format!("{}:\\", (bytes[0] as char).to_ascii_uppercase());
     let wide: Vec<u16> = root.encode_utf16().chain([0]).collect();
-    // SAFETY: `wide` kết thúc bằng ký tự NUL và sống suốt lời gọi `GetDriveTypeW`.
+    // SAFETY: `wide` ends with NUL and lives through the call to `GetDriveTypeW`.
     let kind = unsafe { GetDriveTypeW(PCWSTR(wide.as_ptr())) };
     match kind {
         DRIVE_FIXED | DRIVE_RAMDISK => Ok(()),
@@ -439,7 +440,7 @@ pub(crate) fn drive_watchable(path: &Path) -> Result<(), String> {
     }
 }
 
-/// Tập thư mục hệ thống cần từ chối hoàn toàn. Tách thành tham số để test chạy an toàn trong `temp_dir`.
+/// The system folders that are always refused. They are a parameter, so the tests can run safely in `temp_dir`.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Protected {
     pub profile: Option<String>,
@@ -502,7 +503,7 @@ fn looks_like_project(dir: &Path, profile_lower: Option<&str>) -> bool {
     if VCS_DIRS.iter().any(|v| names.contains(*v)) {
         return true;
     }
-    // Kho git trần (`HEAD`, `objects`, `refs`).
+    // A bare git repo (`HEAD`, `objects`, `refs`).
     if names.contains("head") && names.contains("objects") && names.contains("refs") {
         return true;
     }
@@ -535,7 +536,7 @@ fn looks_like_project(dir: &Path, profile_lower: Option<&str>) -> bool {
             && has_ending(&CODE_ENDINGS))
 }
 
-/// Kiểm tra một thư mục có được phép sắp xếp không. Trả về đường dẫn chuẩn đã kiểm tra qua handle.
+/// Check whether a folder may be sorted. Returns the standard path that was checked through its handle.
 pub(crate) fn check_folder_with(path: &Path, prot: &Protected) -> Result<PathBuf, String> {
     if !path.is_absolute() {
         return Err(t!("Đường dẫn thư mục phải là đường dẫn tuyệt đối", "Use an absolute folder path").into());
@@ -565,7 +566,7 @@ pub(crate) fn check_folder_with(path: &Path, prot: &Protected) -> Result<PathBuf
         return Err(t!("Thư mục này thuộc hệ thống hoặc ứng dụng, không được sắp xếp", "Cannot sort system or app folders").into());
     }
 
-    // Kiểm tra chính thư mục và các thư mục cha (tới thư mục người dùng) xem có nằm trong dự án code không.
+    // Check the folder itself and its parents (up to the user's folder) for being in a code project.
     let mut cur = real.as_path();
     let mut is_root = true;
     loop {
@@ -764,7 +765,7 @@ pub(crate) fn scan_folder_detail(
 ) -> Result<ScanDetail, String> {
     let real_root = check_folder_with(Path::new(&folder.path), prot)?;
     let mut entries = scan_entries(&real_root, folder, ignore, None)?;
-    // Trang luật cho phép thêm điều kiện nguồn tải ngay cả khi chưa có luật dùng nó.
+    // The page of rules allows a condition on the download source even when no rule uses one yet.
     if !rules_use_from(folder) {
         for e in entries.iter_mut().filter(|e| !e.is_dir) {
             e.from = read_zone_urls(&real_root.join(&e.name));
@@ -818,11 +819,12 @@ pub(crate) fn scan_folder_with(
     Ok(build_plan_for_entries(&root, folder, &entries, home_dir))
 }
 
-/// Mở hộp thoại chọn thư mục chuẩn Windows (`IFileOpenDialog` + `FOS_PICKFOLDERS`). Chạy ngoài luồng giao diện.
+/// Open the standard Windows dialog to choose a folder (`IFileOpenDialog` + `FOS_PICKFOLDERS`). Runs outside the UI
+/// thread.
 pub(crate) fn pick_folder_dialog(title: &str) -> Option<String> {
     let _com = crate::icons::ComGuard::init();
     let title_w = HSTRING::from(title);
-    // SAFETY: COM STA đã khởi tạo; `title_w` sống suốt lời gọi `SetTitle`, `PWSTR` trả về được giải phóng bằng `CoTaskMemFree`.
+    // SAFETY: COM is set up as STA, `title_w` lives through `SetTitle`, and `CoTaskMemFree` frees the returned `PWSTR`.
     unsafe {
         let dialog: IFileOpenDialog =
             CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;

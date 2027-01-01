@@ -1,4 +1,4 @@
-//! Lấy một địa chỉ web bằng WinHTTP. Dùng cho theo dõi server và tải hình nền.
+//! Gets a web address with WinHTTP. Used to watch servers and to download wallpapers.
 
 use pilune_core::t;
 use std::ffi::c_void;
@@ -27,24 +27,24 @@ const MAX_REDIRECTS: usize = 5;
 pub struct Reply {
     pub status: u16,
     pub body: Vec<u8>,
-    /// Dấu của nội dung, gửi lại bằng `If-None-Match` để hỏi có gì mới không.
+    /// The mark of the content, sent back with `If-None-Match` to ask whether there is anything new.
     pub etag: Option<String>,
     pub retry_after: Option<String>,
     pub rate_reset: Option<String>,
     pub mcp_session: Option<String>,
 }
 
-/// Chính sách đi theo mã chuyển hướng 3xx.
+/// How to follow 3xx redirects.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Redirects {
-    /// Tự đi theo chuyển hướng (WinHTTP vẫn chặn hạ cấp HTTPS xuống HTTP).
+    /// Follow redirects automatically (WinHTTP still refuses to go down from HTTPS to HTTP).
     Follow,
-    /// Chỉ đi theo chuyển hướng trong cùng tên miền và cổng; khác tên miền thì báo lỗi.
+    /// Only follow redirects within the same domain and port. Another domain is an error.
     SameHost,
     Never,
 }
 
-/// Một tiêu đề dạng chữ của câu trả lời, ví dụ [`WINHTTP_QUERY_LOCATION`].
+/// A text header of the response, for example [`WINHTTP_QUERY_LOCATION`].
 fn query_text(req: *mut c_void, which: u32) -> Option<String> {
     query_named(req, which, PCWSTR::null())
 }
@@ -52,7 +52,7 @@ fn query_text(req: *mut c_void, which: u32) -> Option<String> {
 fn query_named(req: *mut c_void, which: u32, name: PCWSTR) -> Option<String> {
     let mut bytes = 0u32;
     let mut idx = 0u32;
-    // SAFETY: Truy vấn độ dài chuỗi tiêu đề từ handle yêu cầu đã nhận phản hồi.
+    // SAFETY: Asks for the length of the header string of a request that has its response.
     let err = unsafe {
         WinHttpQueryHeaders(req, which, name, None, &mut bytes, &mut idx)
     };
@@ -66,7 +66,7 @@ fn query_named(req: *mut c_void, which: u32, name: PCWSTR) -> Option<String> {
     }
     let mut buf = vec![0u16; (bytes as usize).div_ceil(2)];
     let mut idx = 0u32;
-    // SAFETY: `buf` đủ ít nhất `bytes` byte cho chuỗi UTF-16 của tiêu đề.
+    // SAFETY: `buf` has at least `bytes` bytes for the UTF-16 string of the header.
     unsafe {
         WinHttpQueryHeaders(
             req,
@@ -104,8 +104,8 @@ pub(crate) fn resolve_redirect(cur: &ParsedUrl, loc: &str) -> io::Result<ParsedU
     parse_url(&full)
 }
 
-/// Gửi yêu cầu HTTP với phương thức, tiêu đề và nội dung tuỳ chọn.
-/// Chặn tới khi xong hoặc quá `timeout` cho cả lần gọi; quá `limit` byte là lỗi.
+/// Send an HTTP request with a method, headers and an optional body.
+/// Blocks until it is done or the whole call takes longer than `timeout`. More than `limit` bytes is an error.
 pub fn send(
     method: &str,
     url: &str,
@@ -132,7 +132,7 @@ pub(crate) fn stream(
     stream_checked(&mut Session::open()?, method, url, headers, body, limit, timeout, redirects, None, receive)
 }
 
-/// GET một địa chỉ và kiểm tra cả URL đầu lẫn mọi đích chuyển hướng 3xx bằng `allow`.
+/// GET an address, and check both the first URL and every target of a 3xx redirect with `allow`.
 pub fn get_allowed(
     url: &str,
     headers: &[(&str, &str)],
@@ -143,7 +143,7 @@ pub fn get_allowed(
     Session::open()?.get_allowed(url, headers, limit, timeout, allow, &|| false)
 }
 
-/// Một phiên cho một chuỗi yêu cầu đồng bộ. Đóng kết nối trước khi trả phiên.
+/// One session for a chain of synchronous requests. The connection closes before the session is given back.
 pub(crate) struct Session {
     connection: Option<(ParsedUrl, HInternet)>,
     session: HInternet,
@@ -152,7 +152,7 @@ pub(crate) struct Session {
 impl Session {
     pub(crate) fn open() -> io::Result<Self> {
         let ua = wide(USER_AGENT);
-        // SAFETY: Chuỗi UTF-16 kết thúc NUL hợp lệ suốt lời gọi WinHttpOpen đồng bộ.
+        // SAFETY: The UTF-16 string ends with NUL and lives through the synchronous WinHttpOpen.
         let session = HInternet(unsafe {
             WinHttpOpen(
                 PCWSTR(ua.as_ptr()),
@@ -175,7 +175,7 @@ impl Session {
             return Ok(&self.connection.as_ref().unwrap().1);
         }
         let host = wide(&cur.host);
-        // SAFETY: `self.session.0` hợp lệ và `host` kết thúc bằng NUL.
+        // SAFETY: `self.session.0` is valid, and `host` ends with NUL.
         let connect = HInternet(unsafe { WinHttpConnect(self.session.0, PCWSTR(host.as_ptr()), cur.port, 0) });
         if connect.0.is_null() {
             return Err(io::Error::last_os_error());
@@ -244,7 +244,7 @@ fn stream_checked(
         let verb = wide(cur_method);
         let target = wide(&cur.target);
         let flags = if cur.secure { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS(0) };
-        // SAFETY: `connect.0` hợp lệ, `verb` và `target` kết thúc bằng NUL.
+        // SAFETY: `connect.0` is valid, and `verb` and `target` end with NUL.
         let req = HInternet(unsafe {
             WinHttpOpenRequest(
                 connect.0,
@@ -260,10 +260,12 @@ fn stream_checked(
             return Err(io::Error::last_os_error());
         }
 
-        // Không lưu hay gửi cookie, không tự đăng nhập bằng tài khoản Windows, và giữ kiểm tra chứng chỉ mặc định.
+        // No cookies are saved or sent, there is no automatic sign-in with the Windows account, and certificates are
+        // checked as usual.
         set_u32(req.0, WINHTTP_OPTION_DISABLE_FEATURE, WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION)?;
         set_u32(req.0, WINHTTP_OPTION_AUTOLOGON_POLICY, WINHTTP_AUTOLOGON_SECURITY_LEVEL_HIGH)?;
-        // Không bật deflate: WinHTTP hỏng (`E_ABORT`) khi server trả deflate kèm đầu zlib, như Open-Meteo.
+        // Deflate is not turned on: WinHTTP fails (`E_ABORT`) when a server sends deflate with a zlib header, as
+        // Open-Meteo does.
         let _ = set_u32(req.0, WINHTTP_OPTION_DECOMPRESSION, WINHTTP_DECOMPRESSION_FLAG_GZIP);
         if redirects != Redirects::Follow {
             set_u32(req.0, WINHTTP_OPTION_REDIRECT_POLICY, WINHTTP_OPTION_REDIRECT_POLICY_NEVER)?;
@@ -271,7 +273,7 @@ fn stream_checked(
 
         for (k, v) in headers {
             let line: Vec<u16> = format!("{k}: {v}\r\n").encode_utf16().collect();
-            // SAFETY: `req.0` hợp lệ và `line` là lát cắt UTF-16 có độ dài đúng.
+            // SAFETY: `req.0` is valid, and `line` is a UTF-16 slice with the right length.
             unsafe {
                 WinHttpAddRequestHeaders(req.0, &line, WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE)
             }
@@ -284,18 +286,18 @@ fn stream_checked(
         let body_ptr = (!body_slice.is_empty()).then(|| body_slice.as_ptr().cast::<c_void>());
 
         apply_timeouts(req.0, deadline)?;
-        // SAFETY: `req.0` hợp lệ và `body_ptr` sống suốt lời gọi WinHttpSendRequest đồng bộ.
+        // SAFETY: `req.0` is valid, and `body_ptr` lives through the synchronous WinHttpSendRequest.
         unsafe { WinHttpSendRequest(req.0, None, body_ptr, body_len, body_len, 0) }
             .map_err(|e| map_win_err(e, deadline))?;
         apply_timeouts(req.0, deadline)?;
-        // SAFETY: `req.0` đã gửi yêu cầu thành công.
+        // SAFETY: `req.0` has sent its request successfully.
         unsafe { WinHttpReceiveResponse(req.0, std::ptr::null_mut()) }.map_err(|e| map_win_err(e, deadline))?;
         let _ = remaining_ms(deadline)?;
 
         let mut status = 0u32;
         let mut len = size_of::<u32>() as u32;
         let mut idx = 0u32;
-        // SAFETY: `status` đủ 4 byte khớp `WINHTTP_QUERY_FLAG_NUMBER`, `len` và `idx` hợp lệ.
+        // SAFETY: `status` has 4 bytes as `WINHTTP_QUERY_FLAG_NUMBER` needs, and `len` and `idx` are valid.
         unsafe {
             WinHttpQueryHeaders(
                 req.0,
@@ -352,18 +354,18 @@ fn stream_checked(
             let rem = remaining_ms(deadline)?;
             set_u32(req.0, WINHTTP_OPTION_RECEIVE_TIMEOUT, rem)?;
             let mut avail = 0u32;
-            // SAFETY: `req.0` đã nhận phản hồi; `avail` là con trỏ ghi hợp lệ.
+            // SAFETY: `req.0` has its response, and `avail` can be written.
             unsafe { WinHttpQueryDataAvailable(req.0, &mut avail) }.map_err(|e| map_win_err(e, deadline))?;
             if avail == 0 {
                 break;
             }
-            // Đọc tối đa phần còn lại của `limit` cộng 1 byte để chặn sớm phản hồi quá lớn.
+            // Read the rest of `limit` plus 1 byte at most, to stop a response that is too large early.
             let need = limit.saturating_sub(resp_body.len()).saturating_add(1);
             let want = (avail as usize).min(buf.len()).min(need) as u32;
             let rem = remaining_ms(deadline)?;
             set_u32(req.0, WINHTTP_OPTION_RECEIVE_TIMEOUT, rem)?;
             let mut got = 0u32;
-            // SAFETY: `buf` chứa ít nhất `want` byte và `got` là con trỏ ghi hợp lệ.
+            // SAFETY: `buf` has at least `want` bytes, and `got` can be written.
             unsafe { WinHttpReadData(req.0, buf.as_mut_ptr().cast(), want, &mut got) }
                 .map_err(|e| map_win_err(e, deadline))?;
             if got == 0 {
@@ -483,7 +485,7 @@ struct HInternet(*mut c_void);
 impl Drop for HInternet {
     fn drop(&mut self) {
         if !self.0.is_null() {
-            // SAFETY: Handle hợp lệ do WinHTTP cấp và chỉ đóng một lần tại Drop.
+            // SAFETY: The handle is valid, came from WinHTTP and is closed only once in Drop.
             let _ = unsafe { WinHttpCloseHandle(self.0) };
         }
     }
@@ -507,7 +509,7 @@ fn remaining_ms(deadline: Instant) -> io::Result<u32> {
 
 fn set_u32(handle: *mut c_void, option: u32, value: u32) -> io::Result<()> {
     let bytes = value.to_ne_bytes();
-    // SAFETY: `handle` là HINTERNET hợp lệ và `bytes` dài đúng 4 byte của u32.
+    // SAFETY: `handle` is a valid HINTERNET, and `bytes` has exactly the 4 bytes of a u32.
     unsafe { WinHttpSetOption(Some(handle), option, Some(&bytes)) }
         .map_err(|e| io::Error::other(e.to_string()))
 }
@@ -515,13 +517,13 @@ fn set_u32(handle: *mut c_void, option: u32, value: u32) -> io::Result<()> {
 fn apply_timeouts(req: *mut c_void, deadline: Instant) -> io::Result<()> {
     let ms = remaining_ms(deadline)?;
     let ims = ms as i32;
-    // SAFETY: `req` là handle yêu cầu WinHTTP hợp lệ; bốn mốc thời gian đều dương.
+    // SAFETY: `req` is a valid WinHTTP request handle, and all four times are positive.
     unsafe { WinHttpSetTimeouts(req, ims, ims, ims, ims) }.map_err(|e| map_win_err(e, deadline))?;
     let _ = set_u32(req, WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT, ms);
     Ok(())
 }
 
-/// Mã hoá phần trăm UTF-8 cho tham số truy vấn URL.
+/// Percent-encode the UTF-8 of a URL query parameter.
 pub fn percent_encode(input: &str) -> String {
     const HEX: &[u8; 16] = b"0123456789ABCDEF";
     let mut out = String::with_capacity(input.len());
@@ -537,8 +539,9 @@ pub fn percent_encode(input: &str) -> String {
     out
 }
 
-/// GET một địa chỉ `http` hoặc `https`, tự đi theo chuyển hướng. Chặn tới khi xong hoặc quá `timeout` cho cả lần gọi.
-/// Nội dung dài hơn `limit` byte là lỗi, còn `limit` bằng 0 thì chỉ đọc mã trả lời.
+/// GET an `http` or `https` address and follow redirects. Blocks until it is done or the whole call takes longer than
+/// `timeout`.
+/// Content longer than `limit` bytes is an error, and with a `limit` of 0 only the status code is read.
 pub fn get(url: &str, limit: usize, timeout: Duration) -> io::Result<Reply> {
     send("GET", url, &[], None, limit, timeout, Redirects::Follow)
 }
@@ -710,7 +713,7 @@ mod tests {
     fn send_supports_post_headers_and_body() {
         let (tx, rx) = mpsc::channel();
         let url = serve_once(move |mut s| {
-            // WinHTTP có thể gửi tiêu đề và phần thân thành hai gói TCP riêng.
+            // WinHTTP may send the headers and the body in two separate TCP packets.
             let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
             let mut raw = Vec::new();
             let mut buf = [0u8; 2048];
@@ -761,7 +764,7 @@ mod tests {
 
     #[test]
     fn send_same_host_allows_same_host_and_blocks_cross_host_redirect() {
-        // Chuyển hướng sang chính tên miền/cổng đó thì đi theo.
+        // A redirect to the very same domain and port is followed.
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         thread::spawn(move || {
@@ -789,7 +792,7 @@ mod tests {
         .unwrap();
         assert_eq!((same.status, same.body.as_slice()), (200, b"ok".as_slice()));
 
-        // Chuyển hướng sang tên miền khác thì dừng ngay, không gửi khoá sang bên thứ ba.
+        // A redirect to another domain stops at once, and the key is not sent to a third party.
         let other = TcpListener::bind("127.0.0.1:0").unwrap();
         let other_port = other.local_addr().unwrap().port();
         let url = serve_once(move |mut s| {

@@ -88,7 +88,7 @@ fn two_clients() {
     let (busy, retry) = mpsc::channel();
     let mut first = true;
     let _server = pipe::listen(&name, move |bytes| {
-        // Giữ kết nối đầu đến khi bên kia thực sự phải thử mở lại pipe.
+        // Hold the first connection until the other side really has to try to open the pipe again.
         if first {
             first = false;
             retry.recv_timeout(LIMIT).expect("client did not retry a busy pipe");
@@ -106,7 +106,7 @@ fn two_clients() {
                 let mut ready = Some(ready);
                 let start = std::time::Instant::now();
                 pipe::send_while(name, "codex", sample(id, "Stop").as_slice(), || {
-                    // Cả hai đã qua WaitNamedPipe trước khi một bên mở kết nối.
+                    // Both have passed WaitNamedPipe before one of them opens the connection.
                     if let Some(tx) = ready.take() {
                         tx.send(()).unwrap();
                         peer.recv_timeout(LIMIT).expect("peer did not reach open");
@@ -125,7 +125,7 @@ fn two_clients() {
 
 #[test]
 fn absent() {
-    // Đo hạn gửi cho recv_timeout, không tính thời gian luồng bị Windows tạm ngừng.
+    // Measures the time limit that is given to recv_timeout, and not the time in which Windows paused the thread.
     let name = pipe::test_name("absent");
     let mut waited = false;
     let code = relay_wait("claude", move || Ok(name), |rx, limit| {

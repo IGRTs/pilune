@@ -1,4 +1,4 @@
-//! So ảnh Control Center với mockup, và các máy thiếu phần cứng.
+//! Compares the pictures of Control Center with the mockup, and computers without some hardware.
 
 use pilune::view::{self, Cx};
 use pilune_core::app::App;
@@ -84,7 +84,7 @@ fn long_network_name_wraps_and_keeps_the_detail_action() {
 }
 
 #[test]
-fn hotspot_and_cellular_follow_permissions() {
+fn cellular_follows_permissions_and_there_is_no_hotspot() {
     use pilune_core::control::Hotspot;
     let ink = Ink::new().unwrap();
     let mut app = app(&ink, ControlPage::Main);
@@ -92,18 +92,16 @@ fn hotspot_and_cellular_follow_permissions() {
         let (n, l) = view(&ink, app, ControlPage::Main);
         all(&n, &l).into_iter().flat_map(|(node, _)| node.on.iter().map(|(_, a)| a.clone())).collect::<Vec<_>>()
     };
-    app.control.sharing.hotspot = Hotspot::Hardware;
-    assert!(!actions(&app).contains(&Action::Sys(Sys::SettingsHotspot)), "a PC that cannot share shows no tile");
-    app.control.sharing.hotspot = Hotspot::Blocked;
-    assert!(actions(&app).contains(&Action::Sys(Sys::SettingsHotspot)));
+    for state in [Hotspot::Hardware, Hotspot::Blocked, Hotspot::Off, Hotspot::On(Some(2))] {
+        app.control.sharing.hotspot = state;
+        assert!(!actions(&app).iter().any(|a| matches!(a, Action::Sys(Sys::SettingsHotspot) | Action::Set(Set::Hotspot(_)))));
+    }
     assert!(!actions(&app).contains(&Action::Sys(Sys::SettingsCellular)));
     app.control.radios.mobile = Some(false);
     assert!(actions(&app).contains(&Action::Sys(Sys::SettingsCellular)));
     assert!(!actions(&app).contains(&Action::Set(Set::Mobile(true))));
     app.control.sharing.mobile_allowed = true;
-    app.control.sharing.hotspot = Hotspot::On(Some(2));
     assert!(actions(&app).contains(&Action::Set(Set::Mobile(true))));
-    assert!(actions(&app).contains(&Action::Set(Set::Hotspot(false))));
 }
 
 #[test]
@@ -171,13 +169,14 @@ fn pages_match_the_mockup() {
     for (name, page) in [
         ("cc-main", ControlPage::Main),
         ("cc-wifi", ControlPage::Wifi),
-        // Trang Bluetooth mới có quét và ghép đôi, kiểm hai ngôn ngữ ở anh_pin_bluetooth.rs.
+        // The new Bluetooth page can scan and pair, and is checked in both languages in anh_pin_bluetooth.rs.
         ("cc-sound", ControlPage::Sound),
         ("cc-display", ControlPage::Display),
     ] {
         let app = app(&ink, page);
         let (node, laid) = view(&ink, &app, page);
-        // Wi-Fi ghi "có mật khẩu" thay cho "mạng riêng". Ô pin có thêm dấu % và mũi tên mở danh sách.
+        // Wi-Fi says "has a password" instead of "private network". The battery tile also has a % sign and an arrow
+        // that opens the list.
         let edge = if matches!(name, "cc-wifi" | "cc-main") { 1.5 } else { 1.0 };
         let result = compare_with(name, &paint(&ink, &node, &laid, 1.0), Diff { mean: 7.5, edge });
         println!("{name}: {:.2}x{:.2} {result:?}", laid.rect.w, laid.rect.h);
@@ -369,7 +368,7 @@ fn power_page_shows_plans_only_when_multiple_and_saves_preview() {
         save_png(&paint(&ink, &main_node, &main_laid, 1.0), &dir.join("cc-all-adjusted.png")).unwrap();
     }
 
-    // Máy chỉ có một kế hoạch -> ẩn phần "Kế hoạch nguồn".
+    // A computer with only one power plan -> the part "Power plan" is hidden.
     app.control.plans.truncate(1);
     let (node1, laid1) = view(&ink, &app, ControlPage::Power);
     let text1 = words(&node1, &laid1);
@@ -380,7 +379,8 @@ fn power_page_shows_plans_only_when_multiple_and_saves_preview() {
     }
 }
 
-/// Các trạng thái của trang Wi-Fi mockup không có: mở chi tiết, gõ mật khẩu, đang nối, mạng mở không vào được.
+/// The states of the Wi-Fi page that the mockup does not have: details open, typing a password, connecting, and an open
+/// network that cannot be joined.
 #[test]
 fn wifi_details_and_password() {
     let ink = Ink::new().unwrap();
@@ -413,7 +413,7 @@ fn wifi_details_and_password() {
     run("wifi-connecting", &|a| a.control.wifi_ui.joining = Some(join(true, None)));
     let wrong = run("wifi-sai", &|a| a.control.wifi_ui.joining = Some(join(false, Some("Sai mật khẩu, gõ lại"))));
     assert!(wrong.contains("Sai mật khẩu") && !wrong.contains("matkhau123"));
-    // Windows không cho biết gì thì ẩn dòng, không để ô trống.
+    // When Windows tells nothing the line is hidden, without an empty tile.
     let bare = run("wifi-missing", &|a| {
         a.control.wifi_ui.more = true;
         a.control.wifi.as_mut().unwrap().about = Some(Default::default());

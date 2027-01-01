@@ -13,6 +13,10 @@ const TIP_SHADOW: [f32; 4] = [24., 16., 24., 28.];
 /// What the bar reserves past itself, see `Config::bar_height_reserved`.
 const BAR_APRON: f32 = 4.;
 
+/// A region cuts whole pixels. Its corners are rounded this many pixels less than the frame, so the half covered
+/// pixels that make a curve smooth stay in.
+const SMOOTH_PX: i32 = 4;
+
 /// Windows clips drawing and the mouse with the same region. A panel keeps its whole shadow, it is only there while
 /// in use. The bar never leaves, so its shadow stops at the 4 px
 /// that the bar reserves past itself, where a maximized window begins.
@@ -49,7 +53,10 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
             rect.top -= st.hwnd_rect.top;
             rect.right -= st.hwnd_rect.left;
             rect.bottom -= st.hwnd_rect.top;
-            shapes.push(Shape { rect, radius: (radius * st.scale).round() as i32 });
+            let mut radius = (radius * st.scale).round() as i32;
+            // With a shadow the region already passes outside the curve.
+            if top == 0. { radius = (radius - SMOOTH_PX).max(0); }
+            shapes.push(Shape { rect, radius });
         };
         let now = Instant::now();
         if st.resizing.is_some() || st.pages.as_ref().is_some_and(paging::Pages::busy) || st.ghost.is_some() || st.frames.iter().any(|f| f.held.is_some()) {
@@ -62,7 +69,9 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
             shapes.push(Shape { rect, radius: 0 });
         } else {
             for f in st.frames.iter().chain(&st.exiting_frames) {
+                for r in f.liquid.wet(now) { add(r, [0.; 4], 0.); }
                 let frame = &f.frame;
+                if let Some(r) = f.hanging() { add(r, [0.; 4], 0.); }
                 if st.desktop.as_ref().is_some_and(|d| d.ids.contains(&f.id)) || frame.opacity <= 0. { continue; }
                 let apron = shadow_apron(frame.shadow);
                 let moving = !f.pos_track.is_settled(now) || !f.size_track.is_settled(now);

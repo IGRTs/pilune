@@ -1,6 +1,6 @@
-//! Ảnh và kiểm tra bố cục cho Việc 6: Kệ file, pill kéo thả file, lời bài hát và tai nghe Bluetooth.
+//! Pictures and layout checks for task 6: the file shelf, the pill for dragged files, lyrics and Bluetooth headphones.
 //!
-//! Đặt biến môi trường `PILUNE_OUT` là một thư mục thì ảnh PNG được ghi vào đó để soi bằng mắt.
+//! When the environment variable `PILUNE_OUT` is a folder, the PNG pictures are written there to be looked at.
 
 use pilune::view::{self, Cluster, Cx};
 use pilune_core::app::{App, Pill};
@@ -9,7 +9,7 @@ use pilune_core::data::{DeviceKind, Headset, Media, ShelfItem};
 use pilune_core::lyrics::{parse_lrc, track_key};
 use pilune_core::msg::{Action, Event, Msg, Page};
 use pilune_core::sample;
-use pilune_ui::node::{Kind, Len, Motion, Node, TextStyle};
+use pilune_ui::node::{Kind, Motion, Node};
 use pilune_ui::{Ink, Laid, layout, paint, sample_pic, save_png};
 
 fn walk(n: &Node<Action>, l: &Laid, f: &mut impl FnMut(&Node<Action>, &Laid)) {
@@ -128,14 +128,14 @@ fn shelf_page_home_tile_and_bar_widget_layout_cleanly() {
     let ink = Ink::new().unwrap();
     let mut app = base_app(&ink);
 
-    // Trang Kệ file lúc trống.
+    // The page File shelf while it is empty.
     let cx_empty = Cx::new(&app, 0, &ink);
     let empty_panel = view::panel(&cx_empty, Page::Shelf);
     let empty_laid = look("shelf-empty", &ink, &empty_panel, 500.0, 900.0);
     assert_eq!(empty_laid.rect.w, view::PANEL_W);
     assert!(collect_text(&empty_panel).contains("Kéo file thả vào pill"));
 
-    // Trang Kệ file có 4 mục (file ảnh, file tên dài, thư mục, file đã mất).
+    // The page File shelf with 4 entries (a picture, a file with a long name, a folder, a file that is gone).
     app.shelf = shelf_items(&ink);
     let cx = Cx::new(&app, 0, &ink);
     let panel = view::panel(&cx, Page::Shelf);
@@ -146,7 +146,7 @@ fn shelf_page_home_tile_and_bar_widget_layout_cleanly() {
     assert!(txt.contains("screenshot.png"));
     assert!(txt.contains("Không còn · Downloads"));
 
-    // Đúng 3 dòng còn trên đĩa có `drag_file`, dòng bị mất bị làm mờ (`opacity < 1.0`).
+    // Exactly the 3 rows that are still on disk have `drag_file`, and the one that is gone is faint (`opacity < 1.0`).
     let mut drag_count = 0usize;
     let mut dim_count = 0usize;
     walk(&panel, &laid, &mut |n, _| {
@@ -160,13 +160,13 @@ fn shelf_page_home_tile_and_bar_widget_layout_cleanly() {
     assert_eq!(drag_count, 3, "chỉ 3 mục tồn tại mới kéo ra ngoài được");
     assert!(dim_count >= 1, "mục không còn trên đĩa phải được làm mờ");
 
-    // Bảng chính hiện ô "Kệ file" khi có file.
+    // The main panel shows the tile "File shelf" when there are files.
     let home = view::panel(&cx, Page::Home);
     look("main-panel-with-shelf", &ink, &home, 500.0, 1200.0);
     let home_txt = collect_text(&home);
     assert!(home_txt.contains("Kệ file") && home_txt.contains("4 file"));
 
-    // Cụm tiện ích `shelf` trên thanh hiện số file.
+    // The widget group `shelf` on the bar shows the number of files.
     let chip = view::cluster(&cx, Cluster::Widget("shelf"));
     let chip_laid = look("chip-shelf", &ink, &chip, 400.0, 100.0);
     assert!(chip_laid.rect.w > 40.0);
@@ -278,12 +278,12 @@ fn pill_lyrics_keeps_fixed_width_uses_roll_and_falls_back_to_title() {
     app.on(1_000, Msg::Event(Event::Media(Some(media))));
     app.on(1_000, Msg::Event(Event::Lyrics(key, Some(lrc))));
 
-    // Trước câu đầu (t=1000, pos=5000): hiện tên bài.
+    // Before the first line (t=1000, pos=5000): the name of the song shows.
     let p_title = view::pill(&Cx::new(&app, 0, &ink));
     let l_title = look("pill-lyrics-none", &ink, &p_title, 440.0, 100.0);
     assert_eq!(collect_text(&p_title), "Đêm Mưa Thành Phố");
 
-    // Câu ngắn (t=6500, pos=10500): hiện câu lời, có Motion::Roll.
+    // A short line (t=6500, pos=10500): the line shows, with Motion::Roll.
     app.on(6_500, Msg::Event(Event::Wake));
     let p_short = view::pill(&Cx::new(&app, 0, &ink));
     let l_short = look("pill-lyrics-short", &ink, &p_short, 440.0, 100.0);
@@ -296,31 +296,42 @@ fn pill_lyrics_keeps_fixed_width_uses_roll_and_falls_back_to_title() {
     });
     assert!(has_roll, "câu lời trên pill phải dùng Motion::Roll để trượt lên");
 
-    // Câu rất dài (t=12500, pos=16500): bề rộng giữ nguyên 288 px, không phình ra.
+    // A very long line (t=12500, pos=16500): the width stays 288 px and does not swell.
     app.on(12_500, Msg::Event(Event::Wake));
     let p_long = view::pill(&Cx::new(&app, 0, &ink));
     let l_long = look("pill-lyrics-long", &ink, &p_long, 440.0, 100.0);
-    // Đoạn dạo đầu dài chỉ có tên bài, pill ôm vừa tên.
+    // A long intro only has the name of the song, and the pill fits the name closely.
     assert!((200.0..260.0).contains(&l_title.rect.w), "{}", l_title.rect.w);
     assert!((l_short.rect.w - 288.0).abs() < 0.01);
     assert!((l_long.rect.w - 288.0).abs() < 0.01);
 
-    // Hai bên còn chỗ thì pill rộng ra cho vừa câu, và rộng như nhau suốt bài.
+    // With room on both sides the pill widens to fit the lines, and stays equally wide for the whole song.
     let roomy = Cx { lyric_room: 416.0, ..Cx::new(&app, 0, &ink) };
     let wide = view::pill(&roomy);
     let l_wide = look("pill-lyrics-long-empty", &ink, &wide, 600.0, 100.0);
     assert_eq!(l_wide.rect.w, 416.0);
     walk(&wide, &l_wide, &mut |n, l| {
         if let Kind::Text(s, st) = &n.kind {
-            assert_eq!(st.lines, 2, "câu dài hơn chỗ thì xuống hai dòng");
-            let whole = Node::<Action>::new(Kind::Text(s.clone(), TextStyle { lines: 9, ..*st }));
-            let need = layout(&ink, &whole.w(Len::Px(l.rect.w)), l.rect.w, 200.0).rect.h;
-            assert!(need <= l.rect.h + 0.5, "phải thấy trọn câu: cần {need}, có {}", l.rect.h);
+            assert_eq!(st.lines, 1, "a long line slides, it never wraps");
+            let whole = layout(&ink, &Node::<Action>::new(Kind::Text(s.clone(), *st)), f32::INFINITY, 34.0).rect.w;
+            assert!(whole > l.rect.w, "the sample line must be too long");
+            let glide = n.glide.as_deref().expect("a line that does not fit slides");
+            assert!(glide.playing && glide.position < glide.length, "{glide:?}");
             assert!(l.rect.y >= 0.0 && l.rect.y + l.rect.h <= 34.0, "chữ không tràn khỏi pill: {:?}", l.rect);
         }
     });
 
-    // Đoạn không lời (t=18500, pos=22500): quay về tên bài.
+    // Without motion the whole line stays readable on two rows.
+    app.reduced_motion = true;
+    let still = view::pill(&Cx { lyric_room: 416.0, ..Cx::new(&app, 0, &ink) });
+    walk(&still, &layout(&ink, &still, 600.0, 100.0), &mut |n, _| {
+        if let Kind::Text(_, st) = &n.kind {
+            assert_eq!((st.lines, n.glide.is_none()), (2, true));
+        }
+    });
+    app.reduced_motion = false;
+
+    // A part without words (t=18500, pos=22500): back to the name of the song.
     app.on(18_500, Msg::Event(Event::Wake));
     let roomy = Cx { lyric_room: 416.0, ..Cx::new(&app, 0, &ink) };
     assert_eq!(layout(&ink, &view::pill(&roomy), 600.0, 100.0).rect.w, l_title.rect.w, "hết lời thì ôm lại vừa tên bài");
@@ -367,7 +378,7 @@ fn pill_headset_renders_icon_name_battery_and_clamps_long_names() {
         let txt = collect_text(&p);
         assert!(txt.contains(expected_tail), "{slug}: thiếu {expected_tail} trong {txt:?}");
 
-        // Phần trăm pin hoặc chữ "Đã kết nối" không được bị bóp quá hẹp.
+        // The battery percentage or the word "Connected" must not be squeezed too narrow.
         let mut tail_w = 0.0_f32;
         walk(&p, &laid, &mut |n, l| {
             if let Kind::Text(s, _) = &n.kind

@@ -25,7 +25,7 @@ pub enum Cmd {
     Toggle,
 }
 pub fn shortcut(vk: u16, ctrl: bool, shift: bool, alt: bool) -> Option<Cmd> {
-    // `Shift+Insert` cũng là cách vài bộ gõ tiếng Việt gửi chữ có dấu.
+    // `Shift+Insert` is also how some Vietnamese input methods send accented letters.
     match (vk, ctrl, shift) {
         (45, false, true) if !alt => return Some(Cmd::Paste),
         (45, true, false) if !alt => return Some(Cmd::Copy),

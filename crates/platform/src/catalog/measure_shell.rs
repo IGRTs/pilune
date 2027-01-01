@@ -1,4 +1,4 @@
-//! Chạy riêng, không mở ứng dụng, không ghi tên khoá, đường dẫn hay tiêu đề.
+//! Run it on its own. It opens no app and writes down no key names, paths or titles.
 use super::*;
 use windows::{
     Wdk::System::Threading::{NtQueryInformationProcess, ProcessHandleInformation},
@@ -27,8 +27,8 @@ pub(crate) fn counts() -> [usize; 4] {
         items: [Entry; 32768],
     }
     let mut data = Box::<Snapshot>::new_uninit();
-    // SAFETY: Hai handle mẫu thuộc luồng thử. Bộ đệm căn theo Snapshot, kiểm tra
-    // kích thước và số phần tử trước khi đọc phần Windows đã ghi.
+    // SAFETY: Both sample handles belong to the test thread. The buffer is aligned for Snapshot, and the size
+    // and the number of items are checked before reading what Windows wrote.
     unsafe {
         let mut key = HKEY::default();
         RegOpenKeyExW(HKEY_CURRENT_USER, w!("Software"), None, KEY_READ, &mut key)
@@ -96,7 +96,7 @@ fn measure_shell_handles() {
         })
     });
     let file = windows::core::HSTRING::from(path);
-    // SAFETY: Chỉ lấy giao diện của mục trên cùng STA, thả sau mỗi lần, không gọi lệnh menu.
+    // SAFETY: Only gets the interface of an item on the same STA, drops it each time, and calls no menu command.
     unsafe {
         let item: IShellItem = SHCreateItemFromParsingName(&file, None).unwrap();
         repeat("liên kết", || {
@@ -108,7 +108,7 @@ fn measure_shell_handles() {
                 .unwrap()
         });
     }
-    // Chỉ thử tra verb không tồn tại, cấm UI, không chạy tệp đích.
+    // Only looks up a verb that does not exist, with UI forbidden, and does not run the target file.
     let invalid =
         || assert!(shell_exec_file(w!("pilune-test-no-such-verb"), path, None, None).is_err());
     repeat("verb", invalid);
@@ -155,15 +155,15 @@ fn measure_shell_success() {
             nShow: SW_HIDE.0,
             ..Default::default()
         };
-        // SAFETY: Chỉ chạy chính tệp thử ở chế độ liệt kê rỗng, không chạy thanh.
-        // Chuỗi sống tới khi lời gọi trả về. Chuyển handle con về luồng chờ.
+        // SAFETY: Only runs the test file itself with an empty listing, and does not run the bar.
+        // The strings live until the call returns. The child handle goes to the waiting thread.
         unsafe {
             ShellExecuteExW(&mut info).unwrap();
             info.hProcess.0 as usize
         }
     };
     let wait = |raw| {
-        // SAFETY: Nhận đúng một lần handle do SEE_MASK_NOCLOSEPROCESS trả về.
+        // SAFETY: Takes the handle that SEE_MASK_NOCLOSEPROCESS returned exactly once.
         unsafe {
             let h = Owned::new(HANDLE(raw as _));
             assert_eq!(WaitForSingleObject(*h, 10000), WAIT_OBJECT_0);
@@ -200,7 +200,7 @@ fn fixture() -> TempFileGuard {
     let path = std::env::temp_dir().join(format!("pilune-shell-{}.lnk", std::process::id()));
     assert!(!path.exists());
     let shortcut = windows::core::HSTRING::from(path.as_path());
-    // SAFETY: Tạo lối tắt tạm tới chính chương trình thử, chỉ liệt kê, không mở giao diện.
+    // SAFETY: Makes a temporary shortcut to the test program itself, which only lists and opens no interface.
     unsafe {
         use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile};
         use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};

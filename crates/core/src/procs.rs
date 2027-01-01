@@ -1,19 +1,20 @@
-//! Logic thuần cho trang Tiến trình trong thẻ Máy tính: gộp nhóm, gộp tiến trình con,
-//! xếp thứ tự giữ chỗ 3 giây, khoá thứ tự khi rê chuột, luật bảo vệ và tìm file đang bị giữ.
+//! The pure logic of the Processes page in the Computer card: grouping, merging child processes,
+//! an order that holds for 3 seconds, locking the order while hovering, the protection rules and finding which file is
+//! held.
 
 use std::collections::{HashMap, HashSet};
 
 use crate::data::{Ms, Pic, Unix};
 use crate::msg::Effect;
 
-/// Giới hạn số dòng vẽ cùng lúc trong danh sách cuộn.
+/// The limit of rows drawn at once in the scrolling list.
 pub const MAX_VISIBLE_ROWS: usize = 60;
-/// Thứ tự chỉ đổi sau ít nhất 3 giây để người dùng kịp bấm.
+/// The order only changes after at least 3 seconds, so the user has time to click.
 pub const REORDER_MS: Ms = 3_000;
-/// Xác nhận kết thúc phải bấm lần hai trong 3 giây.
+/// Confirming an end needs a second click within 3 seconds.
 pub const KILL_CONFIRM_MS: Ms = 3_000;
 
-/// Tiến trình hệ thống quan trọng và chính Pilune: không hiện nút Kết thúc và luôn từ chối tắt.
+/// Important system processes and Pilune itself: the End button is not shown and ending is always refused.
 pub const PROTECTED_EXES: &[&str] = &[
     "csrss",
     "wininit",
@@ -53,46 +54,46 @@ pub enum ProcSort {
     Gpu,
 }
 
-/// Định danh duy nhất một lần chạy tiến trình, chống trùng khi Windows tái sử dụng PID.
+/// The unique identity of one run of a process, against mix-ups when Windows reuses a PID.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ProcKey {
     pub pid: u32,
-    /// Giờ khởi động theo FILETIME (100 ns từ 1601).
+    /// The start time as FILETIME (100 ns since 1601).
     pub start: u64,
 }
 
-/// Một dòng thô do `platform` đọc từ `NtQuerySystemInformation(SystemProcessInformation)`.
+/// A raw row read by `platform` from `NtQuerySystemInformation(SystemProcessInformation)`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RawProc {
     pub pid: u32,
     pub ppid: u32,
     pub start: u64,
     pub started_unix: Unix,
-    /// Tên hiển thị (`FileDescription`, không có thì tên file).
+    /// The display name (`FileDescription`, or the file name if there is none).
     pub name: String,
-    /// Tên file chạy, ví dụ `Code.exe`.
+    /// The name of the executable, for example `Code.exe`.
     pub exe: String,
-    /// Đường dẫn đầy đủ, trống nếu không đọc được.
+    /// The full path, empty if it could not be read.
     pub path: String,
     pub icon: Option<Pic>,
-    /// Phần trăm CPU (0..=100).
+    /// CPU percentage (0..=100).
     pub cpu: f32,
-    /// Bộ nhớ riêng (WorkingSetPrivateSize, byte).
+    /// Private memory (WorkingSetPrivateSize, bytes).
     pub ram: u64,
-    /// Phần trăm GPU (0..=100).
+    /// GPU percentage (0..=100).
     pub gpu: f32,
     pub threads: u32,
-    /// Có cửa sổ ứng dụng nhìn thấy được.
+    /// Has a visible application window.
     pub has_window: bool,
-    /// Thuộc hệ thống Windows (nhân hoặc nằm trong thư mục Windows).
+    /// Belongs to Windows (the kernel or a file in the Windows folder).
     pub in_windows: bool,
-    /// `IsProcessCritical` trả về `true`.
+    /// `IsProcessCritical` returned `true`.
     pub critical: bool,
-    /// Đang bật chế độ tiết kiệm (EcoQoS).
+    /// Efficiency mode (EcoQoS) is on.
     pub eco: bool,
 }
 
-/// Một tiến trình cụ thể sau khi kiểm tra luật bảo vệ.
+/// A given process after checking the protection rules.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProcEntry {
     pub key: ProcKey,
@@ -110,7 +111,7 @@ pub struct ProcEntry {
     pub can_kill: bool,
 }
 
-/// Một dòng đại diện trong danh sách (tiến trình gốc kèm các tiến trình con cùng app đã gộp).
+/// A row that stands for a group in the list (the root process with the child processes of the same app merged in).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProcRow {
     pub root: ProcEntry,
@@ -195,7 +196,7 @@ pub struct ProcsState {
     pub rows: Vec<ProcRow>,
     pub sort: ProcSort,
     pub query: String,
-    /// Tăng khi đổi chữ ô tìm từ bên ngoài (xoá, thả file) để `Live` cập nhật ô gõ.
+    /// Goes up when the search text changes from outside (cleared, a file dropped) so `Live` updates the input box.
     pub query_turn: u32,
     pub expanded: HashSet<ProcKey>,
     pub selected: Option<ProcKey>,
@@ -217,18 +218,18 @@ fn norm_exe_stem(exe: &str) -> String {
     lower.strip_suffix(".exe").unwrap_or(&lower).to_string()
 }
 
-/// Kiểm tra tên file exe có thuộc danh sách tiến trình hệ thống trọng yếu hoặc chính Pilune không.
+/// Checks whether an exe name is one of the critical system processes or Pilune itself.
 pub fn is_protected_name(exe: &str) -> bool {
     let stem = norm_exe_stem(exe);
     !stem.is_empty() && PROTECTED_EXES.contains(&stem.as_str())
 }
 
-/// Chỉ cho phép kết thúc tiến trình không trọng yếu, không phải PID 0/4 và không phải chính Pilune.
+/// Only allows ending a process that is not critical, not PID 0/4 and not Pilune itself.
 pub fn can_kill_proc(pid: u32, self_pid: u32, critical: bool, exe: &str) -> bool {
     pid != 0 && pid != 4 && pid != self_pid && !critical && !is_protected_name(exe)
 }
 
-/// Rút gọn thư mục người dùng thành `~`, so sánh theo từng ký tự để không cắt giữa chữ Unicode.
+/// Shortens the user folder to `~`, comparing character by character so a Unicode letter is never cut in half.
 pub fn shorten_home(path: &str, home: Option<&str>) -> String {
     let Some(home) = home.map(|h| h.trim().trim_end_matches(['\\', '/'])).filter(|h| !h.is_empty()) else {
         return path.to_string();
@@ -250,7 +251,7 @@ pub fn shorten_home(path: &str, home: Option<&str>) -> String {
     }
 }
 
-/// Nhận diện đường dẫn file được dán vào ô tìm (gỡ dấu ngoặc kép từ "Copy as path").
+/// Recognises a file path pasted in the search box (removes the double quotes of "Copy as path").
 pub fn looks_like_file_path(query: &str) -> Option<String> {
     let mut s = query.trim();
     if s.len() >= 2 && s.starts_with('"') && s.ends_with('"') {
@@ -311,8 +312,8 @@ fn entry_from_raw(p: RawProc, self_pid: u32) -> ProcEntry {
     }
 }
 
-/// Gộp tiến trình con vào tiến trình cha của cùng app và chia thành 3 nhóm.
-/// Tự bảo vệ trước PID tái sử dụng (cha mới hơn con), cha đã thoát và vòng lặp cha con.
+/// Merges child processes into the parent of the same app and splits them into 3 groups.
+/// Guards against reused PIDs (a parent newer than its child), parents that have exited and parent-child loops.
 pub fn fold_and_group(raw: Vec<RawProc>, self_pid: u32) -> Vec<ProcRow> {
     let mut by_pid: HashMap<u32, usize> = HashMap::with_capacity(raw.len());
     for (i, p) in raw.iter().enumerate() {
@@ -326,7 +327,7 @@ pub fn fold_and_group(raw: Vec<RawProc>, self_pid: u32) -> Vec<ProcRow> {
         }
         let &p_idx = by_pid.get(&child.ppid)?;
         let parent = &raw[p_idx];
-        // Cha có giờ khởi động sau con nghĩa là PID đã được hệ điều hành cấp lại cho tiến trình khác.
+        // A parent that started after its child means the system gave the PID to another process.
         if parent.start > 0 && child.start > 0 && parent.start > child.start {
             return None;
         }
@@ -346,7 +347,7 @@ pub fn fold_and_group(raw: Vec<RawProc>, self_pid: u32) -> Vec<ProcRow> {
                 break r;
             }
             if let Some(&cycle_start) = seen.get(&cur) {
-                // Gặp vòng lặp cha con: chọn nút khởi động sớm nhất (rồi PID nhỏ nhất) làm gốc cố định.
+                // On a parent-child loop: take the node that started first (then the smallest PID) as the fixed root.
                 break path[cycle_start..]
                     .iter()
                     .copied()
@@ -516,7 +517,7 @@ impl ProcsState {
                     self.rows = kept;
                 }
 
-                // Dọn khoá mở rộng / đang chọn nếu tiến trình không còn sống.
+                // Clear the expanded / selected key if the process is no longer alive.
                 let live_roots: HashSet<ProcKey> = self.rows.iter().map(ProcRow::key).collect();
                 self.expanded.retain(|k| live_roots.contains(k));
                 if let Some(sel) = self.selected
@@ -539,7 +540,8 @@ impl ProcsState {
                     FileLockResult::Found(list) => {
                         let lockers = list.into_iter().map(|p| {
                             let mut entry = entry_from_raw(p, self_pid);
-                            // Giữ khoá của Restart Manager, chỉ cho tắt khi đọc được giờ từ tiến trình.
+                            // Keep the key from the Restart Manager, and only allow ending when the start time could be
+                            // read from the process.
                             entry.can_kill &= entry.started_unix > 0;
                             entry
                         }).collect();
@@ -667,7 +669,8 @@ impl ProcsState {
         self.confirm_kill.map(|(_, until)| until)
     }
 
-    /// Chia các dòng hiện thấy thành 3 nhóm, tổng số dòng vẽ (gồm cả con đang mở) không quá [`MAX_VISIBLE_ROWS`].
+    /// Splits the visible rows into 3 groups, with no more than [`MAX_VISIBLE_ROWS`] rows drawn in total (open children
+    /// included).
     pub fn visible_groups(&self) -> [(ProcGroup, Vec<&ProcRow>); 3] {
         let q_bare = crate::search::bare(self.query.trim());
         let mut buckets: [Vec<&ProcRow>; 3] = [Vec::new(), Vec::new(), Vec::new()];
@@ -682,7 +685,7 @@ impl ProcsState {
             }
         }
 
-        // Phân bổ hạn mức tối đa 60 dòng giữa 3 nhóm sao cho nhóm nào có dữ liệu cũng được hiện.
+        // Shares the limit of 60 rows between the 3 groups so that every group with data is shown.
         let mut quotas = [24usize, 20, 16];
         let mut extra = 0usize;
         let row_cost = |r: &ProcRow| 1 + if self.expanded.contains(&r.key()) { r.children.len() } else { 0 };
@@ -694,7 +697,7 @@ impl ProcsState {
                 quotas[i] = needed[i];
             }
         }
-        // Phần dư chia lại cho các nhóm còn thiếu theo thứ tự Ứng dụng -> Chạy nền -> Windows.
+        // What is left goes to the groups that still need it, in the order Apps -> Background -> Windows.
         for i in 0..3 {
             if extra == 0 {
                 break;
@@ -744,7 +747,7 @@ impl ProcsState {
         None
     }
 
-    /// Có trạng thái con để `Esc` thoát trước khi đóng cả thẻ hay không.
+    /// Whether there is an inner state for `Esc` to leave before closing the whole card.
     pub fn back(&mut self) -> bool {
         if !matches!(self.file_lock, FileLockState::Idle) {
             self.file_lock = FileLockState::Idle;
@@ -800,7 +803,7 @@ mod tests {
 
     #[test]
     fn groups_and_folds_children_of_same_app_with_reuse_dead_parent_and_cycle() {
-        // 1. Cha và con cùng app gộp lại; con có cửa sổ kéo cả nhóm lên Ứng dụng.
+        // 1. A parent and child of the same app are merged; a child with a window pulls the whole group up to Apps.
         let mut parent = raw(100, 50, 1000, "Code.exe");
         parent.name = "Visual Studio Code".into();
         parent.cpu = 3.0;
@@ -814,23 +817,24 @@ mod tests {
         grand.cpu = 2.0;
         grand.ram = 100;
 
-        // 2. Tiến trình con khác app (node.exe có ppid = 100) KHÔNG bị gộp vào Code.exe.
+        // 2. A child process of another app (node.exe with ppid = 100) is NOT merged into Code.exe.
         let other_app = raw(103, 100, 1300, "node.exe");
 
-        // 3. PID dùng lại: tiến trình 200 có start = 5000 > start của 201 (2000) nên 200 KHÔNG phải cha của 201.
+        // 3. A reused PID: process 200 has start = 5000 > the start of 201 (2000), so 200 is NOT the parent of 201.
         let reused_pid = raw(200, 1, 5000, "chrome.exe");
         let older_orphan = raw(201, 200, 2000, "chrome.exe");
 
-        // 4. Cha đã chết (ppid = 999 không tồn tại): 300 thành gốc, 301 vẫn gộp vào 300.
+        // 4. A dead parent (ppid = 999 does not exist): 300 becomes a root, 301 is still merged into 300.
         let dead_parent_child = raw(300, 999, 1500, "edge.exe");
         let dead_parent_grand = raw(301, 300, 1600, "edge.exe");
 
-        // 5. Vòng lặp cha con (400 <-> 401 <-> 402): không treo, gom về 1 gốc ổn định (PID nhỏ nhất theo start).
+        // 5. A parent-child loop (400 <-> 401 <-> 402): no hang, gathered under 1 stable root (the smallest PID by
+        //    start).
         let cyc_a = raw(400, 402, 2000, "loop.exe");
         let cyc_b = raw(401, 400, 2000, "loop.exe");
         let cyc_c = raw(402, 401, 2000, "loop.exe");
 
-        // 6. Tiến trình Windows.
+        // 6. Windows processes.
         let mut win_proc = raw(500, 4, 100, "svchost.exe");
         win_proc.in_windows = true;
         win_proc.path = r"C:\Windows\System32\svchost.exe".into();
@@ -855,7 +859,7 @@ mod tests {
 
         let by_pid = |p: u32| rows.iter().find(|r| r.root.key.pid == p).unwrap_or_else(|| panic!("thiếu root pid {p}"));
 
-        // Code.exe gộp 100 + 101 + 102 thành 1 dòng thuộc Apps.
+        // Code.exe merges 100 + 101 + 102 into 1 row in Apps.
         let code = by_pid(100);
         assert_eq!(code.group, ProcGroup::Apps);
         assert_eq!(code.children.len(), 2);
@@ -863,25 +867,25 @@ mod tests {
         assert!((code.total_cpu - 10.0).abs() < 0.01);
         assert!(code.any_eco);
 
-        // node.exe tách riêng trong Background.
+        // node.exe is by itself in Background.
         let node = by_pid(103);
         assert_eq!(node.group, ProcGroup::Background);
         assert!(node.children.is_empty());
 
-        // PID dùng lại: 200 và 201 phải là 2 gốc riêng.
+        // A reused PID: 200 and 201 must be 2 separate roots.
         assert!(by_pid(200).children.is_empty());
         assert!(by_pid(201).children.is_empty());
 
-        // Cha đã chết: 300 là gốc và gom 301.
+        // A dead parent: 300 is the root and takes in 301.
         let edge = by_pid(300);
         assert_eq!(edge.children.len(), 1);
         assert_eq!(edge.children[0].key.pid, 301);
 
-        // Vòng lặp: gom hết về 400 với 2 con.
+        // A loop: everything gathered under 400 with 2 children.
         let cyc = by_pid(400);
         assert_eq!(cyc.children.len(), 2);
 
-        // svchost thuộc nhóm Windows.
+        // svchost belongs to the Windows group.
         assert_eq!(by_pid(500).group, ProcGroup::Windows);
         assert_eq!(rows.len(), 7);
     }
@@ -929,31 +933,32 @@ mod tests {
         };
         let ids = |st: &ProcsState| st.rows.iter().map(|r| r.root.key.pid).collect::<Vec<_>>();
 
-        // Lần đầu sắp ngay: B (50%) trước A (10%).
+        // The first time it sorts at once: B (50%) before A (10%).
         st.on_data(1_000, make(10.0, 50.0, None));
         assert_eq!(ids(&st), [20, 10]);
 
-        // Sau 1 giây và 2 giây: A vượt lên 80%, số liệu đổi nhưng thứ tự vẫn giữ [20, 10].
+        // After 1 and 2 seconds: A goes up to 80%, the numbers change but the order stays [20, 10].
         st.on_data(2_000, make(80.0, 5.0, None));
         assert_eq!(ids(&st), [20, 10]);
         assert!((st.rows[1].total_cpu - 80.0).abs() < 0.01);
 
-        // Có tiến trình mới C (99%) xuất hiện lúc đang giữ chỗ: nối vào cuối, không đẩy hàng đang xem.
+        // A new process C (99%) appears while the order is held: added at the end, without pushing the rows being
+        // looked at.
         st.on_data(3_000, make(80.0, 5.0, Some(30)));
         assert_eq!(ids(&st), [20, 10, 30]);
 
-        // Đủ 3 giây nhưng con trỏ đang nằm trong danh sách: vẫn giữ nguyên thứ tự!
+        // 3 seconds have passed but the pointer is inside the list: the order still holds!
         let mut fx = vec![];
         st.on_do(3_500, "", Do::Hover(true), &mut fx);
         st.on_data(4_500, make(80.0, 5.0, Some(30)));
         assert_eq!(ids(&st), [20, 10, 30]);
 
-        // Rời con trỏ khỏi danh sách, lần đọc tiếp theo đủ 3 giây -> đổi thứ tự đúng (C 99%, A 80%, B 5%).
+        // The pointer leaves the list, the next read after 3 seconds -> the order is right (C 99%, A 80%, B 5%).
         st.on_do(4_600, "", Do::Hover(false), &mut fx);
         st.on_data(5_000, make(80.0, 5.0, Some(30)));
         assert_eq!(ids(&st), [30, 10, 20]);
 
-        // Đổi cột xếp bằng tay -> xếp lại ngay, không chờ 3 giây.
+        // Changing the sort column by hand -> sorts at once, without the 3 seconds.
         st.on_do(5_100, "", Do::Sort(ProcSort::Ram), &mut fx);
         assert_eq!(st.sort, ProcSort::Ram);
     }
@@ -967,23 +972,23 @@ mod tests {
         st.on_data(1_000, Data::Snapshot { self_pid: 9999, list: vec![ok, crit] });
 
         let mut fx = vec![];
-        // Tiến trình bảo vệ không bao giờ phát Ask::Kill.
+        // A protected process never sends Ask::Kill.
         st.on_do(1_100, "", Do::Kill(ProcKey { pid: 20, start: 100 }), &mut fx);
         st.on_do(1_200, "", Do::Kill(ProcKey { pid: 20, start: 100 }), &mut fx);
         assert!(fx.is_empty());
 
-        // Bấm lần 1 -> vào trạng thái xác nhận, chưa tắt.
+        // First click -> waits for confirmation, nothing ended yet.
         let key = ProcKey { pid: 10, start: 100 };
         st.on_do(1_500, "", Do::Kill(key), &mut fx);
         assert!(fx.is_empty());
         assert!(st.is_confirming(key));
         assert_eq!(st.next_wake(), Some(4_500));
 
-        // Quá 3 giây -> hết xác nhận.
+        // After 3 seconds -> the confirmation expires.
         st.tick(4_500);
         assert!(!st.is_confirming(key));
 
-        // Bấm 2 lần trong 3 giây -> phát Ask::Kill.
+        // Two clicks within 3 seconds -> sends Ask::Kill.
         st.on_do(5_000, "", Do::Kill(key), &mut fx);
         assert!(fx.is_empty());
         st.on_do(7_000, "", Do::Kill(key), &mut fx);
@@ -1065,11 +1070,11 @@ mod tests {
         st.on_do(1_100, "", Do::Drop(vec![r"D:\work\data.db".into()]), &mut fx);
         assert_eq!(fx, [Effect::Procs(Ask::FileLock { seq: 2, path: r"D:\work\data.db".into() })]);
 
-        // Kết quả cũ (seq = 1) bị bỏ qua.
+        // An old result (seq = 1) is ignored.
         st.on_data(1_200, Data::FileLock { seq: 1, self_pid: 9999, result: FileLockResult::NotFound });
         assert_eq!(st.file_lock, FileLockState::Loading(r"D:\work\data.db".into()));
 
-        // Kết quả mới (seq = 2) được nhận.
+        // A new result (seq = 2) is accepted.
         st.on_data(
             1_300,
             Data::FileLock { seq: 2, self_pid: 9999, result: FileLockResult::Found(vec![raw(55, 1, 900, "sqlite.exe")]) },
@@ -1100,13 +1105,13 @@ mod tests {
         );
         assert_eq!(app.procs.rows.len(), 1);
 
-        // Khoá máy -> tạm dừng đọc.
+        // The computer is locked -> reading pauses.
         let fx = app.on(2_000, Msg::Event(Event::Away(true)));
         assert!(fx.contains(&Effect::Procs(Ask::Watch(false))));
         let fx = app.on(3_000, Msg::Event(Event::Away(false)));
         assert!(fx.contains(&Effect::Procs(Ask::Watch(true))));
 
-        // Đóng tab -> dừng hẳn và giải phóng danh sách trong bộ nhớ.
+        // The tab closes -> stops completely and frees the list from memory.
         let fx = app.on(4_000, Msg::Do(0, Action::Dismiss));
         assert!(fx.contains(&Effect::Procs(Ask::Watch(false))));
         assert!(app.procs.rows.is_empty());

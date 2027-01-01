@@ -1,6 +1,7 @@
-//! Tìm mã đăng nhập (OTP 4–8 chữ số, hoặc 6 ký tự chữ hoa ASCII và số) trong tiêu đề và nội dung thông báo.
+//! Finds a login code (OTP of 4–8 digits, or 6 uppercase ASCII letters and digits) in the title and body of a
+//! notification.
 
-/// Khoảng cách tối đa (theo số ký tự) giữa từ khoá và dãy số mã đăng nhập.
+/// The largest distance (in characters) between the keyword and the digits of the login code.
 const MAX_DISTANCE: usize = 80;
 
 const NEGATIVE_PHRASES: &[&str] = &[
@@ -87,8 +88,9 @@ const POSITIVE_KEYWORDS: &[&str] = &[
     "confirmation",
 ];
 
-/// Tìm mã đăng nhập nằm gần từ khoá xác minh / OTP trong `title` và `body`:
-/// 4–8 chữ số, hoặc đúng 6 ký tự chữ hoa ASCII và số (có ít nhất một chữ và một số, liền hoặc `XXX-XXX`).
+/// Finds a login code near a verification / OTP keyword in `title` and `body`:
+/// 4–8 digits, or exactly 6 uppercase ASCII letters and digits (at least one letter and one digit, joined or
+/// `XXX-XXX`).
 pub fn find(title: &str, body: &str) -> Option<String> {
     let combined = match (title.is_empty(), body.is_empty()) {
         (true, true) => return None,
@@ -100,10 +102,10 @@ pub fn find(title: &str, body: &str) -> Option<String> {
     if raw.is_empty() {
         return None;
     }
-    // Ánh xạ 1-1 từng ký tự sang chữ thường để chỉ số khớp tuyệt đối với bản gốc `raw`.
+    // Maps each character 1-to-1 to lower case, so the indexes match the original `raw` exactly.
     let lower: Vec<char> = raw.iter().map(|&c| c.to_lowercase().next().unwrap_or(c)).collect();
 
-    // Che các cụm loại trừ như "mã giảm giá", "promo code" để không kích hoạt từ "mã"/"code".
+    // Mask excluded phrases such as "mã giảm giá", "promo code" so they do not trigger on "mã"/"code".
     let mut blocked = vec![false; lower.len()];
     for phrase in NEGATIVE_PHRASES {
         let pat: Vec<char> = phrase.chars().collect();
@@ -141,7 +143,7 @@ pub fn find(title: &str, body: &str) -> Option<String> {
         let likely_year = !is_alnum
             && code.len() == 4
             && code.parse::<u32>().ok().is_some_and(|y| (1900..=2099).contains(&y));
-        // Mã toàn số (`is_alnum = false`) đứng trước mã có chữ khi cùng khoảng cách.
+        // An all-digit code (`is_alnum = false`) comes before one with letters at the same distance.
         let prefix: String = lower[start.saturating_sub(40)..start].iter().collect();
         let label = prefix.trim_end_matches([' ', ':', '\n', '\t']);
         let label = label.strip_suffix(" is").or_else(|| label.strip_suffix(" là")).unwrap_or(label).trim_end();
@@ -189,7 +191,7 @@ fn find_numeric_candidates(chars: &[char]) -> Vec<(usize, usize, String, bool)> 
         }
 
         let start = i;
-        // Bỏ nguyên cụm điện thoại trước khi xét từng nhóm như mã ngắn.
+        // Drop the whole phone number before looking at each group as a short code.
         let mut stop = i;
         let mut digits = 0;
         while stop < n && (chars[stop].is_ascii_digit() || matches!(chars[stop], ' ' | '(' | ')' | '-' | '+')) {
@@ -210,7 +212,7 @@ fn find_numeric_candidates(chars: &[char]) -> Vec<(usize, usize, String, bool)> 
             continue;
         }
 
-        // Thử gom các nhóm chữ số đều nhau ngăn bằng '-' hoặc ' ' (ví dụ 48-29-13, 482 913).
+        // Try to join equal groups of digits separated by '-' or ' ' (for example 48-29-13, 482 913).
         let sep = if g0_end < n && matches!(chars[g0_end], '-' | ' ') { Some(chars[g0_end]) } else { None };
         let mut groups = vec![(start, g0_end)];
         if let Some(s) = sep {
@@ -244,14 +246,15 @@ fn find_numeric_candidates(chars: &[char]) -> Vec<(usize, usize, String, bool)> 
                 continue;
             }
 
-            // Chuỗi nối bằng '-' nhưng khác độ dài (như ngày 2026-12-24): bỏ cả cụm để không cắt nhầm năm.
+            // A chain joined by '-' with different lengths (like the date 2026-12-24): drop it all, so the year is not
+            // cut out by mistake.
             if sep == Some('-') {
                 i = last_end;
                 continue;
             }
         }
 
-        // Nhóm đơn 4–8 chữ số liền nhau.
+        // A single group of 4–8 consecutive digits.
         let len0 = g0_end - start;
         if (4..=8).contains(&len0) && valid_right_boundary(chars, g0_end) {
             let digits: String = chars[start..g0_end].iter().collect();
@@ -300,7 +303,7 @@ fn find_alnum_candidates(chars: &[char]) -> Vec<(usize, usize, String, bool)> {
         }
 
         let len0 = g0_end - start;
-        // Dạng hai nhóm ba ký tự ngăn bằng dấu gạch ngang: `7KQ-2XM`.
+        // The form of two groups of three characters separated by a hyphen: `7KQ-2XM`.
         if len0 == 3 && g0_end + 1 < n && chars[g0_end] == '-' && is_upper_or_digit(chars[g0_end + 1]) {
             let g1_start = g0_end + 1;
             let mut g1_end = g1_start;
@@ -319,7 +322,7 @@ fn find_alnum_candidates(chars: &[char]) -> Vec<(usize, usize, String, bool)> {
             continue;
         }
 
-        // Chuỗi liền đúng 6 ký tự chữ hoa ASCII và số: `7KQ2XM`, `AB12CD`.
+        // A run of exactly 6 uppercase ASCII letters and digits: `7KQ2XM`, `AB12CD`.
         if len0 == 6 && valid_alnum_right(chars, g0_end) {
             let code: String = chars[start..g0_end].iter().collect();
             if has_upper_and_digit(&code) {
@@ -340,7 +343,8 @@ fn valid_left_boundary(chars: &[char], start: usize) -> bool {
     if prev.is_alphanumeric() || matches!(prev, '+' | '$' | '€' | '£' | '₫') {
         return false;
     }
-    // Bỏ phần số sau tiền tố dài như biển số `30A-12345`, tên máy `DESKTOP-123456`; giữ mã một chữ như `G-482913`.
+    // Drop the digits after a long prefix, like the number plate `30A-12345` or the machine name `DESKTOP-123456`; keep
+    // a code with one letter like `G-482913`.
     if prev == '-' && start >= 3 && chars[start - 2].is_alphanumeric() && chars[start - 3].is_alphanumeric() {
         return false;
     }

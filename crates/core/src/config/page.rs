@@ -1,5 +1,5 @@
-//! Cùng một danh sách khoá dùng cho dấu thay đổi, đặt lại và hoàn tác.
-//! Không đụng tới mật khẩu, tài khoản, tệp cá nhân hay quyền quản trị.
+//! One list of keys, shared by the changed mark, reset and undo.
+//! Does not touch passwords, accounts, personal files or administrator rights.
 use super::{Config, table_mut};
 use crate::settings::Tab;
 use std::sync::{Arc, LazyLock, OnceLock};
@@ -14,8 +14,8 @@ pub fn changed(tab: Tab, cfg: &Config) -> Vec<Field> {
     fields
 }
 
-// Luồng ghi lấy giá trị trong lúc giữ khoá tệp. Chỉ giữ các khoá đã bỏ,
-// không sao chép toàn bộ cấu hình hoặc ghi đè thay đổi mới khi hoàn tác.
+// The writing thread takes the values while it holds the file lock. It only keeps the removed keys,
+// and does not copy the whole configuration or overwrite newer changes when undoing.
 type Backup = Vec<(Field, Item)>;
 
 #[derive(Clone, Default)]
@@ -109,7 +109,7 @@ impl Change {
                     ("bar", "position" | "app_alignment" | "fullscreen" | "auto_hide")
                         | (
                             "appearance",
-                            "size" | "language" | "font_weight" | "motion" | "motion_speed"
+                            "size" | "language" | "font" | "letter_edges" | "font_weight" | "motion" | "motion_speed"
                         )
                         | ("pill", "shape" | "edge" | "open_by")
                         | ("music", "cover_quality" | "lyrics_script")

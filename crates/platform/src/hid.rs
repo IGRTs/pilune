@@ -1,4 +1,5 @@
-//! Thiết bị HID cắm qua USB: liệt kê, hỏi đáp từng khung, và tên thật của thiết bị sau đầu thu không dây.
+//! HID devices connected through USB: listing them, asking and answering frame by frame, and the real name of the
+//! device behind a wireless receiver.
 
 use pilune_core::t;
 use std::collections::BTreeSet;
@@ -28,21 +29,21 @@ use windows::Win32::System::IO::{CancelIoEx, DeviceIoControl, GetOverlappedResul
 use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
 use windows::core::{GUID, HSTRING, PCWSTR, Result};
 
-/// Hai lần ghi liền nhau không bao giờ mất quá chừng này, kể cả khi thiết bị đang ngủ.
+/// Two writes in a row never take longer than this, even while the device is asleep.
 const WRITE_WAIT: Duration = Duration::from_millis(300);
 
 struct Owned(HANDLE);
 
 impl Drop for Owned {
     fn drop(&mut self) {
-        // SAFETY: Handle do lời gọi tạo ra nó trao lại, chỉ đóng một lần.
+        // SAFETY: The handle was given out by the call that made it, and is closed only once.
         unsafe {
             let _ = CloseHandle(self.0);
         }
     }
 }
 
-/// Một nhóm khung của thiết bị: trang công dụng và độ dài khung, tính cả byte mã khung.
+/// A group of frames of a device: the usage page and the frame length, with the byte for the frame id.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Shape {
     pub page: u16,
@@ -51,16 +52,16 @@ pub struct Shape {
     pub output: u16,
 }
 
-/// Đường dẫn các nhóm khung đang có của những thiết bị mà `wanted(vid, pid)` nhận. Không mở thiết bị nào khác.
+/// The paths of the groups of frames of the devices that `wanted(vid, pid)` accepts. No other device is opened.
 pub fn list(wanted: impl Fn(u16, u16) -> bool) -> Vec<(String, u16, u16)> {
     let mut len = 0u32;
     let (class, flags) = (&GUID_DEVINTERFACE_HID, CM_GET_DEVICE_INTERFACE_LIST_PRESENT);
-    // SAFETY: Chỉ ghi số ký tự cần vào `len`.
+    // SAFETY: Only writes the number of characters needed into `len`.
     if unsafe { CM_Get_Device_Interface_List_SizeW(&mut len, class, PCWSTR::null(), flags) } != CR_SUCCESS {
         return Vec::new();
     }
     let mut buf = vec![0u16; len as usize];
-    // SAFETY: `buf` dài đúng số ký tự vừa hỏi.
+    // SAFETY: `buf` has exactly the number of characters just asked for.
     if unsafe { CM_Get_Device_Interface_ListW(class, PCWSTR::null(), &mut buf, flags) } != CR_SUCCESS {
         return Vec::new();
     }
@@ -75,12 +76,12 @@ pub fn list(wanted: impl Fn(u16, u16) -> bool) -> Vec<(String, u16, u16)> {
         .collect()
 }
 
-/// Nhiều chuỗi nối nhau, mỗi chuỗi kết thúc bằng NUL.
+/// Several strings one after another, each ending with NUL.
 fn strings(buf: &[u16]) -> Vec<String> {
     buf.split(|c| *c == 0).filter(|s| !s.is_empty()).map(String::from_utf16_lossy).collect()
 }
 
-/// `vid_373b&pid_11fe` nằm trong đường dẫn hay mã thiết bị.
+/// `vid_373b&pid_11fe` is in the path or in the id of the device.
 fn ids(path: &str) -> Option<(u16, u16)> {
     let path = path.to_ascii_lowercase();
     let hex = |tag: &str| {
@@ -94,7 +95,7 @@ fn ids(path: &str) -> Option<(u16, u16)> {
 
 fn open(path: &str, access: u32) -> Result<Owned> {
     let share = FILE_SHARE_READ | FILE_SHARE_WRITE;
-    // SAFETY: Đường dẫn là chuỗi UTF-16 kết thúc NUL còn sống suốt lời gọi.
+    // SAFETY: The path is a UTF-16 string that ends with NUL and lives through the call.
     unsafe { CreateFileW(&HSTRING::from(path), access, share, None, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, None) }.map(Owned)
 }
 
@@ -251,7 +252,7 @@ pub(crate) fn inspect(path: &str) -> Option<Collection> {
     })
 }
 
-/// Một nhóm khung đang mở để hỏi đáp.
+/// A group of frames that is open for questions and answers.
 pub struct Port {
     io: std::cell::RefCell<Option<Request>>,
     input: usize,
@@ -304,7 +305,7 @@ impl Port {
     fn with_access(path: &str, input: u16, access: u32) -> Option<Self> {
         if !reap(path) { return None; }
         let file = open(path, access).ok()?;
-        // SAFETY: Tạo một event không tên, `Owned` đóng nó.
+        // SAFETY: Makes an unnamed event, which `Owned` closes.
         let event = unsafe { CreateEventW(None, true, false, PCWSTR::null()) }.ok()?;
         let io = Request {
             file, event: Owned(event), op: Box::default(), frame: vec![], path: path.into(),
@@ -312,7 +313,8 @@ impl Port {
         Some(Self { io: std::cell::RefCell::new(Some(io)), input: input.into() })
     }
 
-    /// Gửi `request` rồi đọc tới khi `read` nhận ra câu trả lời hoặc hết `wait`. Thiết bị đang ngủ thì im lặng.
+    /// Send `request`, then read until `read` recognizes the answer or `wait` is over. A device that is asleep stays
+    /// silent.
     pub fn ask<T>(&self, request: &[u8], wait: Duration, read: impl FnMut(&[u8]) -> Option<T>) -> Option<T> {
         // SAFETY: The request owns its buffer through completion.
         let wrote = self.transfer(WRITE_WAIT, request.to_vec(), |file, frame, op| unsafe {
@@ -429,16 +431,18 @@ impl Port {
     }
 }
 
-// ---- Tên thiết bị ----
+// ---- Device names ----
 
-/// Loại và tên của thiết bị `vid:pid`. Đầu thu thường chỉ xưng tên chung chung ("2.4G Dongle"); khi đó lấy tên mà
-/// chính chuột hay bàn phím đó đã báo lúc cắm dây sạc vào máy, Windows còn nhớ cả thiết bị đã rút.
+/// The kind and the name of the device `vid:pid`. A receiver usually only gives a general name ("2.4G Dongle"). Then
+/// the name is taken that
+/// the mouse or keyboard itself gave when it was plugged in to charge, as Windows also remembers devices that were
+/// unplugged.
 pub fn identity(vid: u16, pid: u16, fallback: DeviceKind) -> (DeviceKind, String) {
     let nodes: Vec<(u16, u16, String)> =
         usb_nodes().into_iter().filter_map(|id| ids(&id).map(|(v, p)| (v, p, id))).filter(|n| n.0 == vid).collect();
     let own = |pid: u16| nodes.iter().filter(move |n| n.1 == pid).map(|n| n.2.as_str());
     let kind_of = |pid: u16| {
-        // Giao diện đầu tiên của thiết bị nhiều giao diện, hoặc chính nút của thiết bị một giao diện.
+        // The first interface of a device with several, or the very node of a device with one.
         own(pid).filter(|id| !id.contains("&MI_") || id.contains("&MI_00")).find_map(|id| boot_kind(&compatible_ids(id)))
     };
     let product = |pid: u16| own(pid).filter(|id| !id.contains("&MI_")).find_map(bus_name);
@@ -457,17 +461,18 @@ fn name(product: Option<&str>, wired: &BTreeSet<String>, vid: u16, kind: DeviceK
     if let Some(own) = product.and_then(model) {
         return own;
     }
-    // Từng cắm hai thiết bị khác tên của cùng hãng thì không biết đang dùng cái nào.
+    // When two devices of the same maker with different names were plugged in before, there is no telling which one is
+    // in use.
     if let (1, Some(only)) = (wired.len(), wired.first()) {
         return only.clone();
     }
     let what = if kind == DeviceKind::Keyboard { t!("Bàn phím", "Keyboard") } else { t!("Chuột", "Mouse") };
-    // Mã hãng USB của các chip dùng chung (Compx, Sonix) không cho biết thương hiệu.
+    // The USB vendor ids of shared chips (Compx, Sonix) do not tell the brand.
     let brand = if vid == 0x373B { "ATK" } else { "2.4G" };
     format!("{what} {brand}")
 }
 
-/// Phần tên riêng trong tên sản phẩm, bỏ các chữ chỉ loại. `None` khi chỉ toàn chữ chung chung.
+/// The proper name within a product name, without the words for its kind. `None` when there are only general words.
 pub fn model(product: &str) -> Option<String> {
     const COMMON: &[&str] = &["wireless", "mouse", "keyboard", "gaming", "usb", "device", "dual", "tri", "mode", "2.4g", "2.4ghz"];
     const OF_RECEIVER: &[&str] = &["nano", "1k", "2k", "4k", "8k"];
@@ -482,7 +487,7 @@ pub fn model(product: &str) -> Option<String> {
     (!left.is_empty()).then(|| left.join(" "))
 }
 
-/// Giao thức khởi động của HID: 1 là bàn phím, 2 là chuột.
+/// The boot protocol of HID: 1 is a keyboard and 2 a mouse.
 fn boot_kind(compatible: &[String]) -> Option<DeviceKind> {
     compatible.iter().find_map(|id| match id.to_ascii_uppercase().strip_prefix("USB\\CLASS_03&SUBCLASS_01&PROT_")? {
         "01" => Some(DeviceKind::Keyboard),
@@ -491,16 +496,16 @@ fn boot_kind(compatible: &[String]) -> Option<DeviceKind> {
     })
 }
 
-/// Mã của mọi thiết bị USB Windows còn nhớ, kể cả cái đã rút.
+/// The ids of every USB device that Windows remembers, also the unplugged ones.
 fn usb_nodes() -> Vec<String> {
     let usb = HSTRING::from("USB");
     let mut len = 0u32;
-    // SAFETY: Chỉ ghi số ký tự cần vào `len`.
+    // SAFETY: Only writes the number of characters needed into `len`.
     if unsafe { CM_Get_Device_ID_List_SizeW(&mut len, &usb, CM_GETIDLIST_FILTER_ENUMERATOR) } != CR_SUCCESS {
         return Vec::new();
     }
     let mut buf = vec![0u16; len as usize];
-    // SAFETY: `buf` dài đúng số ký tự vừa hỏi.
+    // SAFETY: `buf` has exactly the number of characters just asked for.
     if unsafe { CM_Get_Device_ID_ListW(&usb, &mut buf, CM_GETIDLIST_FILTER_ENUMERATOR) } != CR_SUCCESS {
         return Vec::new();
     }
@@ -515,17 +520,17 @@ fn compatible_ids(id: &str) -> Vec<String> {
     property(id, &DEVPKEY_Device_CompatibleIds)
 }
 
-/// Một thuộc tính dạng chuỗi hoặc danh sách chuỗi của thiết bị `id`.
+/// A property of the device `id` that is a string or a list of strings.
 fn property(id: &str, key: &DEVPROPKEY) -> Vec<String> {
     let mut node = 0u32;
-    // SAFETY: Mã thiết bị là chuỗi kết thúc NUL còn sống suốt lời gọi.
+    // SAFETY: The device id is a string that ends with NUL and lives through the call.
     if unsafe { CM_Locate_DevNodeW(&mut node, &HSTRING::from(id), CM_LOCATE_DEVNODE_PHANTOM) } != CR_SUCCESS {
         return Vec::new();
     }
     let mut buf = [0u16; 1024];
     let mut size = size_of_val(&buf) as u32;
     let mut kind = DEVPROPTYPE::default();
-    // SAFETY: `size` là số byte thật của `buf`; Windows ghi lại số byte đã dùng.
+    // SAFETY: `size` is the real size of `buf` in bytes, and Windows writes back how many were used.
     let status = unsafe { CM_Get_DevNode_PropertyW(node, key, &mut kind, Some(buf.as_mut_ptr().cast()), &mut size, 0) };
     if status != CR_SUCCESS {
         return Vec::new();
@@ -631,7 +636,7 @@ mod tests {
         assert_eq!(boot_kind(&ids("USB\\Class_03")), None);
     }
 
-    /// Hỏi Windows thật: gọi sai cách thì danh sách rỗng mà không có lỗi nào, nên phải thử.
+    /// Asks the real Windows: a wrong call gives an empty list without any error, so it has to be tried.
     #[test]
     fn windows_lists_usb_nodes_and_their_names() {
         let nodes = usb_nodes();

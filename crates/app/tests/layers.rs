@@ -1,4 +1,5 @@
-//! Khi chạy thật mỗi nút có khoá là một lớp riêng nằm trên phần còn lại. Test ảnh vẽ phẳng nên không thấy lỗi này.
+//! In a real run every node with a key is a layer of its own on top of the rest. The picture tests draw flat, so they
+//! do not show this fault.
 
 use pilune::frames;
 use pilune::view::Cx;

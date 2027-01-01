@@ -1,5 +1,6 @@
-//! Đóng băng hình các màn hình bằng Windows Graphics Capture, dự phòng DXGI Desktop Duplication và BitBlt,
-//! kèm liệt kê cửa sổ thấy được và loại trừ các cửa sổ của chính Pilune.
+//! Freezes the picture of the displays with Windows Graphics Capture, with DXGI Desktop Duplication and BitBlt as
+//! fallbacks,
+//! lists the visible windows, and leaves out Pilune's own windows.
 
 use std::cell::Cell;
 use std::mem::size_of;
@@ -46,7 +47,7 @@ use windows::core::{BOOL, Error, Interface, Result};
 
 use crate::screens::Screen;
 
-/// Nguồn ảnh nào đã chụp thành công.
+/// Which source took the picture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Backend {
     Wgc,
@@ -59,7 +60,7 @@ pub struct CapturedScreen {
     pub backend: Backend,
 }
 
-/// Ẩn tạm các cửa sổ của chính Pilune khỏi mọi nguồn chụp (WGC, DXGI, BitBlt) bằng `WDA_EXCLUDEFROMCAPTURE`.
+/// Hide Pilune's own windows from every source (WGC, DXGI, BitBlt) for a moment with `WDA_EXCLUDEFROMCAPTURE`.
 pub struct ExcludeGuard {
     hwnds: Vec<HWND>,
 }
@@ -72,7 +73,7 @@ impl ExcludeGuard {
                 continue;
             }
             let hwnd = HWND(id as _);
-            // SAFETY: Chỉ áp dụng `WDA_EXCLUDEFROMCAPTURE` lên cửa sổ thuộc chính Pilune còn hợp lệ.
+            // SAFETY: Only sets `WDA_EXCLUDEFROMCAPTURE` on valid windows of Pilune itself.
             unsafe {
                 if IsWindow(Some(hwnd)).as_bool()
                     && IsWindowVisible(hwnd).as_bool()
@@ -83,7 +84,7 @@ impl ExcludeGuard {
             }
         }
         if !hwnds.is_empty() {
-            // SAFETY: Chờ DWM kết xuất xong khung đã loại trừ các cửa sổ của Pilune trước khi chụp.
+            // SAFETY: Waits until DWM has drawn a frame without Pilune's windows before the picture is taken.
             unsafe {
                 let _ = DwmFlush();
             }
@@ -95,7 +96,7 @@ impl ExcludeGuard {
 impl Drop for ExcludeGuard {
     fn drop(&mut self) {
         for &hwnd in &self.hwnds {
-            // SAFETY: Trả lại trạng thái bình thường cho các cửa sổ mà `enter` đã đánh dấu.
+            // SAFETY: Puts the windows that `enter` marked back to normal.
             unsafe {
                 if IsWindow(Some(hwnd)).as_bool() {
                     let _ = SetWindowDisplayAffinity(hwnd, WDA_NONE);
@@ -111,8 +112,8 @@ fn ensure_winrt() {
     }
     INIT.with(|done| {
         if !done.get() {
-            // SAFETY: Khởi tạo WinRT một lần cho luồng hiện tại; không gọi `RoUninitialize` giữa chừng để
-            // `FactoryCache` của crate `windows` không giữ con trỏ vào apartment đã bị huỷ.
+            // SAFETY: Sets up WinRT once for the current thread. `RoUninitialize` is not called in between, so the
+            // `FactoryCache` of the `windows` crate holds no pointer into an apartment that is gone.
             let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
             done.set(true);
         }
@@ -123,7 +124,7 @@ fn create_d3d_device() -> Result<(ID3D11Device, ID3D11DeviceContext)> {
     for driver in [D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP] {
         let mut dev = None;
         let mut ctx = None;
-        // SAFETY: Các con trỏ nhận thiết bị và ngữ cảnh D3D11 đều hợp lệ trên stack.
+        // SAFETY: The pointers for the D3D11 device and context are valid on the stack.
         let res = unsafe {
             D3D11CreateDevice(
                 None,
@@ -200,7 +201,7 @@ fn read_texture_bgra(
     hdr_white: Option<f32>,
 ) -> Result<Bitmap> {
     let mut desc = D3D11_TEXTURE2D_DESC::default();
-    // SAFETY: `desc` là vùng ghi hợp lệ cho `GetDesc`.
+    // SAFETY: `desc` can be written by `GetDesc`.
     unsafe { tex.GetDesc(&mut desc) };
     let w = desc.Width;
     let h = desc.Height;
@@ -225,10 +226,10 @@ fn read_texture_bgra(
         MiscFlags: 0,
     };
     let mut staging = None;
-    // SAFETY: Tạo texture staging cùng định dạng và kích thước với nguồn để đọc về CPU.
+    // SAFETY: Makes a staging texture with the format and size of the source, to read it back to the CPU.
     unsafe { device.CreateTexture2D(&staging_desc, None, Some(&mut staging))? };
     let staging = staging.ok_or_else(|| Error::from(E_FAIL))?;
-    // SAFETY: Chép dữ liệu GPU sang staging rồi ánh xạ đọc tuần tự theo từng hàng.
+    // SAFETY: Copies the GPU data to staging, and then maps it to read row by row.
     unsafe {
         ctx.CopyResource(&staging, tex);
         let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
@@ -273,10 +274,10 @@ fn capture_format(item: &GraphicsCaptureItem, hdr_white: Option<f32>) -> Result<
     }
     let (device, ctx) = create_d3d_device()?;
     let dxgi: IDXGIDevice = device.cast()?;
-    // SAFETY: `dxgi` là `IDXGIDevice` hợp lệ do chính `device` cấp.
+    // SAFETY: `dxgi` is a valid `IDXGIDevice` that `device` itself gave.
     let inspectable = unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi)? };
     let winrt_dev: IDirect3DDevice = inspectable.cast()?;
-    // Mỗi tài nguyên vẫn được đóng khi một bước ở giữa trả lỗi qua dấu hỏi.
+    // Every resource is still closed when a step in the middle returns an error through the question mark.
     fn using<T: windows::core::Interface, R>(value: T, f: impl FnOnce(&T) -> Result<R>) -> Result<R> {
         let result = f(&value);
         if let Ok(closable) = value.cast::<windows::Foundation::IClosable>() {
@@ -309,7 +310,7 @@ fn capture_format(item: &GraphicsCaptureItem, hdr_white: Option<f32>) -> Result<
                     }
                     let surface = frame.Surface()?;
                     let access: IDirect3DDxgiInterfaceAccess = surface.cast()?;
-                    // SAFETY: Bề mặt và khung còn sống trong khi đọc texture D3D11.
+                    // SAFETY: The surface and the frame are alive while the D3D11 texture is read.
                     let tex: ID3D11Texture2D = unsafe { access.GetInterface()? };
                     read_texture_bgra(&device, &ctx, &tex, hdr_white)
                 })
@@ -320,11 +321,11 @@ fn capture_format(item: &GraphicsCaptureItem, hdr_white: Option<f32>) -> Result<
     })
 }
 
-/// Chụp riêng một cửa sổ cụ thể bằng Windows Graphics Capture (cũng dùng để kiểm thử mà không chụp desktop người dùng).
+/// Take a picture of one window with Windows Graphics Capture (also used to test without capturing the user's desktop).
 pub fn capture_window_wgc(hwnd: HWND) -> Result<Bitmap> {
     ensure_winrt();
     let interop = windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
-    // SAFETY: `hwnd` là handle cửa sổ hợp lệ; WGC trả về `GraphicsCaptureItem` riêng cho cửa sổ đó.
+    // SAFETY: `hwnd` is a valid window handle, and WGC returns a `GraphicsCaptureItem` for that window alone.
     let item: GraphicsCaptureItem = unsafe { interop.CreateForWindow(hwnd)? };
     // SAFETY: The window handle was accepted by WGC. Offscreen windows have no monitor.
     let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL) };
@@ -337,13 +338,13 @@ pub fn capture_window_wgc(hwnd: HWND) -> Result<Bitmap> {
 fn capture_monitor_wgc(screen: &Screen) -> Result<Bitmap> {
     ensure_winrt();
     let interop = windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
-    // SAFETY: `screen.handle` là `HMONITOR` đang hoạt động lấy từ `EnumDisplayMonitors`.
+    // SAFETY: `screen.handle` is an active `HMONITOR` from `EnumDisplayMonitors`.
     let item: GraphicsCaptureItem = unsafe { interop.CreateForMonitor(HMONITOR(screen.handle as _))? };
     capture_item_wgc(&item, hdr_white_level(screen))
 }
 
 fn dxgi_output(screen: &Screen) -> Result<(IDXGIAdapter1, IDXGIOutput)> {
-    // SAFETY: Tạo DXGIFactory1 và duyệt adapter/output theo đúng trình tự COM.
+    // SAFETY: Makes a DXGIFactory1 and goes through its adapters and outputs in the COM order.
     unsafe {
         let factory: IDXGIFactory1 = CreateDXGIFactory1()?;
         let target = HMONITOR(screen.handle as _);
@@ -435,7 +436,7 @@ fn capture_monitor_bitblt(screen: &Screen) -> Result<Bitmap> {
         bmiHeader: BITMAPINFOHEADER {
             biSize: size_of::<BITMAPINFOHEADER>() as u32,
             biWidth: r.w,
-            // Âm là hàng đầu nằm trên cùng.
+            // Negative puts the first row at the top.
             biHeight: -r.h,
             biPlanes: 1,
             biBitCount: 32,
@@ -445,7 +446,8 @@ fn capture_monitor_bitblt(screen: &Screen) -> Result<Bitmap> {
         ..Default::default()
     };
     let mut bits = std::ptr::null_mut();
-    // SAFETY: Tạo DIB 32-bit vừa khít màn hình, đọc thẳng từ DC màn hình ảo rồi giải phóng ngay mọi handle GDI.
+    // SAFETY: Makes a 32-bit DIB of the size of the display, reads straight from the DC of the virtual screen, and
+    // frees every GDI handle at once.
     unsafe {
         let screen_dc = GetDC(None);
         let mem_dc = CreateCompatibleDC(Some(screen_dc));
@@ -477,7 +479,7 @@ fn capture_monitor_bitblt(screen: &Screen) -> Result<Bitmap> {
     }
 }
 
-/// Đóng băng ảnh của mọi màn hình. Không để lộ khung của chính Pilune.
+/// Freeze the picture of every display, without showing Pilune's own frames.
 pub fn capture_all(screens: &[Screen], own_hwnds: &[WindowId]) -> Result<Vec<CapturedScreen>> {
     let _guard = ExcludeGuard::enter(own_hwnds);
     let mut out = Vec::with_capacity(screens.len());
@@ -505,13 +507,13 @@ struct EnumCtx<'a> {
 }
 
 unsafe extern "system" fn enum_win_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
-    // SAFETY: `lparam` trỏ tới `EnumCtx` nằm trên stack của `visible_windows` trong suốt lời gọi đồng bộ.
+    // SAFETY: `lparam` points to an `EnumCtx` on the stack of `visible_windows` during the synchronous call.
     let ctx = unsafe { &mut *(lparam.0 as *mut EnumCtx<'_>) };
     let id = hwnd.0 as WindowId;
     if hwnd == ctx.shell || hwnd == ctx.desktop || ctx.exclude.contains(&id) {
         return BOOL(1);
     }
-    // SAFETY: Chỉ đọc thuộc tính hiển thị và khung DWM của cửa sổ đang được Windows duyệt.
+    // SAFETY: Only reads whether the window that Windows is going through is visible, and its DWM frame.
     unsafe {
         if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
             return BOOL(1);
@@ -520,7 +522,7 @@ unsafe extern "system" fn enum_win_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
         if (ex & (WS_EX_TOOLWINDOW.0 | WS_EX_TRANSPARENT.0)) != 0 {
             return BOOL(1);
         }
-        // Bỏ cửa sổ không nhận kích hoạt trừ khi nó không phải lớp nền hệ thống.
+        // Leave out windows that cannot be activated, unless they are not a background layer of the system.
         let mut cloaked = 0u32;
         if DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, (&raw mut cloaked).cast(), size_of::<u32>() as u32).is_ok()
             && cloaked != 0
@@ -544,7 +546,8 @@ unsafe extern "system" fn enum_win_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
         if w < 16 || h < 16 {
             return BOOL(1);
         }
-        // Bỏ cửa sổ nền đặc biệt không có kích hoạt nếu kích thước bất thường nhỏ hơn cả cửa sổ thường.
+        // Leave out special background windows without activation when they are unusually small, below any ordinary
+        // window.
         let _ = WS_EX_NOACTIVATE;
         ctx.out.push(WindowBox {
             hwnd: id,
@@ -554,9 +557,10 @@ unsafe extern "system" fn enum_win_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
     BOOL(1)
 }
 
-/// Liệt kê các cửa sổ đang thấy từ trên xuống dưới (z-order), bỏ qua các cửa sổ của Pilune.
+/// List the visible windows from top to bottom (z-order), without Pilune's own.
 pub fn visible_windows(exclude_hwnds: &[WindowId]) -> Vec<WindowBox> {
-    // SAFETY: `GetShellWindow` và `GetDesktopWindow` chỉ đọc handle hệ thống, `ctx` sống hết `EnumWindows`.
+    // SAFETY: `GetShellWindow` and `GetDesktopWindow` only read handles of the system, and `ctx` lives through
+    // `EnumWindows`.
     unsafe {
         let mut ctx = EnumCtx {
             exclude: exclude_hwnds,
@@ -569,13 +573,13 @@ pub fn visible_windows(exclude_hwnds: &[WindowId]) -> Vec<WindowBox> {
     }
 }
 
-/// Bộ nhớ hiện tại của tiến trình: `(private_bytes, working_set_bytes)`.
+/// The memory of the process now: `(private_bytes, working_set_bytes)`.
 pub fn process_memory_bytes() -> (u64, u64) {
     let mut mem = PROCESS_MEMORY_COUNTERS_EX {
         cb: size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32,
         ..Default::default()
     };
-    // SAFETY: `PROCESS_MEMORY_COUNTERS_EX` có phần đầu khớp `PROCESS_MEMORY_COUNTERS` và `cb` đúng kích thước.
+    // SAFETY: `PROCESS_MEMORY_COUNTERS_EX` starts like `PROCESS_MEMORY_COUNTERS`, and `cb` is the right size.
     let ok = unsafe {
         GetProcessMemoryInfo(
             GetCurrentProcess(),
@@ -651,7 +655,8 @@ mod tests {
     impl TestWin {
         fn open(w: i32, h: i32) -> Self {
             static REG: Once = Once::new();
-            // SAFETY: Đăng ký lớp cửa sổ tĩnh một lần rồi mở cửa sổ nhỏ do test sở hữu, tự huỷ trong Drop.
+            // SAFETY: Registers a fixed window class once and opens a small window that belongs to the test and
+            // destroys itself in Drop.
             unsafe {
                 let hinst = GetModuleHandleW(None).unwrap().into();
                 REG.call_once(|| {
@@ -680,13 +685,13 @@ mod tests {
                 )
                 .unwrap();
                 let win = Self(hwnd);
-                // WGC cần DWM kết xuất. Chỉ cho vẽ khi cửa sổ đã ở ngoài mọi màn hình.
+                // WGC needs DWM to draw. Drawing is only allowed once the window is outside every display.
                 let mut rect = RECT::default();
                 GetWindowRect(hwnd, &mut rect).unwrap();
                 assert!(rect.right < GetSystemMetrics(SM_XVIRTUALSCREEN));
                 assert!(rect.bottom < GetSystemMetrics(SM_YVIRTUALSCREEN));
-                // Giữ mặt vẽ riêng dù ngoài màn hình. Chỉ flush cửa sổ thường
-                // vẫn có thể cho khung đen khi DWM bỏ qua vùng bị khuất.
+                // A drawing surface of its own is kept even outside the displays. Only flushing an ordinary window
+                // may still give a black frame when DWM skips the hidden area.
                 SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA).unwrap();
                 let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
                 Self::pump();
@@ -695,7 +700,7 @@ mod tests {
         }
         fn pump() {
             let mut msg = MSG::default();
-            // SAFETY: Xử lý tin vẽ của riêng cửa sổ test hiện tại.
+            // SAFETY: Handles the paint message of the current test window only.
             unsafe {
                 while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
                     let _ = TranslateMessage(&msg);
@@ -706,7 +711,7 @@ mod tests {
     }
     impl Drop for TestWin {
         fn drop(&mut self) {
-            // SAFETY: Huỷ cửa sổ do chính test tạo ra.
+            // SAFETY: Destroys a window that the test itself made.
             unsafe {
                 let _ = DestroyWindow(self.0);
             }
@@ -716,7 +721,7 @@ mod tests {
     unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         if msg == WM_PAINT {
             let mut ps = PAINTSTRUCT::default();
-            // SAFETY: Tô kín vùng khách của cửa sổ test bằng màu đồng nhất.
+            // SAFETY: Fills the client area of the test window with one colour.
             unsafe {
                 let hdc = BeginPaint(hwnd, &mut ps);
                 let brush = CreateSolidBrush(COLORREF(TEST_RGB));
@@ -726,16 +731,16 @@ mod tests {
             }
             return LRESULT(0);
         }
-        // SAFETY: Chuyển các tin khác cho Windows.
+        // SAFETY: Passes the other messages on to Windows.
         unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
     }
 
     #[test]
     fn wgc_captures_test_owned_window_and_excludes_pilune_windows() {
         let win = TestWin::open(200, 140);
-        // DWM có thể bỏ qua WM_PAINT ngoài màn hình. Buộc tô hết vùng khách
-        // và đẩy lệnh GDI trước khi xin khung đầu tiên, không đoán hạn bằng sleep.
-        // SAFETY: Chỉ yêu cầu vẽ đồng bộ trên HWND của luồng thử.
+        // DWM may skip WM_PAINT outside the displays. Force the whole client area to be filled
+        // and flush the GDI commands before asking for the first frame, instead of guessing a time with sleep.
+        // SAFETY: Only asks for synchronous drawing on an HWND of the test thread.
         unsafe {
             assert!(RedrawWindow(Some(win.0), None, None, RDW_INVALIDATE | RDW_UPDATENOW).as_bool());
             assert!(GdiFlush().as_bool());
@@ -750,11 +755,11 @@ mod tests {
 
         let bmp = capture_window_wgc(win.0).expect("WGC phải chụp được cửa sổ do test tự mở");
         assert_eq!((bmp.w, bmp.h), (200, 140));
-        // Điểm chính giữa phải mang đúng màu BGR (0xC4, 0x7A, 0x28, 255).
+        // The point in the very middle has to have exactly the BGR colour (0xC4, 0x7A, 0x28, 255).
         let mid = ((bmp.h / 2) * bmp.w + (bmp.w / 2)) as usize * 4;
         assert_eq!(&bmp.px[mid..mid + 4], &[0xC4, 0x7A, 0x28, 255]);
 
-        // ExcludeGuard không làm hỏng cửa sổ và trả lại trạng thái cũ khi thả.
+        // ExcludeGuard does no harm to the window and puts the old state back when dropped.
         let guard = ExcludeGuard::enter(&[id]);
         drop(guard);
 

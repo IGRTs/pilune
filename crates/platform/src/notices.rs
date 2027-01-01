@@ -1,5 +1,5 @@
-//! Đọc thông báo của Windows qua `UserNotificationListener` theo sự kiện và dự phòng bằng WAL.
-//! Nội dung thông báo chỉ nằm trong RAM, không in và không ghi ra log.
+//! Reads the notifications of Windows through the events of `UserNotificationListener`, with the WAL as a fallback.
+//! The content of notifications only stays in RAM, and is never printed or logged.
 
 mod toast;
 use std::cell::Cell;
@@ -55,16 +55,16 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BOOL, HSTRING, Interface, Owned, PCWSTR, Result, w};
 
-/// Số thông báo tối đa giữ trong danh sách `Event::Notices`.
+/// How many notifications `Event::Notices` holds at most.
 const MAX_NOTICES: usize = 30;
-/// Gộp các tín hiệu WinEvent bắn liền nhau của `ShellExperienceHost` trước khi đọc WinRT.
+/// Join the WinEvent signals of `ShellExperienceHost` that come right after each other before WinRT is read.
 const COALESCE_WIN_EVENT: Duration = Duration::from_millis(60);
-/// Giới hạn dung lượng logo đọc từ `AppDisplayInfo`.
+/// The size limit for a logo read from `AppDisplayInfo`.
 const MAX_LOGO_BYTES: usize = 2 * 1024 * 1024;
-/// Lấy icon lớn hơn chỗ vẽ một chút, thu nhỏ thì nét hơn là phóng to.
+/// Get an icon slightly larger than its place, as shrinking looks sharper than enlarging.
 const SHELL_PX: u32 = 48;
 const DEFAULT_SYSTEM_ICON: &str = "ms-resource://Windows.UI.ShellCommon/Files/Images/DefaultSystemNotification.png";
-/// Số app tối đa giữ trong bộ đệm icon.
+/// How many apps the icon cache holds at most.
 const MAX_ICON_CACHE: usize = 128;
 
 use crate::banners::Banners;
@@ -77,21 +77,21 @@ type WalStamp = (u32, u32, u64);
 
 struct WakeEvent(Owned<HANDLE>);
 
-// SAFETY: Kernel event `HANDLE` của Windows an toàn khi `SetEvent` và chờ từ nhiều luồng khác nhau.
+// SAFETY: The kernel event `HANDLE` of Windows is safe for `SetEvent` and waiting from different threads.
 unsafe impl Send for WakeEvent {}
-// SAFETY: `SetEvent` trên event handle của Windows là thread-safe.
+// SAFETY: `SetEvent` on an event handle of Windows is thread-safe.
 unsafe impl Sync for WakeEvent {}
 
 impl WakeEvent {
     fn new() -> Option<Self> {
-        // SAFETY: Tạo auto-reset event cục bộ không đặt tên, bọc bằng `Owned` để tự đóng khi thả.
+        // SAFETY: Makes a local unnamed auto-reset event, wrapped in `Owned` so it closes when dropped.
         let h = unsafe { CreateEventW(None, false, false, PCWSTR::null()) }.ok()?;
-        // SAFETY: `h` vừa được `CreateEventW` cấp phát thành công và thuộc quyền sở hữu duy nhất.
+        // SAFETY: `CreateEventW` has just made `h` successfully, and nobody else owns it.
         Some(Self(unsafe { Owned::new(h) }))
     }
 
     fn signal(&self) {
-        // SAFETY: `self.0` còn sống suốt vòng đời `Shared`.
+        // SAFETY: `self.0` lives as long as `Shared`.
         let _ = unsafe { SetEvent(*self.0) };
     }
 
@@ -112,9 +112,9 @@ struct Shared {
     last_wal: Mutex<Option<WalStamp>>,
     open_queue: Mutex<Vec<u32>>,
     invoke_queue: Mutex<Vec<Invocation>>,
-    /// Thông báo cần bỏ mà không mở app, `None` là bỏ hết.
+    /// The notifications to dismiss without opening their app, where `None` means all of them.
     close_queue: Mutex<Vec<Option<u32>>>,
-    /// Tắt banner của Windows, kèm app để nguyên. `None` là không động tới.
+    /// Turn off the banners of Windows, with the apps to leave alone. `None` means nothing is touched.
     banners: Mutex<Option<Vec<String>>>,
     banners_changed: AtomicBool,
     wake: WakeEvent,
@@ -173,7 +173,8 @@ impl Notices {
         }
     }
 
-    /// Đổi việc tắt banner của Windows. Danh sách là app không báo trên pill nên vẫn cần banner.
+    /// Change whether the banners of Windows are off. The list has the apps that the pill does not report, which still
+    /// need their banner.
     pub fn banners(&self, skip: Option<Vec<String>>) {
         if let Some(s) = &self.shared {
             *s.banners.lock().unwrap() = skip;
@@ -220,7 +221,7 @@ struct RoGuard;
 
 impl RoGuard {
     fn init() -> Option<Self> {
-        // SAFETY: Luồng nền mới chưa khởi tạo WinRT; `RoGuard` sẽ gọi `RoUninitialize` khi thoát.
+        // SAFETY: The new background thread has not set up WinRT yet, and `RoGuard` calls `RoUninitialize` at the end.
         unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.ok()?;
         Some(Self)
     }
@@ -228,7 +229,7 @@ impl RoGuard {
 
 impl Drop for RoGuard {
     fn drop(&mut self) {
-        // SAFETY: Gọi trên đúng luồng đã `RoInitialize`, sau khi mọi đối tượng WinRT/COM đã thả.
+        // SAFETY: Called on the very thread that called `RoInitialize`, after every WinRT/COM object was dropped.
         unsafe { RoUninitialize() };
     }
 }
@@ -254,9 +255,10 @@ struct NoticeState {
     app_ids: HashMap<u32, String>,
     icons: HashMap<String, Option<Pic>>,
     protocols: HashMap<String, bool>,
-    /// Chỉ có khi đọc được thông báo: pill không báo thì không được tắt banner của Windows.
+    /// Only there when notifications can be read: if the pill reports nothing, the banners of Windows must not be
+    /// turned off.
     banners: Option<Banners>,
-    /// Mọi tin của lần đọc cuối, kể cả bản trùng đã bị ẩn.
+    /// Every message of the last reading, also the hidden duplicates.
     raw: Vec<Notice>,
 }
 
@@ -269,12 +271,12 @@ fn perf_timeout() {
 }
 
 fn wait_ms(left: Duration) -> u32 {
-    // Làm tròn lên để phần lẻ cuối không biến thành vòng chờ bận.
+    // Rounded up, so the last fraction does not turn into a busy loop.
     left.as_nanos().div_ceil(1_000_000).min(u128::from(INFINITE - 1)) as u32
 }
 
 fn run(worker: Worker, shared: Arc<Shared>, emit: Emit) {
-    // Khai báo `_ro` trước để thả hết đối tượng WinRT/COM trước khi gọi `RoUninitialize`.
+    // `_ro` is declared first, so every WinRT/COM object is dropped before `RoUninitialize` is called.
     let Some(_ro) = RoGuard::init() else {
         return;
     };
@@ -289,7 +291,7 @@ fn run(worker: Worker, shared: Arc<Shared>, emit: Emit) {
         return;
     }
 
-    // SAFETY: `RoInitialize(RO_INIT_MULTITHREADED)` đã khởi tạo COM cho luồng này; WIC hỗ trợ MTA.
+    // SAFETY: `RoInitialize(RO_INIT_MULTITHREADED)` has set up COM for this thread, and WIC supports MTA.
     let wic: Option<IWICImagingFactory> =
         unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }.ok();
     let logo_px = max_logo_px();
@@ -311,7 +313,7 @@ fn run(worker: Worker, shared: Arc<Shared>, emit: Emit) {
         .host_attached
         .store(host.is_some(), Ordering::Relaxed);
 
-    // Dự phòng bằng mốc sửa của `wpndatabase.db-wal` theo nhịp 2 giây chung của `Worker`.
+    // The fallback: the time `wpndatabase.db-wal` was changed, on the shared 2-second beat of the `Worker`.
     let s_poll = shared.clone();
     let poll_wal = wal_file.clone();
     let mut detached_ticks = 0u32;
@@ -361,7 +363,7 @@ fn run(worker: Worker, shared: Arc<Shared>, emit: Emit) {
             None => INFINITE,
         };
 
-        // SAFETY: Mọi handle trong `handles[..count]` còn sống suốt lời gọi `MsgWaitForMultipleObjectsEx`.
+        // SAFETY: Every handle in `handles[..count]` lives through the call to `MsgWaitForMultipleObjectsEx`.
         let status = unsafe {
             MsgWaitForMultipleObjectsEx(
                 Some(&handles[..count]),
@@ -405,7 +407,8 @@ fn run(worker: Worker, shared: Arc<Shared>, emit: Emit) {
                         None => listener.ClearNotifications(),
                     };
                 }
-                // Đọc lại ngay: danh sách chỉ giữ 30 tin mới nhất, bớt một thì tin cũ hơn được hiện.
+                // Read again at once: the list only holds the 30 latest messages, and with one less an older one can be
+                // shown.
                 shared.wal_dirty.store(true, Ordering::Release);
             }
             if shared.reattach_due.swap(false, Ordering::AcqRel) && host.is_none() {
@@ -427,7 +430,7 @@ fn run(worker: Worker, shared: Arc<Shared>, emit: Emit) {
                 );
             }
         } else if count == 2 && status.0 == WAIT_OBJECT_0.0 + 1 {
-            // `ShellExperienceHost.exe` vừa thoát hoặc khởi động lại: gỡ hook cũ trước khi gắn lại.
+            // `ShellExperienceHost.exe` has just ended or restarted: remove the old hook before adding a new one.
             let _ = host.take();
             host = attach_host().ok().flatten();
             shared
@@ -435,7 +438,7 @@ fn run(worker: Worker, shared: Arc<Shared>, emit: Emit) {
                 .store(host.is_some(), Ordering::Relaxed);
         } else if status.0 == WAIT_OBJECT_0.0 + count as u32 {
             let mut msg = MSG::default();
-            // SAFETY: Chỉ bơm hàng đợi thông điệp của chính luồng này cho callback `SetWinEventHook`.
+            // SAFETY: Only pumps the message queue of this very thread for the `SetWinEventHook` callback.
             unsafe {
                 while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
                     DispatchMessageW(&msg);
@@ -474,17 +477,17 @@ fn refresh(
 ) {
     state.retry_at = None;
     if shared.banners_changed.swap(false, Ordering::AcqRel) {
-        // Trả lại hết trước khi tắt theo danh sách mới.
+        // Give all of them back before turning them off by the new list.
         state.banners = None;
         state.banners = shared.banners.lock().unwrap().as_deref().and_then(Banners::start);
     }
     if shared.paused.load(Ordering::Acquire) { return; }
     if shared.resume.swap(false, Ordering::AcqRel) {
-        // Xem các tin trong lúc nghỉ là lịch sử, không bật lại hàng loạt trên pill.
+        // Messages from the time it was off count as history, and do not all appear on the pill at once.
         state.tracker = NoticeTracker::default();
         state.retry = 0;
     }
-    // Không bỏ qua thay đổi WAL xảy ra trong khi truy vấn hoặc tải icon.
+    // Do not miss a change of the WAL that comes during a query or while icons load.
     if let Some(stamp) = wal_file.and_then(read_wal_stamp) {
         *shared.last_wal.lock().unwrap() = Some(stamp);
     }
@@ -493,7 +496,7 @@ fn refresh(
             return true;
         }
         *state = NoticeState::default();
-        // Được cấp quyền lại thì tắt banner lại.
+        // When the permission is given again, turn the banners off again.
         shared.banners_changed.store(true, Ordering::Release);
         emit(Event::Notices(Vec::new()));
         false
@@ -544,7 +547,7 @@ fn refresh(
 
     for (rank, mut notice) in entries.into_iter().enumerate() {
         let id = notice.id;
-        // Chỉ đọc chữ và icon cho 30 mục mới nhất hoặc thông báo chưa từng thấy để tránh tốn CPU.
+        // Text and icons are only read for the 30 latest items or for notifications not seen before, to save CPU.
         if state.tracker.should_load(rank, id) {
             if notice.toast.persistent()
                 && let Some(stmt) = &mut expiry
@@ -596,7 +599,7 @@ fn refresh(
 
 fn read_snapshot(db: &mut rusqlite::Connection, ids: &[u32], tracker: &NoticeTracker) -> rusqlite::Result<Vec<Notice>> {
     let tx = db.transaction()?;
-    // SQLite kiểm tra tên cột khi chuẩn bị câu lệnh. Không lấy BLOB quá lớn sang Rust.
+    // SQLite checks the column names when it prepares the statement. BLOBs that are too large are not passed to Rust.
     let mut query = tx.prepare(
         "SELECT n.ArrivalTime, h.PrimaryId, n.PayloadType
          FROM Notification n JOIN NotificationHandler h ON n.HandlerId = h.RecordId WHERE n.Id = ?1"
@@ -682,30 +685,33 @@ fn fill_sender(n: &mut Notice, icons: &mut HashMap<String, Option<Pic>>, wic: Op
     }).clone();
 }
 
-/// Icon thật của nơi gửi. Hỏi Shell trước như hàng app trên thanh: `GetLogo` không trả gì cho app thường (Discord,
-/// NVIDIA), và trả ảnh có lề rộng cho app đóng gói nên logo chỉ còn một chấm.
+/// The real icon of the sender. The Shell is asked first, as for the apps on the bar: `GetLogo` returns nothing for
+/// ordinary apps (Discord,
+/// NVIDIA), and for packaged apps a picture with wide margins that leaves only a dot of the logo.
 fn sender_icon(app_id: &str, name: &str, info: Option<&AppInfo>, wic: Option<&IWICImagingFactory>, px: u32) -> Option<Pic> {
     icons::icon_of(app_id, px.max(SHELL_PX))
         .or_else(|| registered_icon(app_id, wic?, px))
-        // Edge gửi thông báo bằng mã khác mã trong Start, nên tìm app đã cài có cùng tên.
+        // Edge sends notifications with another id than the one in Start, so look for an installed app of the same
+        // name.
         .or_else(|| icons::icon_of(&catalog::id_by_name(name)?, px.max(SHELL_PX)))
         .or_else(|| load_app_icon(info?, wic, px))
 }
 
-/// Icon mà nơi gửi khai với Windows, như Wi-Fi hay Windows Security: chúng không phải app nên Shell không biết.
+/// The icon that the sender gave Windows, like Wi-Fi or Windows Security: they are not apps, so the Shell does not know
+/// them.
 fn registered_icon(app_id: &str, wic: &IWICImagingFactory, px: u32) -> Option<Pic> {
     let key = format!(r"Software\Classes\AppUserModelId\{app_id}");
     let uri = [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE]
         .into_iter()
         .find_map(|root| read_reg_string(root, &key, "IconUri").filter(|v| !v.trim().is_empty()))
-        // Phần của Windows mà không khai icon thì chính Windows cũng hiện hình chuông này.
+        // For a part of Windows that gave no icon, Windows itself shows this bell too.
         .or_else(|| app_id.starts_with("Windows.").then(|| DEFAULT_SYSTEM_ICON.into()))?;
     let path = match uri.trim() {
         u if u.starts_with("ms-resource:") => resource_string(&format!("@{{Windows?{u}}}"))?,
         u if u.starts_with("@{") => resource_string(u)?,
         u => u.strip_prefix("file:///").unwrap_or(u).to_string(),
     };
-    // Chỉ nhận file trên ổ đĩa của máy, không hỏi mạng.
+    // Only files on a drive of this computer are taken, without asking the network.
     if !icons::looks_like_path(&path) || path.starts_with(r"\\") {
         return None;
     }
@@ -762,7 +768,7 @@ fn decode_logo_wic(wic: &IWICImagingFactory, bytes: &[u8], slot: u32) -> Option<
     if bytes.is_empty() || slot == 0 {
         return None;
     }
-    // SAFETY: `wic` là đối tượng COM hợp lệ trên luồng hiện tại; `bytes` sống suốt khi sao chép vào stream.
+    // SAFETY: `wic` is a valid COM object on the current thread, and `bytes` lives while it is copied into the stream.
     unsafe {
         let stream = SHCreateMemStream(Some(bytes))?;
         let decoder = wic
@@ -821,16 +827,17 @@ fn decode_logo_wic(wic: &IWICImagingFactory, bytes: &[u8], slot: u32) -> Option<
     }
 }
 
-/// Tin này và các bản trùng của nó từ điện thoại: bỏ một mình nó thì bản trùng sẽ hiện ra thay chỗ.
+/// This message and its duplicates from the phone: if only this one were dismissed, a duplicate would take its place.
 fn twins(raw: &[Notice], id: u32) -> Vec<u32> {
     let Some(own) = raw.iter().find(|n| n.id == id) else { return vec![id] };
     raw.iter().filter(|n| n.id == id || n.phone_link_duplicate(own)).map(|n| n.id).collect()
 }
 
-// Không chặn vòng lặp đọc tin. Hết hạn không thử lại vì app có thể đã nhận yêu cầu.
+// Does not block the loop that reads messages. After the time limit it does not try again, as the app may have got the
+// request already.
 fn dispatch(id: u32, app: String, target: pilune_core::data::Activation, data: Vec<(String,String)>, reply: Option<Emit>) {
     use std::sync::atomic::AtomicUsize;
-    // Một máy chủ COM treo không được tạo thêm luồng vô hạn sau mỗi lần thử.
+    // A COM server that hangs must not add threads without end after each attempt.
     static RUNNING: AtomicUsize = AtomicUsize::new(0);
     if RUNNING.try_update(Ordering::AcqRel, Ordering::Acquire, |n| (n < 4).then_some(n+1)).is_err() {
         if let Some(emit) = reply { emit(Event::NoticeResult(id,false)); }
@@ -890,12 +897,12 @@ fn open_notice(
 }
 
 fn activate_app(aumid: &str) {
-    // SAFETY: Cho phép app sắp được kích hoạt nhận quyền lên cửa sổ trước.
+    // SAFETY: Lets the app that is about to be activated bring its window to the front.
     unsafe {
         let _ = AllowSetForegroundWindow(ASFW_ANY);
     }
     let wide = HSTRING::from(aumid);
-    // SAFETY: COM đã khởi tạo trên luồng; `ApplicationActivationManager` là máy chủ cục bộ của Shell.
+    // SAFETY: COM is set up on the thread, and `ApplicationActivationManager` is a local server of the Shell.
     let activated = unsafe {
         CoCreateInstance::<_, IApplicationActivationManager>(
             &ApplicationActivationManager,
@@ -908,10 +915,10 @@ fn activate_app(aumid: &str) {
         Ok(pid) if pid != 0 => bring_pid_to_foreground(pid),
         Ok(_) => {}
         Err(_) => {
-            // Dự phòng qua `shell:AppsFolder\<AUMID>` khi COM kích hoạt trả lỗi.
+            // The fallback through `shell:AppsFolder\<AUMID>` when the COM activation returns an error.
             if !aumid.chars().any(|c| c.is_control() || c == '"') {
                 let target = HSTRING::from(format!("shell:AppsFolder\\{aumid}"));
-                // SAFETY: Chuỗi UTF-16 `target` còn sống suốt lời gọi `ShellExecuteW`.
+                // SAFETY: The UTF-16 string `target` lives through the call to `ShellExecuteW`.
                 unsafe {
                     ShellExecuteW(
                         None,
@@ -928,7 +935,7 @@ fn activate_app(aumid: &str) {
 }
 
 fn bring_pid_to_foreground(pid: u32) {
-    // SAFETY: Cho phép đúng tiến trình `pid` đưa cửa sổ lên trước.
+    // SAFETY: Lets this very process `pid` bring a window to the front.
     unsafe {
         let _ = AllowSetForegroundWindow(pid);
     }
@@ -937,23 +944,23 @@ fn bring_pid_to_foreground(pid: u32) {
         hwnd: HWND,
     }
     unsafe extern "system" fn find_window(hwnd: HWND, lparam: LPARAM) -> BOOL {
-        // SAFETY: `lparam` trỏ tới `Target` nằm trên stack trong suốt lời gọi đồng bộ `EnumWindows`.
+        // SAFETY: `lparam` points to a `Target` that is on the stack during the synchronous `EnumWindows`.
         let target = unsafe { &mut *(lparam.0 as *mut Target) };
-        // SAFETY: `hwnd` do `EnumWindows` cung cấp.
+        // SAFETY: `EnumWindows` gave this `hwnd`.
         if !unsafe { IsWindowVisible(hwnd) }.as_bool() {
             return BOOL(1);
         }
         let mut wpid = 0u32;
-        // SAFETY: `wpid` là vùng ghi `u32` hợp lệ.
+        // SAFETY: `wpid` is a valid `u32` to write to.
         unsafe {
             GetWindowThreadProcessId(hwnd, Some(&mut wpid));
         }
         if wpid != target.pid {
             return BOOL(1);
         }
-        // SAFETY: Truy vấn chủ sở hữu và kiểu mở rộng của cửa sổ hợp lệ từ `EnumWindows`.
+        // SAFETY: Asks for the owner and the extended style of a valid window from `EnumWindows`.
         let has_owner = unsafe { GetWindow(hwnd, GW_OWNER) }.is_ok_and(|o| !o.0.is_null());
-        // SAFETY: Truy vấn kiểu mở rộng của cửa sổ hợp lệ từ `EnumWindows`.
+        // SAFETY: Asks for the extended style of a valid window from `EnumWindows`.
         let ex = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32;
         if has_owner || (ex & WS_EX_TOOLWINDOW.0) != 0 {
             return BOOL(1);
@@ -966,10 +973,10 @@ fn bring_pid_to_foreground(pid: u32) {
         pid,
         hwnd: HWND::default(),
     };
-    // SAFETY: `find_window` khớp chữ ký `WNDENUMPROC` và `target` sống suốt lời gọi.
+    // SAFETY: `find_window` has the signature of `WNDENUMPROC`, and `target` lives through the call.
     let _ = unsafe { EnumWindows(Some(find_window), LPARAM((&raw mut target) as isize)) };
     if !target.hwnd.0.is_null() {
-        // SAFETY: `target.hwnd` vừa tìm thấy từ `EnumWindows`.
+        // SAFETY: `EnumWindows` has just found `target.hwnd`.
         unsafe {
             if IsIconic(target.hwnd).as_bool() {
                 let _ = ShowWindow(target.hwnd, SW_RESTORE);
@@ -1003,7 +1010,7 @@ fn wal_path() -> Option<PathBuf> {
 fn read_wal_stamp(path: &Path) -> Option<WalStamp> {
     let mut info = WIN32_FILE_ATTRIBUTE_DATA::default();
     let wide = HSTRING::from(path.as_os_str());
-    // SAFETY: `info` đúng kích thước cho `GetFileExInfoStandard`, đường dẫn `wide` còn sống suốt lời gọi.
+    // SAFETY: `info` has the right size for `GetFileExInfoStandard`, and the path `wide` lives through the call.
     unsafe {
         GetFileAttributesExW(&wide, GetFileExInfoStandard, (&raw mut info).cast()).ok()?;
     }
@@ -1016,7 +1023,7 @@ fn read_wal_stamp(path: &Path) -> Option<WalStamp> {
 
 fn session_of(pid: u32) -> Result<u32> {
     let mut id = 0;
-    // SAFETY: `id` là vùng ghi `u32` hợp lệ.
+    // SAFETY: `id` is a valid `u32` to write to.
     unsafe { ProcessIdToSessionId(pid, &mut id)? }
     Ok(id)
 }
@@ -1034,7 +1041,8 @@ fn host_pid() -> Result<Option<u32>> {
 
 fn attach_host() -> Result<Option<Host>> {
     let Some(pid) = host_pid()? else { return Ok(None) };
-    // SAFETY: Chỉ chờ tiến trình cùng phiên. Owned đóng handle và gỡ các hook trên luồng này.
+    // SAFETY: Only waits for a process of the same session. Owned closes the handle, and the hooks are removed on this
+    // thread.
     unsafe {
         let process = Owned::new(OpenProcess(PROCESS_SYNCHRONIZE, false, pid)?);
         let mut hooks = Vec::with_capacity(3);
@@ -1092,7 +1100,7 @@ impl NoticeTracker {
     }
 
     fn mark_seen(&mut self, ids: impl IntoIterator<Item = u32>) {
-        // Chỉ thay sau lần đọc đủ, gồm cả ID nằm ngoài 30 dòng hiển thị.
+        // Only replaced after a complete reading, also with the ids that are not among the 30 rows on screen.
         self.seen = ids.into_iter().collect();
     }
 
@@ -1172,9 +1180,10 @@ impl NoticeTracker {
                 new_raw.push(n.clone());
             }
         }
-        // Khử trùng Phone Link ngay trong cùng đợt tin mới, ưu tiên bản của app trên máy.
+        // Remove duplicates from Phone Link within the same batch of new messages, where the one from the app on the
+        // computer stays.
         let mut toasts_batch = dedup_phone_link_notices(new_raw);
-        // Gửi thông báo mới theo thứ tự cũ đến mới để cái mới nhất lên đầu khi app chèn vào.
+        // New notifications are sent from old to new, so the newest ends up at the top when the app inserts them.
         toasts_batch.reverse();
         let mut toasts = Vec::with_capacity(toasts_batch.len());
         for n in toasts_batch {
@@ -1260,7 +1269,7 @@ mod tests {
     #[test]
     fn parts_of_windows_have_the_icon_windows_shows() {
         let _com = icons::ComGuard::init();
-        // SAFETY: COM vừa khởi tạo trên luồng này.
+        // SAFETY: COM was just set up on this thread.
         let wic: IWICImagingFactory = unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }.unwrap();
         for id in ["Windows.SystemToast.WiFiNetworkManager", "Windows.SystemToast.AutoPlay", "Windows.Defender.SecurityCenter"] {
             let pic = registered_icon(id, &wic, 25).unwrap_or_else(|| panic!("{id} không có icon"));
@@ -1345,7 +1354,7 @@ mod tests {
             [2, 1]
         );
 
-        // Đọc lại với cùng id 2: không gửi lại Event::Notice và không gửi lại Event::Notices.
+        // Read again with the same id 2: neither Event::Notice nor Event::Notices is sent again.
         let (toasts2, list2) = tracker.update(vec![fake_notice(1, 100), fake_notice(2, 200)]);
         assert!(toasts2.is_empty());
         assert!(list2.is_none());
@@ -1364,7 +1373,8 @@ mod tests {
         assert_eq!(list[0].id, 35);
         assert_eq!(list[29].id, 6);
 
-        // Xoá id 35 làm id 5 trồi lên danh sách 30 mục: id 5 đã tồn tại từ đầu nên không được báo mới.
+        // Deleting id 35 lets id 5 come up into the list of 30: id 5 was there from the start, so it must not be
+        // reported as new.
         let shifted: Vec<Notice> = (1..=34)
             .map(|i| fake_notice(i, i64::from(i) * 10))
             .collect();
@@ -1375,7 +1385,7 @@ mod tests {
         assert_eq!(list2[0].id, 34);
         assert_eq!(list2[29].id, 5);
 
-        // Mở/gỡ một thông báo đang hiển thị: cập nhật danh sách ngay.
+        // Open or dismiss a notification on screen: the list is updated at once.
         let after_remove = tracker
             .remove(34)
             .expect("phải cập nhật danh sách khi gỡ id 34");
@@ -1430,7 +1440,7 @@ mod tests {
             at,
         };
 
-        // Cùng đợt tới: chỉ báo 1 toast và giữ bản Zalo trong danh sách.
+        // They arrive in the same batch: only 1 toast is reported, and the one from Zalo stays in the list.
         let (toasts, list) = tracker.update(vec![
             pl(10, 1002, "Minh", "Họp  lúc 3h"),
             zalo(11, 1000, "Minh ", "Họp lúc 3h"),
@@ -1441,7 +1451,8 @@ mod tests {
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].id, 11);
 
-        // Phone Link tới trước ở đợt 2, app trên máy tới sau ở đợt 3: chỉ báo 1 toast, danh sách đổi sang app trên máy.
+        // Phone Link comes first in batch 2 and the app on the computer later in batch 3: only 1 toast is reported, and
+        // the list changes to the app on the computer.
         let (toasts2, list2) = tracker.update(vec![
             zalo(11, 1000, "Minh ", "Họp lúc 3h"),
             pl(12, 2000, "Lan", "Chào bạn"),
@@ -1461,7 +1472,7 @@ mod tests {
         assert!(list3.iter().any(|n| n.id == 13 && n.app == "Zalo"));
         assert!(!list3.iter().any(|n| n.id == 12));
 
-        // Hai tin giống nhau từ cùng app thường (không có Phone Link): vẫn báo đủ hai.
+        // Two equal messages of the same ordinary app (without Phone Link): both are still reported.
         let (toasts4, list4) = tracker.update(vec![
             zalo(11, 1000, "Minh ", "Họp lúc 3h"),
             zalo(13, 2005, "Lan", "Chào   bạn"),

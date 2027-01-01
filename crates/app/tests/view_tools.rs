@@ -1,6 +1,6 @@
-//! Dựng ảnh bốn tiện ích đồ nghề (`units`, `notes`, `color_picker`, `dev_tools`) với dữ liệu mẫu để soi bố cục.
+//! Draws four tool widgets (`units`, `notes`, `color_picker`, `dev_tools`) with sample data, to look at the layout.
 //!
-//! Đặt biến môi trường `PILUNE_OUT` là một thư mục thì ảnh PNG được ghi vào đó.
+//! When the environment variable `PILUNE_OUT` is a folder, the PNG pictures are written there.
 
 use pilune::view::{self, Cluster, Cx};
 use pilune_core::app::App;
@@ -60,11 +60,11 @@ fn units_renders_all_ten_categories() {
     let ink = Ink::new().unwrap();
     let mut app = base_app(&ink);
 
-    // Mặc định: 1 km = 0,6214 mi.
+    // The default: 1 km = 0.6214 mi.
     draw_chip("chip-units", &ink, &app, "unit_converter");
     draw_card("card-units-long", &ink, &app, "unit_converter");
 
-    // Kiểm tra mọi nhóm (0..10) không có nút bấm quá nhỏ hay chữ tràn.
+    // Checks that no group (0..10) has a button that is too small or text that spills over.
     for cat in 0..10 {
         app.on(10 + cat as u64, Msg::Do(0, Action::Widget(WidgetDo::Tab("unit_converter", cat))));
         let name = format!("card-units-group-{cat}");
@@ -72,7 +72,7 @@ fn units_renders_all_ten_categories() {
         assert!(laid.rect.h < 950.0, "{name} quá cao: {}", laid.rect.h);
     }
 
-    // Dữ liệu mẫu cụ thể từ mô tả: "1,5 GB", "72 F", "16 px".
+    // The sample data from the description: "1,5 GB", "72 F", "16 px".
     app.on(100, Msg::Do(0, Action::Widget(WidgetDo::Tools(ToolsDo::UnitInput("1,5 GB".into())))));
     draw_card("card-units-storage", &ink, &app, "unit_converter");
 
@@ -114,7 +114,7 @@ fn color_picker_renders_empty_and_with_recent_colors() {
     draw_chip("chip-colors-empty", &ink, &app, "color_picker");
     draw_card("card-colors-empty", &ink, &app, "color_picker");
 
-    // 8 màu mẫu, màu cuối cùng (#4aa8ff) nằm trên cùng.
+    // 8 sample colours, with the last one (#4aa8ff) on top.
     let palette = [0x1a1a2e, 0xe94560, 0xf5a623, 0x3fd07c, 0x9b59b6, 0xff6259, 0xdd9f7e, 0x4aa8ff];
     for (i, rgb) in palette.into_iter().enumerate() {
         app.on(10 + i as u64, Msg::Event(Event::Widget(Data::Color(Some(Color::rgb(rgb))))));
@@ -131,7 +131,7 @@ fn dev_tools_renders_all_nine_tabs() {
 
     draw_chip("chip-dev-tools", &ink, &app, "dev_tools");
 
-    // Trạng thái trống của cả 9 công cụ.
+    // The empty state of all 9 tools.
     for tab in 0..9 {
         app.on(10 + tab as u64, Msg::Do(0, Action::Widget(WidgetDo::Tab("dev_tools", tab))));
         draw_card(&format!("card-dev-tools-empty-{tab}"), &ink, &app, "dev_tools");
@@ -163,7 +163,7 @@ fn dev_tools_renders_all_nine_tabs() {
         draw_card(&format!("card-dev-tools-{tab}-{slug}"), &ink, &app, "dev_tools");
     }
 
-    // Thêm mẫu JSON lỗi cú pháp để kiểm tra thông báo dòng lỗi.
+    // A JSON sample with a syntax error too, to check the message with the line of the error.
     app.on(300, Msg::Do(0, Action::Widget(WidgetDo::Tab("dev_tools", 0))));
     app.on(
         301,
@@ -171,7 +171,7 @@ fn dev_tools_renders_all_nine_tabs() {
     );
     draw_card("card-dev-tools-0-json-error", &ink, &app, "dev_tools");
 
-    // Mẫu Base64 đầu vào là chuỗi Base64 sẵn ("Xin chào!" = "WGluIGNow6BvIQ==") để xem dòng Giải mã.
+    // The Base64 sample is a finished Base64 string ("Xin chào!" = "WGluIGNow6BvIQ=="), to see the line Decode.
     app.on(310, Msg::Do(0, Action::Widget(WidgetDo::Tab("dev_tools", 1))));
     app.on(
         311,
@@ -179,7 +179,7 @@ fn dev_tools_renders_all_nine_tabs() {
     );
     draw_card("card-dev-tools-1-base64-decoded", &ink, &app, "dev_tools");
 
-    // Mẫu URL đã mã hoá để xem dòng Giải mã.
+    // A sample of an encoded URL, to see the line Decode.
     app.on(320, Msg::Do(0, Action::Widget(WidgetDo::Tab("dev_tools", 2))));
     app.on(
         321,

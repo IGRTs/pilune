@@ -1,4 +1,5 @@
-//! Giao diện cửa sổ cài đặt Pilune, dựng bằng cây [`Node`]. Màu lấy từ logo: nền tối ấm và vàng ánh trăng.
+//! The window of Pilune's installer, built as a tree of [`Node`]. The colours come from the logo: a warm dark
+//! background and moonlight gold.
 
 use pilune_core::{lang, t, tf};
 use std::sync::Arc;
@@ -11,7 +12,7 @@ use pilune_ui::node::{
 };
 use pilune_ui::{Frame, RectF, Shadow};
 
-/// Cỡ cửa sổ cài đặt (chưa nhân tỉ lệ hiển thị).
+/// The size of the installer window (before the display scale).
 pub const SIZE: (f32, f32) = (440.0, 500.0);
 
 const PAD: f32 = 30.0;
@@ -40,9 +41,9 @@ pub enum Action {
 pub enum Phase {
     Picking,
     Ready,
-    /// Đang làm chặng thứ mấy, xem [`steps`].
+    /// Which step it is at, see [`steps`].
     Installing(usize),
-    /// Kèm lời nhắc nếu có việc phụ chưa xong.
+    /// With a notice when something on the side was not finished.
     Done(Option<String>),
     Error(String),
 }
@@ -50,7 +51,7 @@ pub enum Phase {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Model {
     pub phase: Phase,
-    /// Bản đang có trên máy. Rỗng là có Pilune nhưng không rõ bản nào.
+    /// The version on the computer. Empty means that Pilune is there but its version is not known.
     pub old: Option<String>,
     pub autostart: bool,
     pub install_dir: String,
@@ -59,7 +60,7 @@ pub struct Model {
     pub languages: bool,
 }
 
-/// Các chặng, theo thứ tự của `install::Step`.
+/// The steps, in the order of `install::Step`.
 fn steps(updating: bool) -> [&'static str; 4] {
     [
         if updating { t!("Dừng bản đang chạy", "Closing the running version") } else { t!("Chuẩn bị", "Getting ready") },
@@ -71,7 +72,8 @@ fn steps(updating: bool) -> [&'static str; 4] {
 
 type N = Node<Action>;
 
-/// Vẽ logo Pilune khớp với `docs/mockup/assets/pilune.svg` thành ảnh BGRA nhân sẵn alpha 144×144 px.
+/// Draws the Pilune logo like `docs/mockup/assets/pilune.svg`, as a BGRA picture of 144×144 px with premultiplied
+/// alpha.
 pub fn logo() -> Pic {
     const N_PX: u32 = 144;
     const SUB: u32 = 4;
@@ -129,7 +131,7 @@ pub fn logo() -> Pic {
             }
             let a = (acc[3] * INV_SAMPLES * 255.0).round().clamp(0.0, 255.0) as u8;
             let idx = ((py * N_PX + px_i) * 4) as usize;
-            // Direct2D dùng BGRA nhân sẵn alpha.
+            // Direct2D uses BGRA with premultiplied alpha.
             px[idx] = (acc[2] * INV_SAMPLES).round().clamp(0.0, 255.0) as u8;
             px[idx + 1] = (acc[1] * INV_SAMPLES).round().clamp(0.0, 255.0) as u8;
             px[idx + 2] = (acc[0] * INV_SAMPLES).round().clamp(0.0, 255.0) as u8;
@@ -170,7 +172,7 @@ fn tile(kids: impl IntoIterator<Item = N>) -> N {
     col(kids.into_iter().collect::<Vec<_>>()).pad(16.0, 8.0, 16.0, 8.0).w(Len::Px(W)).bg(TILE).radius(16.0)
 }
 
-/// Một dòng có icon, tên và lời giải thích.
+/// A row with an icon, a name and an explanation.
 fn fact(name: &'static str, title: &str, sub: &str, right: Option<N>) -> N {
     let width = W - 66.0 - if right.is_some() { 60.0 } else { 0.0 };
     let words = col([text(title, 14.0, 600), multiline(sub, 13.0, 2, SOFT, width)]).gap(1.0).grow();
@@ -179,7 +181,7 @@ fn fact(name: &'static str, title: &str, sub: &str, right: Option<N>) -> N {
     row(kids).gap(14.0).align(Align::Center).pad(0.0, 9.0, 0.0, 9.0)
 }
 
-/// Báo xong hoặc báo lỗi, phần giải thích được xuống dòng.
+/// Done or an error, where the explanation may take several lines.
 fn message(name: &'static str, tint: Color, title: &str, body: &str) -> N {
     tile([row([
         icon(name, 22.0).color(tint),
@@ -261,7 +263,7 @@ fn window(top_bar: N, content: N) -> N {
     col([top_bar, content]).size(SIZE.0, SIZE.1).fill(Fill::Down(vec![(0.0, TOP_BG), (SIZE.1, BOT_BG)]))
 }
 
-/// Cây giao diện đầy đủ của cửa sổ bộ cài.
+/// The whole tree of the installer window.
 pub fn view(model: &Model, logo: &Pic) -> N {
     let updating = model.old.is_some();
     let close: N = if matches!(model.phase, Phase::Installing(_)) {
@@ -363,7 +365,7 @@ pub fn view(model: &Model, logo: &Pic) -> N {
     window(top_bar, content)
 }
 
-/// Khung duy nhất cho cửa sổ `Win::window`.
+/// The only frame of the `Win::window` window.
 #[allow(dead_code)]
 pub fn frame(model: &Model, logo: &Pic) -> Frame<Action> {
     let mut content = view(model, logo);
@@ -371,7 +373,7 @@ pub fn frame(model: &Model, logo: &Pic) -> Frame<Action> {
     Frame {
         id: Key::of("setup"),
         rect: RectF { x: 0.0, y: 0.0, w: SIZE.0, h: SIZE.1 },
-        radius: [0.0; 4],
+        radius: [30.0; 4],
         fill,
         shadow: Shadow::None,
         background_opacity: 1.,

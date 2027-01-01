@@ -9,8 +9,9 @@ edition = "2024"
 publish = false
 license = "GPL-3.0-or-later AND GPL-3.0-only"
 
-# Features của windows khai chung một chỗ: tập features giống nhau với mọi `-p`, nên crate nặng nhất này chỉ phải
-# biên dịch một lần (mỗi lần tốn 4–5 GB RAM) thay vì một lần cho mỗi cách chọn crate.
+# The features of windows are listed together in one place: the set is the same with every `-p`, so this heaviest crate
+# only has to be
+# compiled once (each time takes 4–5 GB RAM) instead of once for each choice of crates.
 [workspace.dependencies]
 windows = { version = "0.101.0", features = [
     "ApplicationModel", "Devices_Bluetooth", "Devices_Bluetooth_GenericAttributeProfile",
@@ -58,7 +59,7 @@ pilune-ui = { path = "crates/ui" }
 [workspace.lints.clippy]
 undocumented_unsafe_blocks = "deny"
 
-# Thư viện ngoài không cần thông tin gỡ lỗi: dựng nhanh hơn và đỡ tốn RAM, ổ đĩa.
+# Other libraries need no debug information: they build faster and take less memory and disk space.
 [profile.dev.package."*"]
 debug = false
 
@@ -67,3 +68,10 @@ opt-level = 3
 lto = "fat"
 codegen-units = 1
 panic = "abort"
+
+# For everyday use on this computer: as fast as a release, and built again in a fraction of the time.
+[profile.daily]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true

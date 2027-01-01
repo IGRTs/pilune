@@ -1,10 +1,12 @@
-//! Bộ vẽ nhỏ của Pilune. Chỉ có những gì mockup cần.
+//! The small drawing library of Pilune. It has only what the mockup needs.
 //!
-//! Màn hình được tả bằng cây [`node::Node`]. Tầng dưới tính bố cục, vẽ từng lớp một lần bằng Direct2D,
-//! rồi giao chuyển động cho Windows.UI.Composition.
+//! A screen is described by a tree of [`node::Node`]. The lower level works out the layout, draws each layer once with
+//! Direct2D, and leaves the motion to Windows.UI.Composition.
 
+mod glyphs;
 pub mod hit;
 pub mod icons;
+mod reicon;
 pub mod layer;
 pub mod layout;
 #[cfg(feature = "measure")]

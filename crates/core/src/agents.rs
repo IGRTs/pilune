@@ -1,9 +1,9 @@
-//! Xác định công cụ và tên hiển thị của agent từ định danh và tên model.
+//! Works out the tool and the display name of an agent from its identifier and model name.
 
 use crate::data::Tool;
 
-/// Đổi định danh nguồn và tên model thành công cụ + tên ngắn hiển thị trên giao diện.
-/// Ví dụ: `("antigravity_2", "gemini-4-neon")` → `(Tool::Antigravity, "Neon")`.
+/// Turns the source identifier and the model name into a tool + the short name shown in the interface.
+/// Example: `("antigravity_2", "gemini-4-neon")` → `(Tool::Antigravity, "Neon")`.
 pub fn display(instance: &str, model: &str) -> (Tool, String) {
     let inst = instance.rsplit_once(':').map_or(instance, |(_, s)| s).trim();
     let tool = tool_of(inst);

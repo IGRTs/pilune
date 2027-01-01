@@ -37,8 +37,8 @@ fn common_queries_land_on_the_right_control() {
     }
 }
 
-// Các cặp mục/khoá ghi trực tiếp trong giao diện trước khi chia trang.
-// So cả các nhánh cần tài khoản, ứng dụng ẩn, hoặc thiết bị phụ mới hiện.
+// The pairs of section and key that the interface wrote directly before the pages were divided.
+// Compares the branches that need an account, a hidden app or an extra device to show, too.
 #[test]
 fn original_literal_config_keys_remain_in_the_settings_view() {
     let before = "

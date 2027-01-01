@@ -1,4 +1,5 @@
-//! Game Steam đã cài: đọc `libraryfolders.vdf`, `appmanifest_*.acf`, icon và chạy bằng `steam://rungameid/`.
+//! The installed Steam games: reads `libraryfolders.vdf`, `appmanifest_*.acf` and the icons, and starts games through
+//! `steam://rungameid/`.
 
 use pilune_core::t;
 use std::collections::HashSet;
@@ -27,12 +28,12 @@ use windows::core::{HSTRING, Interface, PCWSTR, w};
 use crate::icons::{ComGuard, encode_wide_nul, looks_like_path};
 
 pub const PREFIX: &str = "steam:";
-/// Giới hạn đọc file VDF để file hỏng cực lớn không làm tốn RAM hay treo luồng nền.
+/// The limit for reading a VDF file, so a huge broken one uses no RAM and does not block the background thread.
 const MAX_VDF_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_ACF_BYTES: u64 = 512 * 1024;
 const MAX_VDF_DEPTH: usize = 32;
 const MAX_ICON_SIDE: u32 = 4096;
-/// Bit `StateFullyInstalled` trong `StateFlags` của `appmanifest_*.acf`.
+/// The bit `StateFullyInstalled` in the `StateFlags` of `appmanifest_*.acf`.
 const STATE_FULLY_INSTALLED: u32 = 4;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -72,13 +73,13 @@ pub struct SteamGame {
     pub manifest_path: PathBuf,
 }
 
-/// Lấy `appid` thuần chữ số từ mã dạng `steam:<appid>`.
+/// Get the `appid`, digits only, from an id like `steam:<appid>`.
 pub fn app_id(id: &str) -> Option<&str> {
     let rest = id.strip_prefix(PREFIX)?;
     (!rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit())).then_some(rest)
 }
 
-/// Chạy game Steam bằng giao thức `steam://rungameid/<appid>`.
+/// Start a Steam game with the protocol `steam://rungameid/<appid>`.
 pub fn launch(appid: &str) -> io::Result<()> {
     if appid.is_empty() || !appid.bytes().all(|b| b.is_ascii_digit()) {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, t!("appid Steam không hợp lệ", "Invalid Steam app ID")));
@@ -93,11 +94,12 @@ pub fn launch(appid: &str) -> io::Result<()> {
         nShow: SW_SHOWNORMAL.0,
         ..Default::default()
     };
-    // SAFETY: `uri` kết thúc bằng NUL và sống suốt lời gọi `ShellExecuteExW`, `cbSize` đúng kích thước cấu trúc.
+    // SAFETY: `uri` ends with NUL and lives through the call to `ShellExecuteExW`, and `cbSize` is the size of the
+    // struct.
     unsafe { ShellExecuteExW(&mut sei) }.map_err(|e| io::Error::from_raw_os_error(e.code().0))
 }
 
-// ---- Bộ đọc VDF nhỏ (vòng lặp, không đệ quy sâu, chịu file hỏng) ----
+// ---- A small VDF reader (a loop without deep recursion, which copes with broken files) ----
 
 enum Tok {
     Word(String),
@@ -147,7 +149,8 @@ impl<'a> Lexer<'a> {
                 while let Some(ch) = self.chars.next() {
                     match ch {
                         '"' => break,
-                        // Chuỗi thiếu dấu ngoặc kép đóng thì dừng ở hết dòng để không nuốt phần sau của file hỏng.
+                        // A string without its closing quote ends at the end of the line, so it does not swallow the
+                        // rest of a broken file.
                         '\n' | '\r' => break,
                         '\\' => match self.chars.next() {
                             Some('n') => out.push('\n'),
@@ -189,7 +192,8 @@ impl<'a> Lexer<'a> {
     }
 }
 
-/// Đọc định dạng KeyValues/VDF dạng chữ. File hỏng, thiếu hoặc thừa ngoặc, lồng quá sâu đều trả kết quả tốt nhất có thể.
+/// Read KeyValues/VDF as text. A broken file, missing or extra brackets and too much nesting all give the best possible
+/// result.
 pub fn parse_vdf(input: &str) -> VdfVal {
     let mut lex = Lexer::new(input);
     let mut stack: Vec<(String, Vec<(String, VdfVal)>)> = Vec::new();
@@ -229,7 +233,7 @@ pub fn parse_vdf(input: &str) -> VdfVal {
         }
     }
 
-    // Đóng mọi khối thiếu dấu `}` ở cuối file.
+    // Close every block that has no `}` at the end of the file.
     while let Some((parent_key, mut parent_map)) = stack.pop() {
         parent_map.push((parent_key, VdfVal::Map(current)));
         current = parent_map;
@@ -244,15 +248,15 @@ fn read_capped(path: &Path, limit: u64) -> Option<String> {
     Some(String::from_utf8_lossy(&buf).into_owned())
 }
 
-// ---- Đọc thư mục Steam và quét game ----
+// ---- Reading the Steam folder and scanning the games ----
 
-/// Nơi cài Steam từ `HKCU\Software\Valve\Steam\SteamPath`. Không có Steam thì trả `None`.
+/// Where Steam is installed, from `HKCU\Software\Valve\Steam\SteamPath`. Without Steam it returns `None`.
 pub fn steam_path() -> Option<PathBuf> {
     let subkey = w!(r"Software\Valve\Steam");
     let value = w!("SteamPath");
     let flags = RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ;
     let mut size = 0u32;
-    // SAFETY: Đọc chỉ đọc kích thước chuỗi từ `HKCU\Software\Valve\Steam\SteamPath`.
+    // SAFETY: Only reads the size of the string in `HKCU\Software\Valve\Steam\SteamPath`.
     let err = unsafe {
         RegGetValueW(HKEY_CURRENT_USER, subkey, value, flags, None, None, Some(&mut size))
     };
@@ -260,7 +264,7 @@ pub fn steam_path() -> Option<PathBuf> {
         return None;
     }
     let mut buf = vec![0u16; (size as usize).div_ceil(2)];
-    // SAFETY: `buf` đủ rộng cho `size` byte dữ liệu UTF-16 mà `RegGetValueW` vừa báo.
+    // SAFETY: `buf` has room for the `size` bytes of UTF-16 that `RegGetValueW` has just reported.
     let err = unsafe {
         RegGetValueW(
             HKEY_CURRENT_USER,
@@ -294,7 +298,7 @@ fn normalize_win_path(raw: &str) -> String {
     }
 }
 
-/// Danh sách các thư mục thư viện Steam còn truy cập được (bỏ qua ổ đã rút).
+/// The Steam library folders that can still be reached (without drives that were unplugged).
 pub fn library_folders(steam_root: &Path) -> Vec<PathBuf> {
     let mut candidates = vec![normalize_win_path(&steam_root.to_string_lossy())];
     let vdf_path = steam_root.join("steamapps").join("libraryfolders.vdf");
@@ -332,7 +336,7 @@ pub fn library_folders(steam_root: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// Các thư mục `steamapps` đang tồn tại, dùng cho cả quét game lẫn theo dõi thay đổi.
+/// The `steamapps` folders that exist, both to scan the games and to watch for changes.
 pub fn library_steamapps_dirs(steam_root: &Path) -> Vec<PathBuf> {
     library_folders(steam_root)
         .into_iter()
@@ -341,7 +345,7 @@ pub fn library_steamapps_dirs(steam_root: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Loại các công cụ chạy nền của Steam (giữ lại SteamVR).
+/// Leave out Steam's background tools (but keep SteamVR).
 pub fn is_non_game(appid: &str, name: &str) -> bool {
     if appid == "228980" {
         return true;
@@ -356,7 +360,8 @@ pub fn is_non_game(appid: &str, name: &str) -> bool {
         || lower.starts_with("proton ")
 }
 
-/// Quét toàn bộ game Steam đã cài xong (`StateFlags` có bit 4) qua tất cả thư viện còn truy cập được.
+/// Scan every Steam game that is completely installed (`StateFlags` has bit 4) in all the libraries that can be
+/// reached.
 pub fn scan_games(steam_root: &Path) -> Vec<SteamGame> {
     let mut games = Vec::new();
     let mut seen_ids = HashSet::new();
@@ -456,7 +461,7 @@ fn norm_title(s: &str) -> String {
     out
 }
 
-/// Kiểm tra game Steam đã có lối tắt trong Start của Windows hay chưa (theo tên hoặc theo thư mục cài đặt).
+/// Check whether a Steam game already has a shortcut in the Windows Start (by name or by installation folder).
 pub fn is_duplicate_of_start_app(game: &SteamGame, existing: &[(String, Option<String>)]) -> bool {
     let game_name = norm_title(&game.name);
     let install_prefix = game.install_dir.as_ref().map(|d| {
@@ -480,13 +485,13 @@ pub fn is_duplicate_of_start_app(game: &SteamGame, existing: &[(String, Option<S
     false
 }
 
-/// Tìm thư mục cài đặt của một game Steam (dùng cho hành động Mở vị trí file).
+/// Find the installation folder of a Steam game (for the action Open file location).
 pub fn install_dir_for(steam_root: &Path, appid: &str) -> Option<PathBuf> {
     let game = scan_games(steam_root).into_iter().find(|g| g.appid == appid)?;
     game.install_dir.filter(|p| p.exists())
 }
 
-// ---- Hình của game Steam ----
+// ---- The picture of a Steam game ----
 
 fn is_hex_hash(s: &str) -> bool {
     s.len() >= 16 && s.bytes().all(|b| b.is_ascii_hexdigit())
@@ -498,10 +503,10 @@ fn is_icon_ext(path: &Path) -> bool {
         .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "jpg" | "jpeg" | "png" | "ico"))
 }
 
-/// Tìm file hình theo thứ tự:
-/// 1. `appcache\librarycache\<appid>\` (bố cục mới: tên file mã băm hoặc `icon.*`),
-/// 2. `appcache\librarycache\<appid>_icon.*` (bố cục cũ),
-/// 3. `.ico` trong `steam\games\`.
+/// Find the picture file in this order:
+/// 1. `appcache\librarycache\<appid>\` (the new layout: files named by hash or `icon.*`),
+/// 2. `appcache\librarycache\<appid>_icon.*` (the old layout),
+/// 3. an `.ico` in `steam\games\`.
 pub fn find_icon_path(steam_root: &Path, appid: &str) -> Option<PathBuf> {
     if appid.is_empty() || !appid.bytes().all(|b| b.is_ascii_digit()) {
         return None;
@@ -580,7 +585,8 @@ pub fn find_icon_path(steam_root: &Path, appid: &str) -> Option<PathBuf> {
     None
 }
 
-/// Đọc trường `IconFile=` trong lối tắt `.url` của Steam ở Start Menu nếu trỏ tới `.ico` trong `steam\games`.
+/// Read the field `IconFile=` in Steam's `.url` shortcut in the Start Menu when it points to an `.ico` in
+/// `steam\games`.
 fn icon_from_steam_start_url(appid: &str, games_dir: &Path) -> Option<PathBuf> {
     let want_url = format!("steam://rungameid/{appid}");
     let games_norm = normalize_win_path(&games_dir.to_string_lossy()).to_lowercase();
@@ -626,7 +632,8 @@ fn icon_from_steam_start_url(appid: &str, games_dir: &Path) -> Option<PathBuf> {
     None
 }
 
-/// Giải mã hình của game Steam sang ảnh vuông `px × px` (BGRA nhân sẵn alpha). Không có thì trả `None`.
+/// Decode the picture of a Steam game to a square of `px × px` (BGRA with premultiplied alpha). Without one it returns
+/// `None`.
 pub fn load_icon(steam_root: &Path, appid: &str, px: u32) -> Option<Pic> {
     if px == 0 || px > MAX_ICON_SIDE {
         return None;
@@ -637,7 +644,8 @@ pub fn load_icon(steam_root: &Path, appid: &str, px: u32) -> Option<Pic> {
 
 fn decode_image_square(path: &Path, px: u32) -> Option<Pic> {
     let _com = ComGuard::init();
-    // SAFETY: COM đã khởi tạo qua `ComGuard`; dùng WIC giải mã ảnh (JPG/PNG/ICO) về 32bppPBGRA rồi đặt vào khung vuông `px × px`.
+    // SAFETY: COM is set up through `ComGuard`, and WIC decodes the picture (JPG/PNG/ICO) to 32bppPBGRA and puts it in
+    // a square of `px × px`.
     let raw = unsafe {
         let factory: IWICImagingFactory =
             CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
@@ -646,7 +654,7 @@ fn decode_image_square(path: &Path, px: u32) -> Option<Pic> {
             .CreateDecoderFromFilename(&wide, None, GENERIC_READ, WICDecodeMetadataCacheOnLoad)
             .ok()?;
         let count = decoder.GetFrameCount().unwrap_or(1).max(1);
-        // File `.ico` có nhiều cỡ ảnh: ưu tiên khung nhỏ nhất đủ lớn hơn hoặc bằng `px`.
+        // An `.ico` file has several sizes: the smallest frame that is at least `px` comes first.
         let mut best_idx = 0u32;
         let mut best_score = (true, u32::MAX);
         for i in 0..count {
@@ -700,7 +708,7 @@ fn decode_image_square(path: &Path, px: u32) -> Option<Pic> {
     if dw == px && dh == px {
         return Some(Pic(Arc::new(Bitmap { w: px, h: px, px: buf })));
     }
-    // Đặt giữa khung vuông `px × px` nền trong suốt để đúng chuẩn bộ đệm `icons-<px>.bin`.
+    // Center it in a square of `px × px` with a transparent background, as the cache `icons-<px>.bin` expects.
     let mut dst = vec![0u8; (px * px * 4) as usize];
     let ox = (px - dw) / 2;
     let oy = (px - dh) / 2;
@@ -713,7 +721,7 @@ fn decode_image_square(path: &Path, px: u32) -> Option<Pic> {
     Some(Pic(Arc::new(Bitmap { w: px, h: px, px: dst })))
 }
 
-/// Dấu phiên bản để làm mới icon trong bộ nhớ đệm khi game hoặc file hình đổi.
+/// The version stamp to renew an icon in the cache when the game or its picture file changes.
 pub fn icon_stamp(steam_root: &Path, game: &SteamGame) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     let mut feed = |bytes: &[u8]| {
@@ -772,7 +780,7 @@ mod tests {
     #[test]
     fn vdf_parses_real_libraryfolders_and_appmanifest() {
         let lib = r#"
-// Thư viện Steam
+// The Steam library
 "libraryfolders"
 {
     "0"
@@ -821,7 +829,7 @@ mod tests {
 
     #[test]
     fn vdf_survives_broken_missing_braces_and_deep_or_huge_input() {
-        // Thiếu ngoặc đóng, chuỗi chưa đóng, ngoặc thừa.
+        // A missing closing bracket, an open string, an extra bracket.
         let broken = "\"AppState\"\n{\n\"appid\" \"570\"\n\"name\" \"Dota 2\n\"StateFlags\" \"4\"\n";
         let parsed = parse_vdf(broken);
         assert_eq!(
@@ -838,11 +846,11 @@ mod tests {
         assert_eq!(parsed.get("a").and_then(|v| v.get("b")).and_then(VdfVal::as_str), Some("c"));
         assert_eq!(parsed.get("d").and_then(VdfVal::as_str), Some("e"));
 
-        // Lồng sâu 2000 lớp không được tràn ngăn xếp.
+        // 2000 nested levels must not overflow the stack.
         let deep = format!("{}{}", "\"a\"{".repeat(2000), "}".repeat(2000));
         let _ = parse_vdf(&deep);
 
-        // File rất lớn: không đọc quá giới hạn bộ nhớ và không treo.
+        // A very large file: it does not read beyond the memory limit and does not hang.
         let tmp = TempDir::new("huge");
         let sa = tmp.0.join("steamapps");
         fs::create_dir_all(&sa).unwrap();
@@ -884,15 +892,15 @@ mod tests {
             fs::write(dir.join("steamapps").join(format!("appmanifest_{id}.acf")), content).unwrap();
         };
 
-        // Đã cài xong (bit 4).
+        // Completely installed (bit 4).
         write_acf(&steam, "1145360", "Hades", "4", "Hades");
-        // Đã cài nhưng đang có bản cập nhật (bit 4 + bit 2 = 6).
+        // Installed with an update running (bit 4 + bit 2 = 6).
         write_acf(&lib2, "730", "Counter-Strike 2", "6", "Counter-Strike Global Offensive");
-        // SteamVR phải được giữ lại.
+        // SteamVR has to stay.
         write_acf(&steam, "250820", "SteamVR", "4", "SteamVR");
-        // Đang tải dở (không có bit 4).
+        // Still downloading (without bit 4).
         write_acf(&steam, "570", "Dota 2", "1026", "dota 2 beta");
-        // Không phải game: phải bỏ.
+        // Not a game: it has to go.
         write_acf(&steam, "228980", "Steamworks Common Redistributables", "4", "Steamworks Shared");
         write_acf(&steam, "2805730", "Proton 9.0", "4", "Proton 9.0");
         write_acf(&steam, "1493710", "Proton Experimental", "4", "Proton - Experimental");
@@ -929,12 +937,12 @@ mod tests {
             manifest_path: PathBuf::from(r"D:\SteamLibrary\steamapps\appmanifest_1145350.acf"),
         };
 
-        // Trùng theo tên (không phân biệt hoa thường và ký hiệu ™).
+        // The same name (without regard to case and the sign ™).
         let by_name = vec![("hades".to_string(), None)];
         assert!(is_duplicate_of_start_app(&game, &by_name));
         assert!(!is_duplicate_of_start_app(&other, &by_name));
 
-        // Trùng theo đường dẫn exe nằm trong thư mục cài của game.
+        // The same exe path within the installation folder of the game.
         let by_path = vec![(
             "Hades Shortcut".to_string(),
             Some(r"d:\steamlibrary\steamapps\common\hades\x64\hades.exe".to_string()),
@@ -952,22 +960,22 @@ mod tests {
         fs::create_dir_all(cache.join("100")).unwrap();
         fs::create_dir_all(&games_dir).unwrap();
 
-        // 1. Bố cục mới: thư mục <appid> có file mã băm 40 ký tự hex.
+        // 1. The new layout: the folder <appid> has a file named by a hash of 40 hex digits.
         let hash_jpg = cache.join("100").join("a1b2c3d4e5f60718293a4b5c6d7e8f9012345678.jpg");
         fs::write(&hash_jpg, b"fake").unwrap();
         assert_eq!(find_icon_path(steam, "100"), Some(hash_jpg));
 
-        // 2. Bố cục cũ: <appid>_icon.jpg.
+        // 2. The old layout: <appid>_icon.jpg.
         let old_jpg = cache.join("200_icon.jpg");
         fs::write(&old_jpg, b"fake").unwrap();
         assert_eq!(find_icon_path(steam, "200"), Some(old_jpg));
 
-        // 3. Dự phòng: .ico trong steam\games.
+        // 3. The fallback: an .ico in steam\games.
         let ico = games_dir.join("300.ico");
         fs::write(&ico, b"fake").unwrap();
         assert_eq!(find_icon_path(steam, "300"), Some(ico));
 
-        // 4. Không có hình thì None.
+        // 4. None without a picture.
         assert_eq!(find_icon_path(steam, "404"), None);
     }
 
@@ -976,7 +984,7 @@ mod tests {
         let tmp = TempDir::new("decode");
         let cache = tmp.0.join("appcache").join("librarycache").join("777");
         fs::create_dir_all(&cache).unwrap();
-        // Tạo ảnh BMP 2×2 hợp lệ để kiểm tra giải mã qua WIC về cỡ vuông 56×56.
+        // Make a valid BMP of 2×2 to check decoding through WIC to a square of 56×56.
         let mut bmp = Vec::new();
         let pixel_bytes = 2 * 2 * 4;
         let file_size = (14 + 40 + pixel_bytes) as u32;
@@ -1015,7 +1023,8 @@ mod tests {
 
     #[test]
     fn probes_machine_steam_count_only() {
-        // Riêng tư: chỉ in số lượng game và số game có hình, tuyệt đối không in tên game hay đường dẫn.
+        // Privacy: only the number of games and of those with a picture is printed, and never the name of a game or a
+        // path.
         match steam_path() {
             Some(root) => {
                 let games = scan_games(&root);

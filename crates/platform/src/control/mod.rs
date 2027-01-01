@@ -1,4 +1,4 @@
-//! Control Center: đọc và đổi các thiết đặt của Windows. Trang nào đang mở thì chỉ đọc phần của trang đó.
+//! Control Center: reads and changes the settings of Windows. Only the part of the page that is open is read.
 
 pub mod display;
 pub mod power;

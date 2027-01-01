@@ -1,4 +1,4 @@
-//! Nguồn tỷ giá tiền tệ từ jsDelivr (`@fawazahmed0/currency-api`).
+//! The source for exchange rates, from jsDelivr (`@fawazahmed0/currency-api`).
 
 use pilune_core::{t, tf};
 use std::collections::BTreeMap;
@@ -202,7 +202,7 @@ fn fetch_aside(shared: &Arc<Shared>) {
                     .collect(),
             };
 
-            // Gửi ngay bản mới nhất để thanh và thẻ hiện nhanh, rồi mới tải các ngày còn thiếu.
+            // Send the latest rates at once, so the bar and the card show quickly, and then download the missing days.
             let initial = build_report(&by_date);
             save_json(&s.cache_path, &initial);
             {
@@ -259,7 +259,7 @@ fn get_ok(url: &str) -> Result<Vec<u8>, String> {
     }
 }
 
-/// Chỉ nhận mã chữ và số dài 1 tới 10 ký tự để tránh ghép chuỗi lạ vào URL.
+/// Only codes of 1 to 10 letters and digits are taken, so nothing strange gets into the URL.
 pub fn sanitize_code(raw: &str, fallback: &str) -> String {
     let s = raw.trim().to_ascii_lowercase();
     if !s.is_empty() && s.len() <= 10 && s.bytes().all(|b| b.is_ascii_alphanumeric()) {
@@ -269,7 +269,7 @@ pub fn sanitize_code(raw: &str, fallback: &str) -> String {
     }
 }
 
-/// Chia 30 ngày kết thúc tại `latest_iso` (`YYYY-MM-DD`) thành 10 mốc tăng dần.
+/// Divide the 30 days that end with `latest_iso` (`YYYY-MM-DD`) into 10 rising dates.
 pub fn history_dates(latest_iso: &str) -> Vec<String> {
     let Some(end_day) = parse_iso_day(latest_iso) else {
         return vec![latest_iso.to_string()];

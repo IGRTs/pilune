@@ -1,6 +1,6 @@
 #![windows_subsystem = "windows"]
 
-//! Bộ cài Pilune một file (`Pilune-Setup.exe`).
+//! The installer of Pilune in one file (`Pilune-Setup.exe`).
 
 mod view;
 
@@ -60,7 +60,7 @@ impl Queue {
     fn post(&self) {
         let host = self.host.load(Ordering::Acquire);
         if host != 0 && !self.posted.swap(true, Ordering::AcqRel) {
-            // SAFETY: Chỉ gửi mã tin về cửa sổ ẩn trên luồng giao diện.
+            // SAFETY: Only posts a message code to the hidden window on the UI thread.
             if unsafe { PostMessageW(Some(HWND(host as _)), WM_QUEUE, WPARAM(0), LPARAM(0)) }.is_err() {
                 self.posted.store(false, Ordering::Release);
             }
@@ -101,7 +101,7 @@ fn main() -> ExitCode {
     if has("--silent") {
         return run_silent();
     }
-    // Người dùng đã bấm cập nhật trong Pilune thì không hỏi lại.
+    // The user has already clicked update in Pilune, so it is not asked again.
     match run_gui(has("--update")) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -246,7 +246,7 @@ impl AppState {
                 }
                 Msg::Ui(Input::Do(Action::Close) | Input::Close | Input::Escape) => {
                     if !matches!(self.model.phase, Phase::Installing(_)) {
-                        // SAFETY: Kết thúc vòng tin nhắn của chính luồng giao diện này.
+                        // SAFETY: Ends the message loop of this very UI thread.
                         unsafe { PostQuitMessage(0) };
                     }
                 }
@@ -256,10 +256,10 @@ impl AppState {
                     self.render();
                 }
                 Msg::Finished(Ok(warnings)) => {
-                    // Có lời nhắc thì chờ người dùng đọc và tự đóng.
+                    // With a notice it waits until the user has read it and closes it.
                     let note = (!warnings.is_empty()).then(|| install::hook_warning(&warnings));
                     if note.is_none() {
-                        // SAFETY: Hẹn đóng cửa sổ sau khi Pilune đã được mở.
+                        // SAFETY: Sets a timer to close the window after Pilune was opened.
                         unsafe {
                             SetTimer(Some(self.host), TIMER_CLOSE, CLOSE_DELAY_MS, None);
                         }
@@ -294,7 +294,7 @@ impl AppState {
 
     fn on_timer(&self, id: usize) {
         if id == TIMER_CLOSE {
-            // SAFETY: Huỷ bộ hẹn và thoát bộ cài sau khi hoàn tất.
+            // SAFETY: Stops the timer and ends the installer when everything is done.
             unsafe {
                 let _ = KillTimer(Some(self.host), TIMER_CLOSE);
                 PostQuitMessage(0);
@@ -304,7 +304,7 @@ impl AppState {
 }
 
 fn host_window() -> windows::core::Result<HWND> {
-    // SAFETY: Lớp cửa sổ ẩn và hàm xử lý tĩnh sống trọn vòng đời tiến trình.
+    // SAFETY: The class of the hidden window and its static procedure live as long as the process.
     unsafe {
         let instance = GetModuleHandleW(None)?.into();
         let class = WNDCLASSEXW {
@@ -348,7 +348,7 @@ unsafe extern "system" fn host_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             });
             LRESULT(0)
         }
-        // SAFETY: Chuyển tiếp tin khác cho Windows.
+        // SAFETY: Passes the other messages on to Windows.
         _ => unsafe { DefWindowProcW(hwnd, msg, wp, lp) },
     }
 }

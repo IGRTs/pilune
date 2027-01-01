@@ -69,7 +69,7 @@ pub fn width(font: &str, size: f32) -> f32 {
     })
 }
 fn measure(font: &str, size: f32) -> windows::core::Result<f32> {
-    // SAFETY: Chỉ đo khi mở lưới. Format và bộ đệm sống tới khi đọc xong kích thước.
+    // SAFETY: Only measured when the grid opens. The format and the buffer live until the size has been read.
     unsafe {
         let dw = DWriteCreateFactory::<IDWriteFactory>(DWRITE_FACTORY_TYPE_SHARED)?;
         let fmt = dw.CreateTextFormat(
@@ -123,7 +123,7 @@ impl Row {
             bottom,
         };
         let mut x = r.x;
-        // SAFETY: Các COM object, vùng chữ UTF-16 và brush tồn tại trong suốt lần vẽ trên luồng UI.
+        // SAFETY: The COM objects, the UTF-16 text and the brush exist for the whole drawing on the UI thread.
         unsafe {
             let Ok(dw) = DWriteCreateFactory::<IDWriteFactory>(DWRITE_FACTORY_TYPE_SHARED) else {
                 return;

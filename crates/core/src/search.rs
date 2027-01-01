@@ -1,16 +1,17 @@
-//! Tìm trong Start: bỏ dấu, trả chữ về các phím đã gõ khi UniKey đang bật, và đọc lệnh.
+//! The search of Start: without accents, turning letters back into the keys that were typed while UniKey is on, and
+//! reading commands.
 
 use crate::data::{Clock, FileHit, Installed, Repo, Unix, Use};
 use crate::when::{self, When};
 use crate::widget::{self, Plugin, PluginState, WidgetId};
 use crate::windows_pages;
 
-/// Một dòng kết quả.
+/// A result row.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Found {
-    /// Sự kiện lịch đọc từ câu gõ, luôn nằm dòng đầu.
+    /// A calendar event read from the text, always on the first row.
     Event(When),
-    /// Việc cần làm gõ bằng `việc …`, `nhớ …`, `todo …`.
+    /// A to-do typed with `việc …`, `nhớ …`, `todo …`.
     Todo(String),
     /// `Installed::id`.
     App(String),
@@ -18,23 +19,23 @@ pub enum Found {
     Repo(String),
     File(FileHit),
     Setting(Setting),
-    /// Chỉ mục vào bảng hằng [`crate::windows_pages::PAGES`].
+    /// An index into the table [`crate::windows_pages::PAGES`].
     WindowsPage(usize),
-    /// Tiện ích có sẵn hoặc plugin đã điền đủ. Mở được dù không nằm trên thanh.
+    /// A built-in widget, or a plugin with everything filled in. It can be opened even when it is not on the bar.
     Widget(WidgetId),
-    /// Kết quả đã viết kiểu Việt Nam, và phép tính đã gõ.
+    /// The formatted result, and the calculation that was typed.
     Calc { value: String, input: String },
-    /// Số phút.
+    /// Minutes.
     Timer(u32),
     Focus(u32),
-    /// Mở `http://localhost:<cổng>`.
+    /// Opens `http://localhost:<port>`.
     Port(u16),
-    /// Luôn là dòng cuối.
+    /// Always the last row.
     Web(String),
     Chat(String),
 }
 
-/// Trang mở được ngay trong Pilune.
+/// A page that opens right in Pilune.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Setting {
     Wifi,
@@ -43,15 +44,15 @@ pub enum Setting {
     Sound,
     CleanRam,
     Layouts,
-    /// Mở công cụ chụp màn hình.
+    /// Open the screenshot tool.
     Screenshot,
-    /// Mở cửa sổ Trình quản lý tác vụ của Pilune.
+    /// Open the Task Manager window of Pilune.
     TaskManager,
-    /// Mở file cấu hình.
+    /// Open the configuration file.
     Pilune,
 }
 
-/// Nơi tìm. Mọi thứ đã nằm sẵn trong bộ nhớ.
+/// Where to search. Everything is already in memory.
 pub struct Source<'a> {
     pub apps: &'a [Installed],
     pub repos: &'a [Repo],
@@ -63,14 +64,14 @@ pub struct Source<'a> {
     pub clock: Clock,
 }
 
-/// Số dòng kết quả, không tính dòng tìm trên web.
+/// The number of result rows, without the one for the web search.
 const ROWS: usize = 6;
-/// Nhiều nhất bốn trang cài đặt hoặc công cụ Windows trong một lần tìm.
+/// At most four settings pages or tools of Windows in one search.
 const MAX_WIN_PAGES: usize = 4;
 const DAY: Unix = 86_400;
 const KEPT_USES: usize = 200;
 
-/// Trang cài đặt, tên hiện ra và các từ khác cũng tìm được.
+/// A settings page, the name that is shown, and other words that find it.
 pub static SETTINGS: crate::lang::Table<(Setting, &'static str, &'static str)> = crate::lang::table!(label, [
     (Setting::Wifi, "Wi-Fi", "wifi mang internet"),
     (Setting::Bluetooth, "Bluetooth", "tai nghe"),
@@ -83,7 +84,8 @@ pub static SETTINGS: crate::lang::Table<(Setting, &'static str, &'static str)> =
     (Setting::Pilune, label("Cài đặt Pilune", "Pilune settings"), "cau hinh config"),
 ]);
 
-/// Mỗi hàng là một nguyên âm với sáu thanh: ngang, sắc, huyền, hỏi, ngã, nặng. Kèm chữ gốc và phím thêm dấu mũ, dấu móc.
+/// Each row is a vowel with its six tones: level, sắc, huyền, hỏi, ngã, nặng. With the base letter and the keys that
+/// add a circumflex or a horn.
 const VOWELS: [(&str, char, &str); 12] = [
     ("aáàảãạ", 'a', ""),
     ("ăắằẳẵặ", 'a', "w"),
@@ -98,10 +100,10 @@ const VOWELS: [(&str, char, &str); 12] = [
     ("ưứừửữự", 'u', "w"),
     ("yýỳỷỹỵ", 'y', ""),
 ];
-/// Phím của năm thanh có dấu, kiểu Telex rồi kiểu VNI.
+/// The keys of the five marked tones, in Telex and then in VNI.
 const TONES: [[char; 5]; 2] = [['s', 'f', 'r', 'x', 'j'], ['1', '2', '3', '4', '5']];
 
-/// Chữ gốc, phím Telex thêm dấu của chữ, thanh thứ mấy.
+/// The base letter, the Telex key for its accent, and the number of the tone.
 fn split(c: char) -> Option<(char, &'static str, Option<usize>)> {
     VOWELS.iter().find_map(|(row, base, shape)| {
         let i = row.chars().position(|v| v == c)?;
@@ -113,7 +115,7 @@ fn is_mark(c: char) -> bool {
     ('\u{300}'..='\u{36f}').contains(&c)
 }
 
-/// Chữ thường, bỏ dấu, đ thành d.
+/// Lower case without accents, and đ becomes d.
 pub fn bare(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
@@ -128,8 +130,9 @@ pub fn bare(s: &str) -> String {
     out
 }
 
-/// Trả chữ có dấu về các phím đã gõ, để "dícord" lại thành "discord". Có nhiều cách, vì phím thanh gõ ngay sau nguyên âm
-/// hay ở cuối từ đều ra cùng một chữ, phím `w` một mình cũng ra "ư", và người gõ VNI thì dấu là các chữ số.
+/// Turn accented letters back into the keys that were typed, so "dícord" becomes "discord" again. There are several
+/// ways, because a tone key gives the same letter right after the vowel or at the end of the word, the key `w` alone
+/// gives "ư" too, and in VNI the accents are digits.
 pub fn typed(s: &str) -> Vec<String> {
     if s.is_ascii() {
         return vec![];
@@ -192,14 +195,14 @@ pub fn typed(s: &str) -> Vec<String> {
     out
 }
 
-/// Mọi cách hiểu chữ vừa gõ: bỏ dấu, và trả về phím đã gõ khi UniKey đang bật.
+/// Every way to read what was typed: without accents, and turned back into keys while UniKey is on.
 pub(crate) fn ways(query: &str) -> Vec<String> {
     let mut ways = vec![bare(query)];
     ways.extend(typed(query).into_iter().filter(|w| *w != ways[0]).collect::<Vec<_>>());
     ways
 }
 
-/// Tên khớp tới đâu với một cách gõ. `name` và `words` đã bỏ dấu.
+/// How well a name matches one way of typing. `name` and `words` are already without accents.
 pub(crate) fn matches(name: &str, words: &str, q: &str) -> f32 {
     let parts = || name.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty());
     let long = |n: usize| q.chars().nth(n - 1).is_some();
@@ -221,7 +224,7 @@ pub(crate) fn matches(name: &str, words: &str, q: &str) -> f32 {
     if long(2) && name.contains(q) {
         return 50.0;
     }
-    // Gõ thiếu vài chữ: "dckr" vẫn ra Docker, nhưng chỉ trong phần đầu của một từ.
+    // With some letters missing: "dckr" still finds Docker, but only within the first part of a word.
     let loose = |w: &str| {
         let mut rest = w.chars();
         let mut used = 0;
@@ -233,8 +236,8 @@ pub(crate) fn matches(name: &str, words: &str, q: &str) -> f32 {
     if long(3) && parts().any(loose) { 22.0 } else { 0.0 }
 }
 
-/// Dùng càng nhiều, càng gần đây thì càng cao, tối đa 20.
-/// Tên của một app hay dự án trong lịch sử mở, không lộ đường dẫn.
+/// The more and the more recently it was used, the higher, at most 20.
+/// The name of an app or project in the opening history, without showing its path.
 pub fn trace(id: &str) -> String {
     let hash = id.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3));
     format!("{hash:016x}")
@@ -253,7 +256,7 @@ fn weight(u: &Use, now: Unix) -> f32 {
     10.0 * (1.0 + u.count as f32).log2() * 0.5_f32.powf(weeks)
 }
 
-/// Tối đa sáu dòng, cộng dòng tìm trên web ở cuối. Chuỗi trống trả danh sách trống.
+/// At most six rows, plus the web search at the end. An empty text gives an empty list.
 pub fn find(query: &str, src: &Source) -> Vec<Found> {
     find_for_build(query, src, if crate::lang::decimal() == "," { ',' } else { '.' }, None)
 }
@@ -322,7 +325,8 @@ pub(crate) fn find_for_build(query: &str, src: &Source, decimal: char, build: Op
         } else {
             (best_en, en.chars().count())
         };
-        // Windows đặt sẵn vài công cụ trong Start (Services, Registry Editor…): app đó đã khớp thì không hiện hai lần.
+        // Windows has some tools in Start already (Services, Registry Editor…): when that app matches, it is not shown
+        // twice.
         let twin = |h: &(f32, &str, Found)| matches!(h.2, Found::App(_)) && bare(h.1) == en;
         if best > 0.0 && !hits.iter().any(twin) {
             hits.push((best + 1.5 - len as f32 / 50.0, page.name(), Found::WindowsPage(idx)));
@@ -366,7 +370,7 @@ fn commands(query: &str, ways: &[String], clock: &Clock, decimal: char) -> Vec<F
     if let Some(value) = calc(query, decimal) {
         out.push(Found::Calc { value, input: query.into() });
     }
-    // Số phút theo sau tên lệnh. `Some(None)` là chỉ có tên lệnh.
+    // The minutes after the name of a command. `Some(None)` is only the name.
     let minutes = |names: &[&str]| {
         ways.iter().find_map(|w| {
             let rest = names.iter().find_map(|n| w.strip_prefix(n))?;
@@ -402,14 +406,14 @@ fn commands(query: &str, ways: &[String], clock: &Clock, decimal: char) -> Vec<F
     out
 }
 
-/// Thêm file vào trước dòng tìm trên web. Các dòng đã có giữ nguyên chỗ.
+/// Add files before the web search row. The rows that are there keep their place.
 pub fn add_files(found: &mut Vec<Found>, files: Vec<FileHit>) {
     let web = found.iter().position(|f| matches!(f, Found::Web(_))).unwrap_or(found.len());
     let room = ROWS.saturating_sub(web);
     found.splice(web..web, files.into_iter().take(room).map(Found::File));
 }
 
-/// Ghi nhớ một lần mở.
+/// Remember that it was opened.
 pub fn remember(uses: &mut Vec<Use>, id: &str, now: Unix) {
     let id = trace(id);
     match uses.iter_mut().find(|u| u.id == id) {
@@ -429,7 +433,7 @@ pub fn remember(uses: &mut Vec<Use>, id: &str, now: Unix) {
     }
 }
 
-/// Thay `{}` trong mẫu bằng từ khoá đã mã hoá phần trăm.
+/// Replace `{}` in the template by the percent-encoded search text.
 pub fn web_url(template: &str, query: &str) -> String {
     let mut escaped = String::with_capacity(query.len() * 3);
     for b in query.bytes() {
@@ -442,9 +446,9 @@ pub fn web_url(template: &str, query: &str) -> String {
     template.replace("{}", &escaped)
 }
 
-// ---- Phép tính ----
+// ---- Calculations ----
 
-/// "18% của 240", hoặc cộng trừ nhân chia có ngoặc. Chỉ một con số thì không phải phép tính.
+/// "18% of 240", or plus, minus, times and divided by, with brackets. A single number is not a calculation.
 fn calc(q: &str, decimal: char) -> Option<String> {
     let q = q.trim().to_lowercase();
     let value = match q.split_once('%') {
@@ -468,7 +472,7 @@ fn calc(q: &str, decimal: char) -> Option<String> {
 struct Sum<'a> {
     decimal: char,
     rest: &'a str,
-    /// Số phép tính đã gặp.
+    /// The number of operations so far.
     steps: u32,
     depth: u32,
 }
@@ -524,7 +528,7 @@ impl Sum<'_> {
     }
 }
 
-/// Chấp nhận dấu còn lại làm phần lẻ nếu không thể là nhóm nghìn.
+/// Accept the other sign as the decimal mark when it cannot group thousands.
 fn number(s: &str, decimal: char) -> Option<f64> {
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
     let (whole, part) = match s.split_once(decimal) {
@@ -622,7 +626,7 @@ mod tests {
         }
         assert_eq!(bare("Đồ Ắn cafe\u{301}"), "do an cafe");
         assert!(typed("fócu").contains(&"focus".to_string()));
-        // Người gõ VNI: số đứng sau nguyên âm biến thành dấu.
+        // In VNI a digit after a vowel becomes an accent.
         assert!(typed("notepàd").contains(&"notepad2".to_string()));
         assert!(typed("đơn vị").contains(&"d9o7n vi5".to_string()));
         assert!(typed("discord").is_empty());
@@ -739,7 +743,7 @@ mod tests {
         for _ in 0..50 {
             find("ứng dụng số 7", &Source { apps: &apps, repos: &repos, pinned: &[], hidden: &[], uses: &[], plugins: &[], now: NOW, clock: test_clock() });
         }
-        // Bản debug chậm hơn bản chạy thật khoảng 20 lần.
+        // The debug build is about 20 times slower than the real one.
         let limit = if cfg!(debug_assertions) { 5_000 } else { 250 };
         println!("{:?} cho 50 lần", start.elapsed());
         assert!(start.elapsed().as_millis() < limit, "{:?} cho 50 lần", start.elapsed());
@@ -811,7 +815,7 @@ mod tests {
         for q in ["dịch vụ", "dich vu", "services", "sẻvices"] {
             assert_eq!(page_ids(q).first().copied(), Some("win:services"), "{q}: {:?}", page_ids(q));
         }
-        // Công cụ đã có trong Start thì chỉ hiện app đó; tìm bằng tên tiếng Việt vẫn ra.
+        // When the tool is already in Start only that app is shown, and its Vietnamese name still finds it.
         let with_services = |q: &str| {
             let apps = [apps(), vec![app("Services")]].concat();
             find(q, &Source { apps: &apps, repos: &[], pinned: &[], hidden: &[], uses: &[], plugins: &[], now: NOW, clock: test_clock() })
@@ -821,10 +825,10 @@ mod tests {
         assert!(!with_services("services").iter().any(is_tool));
         assert!(with_services("dịch vụ").iter().any(is_tool));
 
-        // Tối đa bốn dòng trang cài đặt/công cụ Windows.
+        // At most four rows for settings pages/tools of Windows.
         assert!(page_ids("windows").len() <= 4);
 
-        // App và dự án đứng trên trang cài đặt Windows khi điểm ngang nhau.
+        // With the same score, apps and projects come before the settings pages of Windows.
         let mut apps = apps();
         apps.push(app("Display"));
         let repos = vec![Repo {

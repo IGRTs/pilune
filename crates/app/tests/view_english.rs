@@ -1,4 +1,4 @@
-//! Cờ ngôn ngữ dùng chung cả tiến trình, nên mọi cảnh tiếng Anh nằm trong một bài riêng.
+//! The language flag is shared by the whole process, so every English scene is in a test of its own.
 use pilune::view::{self, Cx, settings};
 use pilune_core::lang;
 use pilune_core::msg::{Action, Card, ControlPage, Msg, Page};

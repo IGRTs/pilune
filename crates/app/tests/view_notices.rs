@@ -1,11 +1,12 @@
-//! Ảnh kiểm tra và kiểm chứng bố cục cho Đợt 6 Việc 5:
-//! - thẻ thời gian dùng máy khi chọn ngày khác
-//! - pill mã đăng nhập có chữ hoa
-//! - pill đang tải (1 file cắt giữa giữ đuôi, và nhiều file)
-//! - pill tải xong
-//! - thẻ hạn mức AI có dòng nhịp tuần (còn đủ, hết sớm màu hổ phách, và số lớn nhất vừa bề rộng thẻ).
+//! Pictures to look at and layout checks for round 6, task 5:
+//! - the screen time card with another day chosen
+//! - the sign-in code pill with capital letters
+//! - the download pill (1 file cut in the middle to keep its extension, and several files)
+//! - the pill for a finished download
+//! - the AI quota card with the line about the weekly pace (enough, running out early in amber, and the largest number
+//!   that fits the card).
 //!
-//! Đặt biến môi trường `PILUNE_OUT` là một thư mục thì ảnh PNG được ghi vào đó để soi bằng mắt.
+//! When the environment variable `PILUNE_OUT` is a folder, the PNG pictures are written there to be looked at.
 
 use pilune::view::{self, Cx};
 use pilune_core::app::{App, Pill};
@@ -93,7 +94,7 @@ fn screen_time_card_renders_picked_day_with_clickable_bars() {
     let ink = Ink::new().unwrap();
     let mut app = base_app(&ink);
     let today = day_number(2026, 12, 24);
-    let wed = today - 1; // Thứ Tư, 23 tháng 12
+    let wed = today - 1; // Wednesday, 23 December
 
     let mut wed_hours = [0u32; 24];
     wed_hours[9] = 2_400;
@@ -140,7 +141,8 @@ fn screen_time_card_renders_picked_day_with_clickable_bars() {
     assert!(txt.contains("4 giờ"), "{txt}");
     assert!(txt.contains("Microsoft Edge"), "{txt}");
 
-    // Trỏ vào cột là đổi ngày, và thẻ cao bằng nhau ở mọi ngày để cột không chạy khỏi chuột.
+    // Pointing at a column changes the day, and the card is equally high on every day, so the column does not run away
+    // from the mouse.
     for day in [today, wed - 1] {
         let pick = Action::Widget(WidgetDo::Machine(MachineDo::PickUsageDay(day)));
         let mut found = false;
@@ -157,7 +159,7 @@ fn screen_time_card_renders_picked_day_with_clickable_bars() {
 fn pill_alphanumeric_code_and_downloads_render_cleanly() {
     let ink = Ink::new().unwrap();
 
-    // 1. Pill mã đăng nhập có chữ hoa.
+    // 1. The sign-in code pill with capital letters.
     let mut app_code = base_app(&ink);
     app_code.pill = Pill::Code { app: "GitHub".into(), code: "7KQ2XM".into(), ends: 45_000 };
     let p_code = view::pill(&Cx::new(&app_code, 0, &ink));
@@ -166,7 +168,7 @@ fn pill_alphanumeric_code_and_downloads_render_cleanly() {
     let code_txt = collect_text(&p_code);
     assert!(code_txt.contains("7KQ 2XM"), "{code_txt}");
 
-    // 2. Pill đang tải 1 file (tên dài, cắt giữa giữ đuôi).
+    // 2. The pill downloading 1 file (a long name, cut in the middle to keep its extension).
     let mut app_dl = base_app(&ink);
     app_dl.pill = Pill::Download(vec![ActiveDownload {
         name: "ubuntu-24.04.1-desktop-amd64-release-final.iso".into(),
@@ -179,7 +181,7 @@ fn pill_alphanumeric_code_and_downloads_render_cleanly() {
     let dl_txt = collect_text(&p_dl);
     assert!(dl_txt.contains(".iso") && dl_txt.contains("420 MB") && dl_txt.contains("MB/s"), "{dl_txt}");
 
-    // 3. Pill đang tải nhiều file ("3 file" và tổng tốc độ).
+    // 3. The pill downloading several files ("3 files" and the total speed).
     let mut app_multi = base_app(&ink);
     app_multi.pill = Pill::Download(vec![
         ActiveDownload { name: "a.zip".into(), bytes: 10_000_000, speed: 5_000_000 },
@@ -192,7 +194,7 @@ fn pill_alphanumeric_code_and_downloads_render_cleanly() {
     let multi_txt = collect_text(&p_multi);
     assert!(multi_txt.contains("3 file") && multi_txt.contains("MB/s"), "{multi_txt}");
 
-    // 4. Pill tải xong.
+    // 4. The pill for a finished download.
     let mut app_done = base_app(&ink);
     app_done.pill = Pill::DownloadDone(DownloadDone {
         name: "ubuntu-24.04.1-desktop-amd64.iso".into(),
@@ -218,9 +220,10 @@ fn quota_card_shows_weekly_pace_amber_early_runout_and_fits_max_numbers() {
     const DAY: i64 = 86_400;
     const HOUR: i64 = 3_600;
 
-    // Claude: còn 76% trong đúng 4 ngày -> còn khoảng 19% mỗi ngày tới lúc đó.
-    // Codex: đã dùng 60% trong 1 ngày 18 giờ (42h) -> còn 40% => hết sau 28h = 1 ngày 4 giờ nếu giữ nhịp này (màu hổ phách).
-    // Antigravity: thử số lớn nhất: còn 100% trong 1 ngày (-> 100% mỗi ngày) và dự báo 6 ngày 23 giờ.
+    // Claude: 76% left for exactly 4 days -> about 19% per day until then.
+    // Codex: 60% used in 1 day 18 hours (42h) -> 40% left => it runs out after 28h = 1 day 4 hours at this pace (in
+    // amber).
+    // Antigravity: tries the largest numbers: 100% left for 1 day (-> 100% per day) and a forecast of 6 days 23 hours.
     app.quotas = vec![
         Quota {
             tool: Tool::Claude,
@@ -264,10 +267,10 @@ fn quota_card_shows_weekly_pace_amber_early_runout_and_fits_max_numbers() {
     assert!(txt.contains("còn khoảng 19% mỗi ngày tới lúc đó"), "{txt}");
     assert!(txt.contains("hết sau 1 ngày 4 giờ nếu giữ nhịp này"), "{txt}");
     assert!(txt.contains("còn khoảng 100% mỗi ngày tới lúc đó"), "{txt}");
-    // Khoảng 5 giờ giữ nguyên câu hiện có.
+    // The 5-hour window keeps the sentence it has.
     assert!(txt.contains("làm mới sau 3 giờ 5 phút"), "{txt}");
 
-    // Dòng hết sớm phải dùng màu hổ phách (WARN) và không bị tràn bề rộng thẻ (350 px bên trong).
+    // The line about running out early has to be amber (WARN) and must not be wider than the card (350 px inside).
     let mut found_amber = false;
     walk(&card, &laid, &mut |n, l| {
         if let Kind::Text(s, st) = &n.kind
@@ -282,7 +285,7 @@ fn quota_card_shows_weekly_pace_amber_early_runout_and_fits_max_numbers() {
     });
     assert!(found_amber, "không tìm thấy dòng dự báo hết sớm màu hổ phách");
 
-    // Thử với số lớn nhất cho trường hợp hết sớm (23 giờ 59 phút / 6 ngày 23 giờ) không tràn bề rộng thẻ.
+    // The largest numbers for running out early (23 hours 59 minutes / 6 days 23 hours) are not wider than the card.
     app.quotas[1].windows[0] = QuotaWindow {
         kind: QuotaKind::Week,
         used: 71,

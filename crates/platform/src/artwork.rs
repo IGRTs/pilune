@@ -1,5 +1,6 @@
-//! Tải bìa album động thẳng từ Apple (`itunes.apple.com`, `music.apple.com`, `mvod.itunes.apple.com`),
-//! lưu đệm tối đa 200 MB tại `%LOCALAPPDATA%\Pilune\motion-cover`, và phát ngoài tiến trình qua `pilune.exe --motion-cover`.
+//! Downloads moving album covers straight from Apple (`itunes.apple.com`, `music.apple.com`, `mvod.itunes.apple.com`),
+//! keeps up to 200 MB of them in `%LOCALAPPDATA%\Pilune\motion-cover`, and plays them in another process through
+//! `pilune.exe --motion-cover`.
 
 use std::collections::HashMap;
 use std::fs;
@@ -26,13 +27,13 @@ pub use crate::art_worker::{ArtPlayer, WORKER_ARG, run_worker};
 use crate::http::{self, percent_encode};
 use crate::worker;
 
-/// Giới hạn bộ nhớ đệm đĩa mặc định: 200 MB.
+/// The default limit of the cache on disk: 200 MB.
 pub const MAX_CACHE_BYTES: u64 = 200 * 1024 * 1024;
-/// Thử lại sau một tuần vì đôi khi Apple bổ sung video sau ngày phát hành.
+/// Try again after a week, as Apple sometimes adds the video after the release date.
 pub const NEGATIVE_TTL_SECS: u64 = 7 * 86_400;
-/// Chờ bài hát đứng yên trước khi hỏi mạng.
+/// Wait until the song stays the same before asking the network.
 pub const DEBOUNCE: Duration = Duration::from_millis(220);
-/// Giới hạn tải: trang HTML 2 MB, JSON/m3u8 256 KB, clip MP4 12 MB.
+/// The limits of downloads: 2 MB for an HTML page, 256 KB for JSON or m3u8, 12 MB for an MP4 clip.
 pub const PAGE_LIMIT: usize = 2 * 1024 * 1024;
 pub const PLAYLIST_LIMIT: usize = 256 * 1024;
 pub const CLIP_LIMIT: usize = 12 * 1024 * 1024;
@@ -42,10 +43,10 @@ const INDEX_FILE: &str = "index.json";
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 struct CacheIndex {
-    /// Tên file `.mp4` -> mốc giây Unix lần dùng gần nhất.
+    /// The name of the `.mp4` file -> the Unix second when it was last used.
     #[serde(default)]
     used: HashMap<String, u64>,
-    /// Khoá album không có bìa động -> mốc giây Unix lần kiểm tra.
+    /// The key of an album without a moving cover -> the Unix second when it was checked.
     #[serde(default)]
     miss: HashMap<String, u64>,
 }
@@ -115,7 +116,7 @@ fn looks_like_cached_mp4(path: &Path) -> bool {
     ftyp_size >= 16 && ftyp_size + 8 <= len && &head[4..8] == b"ftyp"
 }
 
-/// Kiểm tra kết nối hiện tại có đang tính tiền theo dung lượng (metered) hay không.
+/// Whether the current connection is metered.
 pub fn is_metered_network() -> bool {
     let _com = crate::icons::ComGuard::init();
     let Ok(profile) = NetworkInformation::GetInternetConnectionProfile() else {
@@ -131,14 +132,14 @@ pub fn is_metered_network() -> bool {
     metered || cost.OverDataLimit().unwrap_or(false) || cost.Roaming().unwrap_or(false)
 }
 
-/// Kiểm tra Windows có đang bật chế độ tiết kiệm pin hay không.
+/// Whether battery saver is on in Windows.
 pub fn is_power_saver() -> bool {
     let mut status = SYSTEM_POWER_STATUS::default();
-    // SAFETY: `status` là struct cục bộ hợp lệ để `GetSystemPowerStatus` ghi vào.
+    // SAFETY: `status` is a valid local struct for `GetSystemPowerStatus` to write to.
     unsafe { GetSystemPowerStatus(&mut status).is_ok() && status.SystemStatusFlag == 1 }
 }
 
-/// Mã quốc gia hai chữ cái theo vùng của Windows (ví dụ `"vn"`, `"us"`).
+/// The country code of two letters for the region of Windows (for example `"vn"`, `"us"`).
 fn windows_country() -> Option<String> {
     let _com = crate::icons::ComGuard::init();
     let code = GeographicRegion::new().ok()?.CodeTwoLetter().ok()?.to_string_lossy().to_ascii_lowercase();
@@ -155,7 +156,7 @@ fn country_list(preferred: Option<&str>, key: &ArtKey) -> Vec<String> {
     out
 }
 
-/// Xoá các clip lâu không dùng nhất trong `dir` để tổng dung lượng không vượt `max_bytes`.
+/// Delete the clips in `dir` that were not used for the longest time, so that together they stay below `max_bytes`.
 pub fn prune_cache(dir: &Path, max_bytes: u64) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
@@ -188,7 +189,7 @@ pub fn prune_cache(dir: &Path, max_bytes: u64) {
         files.push((name, path, size, used_at));
     }
 
-    // Xoá cũ nhất trước; nếu cùng giây thì giữ thứ tự theo tên để xác định.
+    // The oldest go first. Within the same second the order is by name, so it is always the same.
     files.sort_by(|a, b| a.3.cmp(&b.3).then_with(|| a.0.cmp(&b.0)));
     for (name, path, size, _) in &files {
         if total <= max_bytes {
@@ -208,7 +209,7 @@ pub fn prune_cache(dir: &Path, max_bytes: u64) {
     write_index(dir, &idx);
 }
 
-/// Xoá toàn bộ clip và bộ nhớ tạm trong thư mục đệm bìa động.
+/// Delete every clip and temporary file in the cache folder of moving covers.
 pub fn clear_cache(dir: &Path) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
@@ -252,7 +253,7 @@ impl ConfigNet {
 
 type DecodeStill = fn(&[u8], u32) -> Option<Pic>;
 
-/// Nguồn tìm và tải bìa album động ở luồng nền, hỗ trợ huỷ giữa chừng khi đổi bài.
+/// Finds and downloads moving album covers on a background thread, and can be cancelled halfway when the song changes.
 pub struct ArtworkSource {
     cache_dir: PathBuf,
     emit: Emit,
@@ -278,13 +279,14 @@ impl ArtworkSource {
         }
     }
 
-    /// Yêu cầu tải bìa động cho `key`, hoặc `None` để huỷ yêu cầu đang chờ.
+    /// Ask for the moving cover of `key`, or `None` to cancel what is waiting.
     pub fn fetch(&self, key: Option<ArtKey>) {
         self.fetch_with_still(key, None, |_| {});
     }
 
-    /// Ảnh đang hiện để so với bộ khác. Chỉ tải bìa tĩnh thay thế khi GSMTC thiếu ảnh đủ lớn.
-    /// Báo tối đa một lần khi Apple có video để bảng đang mở có thể chuẩn bị bộ giải mã.
+    /// The picture shown now, to compare it with another set. A still cover is only downloaded when GSMTC has none that
+    /// is large enough.
+    /// Reports at most once when Apple has a video, so that an open panel can prepare the decoder.
     pub fn fetch_with_still(
         &self,
         key: Option<ArtKey>,
@@ -311,7 +313,7 @@ impl ArtworkSource {
         worker::aside(move || {
             let cancelled = || seq.load(Ordering::SeqCst) != ticket;
 
-            // 1. Kiểm tra đệm đĩa ngay lập tức (không chờ và không cần mạng).
+            // 1. Look into the cache on disk at once (no waiting and no network).
             if let Some(hit) = check_disk_cache(&cache_dir, &key, &cache_lock) {
                 if !cancelled() {
                     emit(Event::Artwork(key, hit));
@@ -319,7 +321,7 @@ impl ArtworkSource {
                 return;
             }
 
-            // 2. Chờ bài hát đứng yên trước khi gọi mạng.
+            // 2. Wait until the song stays the same before using the network.
             if !net.debounce.is_zero() {
                 let mut g = wake.0.lock().unwrap_or_else(|e| e.into_inner());
                 let deadline = std::time::Instant::now() + net.debounce;
@@ -338,12 +340,12 @@ impl ArtworkSource {
                 return;
             }
 
-            // 3. Mạng tính tiền theo dung lượng thì không tải (và không ghi âm tính).
+            // 3. Download nothing on a metered connection (and do not note that there is no cover).
             if net.check_metered && is_metered_network() {
                 return;
             }
 
-            // 4. Hỏi Apple và lưu đệm nếu thành công.
+            // 4. Ask Apple, and keep the clip when that succeeds.
             let mut decode = images.as_ref().and_then(|(local, load)| {
                 local.as_ref().is_none_or(|p| p.0.w.min(p.0.h) < 130).then_some(*load)
             });
@@ -355,7 +357,7 @@ impl ArtworkSource {
                 let Some(url) = still_url(json, id) else { return };
                 let Some(decode) = decode.take() else { return };
                 let (seq, emit, key) = (seq.clone(), emit.clone(), key.clone());
-                // Không làm chậm chuỗi tải clip. Tối đa một ảnh cho lần tìm này.
+                // It does not slow down the download of the clip. At most one picture per search.
                 worker::aside(move || {
                     let active = || seq.load(Ordering::SeqCst) == ticket;
                     if active() && !is_metered_network()
@@ -400,8 +402,8 @@ enum FetchOutcome {
     Transient,
 }
 
-/// Kiểm tra đệm đĩa: `Some(Some(path))` là có clip, `Some(None)` là album còn hạn nhớ âm tính,
-/// `None` là chưa có trong đệm.
+/// Look into the cache on disk: `Some(Some(path))` is a clip, `Some(None)` is an album known to have none,
+/// and `None` is an album that is not in the cache.
 fn check_disk_cache(dir: &Path, key: &ArtKey, lock: &Mutex<()>) -> Option<Option<String>> {
     let _g = lock.lock().unwrap_or_else(|e| e.into_inner());
     let file_name = clip_file_name(key);
@@ -453,7 +455,7 @@ fn save_clip(dir: &Path, key: &ArtKey, bytes: &[u8], max_bytes: u64, lock: &Mute
     dest.exists().then(|| dest.to_string_lossy().into_owned())
 }
 
-/// Chỉ dùng ảnh của đúng kết quả đã khớp, không lấy bừa phần tử đầu.
+/// Only use the picture of the very result that matched, not just the first one.
 fn still_url(json: &[u8], id: u64) -> Option<String> {
     let data: serde_json::Value = serde_json::from_slice(json).ok()?;
     let found = data["results"].as_array()?.iter().find(|v| v["collectionId"].as_u64() == Some(id))?;
@@ -461,7 +463,7 @@ fn still_url(json: &[u8], id: u64) -> Option<String> {
     is_allowed_apple_url(&url).then_some(url)
 }
 
-/// Tránh chuyển hướng 301 từ /album/{id}. Chỉ dùng đúng trang album và vùng đã chọn.
+/// Avoids the 301 redirect of /album/{id}. Only the page of the chosen album and region is used.
 fn album_page(json: &[u8], music: &str, cc: &str, id: u64) -> Option<String> {
     let data: serde_json::Value = serde_json::from_slice(json).ok()?;
     let found = data["results"].as_array()?.iter().find(|v| v["collectionId"].as_u64() == Some(id))?;
@@ -521,8 +523,8 @@ fn fetch_from_apple(
     let mut saw_clean_200 = false;
     let mut any_network_err = false;
 
-    // Trước đây mỗi vùng có tối đa một lượt tìm album, một lượt tìm bài và một trang.
-    // Cả vùng đoán lẫn bộ dự phòng (kể cả ảnh nhỏ) dùng chung đúng hai lượt bổ sung.
+    // Each region used to have at most one search for the album, one for the song and one page.
+    // The guessed region and the fallbacks (also for small pictures) share exactly two more turns.
     let regions = if net.country.as_ref().is_some_and(|c| c != "us") { 2 } else { 1 };
     let has_album = !key.album.trim().is_empty();
     let has_song = !key.title.trim().is_empty();
@@ -540,7 +542,7 @@ fn fetch_from_apple(
         let mut collection_id = None;
         let mut page_url = None;
 
-        // Bước 1a: tìm theo album nếu có tên album.
+        // Step 1a: search by album when there is an album name.
         if has_album && !alternate {
             lookups -= 1;
             let term = format!("{prim_artist} {}", artwork::strip_trailing_groups(&key.album));
@@ -566,7 +568,7 @@ fn fetch_from_apple(
             return FetchOutcome::Transient;
         }
 
-        // Bước 1b: không có album khớp thì tìm theo bài hát (`entity=song`).
+        // Step 1b: when no album matches, search by song (`entity=song`).
         let by_album = collection_id.is_some();
         if !by_album && has_song && lookups >= 2 {
             lookups -= 1;
@@ -613,7 +615,7 @@ fn fetch_from_apple(
             return FetchOutcome::Transient;
         }
 
-        // Bước 2: lấy trang công khai Apple Music và đọc khối JSON `videoArtwork`.
+        // Step 2: get the public page of Apple Music and read the JSON block `videoArtwork`.
         lookups -= 1;
         checked.push(cid);
         let page_url = page_url.unwrap_or_else(|| format!("{music}/{cc}/album/{cid}"));
@@ -643,7 +645,7 @@ fn fetch_from_apple(
             start();
         }
 
-        // Bước 3: lấy danh sách `.m3u8` tổng và chọn mức H.264 phù hợp.
+        // Step 3: get the main `.m3u8` list and choose the H.264 level that fits.
         let master = match get(&master_url, PLAYLIST_LIMIT) {
             Ok(r) if r.status == 200 => r,
             _ => {
@@ -661,7 +663,7 @@ fn fetch_from_apple(
             return FetchOutcome::Transient;
         }
 
-        // Bước 4: lấy danh sách mức đã chọn và tải thẳng một file MP4 duy nhất.
+        // Step 4: get the list of the chosen level and download its single MP4 file.
         let variant = match get(&variant_url, PLAYLIST_LIMIT) {
             Ok(r) if r.status == 200 => r,
             _ => {
@@ -936,7 +938,7 @@ mod tests {
         idx.used.insert("ccc.mp4".into(), 200);
         write_index(&dir.0, &idx);
 
-        // Tổng 3 file = 3 * 88 = 264 byte. Cắt về 180 byte -> bỏ `aaa.mp4` (cũ nhất = 100).
+        // The 3 files are 3 * 88 = 264 bytes. Cut to 180 bytes -> `aaa.mp4` goes (the oldest = 100).
         prune_cache(&dir.0, 180);
         assert!(!a.exists(), "file cũ nhất phải bị xoá");
         assert!(b.exists() && c.exists(), "hai file dùng gần hơn phải còn");
@@ -1034,11 +1036,11 @@ mod tests {
             title: "T2".into(),
             quality: CoverQuality::Medium,
         };
-        // Đổi bài liên tục trong cửa sổ chờ: `Skipped` không bao giờ chạm mạng.
+        // The song changes again and again while it waits: `Skipped` never touches the network.
         src.fetch(Some(k_skip));
         thread::sleep(Duration::from_millis(30));
         src.fetch(Some(k_slow));
-        // Chờ `Slow` bắt đầu tải rồi đổi sang `Fast` giữa lúc tải.
+        // Wait until `Slow` starts to download, then change to `Fast` in the middle of it.
         thread::sleep(Duration::from_millis(180));
         let (tx_video, rx_video) = mpsc::channel();
         src.fetch_with_still(Some(k_fast.clone()), None, move |key| {
@@ -1054,9 +1056,9 @@ mod tests {
         let saved = got_path.expect("phải lưu được file mp4");
         assert!(Path::new(&saved).exists());
         assert_eq!(fs::read(&saved).unwrap(), mp4_bytes);
-        // Không nhận nhầm kết quả trễ của bài `Slow`.
+        // The late result of the song `Slow` must not be taken.
         assert!(rx.recv_timeout(Duration::from_millis(250)).is_err());
-        // Cùng album đã có trên đĩa: không hỏi Apple, không phát tín hiệu chuẩn bị lần hai.
+        // The same album is already on disk: Apple is not asked, and no second signal to prepare is sent.
         let before = hits.lock().unwrap().len();
         let next = ArtKey { title: "T3".into(), ..k_fast };
         src.fetch_with_still(Some(next.clone()), None, |_| panic!("không cần chuẩn bị khi đã có file"));
@@ -1137,7 +1139,7 @@ mod tests {
         let lock = Mutex::new(());
         let net = mock_net(port, Duration::ZERO, 120);
 
-        // 1. Không phải MP4 -> bị từ chối, không lưu file.
+        // 1. Not an MP4 -> refused, and no file is saved.
         let k_bad = ArtKey {
             artist: "BadFile".into(),
             album: "Fake".into(),
@@ -1149,7 +1151,7 @@ mod tests {
             FetchOutcome::Transient
         ));
 
-        // 2. File vượt giới hạn clip_limit (120 byte) -> bị từ chối.
+        // 2. A file over the limit clip_limit (120 bytes) -> refused.
         let k_big = ArtKey {
             artist: "BigFile".into(),
             album: "Huge".into(),
@@ -1161,7 +1163,7 @@ mod tests {
             FetchOutcome::Transient
         ));
 
-        // 3. Album không có bìa động -> ghi nhớ âm tính, lần sau không gọi mạng nữa.
+        // 3. An album without a moving cover -> noted, and the network is not used next time.
         let k_no = ArtKey {
             artist: "NoAnim".into(),
             album: "Plain".into(),
@@ -1203,7 +1205,7 @@ mod tests {
         }
     }
 
-    // Tiến trình thử không cửa sổ, chỉ nhận đường dẫn bìa qua stdin.
+    // A test process without a window that only gets the path of the cover through stdin.
     #[test]
     #[ignore]
     fn decoder_probe_child() {
@@ -1225,7 +1227,7 @@ mod tests {
             threadType: DQTYPE_THREAD_CURRENT,
             apartmentType: DQTAT_COM_STA,
         };
-        // SAFETY: Luồng thử STA chưa có hàng đợi. Không tạo cửa sổ.
+        // SAFETY: The STA test thread has no queue yet. It makes no window.
         let _dispatcher = unsafe { CreateDispatcherQueueController(opts) }.unwrap();
         let comp = windows::UI::Composition::Compositor::new().unwrap();
         let dir = TempDir::new("latency");
@@ -1256,7 +1258,8 @@ mod tests {
                 let (ready_tx, ready_rx) = mpsc::channel();
                 let spawn = || ArtPlayer::prepare(move || { let _ = ready_tx.send(()); }).unwrap();
                 let timeout = Duration::from_secs(25);
-                // Bảng mở khi bìa chưa có: nạp D3D trong lúc tải HLS. Có đệm: khởi tạo sau khi đọc file.
+                // The panel opens before the cover is there: D3D is loaded while HLS downloads. With a cached file: it
+                // is set up after the file is read.
                 let (mut player, path, file) = if cached {
                     let path = rx.recv_timeout(timeout).unwrap().unwrap();
                     let file = start.elapsed();

@@ -1,4 +1,4 @@
-//! Bảng chính bung ra từ viên pill và các trang con.
+//! The main panel that opens from the pill, and its subpages.
 
 use pilune_core::{t, tf};
 use pilune_core::color::{BAD, BLACK, Color, MUTED, TILE, WHITE};
@@ -19,16 +19,27 @@ use pilune_ui::node::{
 use super::{Cx, coding, ellipsis, single_line, tool_badge, tool_logo};
 
 pub const PANEL_W: f32 = 438.0;
-/// Trang lời đầy đủ, gồm cả hàng chấm trang.
+/// The full lyrics page, with the row of page dots.
 const LYRICS_H: f32 = 548.0;
 pub const PANEL_RAD: f32 = 30.0;
-pub(super) const HOME_HEADER_H: f32 = 74.0;
+pub(super) const HOME_HEADER_H: f32 = 86.0;
 pub(super) const SUB_HEADER_H: f32 = 62.0;
 pub(crate) const PINNED_TODO_HEADER_H: f32 = SUB_HEADER_H;
 pub(super) const TILE_H: f32 = 69.0;
 const SCREEN_MARGIN_H: f32 = 56.0;
+/// Corners of every block in the main panel.
+const TILE_RAD: f32 = 17.0;
+/// How far down the colour of the cover reaches in the main panel.
+const TINT_H: f32 = 190.0;
+/// The panel is laid out [`PANEL_W`] wide and shown at 380, with everything in it smaller by the same share.
+const PANEL_SCALE: f32 = 380.0 / PANEL_W;
 
-/// Dựng bảng chính rộng 438 px cho trang `page`.
+/// How large an open panel is shown. A page that holds the window of an app keeps the size of that window.
+pub fn panel_scale(cx: &Cx) -> f32 {
+    if cx.app.extra_page().is_some_and(|p| p.app().is_some()) { 1.0 } else { PANEL_SCALE }
+}
+
+/// Build the main panel, 438 px wide, for the page `page`.
 pub fn panel(cx: &Cx, page: Page) -> Node<Action> {
     let max_h = max_panel_h(cx);
     let content = match page {
@@ -75,7 +86,7 @@ fn max_panel_h(cx: &Cx) -> f32 {
             (m.rect.h as f32 / scale).max(0.0)
         })
         .unwrap_or(1080.0);
-    // Thanh nằm ở mép kia thì bảng dừng lại trước khi chạm nó.
+    // With the bar at the other edge, the panel stops before it touches the bar.
     let margin = if cx.apart() { SCREEN_MARGIN_H + 48.0 } else { SCREEN_MARGIN_H };
     (logical_h - margin).clamp(160.0, logical_h.max(160.0))
 }
@@ -114,7 +125,8 @@ pub(crate) fn panel_fill(cx: &Cx, scale: f32) -> Fill {
     }
 }
 
-/// Lớp nền, hình nền mờ (`backdrop`) và lớp phủ tối của bảng chính, dùng chung cho bảng thật và pill giả lập.
+/// The background, the blurred wallpaper (`backdrop`) and the dark layer of the main panel, shared by the real panel
+/// and the model of the pill.
 pub(super) fn panel_layers(cx: &Cx, scale: f32) -> Vec<Node<Action>> {
     let notch = cx.notch();
     let theme = cx.theme();
@@ -134,7 +146,7 @@ pub(super) fn panel_layers(cx: &Cx, scale: f32) -> Vec<Node<Action>> {
         let scrim = if theme.surface.light {
             Fill::Fade(vec![(0., theme.top.alpha(0.96)), (0.48, theme.deep.alpha(0.87)), (1., theme.deep)])
         } else if notch {
-            // Phía dính mép phải đen hẳn để liền với viền máy.
+            // The side that touches the right edge is fully black, to join the bezel.
             let (top, bottom) = if cx.below() { (0.62, 1.0) } else { (1.0, 0.94) };
             Fill::Fade(vec![
                 (0.0, scrim_col.alpha(top)),
@@ -160,7 +172,8 @@ pub(super) fn panel_layers(cx: &Cx, scale: f32) -> Vec<Node<Action>> {
     layers
 }
 
-/// Bọc phần ruột bảng bằng nền, góc bo và mũ phẳng phía dính mép (nếu dáng Notch).
+/// Wrap the inside of the panel with its background, its corners and the flat cap where it touches the edge (in the
+/// Notch shape).
 pub(super) fn panel_shell(
     cx: &Cx,
     content: Node<Action>,
@@ -189,7 +202,7 @@ fn panel_shell_with(
     layers.push(content);
     let rounded = stack(layers).w(Len::Px(w)).max_h(max_h).radius(rad);
     if cx.notch() && draw_bg {
-        // Nền vuông phía dính mép, hai góc còn lại bo theo bán kính bảng.
+        // A square background where it touches the edge, and the other two corners have the radius of the panel.
         let cap = Node::new(Kind::Space).w(Len::Fill(1.0)).h(Len::Px(rad)).bg(cx.theme().surface.notch);
         let edge = if cx.below() { Align::End } else { Align::Start };
         let cap = row([cap]).w(Len::Fill(1.0)).h(Len::Fill(1.0)).align(edge);
@@ -199,14 +212,16 @@ fn panel_shell_with(
     }
 }
 
+/// Only the lyrics have the cover behind them. The main panel keeps a plain background with a tint of its colour.
 fn full_art(cx: &Cx) -> bool {
-    (cx.app.lyrics_open() || cx.app.page_index() == 0 || cx.app.tile_page("music") == Some(cx.app.page_index()))
+    cx.app.lyrics_open()
         && cx.app.config.music.album_background == pilune_core::config::AlbumBackground::WholePanel
         && (cx.app.current_cover().is_some() || cx.art.is_some())
 }
 
-/// Độ đậm lớp phủ ở đầu, giữa và cuối bảng. Bìa tối thì phủ nhẹ để thấy ảnh, bìa sáng thì đủ đậm để chữ trắng luôn đọc
-/// được: chỗ sáng nhất của mỗi đoạn sau khi phủ không quá `LIMIT`.
+/// How strong the dark layer is at the top, middle and bottom of the panel. A dark cover gets a light layer so the
+/// picture is seen, and a bright one gets enough to keep white text readable: the brightest place of each part stays
+/// below `LIMIT`.
 fn cover_scrim(pic: &pilune_core::data::Pic) -> [f32; 3] {
     const LIMIT: f32 = 92.0;
     let b = &pic.0;
@@ -218,7 +233,7 @@ fn cover_scrim(pic: &pilune_core::data::Pic) -> [f32; 3] {
         for p in px.as_chunks::<4>().0 {
             count[((u32::from(p[2]) * 54 + u32::from(p[1]) * 183 + u32::from(p[0]) * 19) >> 8) as usize] += 1;
         }
-        // Bỏ qua 2% sáng nhất: vài đốm nhỏ không làm khó đọc cả dòng chữ.
+        // Ignore the brightest 2%: a few small spots do not make a line of text hard to read.
         let mut left = (px.len() / 4 / 50) as u32;
         let brightest = (0..256).rev().find(|&v| {
             let over = count[v] > left;
@@ -230,12 +245,13 @@ fn cover_scrim(pic: &pilune_core::data::Pic) -> [f32; 3] {
     [band(0, 4, 0.26), band(3, 7, 0.40), band(6, 10, 0.58)]
 }
 
-/// Lớp phủ trang lời: thấy trọn bìa, chỉ tối thêm khi bìa sáng. Câu hát cỡ lớn và đậm nên cần ít tương phản hơn dòng
-/// chữ nhỏ ở đầu trang. Bìa động có khung sáng hơn ảnh tĩnh nên mức tối thiểu cao hơn một chút.
+/// The layer of the lyrics page: the whole cover is seen, and it gets darker only when the cover is bright. The lyrics
+/// are large and bold, so they need less contrast than the small text at the top. The frames of an animated cover can
+/// be brighter than the still one, so its minimum is a little higher.
 fn lyric_scrim(cover: [f32; 3], moving: bool, h: f32) -> Vec<(f32, Color)> {
     let least = if moving { 0.26 } else { 0.18 };
     let top = cover[0].max(least + 0.10);
-    // `cover` giữ chỗ sáng nhất dưới 92; câu hát cần dưới 115 để chữ trắng đạt 4,5:1.
+    // `cover` keeps the brightest place below 92. The lyrics need it below 115 for white text at 4.5:1.
     let verse = (1. - (1. - cover[1].max(cover[2])) * 115. / 92.).max(least);
     vec![(0., BLACK.alpha(top)), (130. / h, BLACK.alpha(top)), (190. / h, BLACK.alpha(verse)), (1., BLACK.alpha(verse))]
 }
@@ -257,7 +273,7 @@ fn blurred_cover(pic: &pilune_core::data::Pic) -> CoverBackdrop {
         if let Some((source, blurred)) = last && source.as_ptr() == Arc::as_ptr(&pic.0) {
             return blurred.clone();
         }
-        // Ảnh nhỏ phóng to thì vỡ hạt nên làm mềm. Đủ nét thì dùng thẳng.
+        // A small picture gets grainy when enlarged, so it is softened. A sharp one is used as it is.
         let image = if pic.0.w.min(pic.0.h) < 300 { pilune_ui::surface::album_backdrop(pic) } else { pic.clone() };
         let blurred = CoverBackdrop {
             deep: pilune_core::color::theme(&pic.0, None).deep,
@@ -278,84 +294,50 @@ fn home_art_aura(cx: &Cx) -> Option<Node<Action>> {
     let full = full_art(cx);
     let fill = |n: Node<Action>| n.w(Len::Fill(1.0)).h(Len::Fill(1.0));
     if full {
-        // Chỉ nền đặc theo chiều cao bảng. Khung ngoài cắt phần ảnh thừa ở dưới.
+        // Only the solid background follows the height of the panel. The outer frame cuts what is too much of the
+        // picture at the bottom.
         let backdrop = cover.map(blurred_cover);
         let deep = if cx.theme().surface.light { cx.theme().deep } else { backdrop.as_ref().map_or(cx.theme().deep, |b| b.deep) };
         let mut layers = vec![fill(space()).bg(deep).key(Key::of("home-base"), Motion::Jump)];
         let h = if cx.art.is_some_and(|a| a.portrait) {
             PANEL_W * 4. / 3.
-        } else if cx.app.lyrics_open() {
-            // Trang lời không có ô nào ở dưới: bìa phủ hết bảng, cắt đều hai bên.
-            LYRICS_H
         } else {
-            PANEL_W
+            // The lyrics page has no tiles below: the cover fills the whole panel and is cut evenly on both sides.
+            LYRICS_H
         };
         let mut scrim = [0.60, 0.68, 0.84];
         if let Some(bg) = backdrop {
             scrim = bg.scrim;
             let bg = bg.image;
             let key = Key::at("home-still", std::sync::Arc::as_ptr(&bg.0) as usize);
-            // Mép bìa vuông vẫn phải tan vào nền khi video dọc đang mờ dần vào.
-            // Cả hai nút vẽ một lần lên cùng mặt ảnh, không thêm lớp hay mặt nạ GPU.
-            let whole = cx.app.lyrics_open();
-            let mut still = vec![fill(space()).fill(Fill::Pic(bg))];
-            if !whole {
-                still.push(fill(space()).fill(Fill::Fade(vec![(0.82, deep.alpha(0.)), (0.98, deep)])));
-            }
-            let still = stack(still);
+            let still = stack([fill(space()).fill(Fill::Pic(bg))]);
             let motion = if cx.app.animated_art_allowed() {
                 Motion::Cover { playing: cx.art.is_none() && cx.app.media.as_ref().is_some_and(|m| m.playing) }
             } else {
                 Motion::Slide
             };
-            layers.push(still.size(PANEL_W, if whole { LYRICS_H } else { PANEL_W }).key(key, motion));
+            layers.push(still.size(PANEL_W, LYRICS_H).key(key, motion));
         }
         if let Some(art) = cx.art {
             layers.push(surface(art.clone(), PANEL_W, h).key(Key::at("home-video", art.id), Motion::Slide));
         }
         let stops = if cx.theme().surface.light {
             vec![(0., cx.theme().top.alpha(0.85)), (0.46, deep.alpha(0.8)), (0.97, deep), (1., deep)]
-        } else if cx.app.lyrics_open() {
-            lyric_scrim(scrim, cx.art.is_some(), h)
         } else {
-            let middle = if cx.art.is_some() { 0.46 } else { (scrim[1] - 0.12).max(0.28) };
-            // Mốc 150 DIP nằm ngay dưới thanh tua. Tan hết trước mép cuối, kể cả khi trôi nhẹ.
-            vec![
-                (0., BLACK.alpha(scrim[0].max(if cx.art.is_some() { 0.60 } else { 0. }))),
-                (150. / h, BLACK.alpha(scrim[0].max(scrim[1]).max(if cx.art.is_some() { 0.60 } else { 0. }))),
-                (0.44, BLACK.alpha(middle)),
-                (0.62, deep.alpha(scrim[2])),
-                (0.97, deep),
-                (1., deep),
-            ]
+            lyric_scrim(scrim, cx.art.is_some(), h)
         };
         layers.push(space().size(PANEL_W, h).fill(Fill::Fade(stops)).key(Key::of("home-scrim"), Motion::PageBackdrop));
         return Some(fill(stack(layers)));
     }
-    // Chỉ bật quầng cố định đầu bảng khi ô Nhạc đứng đầu danh sách ô đang hiện.
+    // The fixed glow at the top is only on when the Music tile is the first one that is shown.
     let first = cx.app.tiles().into_iter().find(|id| tile_span(cx, id).is_some());
     if !cx.app.lyrics_open() && first != Some("music") {
         return None;
     }
-    const OVERFLOW: f32 = 32.0;
-    let glow_top = (if cx.app.lyrics_open() { HOME_HEADER_H } else { home_header_h(cx) } - OVERFLOW).max(0.0);
-    let glow_h = 71.0 + OVERFLOW * 2.0;
-    // Bìa động và ảnh mờ khác loại lớp vẽ nên phải khác khoá, không thì lớp cũ bị giữ lại.
-    let (bg, key) = if let Some(art) = cx.art {
-        (surface(
-            pilune_ui::Surface::backdrop(art.id, art.brush.clone()).with_preview(art.preview.clone()),
-            PANEL_W,
-            glow_h,
-        ), Key::at("media-art-bg", art.id))
-    } else {
-        (space().fill(Fill::Pic(blurred_cover(cover?).image)).opacity(0.20), Key::of("media-art-still"))
-    };
-    let bg = bg.w(Len::Fill(1.0)).h(Len::Px(glow_h)).key(key, Motion::PageBackdrop);
-    Some(
-        col([Node::new(Kind::Space).size(1.0, glow_top), bg])
-            .w(Len::Fill(1.0))
-            .h(Len::Fill(1.0)),
-    )
+    // Only the colour of the cover, strongest at the top and gone before the tiles.
+    let top = super::pill::cover_colors(cx.app.current_cover().or(cover)?).0;
+    let tint = Fill::Down(vec![(0.0, top.alpha(if cx.theme().surface.light { 0.0 } else { 0.55 })), (TINT_H, top.alpha(0.0))]);
+    Some(fill(space()).fill(tint).key(Key::of("media-tint"), Motion::PageBackdrop))
 }
 
 fn wrap_panel(cx: &Cx, page: Page, content: Node<Action>, max_h: f32) -> Node<Action> {
@@ -377,7 +359,7 @@ fn wrap_panel(cx: &Cx, page: Page, content: Node<Action>, max_h: f32) -> Node<Ac
     let shell = if page == Page::Home && !cx.app.config.pill.pages.is_empty() {
         Motion::PageShell
     } else { Motion::Slide };
-    let mut root = panel_shell_with(cx, page_node, aura, pw, max_h, 1.0, !cx.glass() && !cx.theme().surface.material.is_mica())
+    let mut root = panel_shell_with(cx, page_node, aura, pw, max_h, 1.0, !cx.menu_glass() && !cx.theme().surface.material.is_mica())
         .key(Key::of("panel"), shell)
         .on(Gesture::Right, Action::Open(Place::Menu(Menu::Pill)));
     if let Some(overlay) = super::drawer::panel_drop_overlay(cx) {
@@ -390,7 +372,7 @@ fn wrap_panel(cx: &Cx, page: Page, content: Node<Action>, max_h: f32) -> Node<Ac
     }
 }
 
-/// Tách từng chữ số có `TextStyle` riêng thành nút có khoá `Motion::Roll`.
+/// Make each digit with its own `TextStyle` a node with a `Motion::Roll` key.
 fn digits_styled(prefix: &str, s: &str, style: TextStyle, color: Color) -> Node<Action> {
     let chars: Vec<char> = s.chars().collect();
     let len = chars.len();
@@ -400,7 +382,7 @@ fn digits_styled(prefix: &str, s: &str, style: TextStyle, color: Color) -> Node<
         .map(|(i, ch)| {
             let n = Node::new(Kind::Text(ch.to_string(), style)).color(color);
             if ch.is_ascii_digit() {
-                // Đánh chỉ số từ phải sang trái để hàng đơn vị giữ khoá khi số tăng/giảm chữ số.
+                // Numbered from right to left, so the ones keep their key when the number gets more or fewer digits.
                 n.key(Key::at(prefix, len - 1 - i), Motion::Roll)
             } else {
                 n
@@ -414,10 +396,10 @@ fn fmt_mmss(secs: u32) -> String {
     format!("{}:{:02}", secs / 60, secs % 60)
 }
 
-// ---- Trang chủ ----
+// ---- The first page ----
 
 pub(super) fn home_header_h(cx: &Cx) -> f32 {
-    if cx.app.page_index() == 0 { HOME_HEADER_H } else { 54.0 }
+    if cx.app.page_index() == 0 { HOME_HEADER_H } else { 66.0 }
 }
 
 pub(super) fn page_title(cx: &Cx, i: usize) -> String {
@@ -446,8 +428,13 @@ fn page_home(cx: &Cx, max_h: f32) -> Node<Action> {
     let footer = if count > 1 || hover { 38.0 } else { 0.0 };
     let lyrics = cx.app.extra_page().is_some_and(|p| p.id == "lyrics");
     let mut kids = if lyrics { vec![super::lyrics(cx, PANEL_W, max_h - footer)] } else {
-        let mut body = home_grid(cx)
-            .pad(18.0, 0.0, 18.0, if footer > 0.0 { 3.0 } else { 14.0 })
+        let grid = home_grid(cx);
+        let grid = match fresh_notices(cx) {
+            Some(fresh) if page == 0 => col([fresh, grid]).gap(10.0),
+            _ => grid,
+        };
+        let mut body = grid
+            .pad(18.0, 0.0, 18.0, if footer > 0.0 { 3.0 } else { 18.0 })
             .max_h((max_h - home_header_h(cx) - footer).max(0.0))
             .scroll()
             .key(Key::at("home-scroll", page), Motion::Slide);
@@ -507,7 +494,7 @@ fn pill_actions(cx: &Cx, add: bool) -> [Node<Action>; 2] {
         // A second click in the same place takes the question back instead of exiting.
         let quit = t!("Thoát Pilune", "Exit Pilune");
         let yes = row([text(quit, 13.0, 600).color(WHITE)]).h(Len::Px(28.0)).pad(12.0, 0.0, 12.0, 0.0).center()
-            .radius(14.0).bg(BAD.alpha(0.55)).hover(BAD.alpha(0.75)).button(quit, Action::Quit);
+            .radius(14.0).bg(BAD.alpha(0.55)).hover(WHITE.alpha(0.15)).button(quit, Action::Quit);
         row([yes, button(t!("Huỷ", "Cancel"), "f-dismiss", WHITE, Action::QuitAsk(false))]).gap(4.0)
     } else {
         let quit = button(t!("Thoát Pilune", "Exit Pilune"), "f-power", MUTED, Action::QuitAsk(true));
@@ -593,6 +580,9 @@ fn make_home_add(s: String) -> Action {
     Action::Widget(widget::Do::Time(time::Do::HomeAdd(s)))
 }
 
+/// The day that is today stays blue in every theme.
+const TODAY: Color = Color::rgb(0x3a68ef);
+
 fn home_today(cx: &Cx) -> Node<Action> {
     let names = cx.app.config.calendar.week_start.names();
     let accent = cx.theme().accent;
@@ -607,7 +597,6 @@ fn home_today(cx: &Cx) -> Node<Action> {
         .button(t!("Mở thẻ Lịch", "Open calendar"), open_cal.clone());
 
     let head = row([
-        icon("k-calendar", 15.0),
         text(t!("Hôm nay", "Today"), 14.0, 600).color(MUTED),
         space(),
         expand,
@@ -622,6 +611,9 @@ fn home_today(cx: &Cx) -> Node<Action> {
         let today_dn = time::day_number(c.year, c.month, c.day);
         let (monday_dn, picked) = days::home_week_picked(cx.app);
         let events = days::merged_events(cx.app);
+        // The light theme swaps black and white, and the number is white in both.
+        let on_today = if cx.theme().surface.light { BLACK } else { WHITE };
+        let any_dots = (0..7).any(|i| events.iter().any(|e| days::event_on_day(e, monday_dn + i)));
         let mut day_cols = Vec::with_capacity(7);
         for i in 0..7i64 {
             let dn = monday_dn + i;
@@ -637,22 +629,16 @@ fn home_today(cx: &Cx) -> Node<Action> {
                 .color(if is_today || is_picked { WHITE } else { MUTED });
 
             let circle = if is_today {
-                row([text(display_day.to_string(), 14.0, 700).color(BLACK)])
-                    .size(30.0, 30.0)
+                row([text(display_day.to_string(), 14.0, 700).color(on_today)])
+                    .size(28.0, 28.0)
                     .center()
-                    .bg(accent)
-                    .radius(15.0)
-            } else if is_picked {
-                row([text(display_day.to_string(), 14.0, 600).color(WHITE)])
-                    .size(30.0, 30.0)
-                    .center()
-                    .bg(WHITE.alpha(0.18))
-                    .radius(15.0)
+                    .bg(TODAY)
+                    .radius(14.0)
             } else {
-                row([text(display_day.to_string(), 14.0, 600).color(WHITE)]).size(30.0, 30.0).center()
+                row([text(display_day.to_string(), 14.0, 600).color(WHITE)]).size(28.0, 28.0).center()
             };
 
-            let dots = if n_dots > 0 {
+            let dots = any_dots.then(|| if n_dots > 0 {
                 let dot_color = if is_today || is_picked { accent } else { WHITE.alpha(0.55) };
                 let list: Vec<Node<Action>> = (0..n_dots)
                     .map(|_| Node::new(Kind::Space).size(4.0, 4.0).bg(dot_color).radius(2.0))
@@ -660,7 +646,7 @@ fn home_today(cx: &Cx) -> Node<Action> {
                 row(list).gap(3.0).h(Len::Px(5.0)).center()
             } else {
                 Node::new(Kind::Space).size(4.0, 5.0)
-            };
+            });
 
             let secondary = other.filter(|_| mode.both()).map(|t| {
                 text(t.cell_label(), 10.5, 500)
@@ -674,10 +660,11 @@ fn home_today(cx: &Cx) -> Node<Action> {
                 None => gregorian_label,
             };
             day_cols.push(
-                col([wd, circle].into_iter().chain(secondary).chain(super::billing::marks(cx, dn, WHITE)).chain([dots]).collect::<Vec<_>>())
+                col([wd, circle].into_iter().chain(secondary).chain(super::billing::marks(cx, dn, WHITE)).chain(dots).collect::<Vec<_>>())
                     .align(Align::Center)
-                    .gap(4.0)
-                    .pad(0.0, 4.0, 0.0, 4.0)
+                    .gap(3.0)
+                    .pad(0.0, 5.0, 0.0, 5.0)
+                    .bg(WHITE.alpha(if is_picked { 0.10 } else { 0.0 }))
                     .radius(12.0)
                     .hover(WHITE.alpha(0.08))
                     .grow()
@@ -695,7 +682,8 @@ fn home_today(cx: &Cx) -> Node<Action> {
         let empty = renewals.is_empty();
         kids.extend(renewals);
         if list.is_empty() && empty {
-            kids.push(row([text(t!("Không có sự kiện", "No events"), 13.0, 500).color(MUTED)]).pad(4.0, 0.0, 4.0, 0.0));
+            let none = if picked_dn == today_dn { t!("Hôm nay chưa có gì.", "Nothing planned today.") } else { t!("Không có sự kiện", "No events") };
+            kids.push(row([text(none, 14.0, 500).color(MUTED)]).pad(2.0, 0.0, 2.0, 0.0));
         } else {
             let mut rows_ev = Vec::with_capacity(list.len().min(3));
             for ev in list.iter().take(3) {
@@ -750,7 +738,7 @@ fn home_today(cx: &Cx) -> Node<Action> {
     }
 
     let field = Node::new(Kind::Input {
-        hint: t!("Thêm: khám răng 15h, hoặc một việc", "Add: dentist at 15:00, or a task").into(),
+        hint: t!("Thêm: khám răng 15h, hoặc một việc", "Add to today: Dentist 3pm, or a thing to do").into(),
         style: TextStyle::new(14.0, 500),
         make: make_home_add,
         live: None,
@@ -771,17 +759,54 @@ fn home_today(cx: &Cx) -> Node<Action> {
         .radius(17.0)
 }
 
+/// The weather tile of the home page: one line in the header, beside the clock.
+fn weather_chip(cx: &Cx, condition: bool) -> Option<Node<Action>> {
+    if cx.app.config.weather.place.trim().is_empty() || !cx.app.tiles().contains(&"weather") {
+        return None;
+    }
+    let muted = |s: &str| ellipsis(s, 14.0, 500).color(MUTED).max_w(96.0);
+    let kids = match online::home_weather(cx.app) {
+        Some(w) => {
+            let mut kids = vec![icon(w.icon, 20.0).color(super::pill::sky(w.icon)), text(w.temp, 16.0, 700).color(WHITE)];
+            if condition {
+                kids.push(muted(w.condition));
+            }
+            kids
+        }
+        None if cx.app.widgets.online.weather_err.is_some() => {
+            vec![icon("k-w-cloudy", 20.0).color(MUTED), muted(t!("Không đọc được thời tiết", "Weather unavailable"))]
+        }
+        None => vec![icon("k-w-cloudy", 20.0).color(MUTED), muted(t!("Đang đọc thời tiết…", "Loading weather…"))],
+    };
+    Some(
+        row(kids)
+            .h(Len::Px(38.0))
+            .gap(6.0)
+            .pad(13.0, 0.0, 14.0, 0.0)
+            .bg(TILE)
+            .hover(WHITE.alpha(0.13))
+            .radius(19.0)
+            .button(t!("Thời tiết", "Weather"), Action::Open(Place::Card(Card::Widget(intern("weather")))))
+            .on(Gesture::Right, Action::Settings(settings::Do::Tiles(Some("weather")))),
+    )
+}
+
+/// The header starts and ends in line with the words in the tiles below it.
+pub(super) const HEAD_PAD: f32 = 18.0 + 14.0;
+/// Moves the header down, so the tops of its letters are as far from the top as their sides are from the side.
+pub(super) const HEAD_TOP: f32 = 13.0;
+
 pub(super) fn home_header(cx: &Cx) -> Node<Action> {
     let c = &cx.app.clock;
     if cx.app.page_index() > 0 {
         return row([
             ellipsis(page_title(cx, cx.app.page_index()), 19.0, 650).color(WHITE).grow(),
             text(format!("{:02}:{:02}", c.hour, c.minute), 17.0, 600).color(MUTED),
-        ]).align(Align::Center).pad(20.0, 0.0, 20.0, 0.0).gap(12.0)
+        ]).align(Align::Center).pad(HEAD_PAD, HEAD_TOP, HEAD_PAD, 0.0).gap(12.0)
             .size(PANEL_W, home_header_h(cx));
     }
     let base_greet = fmt::greeting(c.hour);
-    let trimmed_name = single_line(cx.app.name.trim());
+    let trimmed_name = single_line(cx.app.name.split_whitespace().next().unwrap_or(""));
     let greet = if !cx.app.page_name().is_empty() {
         single_line(cx.app.page_name())
     } else if trimmed_name.is_empty() {
@@ -799,16 +824,18 @@ pub(super) fn home_header(cx: &Cx) -> Node<Action> {
         lines: 1,
         strikethrough: false,
     };
+    let greet = Node::new(Kind::Text(greet, greet_style)).color(WHITE);
+    let greet_w = super::node_width(cx, &greet);
     let left = col([
-        Node::new(Kind::Text(greet, greet_style)).color(WHITE),
-        ellipsis(cx.app.full_date(), 14.0, 500).color(MUTED),
+        greet,
+        ellipsis(cx.app.long_date(), 14.0, 500).color(MUTED),
     ])
     .gap(2.0)
     .grow();
 
     let clock_style = TextStyle {
         font: Default::default(),
-        size: 27.0,
+        size: 28.0,
         weight: 700,
         spacing: -0.27,
         line: 1.25,
@@ -822,16 +849,22 @@ pub(super) fn home_header(cx: &Cx) -> Node<Action> {
         WHITE,
     );
 
+    // The name comes before the words of the weather, which its card repeats.
+    let room = PANEL_W - 2.0 * HEAD_PAD - 2.0 * 12.0 - super::node_width(cx, &clock) - greet_w;
+    let chip = weather_chip(cx, true)
+        .and_then(|chip| if super::node_width(cx, &chip) <= room { Some(chip) } else { weather_chip(cx, false) });
     let mut kids = vec![left];
-    if cx.app.config.pill.pages.is_empty() {
-        kids.push(add_tile());
+    match chip {
+        Some(chip) => kids.push(chip),
+        None if cx.app.config.pill.pages.is_empty() => kids.push(add_tile()),
+        None => {}
     }
     kids.push(clock);
     row(kids)
         .w(Len::Px(PANEL_W))
-        .h(Len::Px(HOME_HEADER_H))
-        .pad(20.0, 0.0, 20.0, 0.0)
-        .gap(10.0)
+        .h(Len::Px(home_header_h(cx)))
+        .pad(HEAD_PAD, HEAD_TOP, HEAD_PAD, 0.0)
+        .gap(12.0)
 }
 
 pub(super) fn home_media(cx: &Cx, media: &Media, lyrics: bool) -> Node<Action> {
@@ -839,7 +872,7 @@ pub(super) fn home_media(cx: &Cx, media: &Media, lyrics: bool) -> Node<Action> {
         Some(p) => pic(p, 65.0, 65.0).radius(14.0),
         None => row([text("♪", 30., 600).color(MUTED)]).size(65., 65.).center().bg(TILE).radius(14.),
     };
-    // Giữ nguyên lớp ảnh dưới video trong suốt 300 ms chuyển cảnh.
+    // The picture stays under the transparent video for the 300 ms of the transition.
     let mut layers = vec![cover_base];
     if let Some(art) = cx.art {
         let anim = surface(
@@ -853,10 +886,10 @@ pub(super) fn home_media(cx: &Cx, media: &Media, lyrics: bool) -> Node<Action> {
     }
     let cover = stack(layers).size(65.0, 65.0);
 
-    let mut info_kids = vec![
-        ellipsis(&media.title, 16.0, 600).color(WHITE),
-        ellipsis(&media.artist, 14.0, 500).color(MUTED),
-    ];
+    let mut info_kids = vec![ellipsis(&media.title, 16.0, 600).color(WHITE)];
+    if !media.artist.trim().is_empty() {
+        info_kids.push(ellipsis(&media.artist, 14.0, 500).color(MUTED));
+    }
 
     if media.length > 0 {
         let elapsed = pilune_core::lyrics::media_position(media, cx.app.now);
@@ -873,14 +906,19 @@ pub(super) fn home_media(cx: &Cx, media: &Media, lyrics: bool) -> Node<Action> {
             seek_bar,
             text(fmt_mmss((media.length / 1_000) as u32), 13.0, 500).color(MUTED),
         ])
-        .w(Len::Px(174.0))
+        .w(Len::Px(MEDIA_INFO_W))
         .gap(8.0);
-        // Hàng cao 28 px cho dễ bấm. Phần thừa thò xuống dưới, chữ và thanh vẫn đứng đúng chỗ của hàng cao 16,25 px.
+        // The row is 28 px high to be easy to click. The extra part goes below, and the text and the bar are still
+        // where they are in a 16.25 px row.
         info_kids.push(seek.h(Len::Px(SEEK_H + 1.125)).pad(0.0, 1.125, 0.0, 0.0));
+    } else {
+        // A browser tab may not say how long it is: keep the line, without an end time.
+        let bar = shape(Shape::Bar { value: 0.0, color: WHITE, track: WHITE.alpha(0.28) }, Len::Fill(1.0), Len::Px(5.0));
+        info_kids.push(row([text(fmt_mmss(0), 13.0, 500).color(MUTED), bar]).w(Len::Px(MEDIA_INFO_W)).gap(8.0).h(Len::Px(22.0)));
     }
 
-    let mut info = col(info_kids).w(Len::Px(174.0)).gap(0.0);
-    if media.length > 0 {
+    let mut info = col(info_kids).w(Len::Px(MEDIA_INFO_W)).gap(0.0);
+    if media.length > 0 && !media.artist.trim().is_empty() {
         info = info.h(Len::Px(60.75));
     }
 
@@ -892,7 +930,7 @@ pub(super) fn home_media(cx: &Cx, media: &Media, lyrics: bool) -> Node<Action> {
         true,
     );
     let next = media_ctl_btn("f-fast-forward", t!("Bài sau", "Next"), MediaKey::Next, media.can_next);
-    let controls = row([prev, toggle, next]).gap(7.0);
+    let controls = row([prev, toggle, next]).gap(10.0);
 
     let cover = if lyrics { cover } else {
         let button = super::icon_button("f-mic", 15., t!("Lời bài hát", "Lyrics"), Action::Open(Place::Panel(Page::Lyrics)))
@@ -901,7 +939,7 @@ pub(super) fn home_media(cx: &Cx, media: &Media, lyrics: bool) -> Node<Action> {
         stack([cover, badge]).size(65., 65.)
     };
     let left_group = row([cover, info]).gap(14.0);
-    // `.now` cao 65 px + margin-bottom 16 px, trong đó 10 px là khoảng cách giữa các ô.
+    // `.now` is 65 px high + 16 px margin-bottom, of which 10 px are the gap between tiles.
     row([left_group, space(), controls])
         .h(Len::Px(71.0))
         .gap(0.0)
@@ -909,12 +947,15 @@ pub(super) fn home_media(cx: &Cx, media: &Media, lyrics: bool) -> Node<Action> {
 }
 
 const SEEK_H: f32 = 28.0;
+/// Title, artist and seek bar, between the cover and the buttons.
+const MEDIA_INFO_W: f32 = 184.0;
 
-/// Thanh tua: bấm hay kéo tới đâu thì nhạc nhảy tới đó. Núm chỉ hiện khi chuột ở trên hoặc đang kéo.
+/// The seek bar: the music jumps to where it is clicked or dragged. The knob is only shown under the pointer or during
+/// a drag.
 pub(super) fn seek_bar(cx: &Cx, media: &Media, frac: f32, remaining: Option<u32>) -> Node<Action> {
     const KNOB: f32 = 11.0;
     let line = |n: Node<Action>| row([n]).h(Len::Px(SEEK_H)).align(Align::Center);
-    // Đang kéo thì thanh bám sát chuột, còn lại thì chạy êm theo bài.
+    // During a drag the bar stays with the pointer, otherwise it runs smoothly with the track.
     let motion = match remaining {
         Some(ms) => Motion::Progress(ms),
         None if cx.app.seeking() => Motion::Jump,
@@ -961,31 +1002,32 @@ pub(super) fn media_ctl_btn(
     }
 }
 
-/// Ô này có gì để hiện không, và có chiếm trọn một hàng không.
+/// Whether this tile has something to show, and whether it takes a whole row.
 pub(super) fn tile_span(cx: &Cx, id: WidgetId) -> Option<bool> {
     let app = cx.app;
     let half = |shows: bool| shows.then_some(false);
     let full = |shows: bool| shows.then_some(true);
     let timer = |kind: TimerKind, other: &str| match &app.saved.timer {
         Some(t) if t.kind == kind => Some(true),
-        // Cái đang chạy chiếm chỗ của cả hai.
+        // What is running takes the place of both.
         Some(_) if app.tiles().contains(&other) => None,
         _ => Some(false),
     };
     match id {
         "music" => full(app.media.is_some()),
-        "weather" => full(!app.config.weather.place.trim().is_empty()),
+        // Home shows it beside the clock, see `weather_chip`.
+        "weather" => full(app.page_index() > 0 && !app.config.weather.place.trim().is_empty()),
         "agent" => full(app.agents.is_some() || !app.coding.hooks.is_empty()),
         "calendar" | "subscriptions" => Some(true),
         "project" => half(app.coding.project.is_some()),
-        // Chưa có gì khác về viết code thì hạn mức đứng riêng một hàng, đủ chỗ cho giờ làm mới.
+        // Without anything else about coding, the quota has a row of its own, with space for the time of the reset.
         "quota" => (!app.quotas.is_empty()).then(|| !has_coding(cx)),
         "timer" => timer(TimerKind::Timer, "focus"),
         "focus" => timer(TimerKind::Focus, "timer"),
         "todos" | "notifications" | "machine" | "github" => Some(false),
         "dev_ports" => half(coding::has_ports(cx)),
         "clipboard" => half(coding::has_clips(cx)),
-        "shelf" => half(!app.shelf.is_empty()),
+        "shelf" => full(!app.shelf.is_empty()),
         "file_sort" => half(app.sort.pending_total() > 0),
         "layouts" => half(has_layouts(cx)),
         "coding_time" => half(coding::has_code(cx)),
@@ -1003,7 +1045,8 @@ fn has_coding(cx: &Cx) -> bool {
         || !cx.app.shelf.is_empty()
 }
 
-/// Ghép danh sách `(mục, trọn_hàng)` thành các hàng: hai ô nửa hàng đi thành đôi, ô lẻ đôi giãn ra hết hàng.
+/// Turn a list of `(item, whole_row)` into rows: two half tiles make a pair, and one without a partner stretches over
+/// the row.
 pub(super) fn pack_tiles<T>(
     items: impl IntoIterator<Item = (T, bool)>,
     gap: f32,
@@ -1020,7 +1063,7 @@ pub(super) fn pack_tiles<T>(
     col(rows).gap(gap)
 }
 
-/// Các ô theo thứ tự người dùng xếp: hai ô nửa hàng đi thành đôi, ô lẻ đôi thì giãn ra hết hàng.
+/// The tiles in the order of the user: two half tiles make a pair, and one without a partner stretches over the row.
 fn home_grid(cx: &Cx) -> Node<Action> {
     let shown: Vec<_> = cx.app.tiles().into_iter().filter_map(|id| Some((id, tile_span(cx, id)?))).collect();
     if shown.is_empty() {
@@ -1031,10 +1074,10 @@ fn home_grid(cx: &Cx) -> Node<Action> {
     pack_tiles(shown, 10.0, |id, full| tile(cx, id, full))
 }
 
-/// Nhóm kéo thả của các ô, để không lẫn với cụm và app trên thanh.
+/// The drag group of the tiles, so they do not mix with the clusters and apps of the bar.
 pub(super) const TILES: u64 = 2;
 
-/// Nội dung thật của một ô đang có dữ liệu trong bảng chính (chưa gắn kéo thả, khoá hay menu phải).
+/// The real content of a tile with data in the main panel (without its drag, key or right-click menu yet).
 pub(super) fn tile_body(cx: &Cx, id: WidgetId, full: bool) -> Node<Action> {
     let app = cx.app;
     match (id, &app.saved.timer) {
@@ -1060,12 +1103,9 @@ pub(super) fn tile_body(cx: &Cx, id: WidgetId, full: bool) -> Node<Action> {
     }
 }
 
-/// Một ô: kéo để đổi chỗ, kéo ra ngoài để bỏ, bấm phải để mở phần tuỳ chỉnh.
+/// A tile: drag it to another place, drag it out to remove it, right click to customize it.
 fn tile(cx: &Cx, id: WidgetId, full: bool) -> Node<Action> {
-    let mut body = tile_body(cx, id, full);
-    if !cx.theme().surface.light && full_art(cx) && body.fill.is_some() {
-        body = body.bg(Color::rgb(0x20222a).alpha(0.46));
-    }
+    let body = tile_body(cx, id, full);
     let carried = cx.app.tile_sorting.as_ref().is_some_and(|s| s.id == id);
     body.opacity(if carried { 0.3 } else { 1.0 })
         .sort_in(TILES, settings::code(id), Some(|id, step| Action::Settings(settings::Do::TileSort { id, step })))
@@ -1073,7 +1113,7 @@ fn tile(cx: &Cx, id: WidgetId, full: bool) -> Node<Action> {
         .key(Key::at("tile", id), Motion::Slide)
 }
 
-/// Ô của một tiện ích hay plugin người dùng thêm vào: cùng nội dung với cụm của nó trên thanh.
+/// The tile of a widget or plugin the user added: the same content as its cluster on the bar.
 fn tile_widget(cx: &Cx, id: WidgetId) -> Node<Action> {
     let val = match id {
         "machine" => {
@@ -1111,9 +1151,8 @@ pub(super) fn tile_frame(
 }
 
 fn tile_box(ic: Node<Action>, title: &str, right: Option<String>, val: Node<Action>, action: Action) -> Node<Action> {
-    let mut lb_kids = vec![ic, ellipsis(title, 14.0, 600).color(MUTED)];
+    let mut lb_kids = vec![row([ic, ellipsis(title, 14.0, 600).color(MUTED)]).gap(7.0).grow()];
     if let Some(r) = right {
-        lb_kids.push(space());
         lb_kids.push(ellipsis(r, 14.0, 500).color(MUTED));
     }
     let lb = row(lb_kids).gap(7.0).h(Len::Px(17.5));
@@ -1123,7 +1162,7 @@ fn tile_box(ic: Node<Action>, title: &str, right: Option<String>, val: Node<Acti
         .gap(8.0)
         .bg(TILE)
         .hover(WHITE.alpha(0.13))
-        .radius(17.0)
+        .radius(TILE_RAD)
         .button(title, action)
 }
 
@@ -1250,14 +1289,14 @@ fn tile_quota(cx: &Cx, wide: bool) -> Node<Action> {
 }
 
 fn tile_timer_idle() -> Node<Action> {
-    let val = row([ellipsis(t!("Đặt một hẹn giờ", "Set a timer"), 16.0, 500).color(MUTED)]).h(Len::Px(20.0));
-    tile_frame("f-timer", t!("Hẹn giờ", "Timer"), None, val, t!("Hẹn giờ", "Timer"), Action::Open(Place::Panel(Page::Timer)))
+    let val = row([ellipsis(t!("Đặt một hẹn giờ", "Start one"), 16.0, 500).color(MUTED)]).h(Len::Px(20.0));
+    tile_frame("k-stopwatch", t!("Hẹn giờ", "Timer"), None, val, t!("Hẹn giờ", "Timer"), Action::Open(Place::Panel(Page::Timer)))
 }
 
 fn tile_focus_idle() -> Node<Action> {
     let val = row([ellipsis(t!("Bắt đầu một phiên", "Start a session"), 16.0, 500).color(MUTED)]).h(Len::Px(20.0));
     tile_frame(
-        "f-weather-moon",
+        "k-moon",
         t!("Tập trung", "Focus"),
         None,
         val,
@@ -1268,8 +1307,8 @@ fn tile_focus_idle() -> Node<Action> {
 
 fn tile_running_timer(cx: &Cx, timer: &Timer) -> Node<Action> {
     let (ic, title, page) = match timer.kind {
-        TimerKind::Timer => ("f-timer", t!("Hẹn giờ", "Timer"), Page::Timer),
-        TimerKind::Focus => ("f-weather-moon", t!("Tập trung", "Focus"), Page::Focus),
+        TimerKind::Timer => ("k-stopwatch", t!("Hẹn giờ", "Timer"), Page::Timer),
+        TimerKind::Focus => ("k-moon", t!("Tập trung", "Focus"), Page::Focus),
     };
     let left = timer.ends_at.saturating_sub(cx.app.unix()).max(0) as u32;
     let val = digits_styled("home-timer", &fmt_mmss(left), TextStyle::new(16.0, 600), WHITE)
@@ -1278,8 +1317,9 @@ fn tile_running_timer(cx: &Cx, timer: &Timer) -> Node<Action> {
     let base = tile_frame(ic, title, None, val, title, Action::Open(Place::Panel(page)))
         .w(Len::Fill(1.0));
 
-    // Nút "Dừng" đặt lớp trên góc phải với vùng bấm cao 28 px, chữ vẫn khớp y = 324 của `.lb .r`.
-    // Dùng ô Space hai bên thay `pad` để tránh lỗi mất 1 ULP khi `Row` một con chữ `Fit` có `pad`.
+    // The "Stop" button is a layer in the upper right corner with a 28 px high click area, and its text is still at y =
+    // 324 of `.lb .r`. Uses a Space on both sides instead of `pad`, to avoid losing 1 ULP when a `Row` with one `Fit`
+    // text has a `pad`.
     let stop_btn = row([
         Node::new(Kind::Space).size(8.0, 1.0),
         text(t!("Dừng", "Stop"), 14.0, 500).color(MUTED),
@@ -1309,10 +1349,10 @@ fn tile_todos(cx: &Cx) -> Node<Action> {
     };
     let val = match open.first() {
         Some(t) => row([ellipsis(&t.text, 16.0, 600).color(WHITE).grow()]).h(Len::Px(20.0)),
-        None => row([ellipsis(t!("Chưa có việc nào", "No tasks yet"), 16.0, 500).color(MUTED).grow()]).h(Len::Px(20.0)),
+        None => row([ellipsis(t!("Chưa có việc nào", "Nothing to do"), 16.0, 500).color(MUTED).grow()]).h(Len::Px(20.0)),
     };
     tile_frame(
-        "f-checkmark-circle",
+        "f-checkmark",
         t!("Việc cần làm", "To-do"),
         right,
         val,
@@ -1321,13 +1361,54 @@ fn tile_todos(cx: &Cx) -> Node<Action> {
     )
 }
 
+/// How many notifications in the list came since midnight.
+fn notices_today(cx: &Cx) -> Option<String> {
+    let c = &cx.app.clock;
+    let now = cx.app.unix();
+    let midnight = now - now.rem_euclid(60) - i64::from(c.hour) * 3_600 - i64::from(c.minute) * 60;
+    let n = cx.app.notices.iter().filter(|n| n.at >= midnight).count();
+    (n > 0).then(|| tf!("{n} hôm nay", "{n} today"))
+}
+
+/// The newest unread notifications, at the top of the main panel for the first minutes.
+fn fresh_notices(cx: &Cx) -> Option<Node<Action>> {
+    const FRESH_SECS: i64 = 300;
+    let now = cx.app.unix();
+    let rows: Vec<_> = cx.app.notices.iter()
+        .filter(|n| cx.app.is_unread(n) && (0..FRESH_SECS).contains(&(now - n.at)))
+        .take(2)
+        .map(|n| {
+            let title = if n.title.is_empty() { &n.app } else { &n.title };
+            let picture = n.icon.as_ref().map_or_else(|| icon("k-bell", 20.0).color(MUTED), |p| pic(p, 24.0, 24.0));
+            let picture = row([picture]).size(34.0, 34.0).center().radius(TILE_RAD - 9.0).bg(WHITE.alpha(0.08));
+            let mut lines = vec![ellipsis(title, 14.0, 600).color(WHITE)];
+            if !n.body.trim().is_empty() {
+                lines.push(ellipsis(single_line(&n.body), 13.0, 500).color(MUTED));
+            }
+            let close = row([icon("f-dismiss", 11.0).color(MUTED)]).size(28.0, 28.0).center().radius(9.0).hover(WHITE.alpha(0.14))
+                .button(tf!("Đóng thông báo: {title}", "Dismiss: {title}"), Action::NoticeClose(n.id));
+            row([picture, col(lines).gap(1.0).grow(), close])
+                .h(Len::Px(52.0))
+                .gap(10.0)
+                .pad(9.0, 0.0, 9.0, 0.0)
+                .fill(notice_fill(n, 1.0))
+                .hover(WHITE.alpha(0.05))
+                .radius(TILE_RAD)
+                .key(Key::at("home-notice", n.id), Motion::Slide)
+                .swipe(Action::NoticeClose(n.id))
+                .button(title, Action::NoticeClick(n.id))
+        })
+        .collect();
+    (!rows.is_empty()).then(|| col(rows).gap(10.0))
+}
+
 fn unread(cx: &Cx) -> Option<String> {
     let n = cx.app.unread();
     (n > 0).then(|| tf!("{n} mới", "{n} new"))
 }
 
 fn tile_notices(cx: &Cx) -> Node<Action> {
-    let right = unread(cx);
+    let right = notices_today(cx);
     let val = match cx.app.notices.first() {
         Some(n) => {
             let lead = if n.title.is_empty() { &n.app } else { &n.title };
@@ -1344,16 +1425,17 @@ fn tile_notices(cx: &Cx) -> Node<Action> {
         }
     };
     tile_frame(
-        "f-alert",
+        "k-bell",
         t!("Thông báo", "Notifications"),
         right,
         val,
         t!("Thông báo", "Notifications"),
-        Action::Open(Place::Panel(Page::Notices)),
+        // The list opens below its icon when the bar has one.
+        Action::Open(if cx.app.config.pill.notice_icon { Place::Card(Card::Notices) } else { Place::Panel(Page::Notices) }),
     )
 }
 
-// ---- Phần dùng chung cho trang con ----
+// ---- Shared by the subpages ----
 
 pub(super) fn sub_header_with(title: &'static str, right: Option<Node<Action>>) -> Node<Action> {
     let back = row([icon("f-chevron-left", 16.0).color(WHITE)])
@@ -1395,7 +1477,8 @@ pub(super) fn sub_page(
     col([header, body]).w(Len::Px(PANEL_W))
 }
 
-/// Trang có ô nhập: ô đứng yên dưới đáy, chỉ danh sách ở trên cuộn. `newest` là dòng vừa thêm, để cuộn tới nó.
+/// A page with a text box: the box stays at the bottom and only the list above scrolls. `newest` is the row that was
+/// just added, to scroll to it.
 fn page_with_input(
     slug: &'static str, header: Node<Action>, items: Vec<Node<Action>>, newest: Option<(Key, u32)>, input: Node<Action>, max_h: f32,
 ) -> Node<Action> {
@@ -1421,7 +1504,7 @@ pub(super) fn short_ago(from: i64, now: i64) -> String {
     fmt::ago(from, now).trim_end_matches(t!(" trước", " ago")).to_string()
 }
 
-// ---- Trang Agent ----
+// ---- The page Agent ----
 
 fn page_agents(cx: &Cx, max_h: f32) -> Node<Action> {
     let header = if !cx.app.coding.hooks.is_empty() {
@@ -1515,14 +1598,14 @@ fn agent_waiting_block(cx: &Cx, a: &Agent) -> Node<Action> {
         .pad(0.0, 0.0, 0.0, 8.0)
         .button(&a.title, Action::AgentClick(a.id.clone()));
 
-    // Phiên báo qua hook thì không có chỗ để mở.
+    // A session that reports through a hook has nothing to open.
     if !cx.app.config.t3code.enabled {
         return col([hero]).key(Key::at("agent", &a.id), Motion::Slide);
     }
     let cta = row([text(t!("Mở trong T3 Code", "Open in T3 Code"), 14.0, 600).color(BLACK)])
         .h(Len::Px(36.0))
         .bg(cx.theme().accent)
-        .hover(cx.theme().accent_light)
+        .hover(WHITE.alpha(0.15))
         .radius(12.0)
         .center()
         .button(t!("Mở trong T3 Code", "Open in T3 Code"), Action::AgentClick(a.id.clone()));
@@ -1562,7 +1645,7 @@ fn agent_list_row(cx: &Cx, a: &Agent, time_str: String) -> Node<Action> {
     .button(&a.title, Action::AgentClick(a.id.clone()))
 }
 
-// ---- Trang Hạn mức AI ----
+// ---- The AI quota page ----
 
 fn page_quota(cx: &Cx, max_h: f32) -> Node<Action> {
     let header = sub_header(t!("Hạn mức AI", "AI usage"), None);
@@ -1570,7 +1653,7 @@ fn page_quota(cx: &Cx, max_h: f32) -> Node<Action> {
     sub_page("quota", header, items, 2.0, max_h)
 }
 
-// ---- Trang Hẹn giờ và Tập trung ----
+// ---- The Timer and Focus page ----
 
 fn parse_minutes(raw: &str) -> u32 {
     raw.trim()
@@ -1650,7 +1733,7 @@ fn page_timer(cx: &Cx, kind: TimerKind, max_h: f32) -> Node<Action> {
 
         let big_style = TextStyle {
             font: Default::default(),
-            size: 27.0,
+            size: 28.0,
             weight: 700,
             spacing: -0.27,
             line: 1.25,
@@ -1777,7 +1860,7 @@ fn focus_stats(cx: &Cx, items: &mut Vec<Node<Action>>) {
     items.push(coding::week_chart(cx, &week));
 }
 
-// ---- Trang Việc cần làm ----
+// ---- The To-do page ----
 
 fn page_todos(cx: &Cx, max_h: f32) -> Node<Action> {
     let open = cx.app.saved.todos.iter().filter(|t| !t.done).count();
@@ -1910,7 +1993,7 @@ fn todo_row(cx: &Cx, todo: &Todo, manage: bool) -> Node<Action> {
         .key(Key::at("todo", todo.id), Motion::Slide)
 }
 
-// ---- Trang Thông báo ----
+// ---- The page Notifications ----
 
 fn page_notices(cx: &Cx, max_h: f32) -> Node<Action> {
     let picking = cx.app.notices_picked.is_some();
@@ -1935,8 +2018,7 @@ fn page_notices(cx: &Cx, max_h: f32) -> Node<Action> {
         return sub_page("notices", header, vec![empty_state(t!("Không có thông báo", "No notifications"))], 2.0, max_h);
     }
 
-    let now = cx.app.unix();
-    let mut items: Vec<Node<Action>> = cx.app.notices.iter().map(|n| notice_row(cx, n, now)).collect();
+    let mut items = vec![col(notice_cards(cx)).gap(NOTICE_GAP)];
     let footer = if picking {
         let picked = cx.app.notices_picked.as_ref().unwrap();
         let all_on = picked.len() == cx.app.notices.len();
@@ -1965,78 +2047,119 @@ fn page_notices(cx: &Cx, max_h: f32) -> Node<Action> {
     sub_page("notices", header, items, 2.0, max_h)
 }
 
-/// Tin chưa đọc có chấm màu nhấn ở góc icon, tin đã đọc thì mờ đi.
-pub(super) fn notice_row(cx: &Cx, n: &Notice, now: i64) -> Node<Action> {
-    let picking = cx.app.notices_picked.is_some();
-    let picked = cx
-        .app
-        .notices_picked
-        .as_ref()
-        .is_some_and(|s| s.contains(&n.id));
-    let unread = cx.app.is_unread(n);
-    let inner_pic = match &n.icon {
-        Some(p) => pic(p, 25.0, 25.0),
-        None => Node::new(Kind::Space).size(25.0, 25.0),
-    };
-    let icon_box = row([inner_pic])
-        .size(38.0, 38.0)
-        .bg(WHITE.alpha(0.12))
-        .radius(11.0)
-        .center();
-    let dot = Node::new(Kind::Space).size(8.0, 8.0).bg(cx.theme().accent).radius(4.0);
-    let icon_box = if unread {
-        stack([icon_box, row([dot]).size(38.0, 38.0).justify(Align::End).align(Align::Start)])
-    } else {
-        icon_box.opacity(0.7)
-    };
+pub(super) const NOTICE_GAP: f32 = 10.0;
+const NOTICE_PAD: f32 = 12.0;
+const NOTICE_ICON: f32 = 36.0;
 
-    let title = if n.title.is_empty() { &n.app } else { &n.title };
-    let mut info_kids = vec![ellipsis(title, 14.0, 600).color(if unread { WHITE } else { WHITE.alpha(0.7) })];
-    if !n.body.trim().is_empty() {
-        info_kids.push(ellipsis(&n.body, 13.0, 500).color(MUTED));
+/// The colour of the app on the left, running out into the gray of a tile.
+fn notice_fill(n: &Notice, strength: f32) -> Fill {
+    let tint = n.icon.as_ref().map_or(WHITE, super::pill::icon_tint);
+    if tint == WHITE { return Fill::Color(WHITE.alpha(0.10 * strength)); }
+    Fill::Across(vec![(0.0, tint.alpha(0.24 * strength)), (0.7, WHITE.alpha(0.10 * strength)), (1.0, WHITE.alpha(0.10 * strength))])
+}
+
+/// The notifications as cards, the ones of one app on a stack with the newest on top. A stack that is spread out
+/// shows each of them, and so does the choosing mode, where every one has a mark of its own.
+pub(super) fn notice_cards(cx: &Cx) -> Vec<Node<Action>> {
+    let list = &cx.app.notices;
+    if cx.app.notices_picked.is_some() {
+        return list.iter().map(|n| notice_card(cx, n, None)).collect();
     }
-    let info = col(info_kids).gap(0.0).grow();
+    let mut stacks: Vec<(&str, Vec<&Notice>)> = vec![];
+    for n in list {
+        match stacks.iter_mut().find(|s| s.0 == n.stack()) {
+            Some(s) => s.1.push(n),
+            None => stacks.push((n.stack(), vec![n])),
+        }
+    }
+    let mut cards = vec![];
+    for (name, notices) in stacks {
+        let top = notices[0];
+        let more = notices.len() - 1;
+        let spread = more > 0 && cx.app.notices_spread.contains(name);
+        let card = notice_card(cx, top, (more > 0).then_some((more, spread)));
+        if spread {
+            cards.push(card);
+            cards.extend(notices[1..].iter().map(|n| notice_card(cx, n, None)));
+            continue;
+        }
+        // Each card further down is a little narrower and fainter.
+        let behind = (1..=more.min(2)).map(|i| {
+            let foot = shape(Shape::Peek { radius: TILE_RAD, color: WHITE.alpha([0.09, 0.05][i - 1]) }, Len::Fill(1.0), Len::Px(5.0));
+            row([foot]).pad(12.0 * i as f32, 0.0, 12.0 * i as f32, 0.0)
+        });
+        cards.push(col([card].into_iter().chain(behind).collect::<Vec<_>>()).key(Key::at("notice-stack", name), Motion::Slide));
+    }
+    cards
+}
 
-    if picking {
-        let check = super::notice_pick::pick_check(cx, picked);
+/// One notification. `stack`: how many more of the same app there are, and whether they are spread out.
+/// Read ones are a little dimmer.
+fn notice_card(cx: &Cx, n: &Notice, stack: Option<(usize, bool)>) -> Node<Action> {
+    let unread = cx.app.is_unread(n);
+    let image = match &n.icon {
+        Some(p) => pic(p, NOTICE_ICON, NOTICE_ICON).radius(9.0),
+        None => Node::new(Kind::Space).size(NOTICE_ICON, NOTICE_ICON),
+    };
+    let title = if n.title.is_empty() { &n.app } else { &n.title };
+    let mut info = vec![ellipsis(single_line(title), 14.0, 650).color(if unread { WHITE } else { WHITE.alpha(0.75) })];
+    if !n.body.trim().is_empty() {
+        let style = TextStyle { lines: 2, line: 1.25, ..TextStyle::new(13.0, 500) };
+        info.push(Node::new(Kind::Text(single_line(&n.body), style)).color(if unread { WHITE.alpha(0.72) } else { MUTED }));
+    }
+    // A lone title stands in the middle of the icon.
+    let middle = if info.len() == 1 && stack.is_none() { Align::Center } else { Align::Start };
+    let info = col(info).gap(2.0).grow();
+
+    if let Some(picked) = &cx.app.notices_picked {
+        let picked = picked.contains(&n.id);
         let name = if picked {
             tf!("Đã chọn: {title}", "Selected: {title}")
         } else {
             tf!("Chưa chọn: {title}", "Not selected: {title}")
         };
-        let mut line = row([check, icon_box, info])
-            .gap(11.0)
-            .pad(0.0, 8.0, 0.0, 8.0)
-            .radius(12.0)
-            .hover(WHITE.alpha(0.08))
+        let check = row([super::notice_pick::pick_check(cx, picked)]).h(Len::Px(NOTICE_ICON)).align(Align::Center);
+        let mut card = row([check, image, info])
+            .align(middle)
+            .gap(NOTICE_PAD)
+            .pad(NOTICE_PAD, NOTICE_PAD, NOTICE_PAD, NOTICE_PAD)
+            .fill(notice_fill(n, 1.0))
+            .radius(TILE_RAD)
+            .hover(WHITE.alpha(0.05))
             .key(Key::at("notice", n.id), Motion::Slide)
             .button(name, Action::NoticePick(n.id));
         if !cx.app.reduced_motion {
-            line = line.wiggle(u64::from(n.id));
+            card = card.wiggle(u64::from(n.id));
         }
-        return line;
+        return card;
     }
 
-    let close = row([icon("f-dismiss", 11.0).color(MUTED)])
-        .size(28.0, 28.0)
-        .center()
-        .radius(9.0)
-        .hover(WHITE.alpha(0.14))
-        .button(tf!("Đóng thông báo: {title}", "Dismiss: {title}"), Action::NoticeClose(n.id));
-    let ago = ellipsis(short_ago(n.at, now), 13.0, 500).color(MUTED).max_w(110.0);
-    let head = row([icon_box, info, row([ago, close]).gap(4.0)])
-        .gap(11.0)
-        .pad(0.0, 8.0, 0.0, 8.0)
-        .radius(12.0)
-        .hover(WHITE.alpha(0.08))
+    let mut side = vec![text(time::stamp(cx.app, n.at), 12.0, 500).color(MUTED)];
+    if let Some((more, spread)) = stack {
+        let kid = if spread { icon("f-chevron-up", 12.0).color(WHITE) } else { text(format!("+{more}"), 12.0, 650).color(WHITE) };
+        let label = if spread { t!("Thu gọn", "Show less").into() } else { tf!("Hiện thêm {more}", "Show {more} more") };
+        side.push(
+            row([kid]).center().h(Len::Px(20.0)).pad(9.0, 0.0, 9.0, 0.0).radius(10.0)
+                .bg(WHITE.alpha(0.16)).hover(WHITE.alpha(0.14))
+                .button(label, Action::NoticeStack(n.stack().into())),
+        );
+    }
+    let mut lines = vec![row([image, info, col(side).gap(4.0).align(Align::End)]).align(middle).gap(NOTICE_PAD)];
+    let replying = matches!(cx.app.open, Some(pilune_core::app::Open { place: Place::Panel(Page::Reply(_)), .. }));
+    if !n.toast.buttons.is_empty() && !replying {
+        lines.push(notice_buttons(cx, n));
+    }
+    col(lines)
+        .gap(10.0)
+        .pad(NOTICE_PAD, NOTICE_PAD, NOTICE_PAD, NOTICE_PAD)
+        .fill(notice_fill(n, 1.0))
+        .radius(TILE_RAD)
+        .hover(WHITE.alpha(0.05))
         .key(Key::at("notice", n.id), Motion::Slide)
         .on_hold(Action::NoticeHold(n.id))
-        .button(title, Action::NoticeClick(n.id));
-    if n.toast.buttons.is_empty() || matches!(cx.app.open, Some(pilune_core::app::Open { place: Place::Panel(Page::Reply(_)), .. })) {
-        head
-    } else {
-        col([head, notice_buttons(cx, n)]).pad(0.,0.,0.,10.)
-    }
+        .on(Gesture::Middle, Action::NoticeClose(n.id))
+        .swipe(Action::NoticeClose(n.id))
+        .button(title, Action::NoticeClick(n.id))
 }
 
 fn notice_buttons(cx: &Cx, n: &Notice) -> Node<Action> {
@@ -2064,7 +2187,7 @@ fn notice_buttons(cx: &Cx, n: &Notice) -> Node<Action> {
 
 fn reply(cx: &Cx, id: u32, max_h: f32) -> Node<Action> {
     let Some(n) = cx.app.notices.iter().find(|n| n.id==id) else { return empty_state(t!("Đã đóng","Dismissed")); };
-    let mut items = vec![notice_row(cx,n,cx.app.unix())];
+    let mut items = vec![notice_card(cx, n, None)];
     for (i,field) in n.toast.inputs.iter().take(5).enumerate() {
         let value = cx.app.reply_values.get(i).unwrap_or(&field.initial);
         if !field.choices.is_empty() {
@@ -2090,12 +2213,12 @@ fn reply(cx: &Cx, id: u32, max_h: f32) -> Node<Action> {
         items.push(row([input]).pad(12.,0.,12.,0.).bg(TILE).radius(12.));
     }
     items.push(notice_buttons(cx,n));
-    col(items).gap(9.).pad(18.,8.,18.,18.).max_h(max_h).scroll().w(Len::Px(PANEL_W))
+    col(items).gap(10.).pad(18.,8.,18.,18.).max_h(max_h).scroll().w(Len::Px(PANEL_W))
 }
 
-// ---- Ô và trang Kệ file ----
+// ---- The File shelf tile and page ----
 
-/// Có gì để xếp hoặc đã lưu gì rồi thì mới hiện ô này.
+/// The tile is shown only when there is something to arrange or something was saved.
 fn has_layouts(cx: &Cx) -> bool {
     !cx.app.saved.layouts.is_empty() || cx.app.windows_on(cx.monitor) >= 2
 }
@@ -2140,13 +2263,13 @@ fn page_layouts(cx: &Cx, max_h: f32) -> Node<Action> {
         if ready { tile.hover(WHITE.alpha(0.13)).button(g.name(), Action::Layout(Do::Grid(g))) } else { tile.opacity(0.45) }
     });
 
-    let mut items = vec![row(grids).gap(8.0), Node::new(Kind::Space).size(1.0, 14.0)];
+    let mut items = vec![row(grids).gap(10.0), Node::new(Kind::Space).size(1.0, 14.0)];
     items.extend(cx.app.saved.layouts.iter().map(|l| layout_row(cx, l)));
     let input = input_bar("f-add", t!("Đặt tên để nhớ chỗ các cửa sổ lúc này", "Name this layout to save window positions"), |s| Action::Layout(Do::Save(s)));
     page_with_input("layouts", sub_header_with(t!("Bố cục cửa sổ", "Window layouts"), undo), items, None, input, max_h)
 }
 
-/// Hình nhỏ của một kiểu xếp, tỉ lệ 16:10.
+/// A small picture of a way to arrange windows, 16:10.
 fn mini(grid: Grid) -> Node<Action> {
     const W: f32 = 54.0;
     const H: f32 = 34.0;
@@ -2195,17 +2318,17 @@ fn layout_row(cx: &Cx, l: &Layout) -> Node<Action> {
 
 fn tile_shelf(cx: &Cx) -> Node<Action> {
     let items = &cx.app.shelf;
-    let right = (!items.is_empty()).then(|| tf!("{} file", "{} files" | "{} file" if items.len() == 1, items.len()));
+    let right = (!items.is_empty()).then(|| tf!("{} file", "{} items" | "{} item" if items.len() == 1, items.len()));
     let val = match items.first() {
         Some(f) => row([ellipsis(&f.name, 16.0, 600).color(WHITE).grow()]).h(Len::Px(20.0)),
         None => row([ellipsis(t!("Chưa có file nào", "No files yet"), 16.0, 500).color(MUTED).grow()]).h(Len::Px(20.0)),
     };
     tile_frame(
-        "f-folder",
-        t!("Kệ file", "File shelf"),
+        "k-layers",
+        t!("Kệ file", "Stash"),
         right,
         val,
-        t!("Kệ file", "File shelf"),
+        t!("Kệ file", "Stash"),
         Action::Open(Place::Panel(Page::Shelf)),
     )
 }
@@ -2228,18 +2351,18 @@ pub(super) fn file_preview(cx: &Cx, width: f32, max_h: f32) -> Option<Node<Actio
             let control = row([icon(if cx.app.shelf_ui.paused { "f-play" } else { "f-pause" }, 14.), text(label, 13., 500)])
                 .gap(8.).h(Len::Px(32.)).center().radius(8.).hover(TILE)
                 .button(label, Action::TogglePreview);
-            let frame = surface(video.clone(), width - 40., h - 38.).key(Key::at("shelf-video", video.id), Motion::Jump)
+            let frame = surface(video.clone(), width - 36., h - 38.).key(Key::at("shelf-video", video.id), Motion::Jump)
                 .button(label, Action::TogglePreview);
             col([frame, control]).gap(6.)
         }
         Preview::Video(None) => text(t!("Không có bản xem trước", "Preview unavailable"), 14., 500).color(MUTED),
         Preview::Video(Some(p)) | Preview::Image(p) => {
-            let scale = ((width - 40.) / p.0.w as f32).min(h / p.0.h as f32).min(1.);
-            row([pic(p, p.0.w as f32 * scale, p.0.h as f32 * scale)]).w(Len::Px(width - 40.)).h(Len::Px(h.min(160.).max(p.0.h as f32 * scale))).center()
+            let scale = ((width - 36.) / p.0.w as f32).min(h / p.0.h as f32).min(1.);
+            row([pic(p, p.0.w as f32 * scale, p.0.h as f32 * scale)]).w(Len::Px(width - 36.)).h(Len::Px(h.min(160.).max(p.0.h as f32 * scale))).center()
         }
     };
     let body = col([body]).max_h(h).scroll().key(Key::at("file-preview", path), Motion::Slide);
-    Some(col([head, body]).w(Len::Px(width)).pad(20., 16., 20., 22.).gap(12.))
+    Some(col([head, body]).w(Len::Px(width)).pad(18., 16., 18., 18.).gap(12.))
 }
 
 fn page_shelf(cx: &Cx, max_h: f32) -> Node<Action> {
@@ -2261,7 +2384,7 @@ fn page_shelf(cx: &Cx, max_h: f32) -> Node<Action> {
     let controls = clear.map(|button| if count == 0 { button } else {
         row([text(tf!("Đã chọn {count}", "{count} selected"), 13., 600).color(cx.theme().accent), button]).gap(12.)
     });
-    let header = sub_header_with(t!("Kệ file", "File shelf"), controls);
+    let header = sub_header_with(t!("Kệ file", "Stash"), controls);
 
     if list.is_empty() {
         return sub_page(
@@ -2278,7 +2401,7 @@ fn page_shelf(cx: &Cx, max_h: f32) -> Node<Action> {
     items.push(Node::new(Kind::Space).size(1.0, 12.0));
     let foot_style = TextStyle {
         font: Default::default(),
-        size: 13.0,
+        size: 12.0,
         weight: 500,
         spacing: 0.0,
         line: 1.25,
@@ -2438,7 +2561,7 @@ fn context(cx: &Cx, a: &Agent) -> Option<Node<Action>> {
     )
 }
 
-/// Icon của một chỗ dọn. App nào có icon thật thì không tới đây.
+/// The icon of a place to clean. Apps with a real icon do not get here.
 fn sweep_icon(name: &str, group: usize) -> &'static str {
     match name {
         "File tạm của bạn" | "File tạm Windows" | "Your temp files" | "Windows temp files" => "k-document-text",
@@ -2608,7 +2731,7 @@ fn sweep(cx: &Cx, max_h: f32) -> Node<Action> {
                     .button(&r.name, act(Do::Toggle(r.id.clone()))),
             ];
             let expanded = s.details == r.id;
-            // Hàng không có chi tiết vẫn chừa chỗ để cột dung lượng thẳng nhau.
+            // A row without details still leaves the space, so the column of sizes is aligned.
             cells.push(if r.top.is_empty() {
                 space().size(28., 28.)
             } else {
@@ -2626,7 +2749,7 @@ fn sweep(cx: &Cx, max_h: f32) -> Node<Action> {
             );
             if expanded {
                 for (n, p) in &r.top {
-                    // Đuôi đường dẫn mới là phần phân biệt được, đường dẫn đủ nằm trong chú thích.
+                    // The end of a path is what tells them apart. The full path is in the tooltip.
                     let mut tail: Vec<_> = p.rsplitn(4, '\\').take(3).collect();
                     tail.reverse();
                     list.push(
@@ -2677,7 +2800,7 @@ fn sweep(cx: &Cx, max_h: f32) -> Node<Action> {
         }
     };
     let mut kids = vec![head, body];
-    // Không còn gì để dọn thì không bày một nút chết "Dọn 0 B".
+    // With nothing left to clean, do not show a dead button "Clean 0 B".
     kids.push(if s.rows.is_empty() && !s.busy {
         space().h(Len::Px(8.))
     } else {

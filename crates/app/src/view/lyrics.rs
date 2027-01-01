@@ -1,5 +1,5 @@
-//! Trang lời. Chỉ dựng vùng nhìn và vài câu đệm ở hai mép.
-use super::panel::{HOME_HEADER_H, home_media};
+//! The lyrics page. Builds only what is seen, and a few more lines at both ends.
+use super::panel::{HEAD_PAD, HEAD_TOP, HOME_HEADER_H, home_media};
 use super::{Cx, ellipsis, icon_button, small_button};
 use pilune_core::color::{MUTED, WHITE};
 use pilune_core::lyrics::{LyricDo as Do, Lyrics, Provider, guess_words, media_position, track_key};
@@ -19,7 +19,7 @@ pub(super) fn animating(cx: &Cx) -> bool {
 }
 
 fn header(cx: &Cx, w: f32) -> Node<Action> {
-    // Là một trang của pill thì vuốt sang trang khác, không cần nút quay lại.
+    // As a page of the pill it is left by swiping to another page, so it needs no back button.
     let back = cx
         .app
         .lyrics_from_media()
@@ -38,7 +38,7 @@ fn header(cx: &Cx, w: f32) -> Node<Action> {
         };
         heading.push(text(label, 12., 600).color(MUTED).button(label, Action::Url(url.into())));
     }
-    let title = row(heading).gap(10.).size(w, HOME_HEADER_H).pad(20., 0., 20., 0.);
+    let title = row(heading).gap(10.).size(w, HOME_HEADER_H).pad(HEAD_PAD, HEAD_TOP, HEAD_PAD, 0.);
     if let Some(m) = &cx.app.media {
         let tile = row([home_media(cx, m, true).grow()]).w(Len::Px(w)).pad(18., 0., 18., 0.);
         col([title, tile])
@@ -125,8 +125,8 @@ fn verses(cx: &Cx, lyr: &Lyrics, pos: u64, id: u64, w: f32, h: f32) -> Node<Acti
     let style = TextStyle { lines: 12, line: 1.26, ..TextStyle::new(24., 700) };
     let mut items = Vec::new();
     let mut top = if lyr.plain { 0. } else { h * 0.37 };
-    // Đo từ mốc giữa ra hai phía, không đo hay tạo lớp cho 500 câu mỗi lần đổi.
-    // Không phụ thuộc ký tự chấm của phông. Mỗi chấm tự sáng trong một phần ba đoạn dạo.
+    // Measured from the middle to both sides, without measuring or making layers for 500 lines on every change.
+    // It does not need the dot character of a font. Each dot lights up by itself during a third of the break.
     let dots = |key: Key, start: u64, end: u64, current: bool| {
         let span = end.saturating_sub(start);
         row((0..3).map(|i| {
@@ -239,7 +239,8 @@ fn verses(cx: &Cx, lyr: &Lyrics, pos: u64, id: u64, w: f32, h: f32) -> Node<Acti
         } else {
             (0.77 - i.abs_diff(focus) as f32 * 0.115).max(0.24)
         };
-        // Đừng đưa lớp đệm về đúng 0. Khi đó lớp bị coi là rỗng và phải vẽ lại lúc đi vào.
+        // Do not bring the extra layers to exactly 0. A layer would then count as empty, and be drawn again when it
+        // comes in.
         n = n.opacity((alpha * edge).max(0.001));
         if animated && !lyr.plain {
             n = n.zoom(if selected { 1. } else { 0.95 }, height * 0.5);

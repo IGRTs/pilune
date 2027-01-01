@@ -1,6 +1,6 @@
-//! Kiểm tra Việc 4 (Đợt 6): cỡ giao diện, độ đậm chữ, chuyển động và các ảnh kiểm tra.
+//! Checks task 4 (round 6): the size of the interface, the weight of the text, motion, and the pictures to look at.
 //!
-//! Đặt `PILUNE_OUT=<thư mục>` để lưu các ảnh PNG ra đĩa khi cần soi bằng mắt.
+//! Set `PILUNE_OUT=<folder>` to save the PNG pictures to disk when they have to be looked at.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -93,7 +93,7 @@ fn layout_at_all_four_sizes_and_three_dpis_does_not_overflow_and_hits_match() {
     let sizes = [UiSize::Small, UiSize::Medium, UiSize::Large, UiSize::ExtraLarge];
     let dpis = [1.0_f32, 1.25, 1.5];
 
-    // Vùng làm việc chừa cho thanh phải tăng dần theo cỡ.
+    // The work area left for the bar has to grow with the size.
     let mut prev_res = 0.0_f32;
     for sz in sizes {
         let mut cfg = pilune_core::config::Config::default();
@@ -117,7 +117,7 @@ fn layout_at_all_four_sizes_and_three_dpis_does_not_overflow_and_hits_match() {
             let screen_w = cx.screen_w();
             let screen_h = cx.screen_h();
 
-            // 1. Thanh và pill không tràn màn hình, không chồng lấn, vùng bấm khớp hình.
+            // 1. The bar and the pill stay on the screen without overlapping, and the click areas match the picture.
             let (bar_frames, clusters) = frames::bar(&cx, screen_w);
             let pill_frames = frames::pill(&cx, screen_w);
             let pill_rect = pill_frames[0].rect;
@@ -153,7 +153,7 @@ fn layout_at_all_four_sizes_and_three_dpis_does_not_overflow_and_hits_match() {
                 }
             }
 
-            // 2. Bảng chính không tràn màn hình.
+            // 2. The main panel stays on the screen.
             app.open = Some(Open { monitor: 0, place: Place::Panel(Page::Home), held: true });
             let cx_p = Cx::new(&app, 0, &ink);
             let panel_frames = frames::pill(&cx_p, screen_w);
@@ -165,7 +165,7 @@ fn layout_at_all_four_sizes_and_three_dpis_does_not_overflow_and_hits_match() {
             app.open = None;
             let cx = Cx::new(&app, 0, &ink);
 
-            // 3. Control Center không tràn màn hình.
+            // 3. Control Center stays on the screen.
             let status_anchor = clusters
                 .iter()
                 .find(|(c, _)| *c == Cluster::Status)
@@ -181,7 +181,8 @@ fn layout_at_all_four_sizes_and_three_dpis_does_not_overflow_and_hits_match() {
                 cc.rect
             );
 
-            // 4. Cửa sổ Cài đặt (trang Giao diện) không tràn màn hình, mọi nút bấm khớp vùng bấm.
+            // 4. The Settings window (the page Appearance) stays on the screen, and every button matches its click
+            //    area.
             for tab in [Tab::Look, Tab::Text] {
                 let set = Settings { tab, advanced: true, ..Settings::default() };
                 let sf = frames::settings(&cx, &set);
@@ -203,7 +204,8 @@ fn layout_at_all_four_sizes_and_three_dpis_does_not_overflow_and_hits_match() {
                     );
                 });
                 if tab == Tab::Text {
-                    // Màn hình thấp thì ô xem thử nằm dưới mép cửa sổ, phải cuộn tới mới bấm được.
+                    // On a low screen the try-out tile is below the edge of the window, and has to be scrolled to
+                    // before it can be clicked.
                     let mut down = 0.0f32;
                     walk(&sf.content, &laid, &mut |n, l| {
                         if n.label.as_deref() == Some("Xem thử chuyển động") {
@@ -234,7 +236,7 @@ fn render_size_weight_and_look_tab_snapshots() {
     let ink = Ink::new().unwrap();
     let _reset = WeightReset;
 
-    // 1. Thanh + bảng ở cỡ Nhỏ và Rất lớn.
+    // 1. The bar + the panel at the sizes Small and Very large.
     for (tag, sz) in [("size-small", UiSize::Small), ("size-huge", UiSize::ExtraLarge)] {
         let mut app = sample::app(&|n| sample_pic(&ink, n));
         app.config.appearance.size = sz;
@@ -254,7 +256,7 @@ fn render_size_weight_and_look_tab_snapshots() {
         assert!(bmp.px.iter().any(|&b| b != 0));
     }
 
-    // 2. Chữ Mảnh và chữ Đậm trên cùng thanh + bảng, ảnh phải khác rõ ràng.
+    // 2. Thin and Bold text on the same bar + panel, where the pictures have to differ clearly.
     let render_weight = |fw: FontWeight| -> Bitmap {
         pilune_ui::text::set_weight_shift(fw.delta());
         let mut app = sample::app(&|n| sample_pic(&ink, n));
@@ -281,12 +283,12 @@ fn render_size_weight_and_look_tab_snapshots() {
         .count();
     assert!(diff_px > 500, "ảnh chữ Mảnh và Đậm phải khác rõ ràng, chỉ khác {diff_px} điểm ảnh");
 
-    // 3. Trang Giao diện (nghỉ và đang nở viên thuốc xem thử).
+    // 3. The page Appearance (at rest, and while the pill to try out unfolds).
     let app = sample::app(&|n| sample_pic(&ink, n));
     let cx = Cx::new(&app, 0, &ink);
     let look_rest = Settings { tab: Tab::Text, advanced: true, ..Settings::default() };
     let f_rest = frames::settings(&cx, &look_rest);
-    // Trang dài hơn cửa sổ, nên vẽ riêng cả trang như đã kéo hết xuống.
+    // The page is longer than the window, so the whole page is drawn by itself as if scrolled to the end.
     let whole = |f: &Frame<Action>| {
         let mut page = None;
         walk(&f.content, &layout(&ink, &f.content, f.rect.w, f.rect.h), &mut |n, _| {
@@ -302,7 +304,7 @@ fn render_size_weight_and_look_tab_snapshots() {
     let bmp_rest = whole(&f_rest);
     save_if_ra("page-appearance", &bmp_rest);
 
-    // Bật kính mờ mà Windows đang chặn: trang nói rõ vì sao, có nút mở đúng trang của Windows.
+    // Frosted glass is on but Windows blocks it: the page says why, with a button that opens the right page of Windows.
     let mut blocked = sample::app(&|n| sample_pic(&ink, n));
     let mut help = |glass_on: bool, why: Option<GlassBlock>| {
         (blocked.config.appearance.glass, blocked.glass_block) = (glass_on, why);
@@ -338,7 +340,7 @@ fn srgb_to_linear(v: f32) -> f32 {
 }
 
 fn contrast_white_over_glass_on_white(tint: Color) -> f32 {
-    // Tổng hợp lớp phủ tối `tint` (alpha `a`) lên nền trắng tinh (1, 1, 1).
+    // Puts the dark layer `tint` (alpha `a`) on pure white (1, 1, 1).
     let a = tint.a.clamp(0.0, 1.0);
     let blend = |ch: u8| (f32::from(ch) / 255.0) * a + (1.0 - a);
     let r = srgb_to_linear(blend(tint.r));
@@ -355,7 +357,8 @@ fn glass_contrast_meets_wcag_aa_across_all_hues_and_frames() {
     app.config.appearance.glass = true;
     app.glass_block = None;
 
-    // Kiểm tra mọi màu chủ đạo quanh vòng màu 360 độ: độ đục trong [0,55; 0,75] và tương phản >= 4,5 trên nền trắng.
+    // Checks every accent colour around the 360-degree wheel: the opacity is within [0.55, 0.75] and the contrast on
+    // white is >= 4.5.
     for step in 0..36 {
         let hue = step * 10;
         let (r, g, b) = match hue / 60 {
@@ -394,7 +397,8 @@ fn glass_contrast_meets_wcag_aa_across_all_hues_and_frames() {
         }
     }
 
-    // Mọi khung (đảo trên thanh, pill, bảng, thẻ, menu, Start) đều mang Fill::Glass khi bật và về đặc khi không hỗ trợ.
+    // Every frame (the islands on the bar, the pill, panels, cards, menus, Start) has Fill::Glass when it is on, and
+    // becomes solid when it is not supported.
     let cx = Cx::new(&app, 0, &ink);
     let w = cx.screen_w();
     let (bar_f, clusters) = frames::bar(&cx, w);
@@ -415,7 +419,7 @@ fn glass_contrast_meets_wcag_aa_across_all_hues_and_frames() {
     app.open = Some(Open { monitor: 0, place: Place::Start, held: true });
     assert!(matches!(frames::pill(&Cx::new(&app, 0, &ink), w)[0].fill, Fill::Glass(_)), "Start phải có nền kính");
 
-    // Khi môi trường Windows không hỗ trợ thì tự về nền đặc.
+    // When Windows does not support it, it becomes a solid background by itself.
     app.glass_block = Some(GlassBlock::Transparency);
     app.open = None;
     let cx_off = Cx::new(&app, 0, &ink);
@@ -447,7 +451,7 @@ fn live_glass_capture_and_benchmark() {
         let end = Instant::now() + Duration::from_millis(ms);
         let mut msg = MSG::default();
         while Instant::now() < end {
-            // SAFETY: Bơm hàng đợi tin của chính luồng thử nghiệm để Composition dựng khung.
+            // SAFETY: Pumps the message queue of the test thread itself, so Composition builds the frame.
             unsafe {
                 while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
                     let _ = TranslateMessage(&msg);
@@ -460,7 +464,7 @@ fn live_glass_capture_and_benchmark() {
 
     fn process_private_mb() -> f64 {
         let mut pmc = PROCESS_MEMORY_COUNTERS_EX::default();
-        // SAFETY: Đọc bộ nhớ riêng của chính tiến trình thử nghiệm.
+        // SAFETY: Reads the private memory of the test process itself.
         let ok = unsafe {
             GetProcessMemoryInfo(
                 GetCurrentProcess(),
@@ -478,7 +482,7 @@ fn live_glass_capture_and_benchmark() {
             FILETIME::default(),
             FILETIME::default(),
         );
-        // SAFETY: Đọc thời gian CPU của chính tiến trình thử nghiệm.
+        // SAFETY: Reads the CPU time of the test process itself.
         if unsafe { GetProcessTimes(GetCurrentProcess(), &mut c, &mut e, &mut k, &mut u) }.is_ok() {
             let kt = (u64::from(k.dwHighDateTime) << 32) | u64::from(k.dwLowDateTime);
             let ut = (u64::from(u.dwHighDateTime) << 32) | u64::from(u.dwLowDateTime);
@@ -489,7 +493,7 @@ fn live_glass_capture_and_benchmark() {
     }
 
     fn capture_rect(x: i32, y: i32, w: i32, h: i32) -> Bitmap {
-        // SAFETY: Chỉ chụp đúng vùng chữ nhật của cửa sổ thử do chính hàm này tạo ra.
+        // SAFETY: Only captures the very rectangle of the test window that this function made.
         unsafe {
             let screen = GetDC(None);
             let mem = CreateCompatibleDC(Some(screen));
@@ -522,12 +526,13 @@ fn live_glass_capture_and_benchmark() {
     }
 
     unsafe extern "system" fn bg_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-        // SAFETY: Cửa sổ nền mẫu thuần GDI của chính bài thử.
+        // SAFETY: The plain GDI sample window of this very test.
         unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
     }
 
     fn make_backdrop_window(x: i32, y: i32, w: i32, h: i32, light: bool) -> HWND {
-        // SAFETY: Tạo cửa sổ nền mẫu không cướp tiêu điểm (`WS_EX_NOACTIVATE`) tại `(x, y)` để thử kính mờ.
+        // SAFETY: Makes a sample window behind, which takes no focus (`WS_EX_NOACTIVATE`), at `(x, y)` to try the
+        // frosted glass.
         unsafe {
             let hinst = GetModuleHandleW(None).unwrap().into();
             let cls = w!("PiluneGlassBgTest");
@@ -556,7 +561,7 @@ fn live_glass_capture_and_benchmark() {
             .unwrap();
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             let dc = GetDC(Some(hwnd));
-            // Vẽ các dải màu sắc nét phía sau để kiểm chứng Gaussian Blur thật.
+            // Draws sharp colour bands behind it, to prove that the Gaussian blur is real.
             let base = CreateSolidBrush(windows::Win32::Foundation::COLORREF(if light { 0x00F8_F8FA } else { 0x0024_1814 }));
             let full = windows::Win32::Foundation::RECT { left: 0, top: 0, right: w, bottom: h };
             let _ = FillRect(dc, &full, base);
@@ -582,14 +587,14 @@ fn live_glass_capture_and_benchmark() {
     let ink = ui.ink();
     let mut app = sample::app(&|n| sample_pic(ink, n));
     println!("DO_KINH glass_block={:?}", pilune_ui::win::glass_block());
-    // Bắt buộc bật đường dẫn kính mờ trong cửa sổ thử của chính bài kiểm tra để chụp và đo thật.
+    // The glass path has to be turned on in the test's own window to capture and measure it for real.
     app.glass_block = None;
     app.monitors = vec![MonitorInfo { rect: Rect { x: 0, y: 0, w: 520, h: 640 }, scale: 1.0, hz: 60 }];
 
     let win = Win::<Action>::new(&ui, false, |_| {}).unwrap();
     win.origin(60, 60, 1.0);
 
-    // 1. Chụp kính bật trên nền sáng và nền tối (cửa sổ thử của chính mình).
+    // 1. Capture the glass on a light and a dark background (in the test's own window).
     app.config.appearance.glass = true;
     app.open = Some(Open { monitor: 0, place: Place::Panel(Page::Home), held: true });
     let mut panel_frames = frames::pill(&Cx::new(&app, 0, ink), 520.0);
@@ -608,8 +613,8 @@ fn live_glass_capture_and_benchmark() {
         let bg = make_backdrop_window(60, 60, 520, 640, light);
         win.set(panel_frames.clone());
         win.visible(true);
-        // Đưa cửa sổ kính lên ngay trên cửa sổ nền thử.
-        // SAFETY: Cả hai cửa sổ đều thuộc chính tiến trình thử này.
+        // Bring the glass window right above the sample window.
+        // SAFETY: Both windows belong to this very test process.
         unsafe {
             let _ = windows::Win32::UI::WindowsAndMessaging::SetWindowPos(
                 win.hwnd(),
@@ -627,39 +632,39 @@ fn live_glass_capture_and_benchmark() {
         let shot = capture_rect(60, 60, 520, 640);
         save_if_ra(tag, &shot);
         win.visible(false);
-        // SAFETY: Hủy cửa sổ nền thử ngay sau khi chụp xong.
+        // SAFETY: Destroys the sample window right after the capture.
         unsafe {
             let _ = DestroyWindow(bg);
         }
     }
 
-    // 2. Đo bộ nhớ riêng, % CPU và % GPU lúc đứng yên và lúc mở bảng, có và không có kính.
+    // 2. Measure the private memory, % CPU and % GPU at rest and with the panel open, with and without glass.
     fn gpu_percent_for_pid(pid: u32) -> f64 {
         use windows::Win32::System::Performance::{
             PDH_FMT, PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA,
             PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW,
         };
         let mut query = PDH_HQUERY::default();
-        // SAFETY: Khởi tạo truy vấn PDH đọc bộ đếm GPU Engine của chính tiến trình thử.
+        // SAFETY: Sets up a PDH query that reads the GPU Engine counters of the test process itself.
         if unsafe { PdhOpenQueryW(windows::core::PCWSTR::null(), 0, &mut query) } != 0 {
             return 0.0;
         }
         let mut counter = PDH_HCOUNTER::default();
-        // SAFETY: `query` hợp lệ; chuỗi bộ đếm là chuỗi tĩnh kết thúc NUL.
+        // SAFETY: `query` is valid, and the counter path is a static string that ends with NUL.
         let added = unsafe { PdhAddEnglishCounterW(query, w!(r"\GPU Engine(*)\Utilization Percentage"), 0, &mut counter) };
         if added != 0 {
-            // SAFETY: Đóng truy vấn PDH vừa mở.
+            // SAFETY: Closes the PDH query that was just opened.
             unsafe { let _ = PdhCloseQuery(query); }
             return 0.0;
         }
-        // SAFETY: Lấy mẫu lần đầu cho truy vấn PDH hợp lệ.
+        // SAFETY: Takes the first sample of a valid PDH query.
         let _ = unsafe { PdhCollectQueryData(query) };
         std::thread::sleep(Duration::from_millis(250));
-        // SAFETY: Lấy mẫu lần hai cho truy vấn PDH hợp lệ.
+        // SAFETY: Takes the second sample of a valid PDH query.
         let _ = unsafe { PdhCollectQueryData(query) };
         let (mut bytes, mut count) = (0u32, 0u32);
         let fmt = PDH_FMT(PDH_FMT_DOUBLE.0 | 0x8000);
-        // SAFETY: Hỏi kích thước bộ đệm rồi đọc mảng giá trị bộ đếm PDH.
+        // SAFETY: Asks for the size of the buffer and then reads the array of PDH counter values.
         let total = unsafe {
             if PdhGetFormattedCounterArrayW(counter, fmt, &mut bytes, &mut count, None) != PDH_MORE_DATA {
                 0.0
@@ -681,7 +686,7 @@ fn live_glass_capture_and_benchmark() {
                 sum
             }
         };
-        // SAFETY: Đóng truy vấn PDH.
+        // SAFETY: Closes the PDH query.
         unsafe { let _ = PdhCloseQuery(query); }
         total
     }
@@ -759,7 +764,7 @@ fn status_cluster_works_in_corner_left_and_right_with_clamped_popups_and_menu() 
             _ => unreachable!(),
         }
 
-        // Control Center và bảng khay mở ngay dưới cụm trạng thái, không tràn hai mép.
+        // Control Center and the tray panel open right below the status group, without passing either edge.
         for card in [Card::Control(ControlPage::Main), Card::Tray] {
             let pop = frames::pop(&cx, &Place::Card(card), w, *sr).expect("phải có khung thẻ");
             assert!(
@@ -776,12 +781,13 @@ fn status_cluster_works_in_corner_left_and_right_with_clamped_popups_and_menu() 
             );
         }
 
-        // Menu chuột phải: có "Mép phải" chỉ khi ở chỗ khác, không bao giờ có "Bỏ khỏi thanh".
+        // The right-click menu: "Right edge" is only there when it is somewhere else, and "Remove from the bar" never
+        // is.
         let menu_texts = collect_labels(&view::menu(&cx, &Menu::Cluster(STATUS_ID)));
         assert_eq!(menu_texts.iter().any(|s| s == "Mép phải"), expect_back_to_corner, "{tag}: {menu_texts:?}");
         assert!(!menu_texts.iter().any(|s| s == "Bỏ khỏi thanh"), "{tag}: không được cho bỏ cụm trạng thái");
 
-        // Mô hình thanh trong Cài đặt phải cho kéo cụm trạng thái ở mọi vị trí.
+        // The model of the bar in Settings has to let the status group be dragged wherever it is.
         let sf = frames::settings(&cx, &Settings { tab: Tab::Widgets, arrange: true, ..Settings::default() });
         let laid = layout(&ink, &sf.content, sf.rect.w, sf.rect.h);
         let mut status_draggable = false;
@@ -815,7 +821,7 @@ fn week_start_sunday_applies_to_month_strip_and_seven_day_chart() {
     };
 
     let mut app = sample::coding(&|n| sample_pic(&ink, n));
-    // Đưa thêm 3 giờ vào Chủ nhật ngay trước thứ Hai tuần này để phân biệt rõ tổng "tuần này".
+    // Adds 3 hours to the Sunday right before this Monday, to tell the total of "this week" apart.
     let today_dn = pilune_core::widget::time::day_number(app.clock.year, app.clock.month, app.clock.day);
     let sun_dn = today_dn - i64::from(app.clock.weekday % 7) - 1;
     app.saved.code.retain(|d| d.day != sun_dn);
@@ -858,14 +864,15 @@ fn settings_find_searches_accentless_telex_jumps_and_renders_snapshot() {
     let app = sample::app(&|n| sample_pic(&ink, n));
     let cx = Cx::new(&app, 0, &ink);
 
-    // 1. Tìm không dấu "am luong" ra dòng trên trang Start và phím.
+    // 1. Searching "am luong" without accents finds the line on the page Start and keys.
     let hits_vol = view::settings::search_index_hits(&cx, "am luong");
     assert!(
         hits_vol.contains(&(Tab::Keys, "Phím âm lượng hiện trên pill".into())),
         "tìm 'am luong' phải ra 'Phím âm lượng hiện trên pill': {hits_vol:?}"
     );
 
-    // 2. Tìm có dấu "kính" ra "Kính mờ" ở trang Giao diện; luật Telex của search.rs ("stảt", "tảskbar") vẫn khớp.
+    // 2. Searching "kính" with accents finds "Kính mờ" on the page Appearance, and the Telex rules of search.rs
+    //    ("stảt", "tảskbar") still match.
     let hits_glass = view::settings::search_index_hits(&cx, "kính");
     assert_eq!(
         hits_glass.first(),
@@ -883,13 +890,14 @@ fn settings_find_searches_accentless_telex_jumps_and_renders_snapshot() {
         "luật Telex 'stảt' phải tìm ra các dòng trang Start: {hits_start:?}"
     );
 
-    // 3. Tìm "pill" ra dòng trên trang Pill và Start.
+    // 3. Searching "pill" finds lines on the pages Pill and Start.
     let hits_pill = view::settings::search_index_hits(&cx, "pill");
     assert!(hits_pill.contains(&(Tab::Pill, "Dáng Pill / Notch".into())), "{hits_pill:?}");
     assert!(hits_pill.contains(&(Tab::Keys, "Phím âm lượng hiện trên pill".into())), "{hits_pill:?}");
     assert!(hits_pill.iter().any(|(t, _)| *t == Tab::Pill), "{hits_pill:?}");
 
-    // 4. Dựng giao diện trang tìm kiếm: không tràn, không dùng gạch ngang dài, có nút nhảy đúng trang + dòng.
+    // 4. Builds the search page: nothing spills over, no long dash is used, and a button jumps to the right page +
+    //    line.
     let s_find = Settings { tab: Tab::Bar, find: "pill".into(), ..Settings::default() };
     let sf = frames::settings(&cx, &s_find);
     let laid = layout(&ink, &sf.content, sf.rect.w, sf.rect.h);
@@ -913,7 +921,8 @@ fn settings_find_searches_accentless_telex_jumps_and_renders_snapshot() {
     let bmp_find = compose_frames(&ink, &[sf], view::settings::SIZE.0, view::settings::SIZE.1, 1.0, BLACK);
     save_if_ra("page-search", &bmp_find);
 
-    // 5. Khi dòng được làm sáng sau khi nhảy, hình vẽ trang đích khác rõ với khi không làm sáng.
+    // 5. When a line is lit after a jump, the picture of the target page differs clearly from the one without the
+    //    light.
     let s_plain = Settings { tab: Tab::Keys, ..Settings::default() };
     let s_hi = Settings {
         tab: Tab::Keys,
@@ -932,7 +941,7 @@ fn backup_tab_has_export_import_controls_and_note() {
     let app = sample::app(&|n| sample_pic(&ink, n));
     let cx = Cx::new(&app, 0, &ink);
 
-    // Hai mục Xuất/Nhập cấu hình tìm thấy được ngay từ ô tìm Cài đặt.
+    // The two entries Export/Import configuration are found right from the search field of Settings.
     assert!(view::settings::search_index_hits(&cx, "xuat cau hinh").contains(&(Tab::Backup, "Xuất cấu hình".into())));
     assert!(view::settings::search_index_hits(&cx, "nhap cau hinh").contains(&(Tab::Backup, "Nhập cấu hình".into())));
 
@@ -980,7 +989,7 @@ fn live_wave_cpu_benchmark() {
             FILETIME::default(),
             FILETIME::default(),
         );
-        // SAFETY: Đọc thời gian CPU của chính tiến trình thử nghiệm.
+        // SAFETY: Reads the CPU time of the test process itself.
         if unsafe { GetProcessTimes(GetCurrentProcess(), &mut c, &mut e, &mut k, &mut u) }.is_ok() {
             ((u64::from(k.dwHighDateTime) << 32) | u64::from(k.dwLowDateTime))
                 + ((u64::from(u.dwHighDateTime) << 32) | u64::from(u.dwLowDateTime))
@@ -1017,7 +1026,7 @@ fn live_wave_cpu_benchmark() {
             let until = Instant::now() + Duration::from_millis(100);
             let mut msg = MSG::default();
             while Instant::now() < until {
-                // SAFETY: Bơm hàng đợi tin của chính luồng thử nghiệm.
+                // SAFETY: Pumps the message queue of the test thread itself.
                 unsafe {
                     while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
                         let _ = TranslateMessage(&msg);
@@ -1034,7 +1043,8 @@ fn live_wave_cpu_benchmark() {
     win.visible(false);
 }
 
-/// Thanh ở dưới, pill ở trên: pill đứng một mình cho lời bài hát, thanh gom lại thành một hàng giữa màn hình như Dock.
+/// The bar at the bottom and the pill at the top: the pill stands alone for the lyrics, and the bar gathers into one
+/// row in the middle of the screen like a Dock.
 #[test]
 fn the_pill_can_sit_on_the_other_edge_from_the_bar() {
     use pilune_core::config::{Edge, PillEdge, Shape};
@@ -1072,7 +1082,7 @@ fn the_pill_can_sit_on_the_other_edge_from_the_bar() {
     for (shape, tag, thick) in [(Shape::Floating, "floating", 48.0), (Shape::Notch, "notch", 34.0)] {
         app.config.pill.shape = shape;
         app.open = None;
-        // Cùng mép với thanh: như trước, pill nằm giữa thanh ở dưới.
+        // On the same edge as the bar: as before, the pill is in the middle of the bar at the bottom.
         app.config.pill.edge = PillEdge::Bar;
         assert_eq!(frames::reserved(&app.config, app.bar_edge(0)), [(Edge::Bottom, thick)]);
         let cx = Cx::new(&app, 0, &ink);
@@ -1084,7 +1094,7 @@ fn the_pill_can_sit_on_the_other_edge_from_the_bar() {
         assert_eq!(frames::reserved(&app.config, app.bar_edge(0)), [(Edge::Bottom, thick), (Edge::Top, thick)]);
         app.config.pill.reserve_space = false;
 
-        // Đã thu vào: còn một vạch mảnh sát mép trên, chạm vào thì gọi pill ra.
+        // Tucked away: a thin line is left at the top edge, and touching it brings the pill out.
         app.tucked = true;
         let handle = frames::pill(&Cx::new(&app, 0, &ink), w);
         app.tucked = false;
@@ -1097,11 +1107,11 @@ fn the_pill_can_sit_on_the_other_edge_from_the_bar() {
         let (bar, places) = frames::bar(&cx, w);
         let pill = frames::pill(&cx, w);
         assert!(pill[0].rect.y < 20.0, "pill phải ở trên: {:?}", pill[0].rect);
-        assert!(pill[0].rect.w > 440.0, "câu dài phải có chỗ rộng: {:?}", pill[0].rect);
+        assert!(pill[0].rect.w > 340.0, "alone it may be wider than in the bar: {:?}", pill[0].rect);
         assert!(places.iter().all(|p| p.1.y > h * 0.9), "thanh phải ở dưới");
-        // Các cụm liền nhau, không chồng nhau, và nằm giữa màn hình.
+        // The groups follow each other without overlapping, in the middle of the screen.
         let row: Vec<RectF> =
-            places.iter().filter(|p| !matches!(p.0, Cluster::Walls | Cluster::Status)).map(|p| p.1).collect();
+            places.iter().filter(|p| p.0 != Cluster::Status).map(|p| p.1).collect();
         assert!(row.len() >= 5, "{places:?}");
         for two in row.windows(2) {
             let gap = two[1].x - two[0].x - two[0].w;
@@ -1114,7 +1124,7 @@ fn the_pill_can_sit_on_the_other_edge_from_the_bar() {
         all.extend(pill);
         save_if_ra(&format!("tach-{tag}"), &compose_frames(&ink, &all, w, h, 1.0, Color::rgb(0x33465c)));
 
-        // Trỏ vào hàng app: icon phóng to mà các cụm vẫn không đè lên nhau.
+        // With the mouse on the row of apps the icons are magnified, and the groups still do not overlap.
         app.on(app.now, Msg::Do(0, Action::Dock(Some(left as i32 + 400))));
         let cx = Cx { lyric_room: 700.0, ..Cx::new(&app, 0, &ink) };
         let (_, zoomed) = frames::bar(&cx, w);
@@ -1124,7 +1134,8 @@ fn the_pill_can_sit_on_the_other_edge_from_the_bar() {
 
         app.dock = None;
 
-        // Bảng mở ra từ pill ở trên và không chạm thanh ở dưới; thẻ của cụm vẫn nằm sát thanh.
+        // The panel opens from the pill at the top and does not touch the bar at the bottom, and the cards of the
+        // groups are still next to the bar.
         app.open = Some(Open { monitor: 0, place: Place::Panel(Page::Home), held: true });
         let cx = Cx::new(&app, 0, &ink);
         let panel = frames::pill(&cx, w)[0].rect;
@@ -1139,7 +1150,7 @@ fn the_pill_can_sit_on_the_other_edge_from_the_bar() {
         assert!(card(at).y > h * 0.4, "thẻ của cụm ở dưới");
         assert!(card(RectF { x: 900.0, y: 10.0, w: 120.0, h: 34.0 }).y < 100.0, "thẻ mở từ pill ở trên");
 
-        // Start trượt lên từ thanh, chỗ có nút Windows.
+        // Start slides up from the bar, where the Windows button is.
         app.open = Some(Open { monitor: 0, place: Place::Start, held: true });
         let start = frames::pill(&Cx::new(&app, 0, &ink), w);
         assert_eq!(start.len(), 1);
@@ -1148,7 +1159,8 @@ fn the_pill_can_sit_on_the_other_edge_from_the_bar() {
         assert!(start[0].from.is_some_and(|f| f.y >= h));
     }
 
-    // Màn hình hẹp: cụm không đủ chỗ thì ẩn, hàng app và cụm trạng thái ở lại, không gì tràn ra ngoài.
+    // A narrow screen: groups without room are hidden, the row of apps and the status group stay, and nothing goes past
+    // the screen.
     app.open = None;
     for w in [1280.0, 960.0, 760.0] {
         app.monitors[0].rect.w = w as i32;
@@ -1160,13 +1172,14 @@ fn the_pill_can_sit_on_the_other_edge_from_the_bar() {
         assert!(places.iter().all(|p| p.1.x >= -0.5 && p.1.x + p.1.w <= w + 0.5), "{w}: tràn {places:?}");
     }
 
-    // Trang Pill vẽ đúng chỗ của pill và cho chọn mép.
+    // The page Pill draws the pill in its real place and lets the edge be chosen.
     app.monitors[0].rect.w = 1920;
     let cx = Cx::new(&app, 0, &ink);
     let look = frames::settings(&cx, &Settings { tab: Tab::Pill, ..Settings::default() });
     save_if_ra("split-settings", &compose_frames(&ink, &[look], 900.0, 640.0, 1.0, BLACK));
 
-    // Bật tự ẩn thanh: trang Pill có thêm phần của pill, tắt hết thì không có gì để chỉnh.
+    // With auto-hide on for the bar the page Pill has a part for the pill too, and with everything off there is nothing
+    // to set.
     let says = |app: &pilune_core::app::App, name: &str| {
         let look = frames::settings(&Cx::new(app, 0, &ink), &Settings { tab: Tab::Pill, ..Settings::default() });
         let mut found = false;
@@ -1358,5 +1371,35 @@ fn side_dock_zoom_and_overflow() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn the_list_of_fonts_shows_each_name_in_its_own_letters() {
+    use pilune_core::settings::FontMenu;
+    let ink = Ink::new().unwrap();
+    let mut app = sample::app(&|n| sample_pic(&ink, n));
+    app.config.appearance.font = pilune_core::config::LetterFace::Installed("Segoe UI".into());
+    let installed = pilune_ui::text::installed_families();
+    // As the shell does in the background.
+    installed.iter().for_each(|name| assert!(pilune_ui::text::Face::named(name).is_some(), "{name}"));
+    for (query, file) in [("", "fonts"), ("seg", "fonts-found"), ("no such font", "fonts-none")] {
+        let menu = FontMenu { installed: Some(installed.clone()), query: query.into() };
+        let hits = menu.hits().len();
+        let s = Settings { tab: Tab::Text, fonts: Some(menu), ..Settings::default() };
+        let start = Instant::now();
+        let f = frames::settings(&Cx::new(&app, 0, &ink), &s);
+        let laid = layout(&ink, &f.content, f.rect.w, f.rect.h);
+        println!("{file}: {hits} fonts in {:?}", start.elapsed());
+        let (mut names, mut own) = (0, 0);
+        walk(&f.content, &laid, &mut |n, l| {
+            if n.key.is_some_and(|k| installed.iter().any(|f| k == Key::at("font", f.as_str()))) {
+                names += 1;
+                assert!(l.rect.x >= 0.0 && l.rect.x + l.rect.w <= laid.rect.w, "{:?} {:?}", n.label, l.rect);
+            }
+            own += usize::from(matches!(&n.kind, Kind::Text(_, t) if matches!(t.font, pilune_ui::node::Font::Of(_))));
+        });
+        assert!(own == hits && names <= hits, "{file}: {own} {names} {hits}");
+        save_if_ra(file, &paint(&ink, &f.content.fill(f.fill), &laid, 1.0));
     }
 }

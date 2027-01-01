@@ -1,4 +1,5 @@
-//! Mọi quyết định nằm trên luồng của trang. Thả yêu cầu chưa duyệt chỉ hoàn tất deferral.
+//! Every decision is made on the thread of the page. Dropping a request that was not approved only completes the
+//! deferral.
 use super::*;
 use pilune_core::data::Secret;
 use windows::Devices::Enumeration::{

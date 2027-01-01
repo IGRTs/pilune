@@ -1,6 +1,5 @@
-//! Giao diện trang Tiến trình trong thẻ Máy tính:
-//! ô tìm, chọn cột xếp (CPU/RAM/GPU), 3 nhóm Ứng dụng / Chạy nền / Windows, gộp con,
-//! khung chi tiết ngay dưới dòng đã bấm, và chế độ xem "File đang bị giữ".
+//! The Processes page of the Computer card: a search box, the column to sort by (CPU/RAM/GPU), 3 groups Apps /
+//! Background / Windows, children merged, details right under the clicked row, and the view "Files in use".
 
 use pilune_core::{t, tf};
 use pilune_core::color::{BAD, BLACK, Color, MUTED, OK, TILE, TILE2, WARN, WHITE};
@@ -22,7 +21,7 @@ const INNER_W: f32 = 350.0;
 const HOVER: Color = WHITE.alpha(0.07);
 const CHIP: Color = WHITE.alpha(0.11);
 
-/// Gắn theo dõi con trỏ vào danh sách để giữ nguyên thứ tự khi người dùng đang trỏ vào.
+/// Follow the pointer over the list, to keep the order while the user points at it.
 fn track_list(n: Node<Action>) -> Node<Action> {
     n.on(Gesture::Enter, Action::Procs(Do::Hover(true)))
         .on(Gesture::Leave, Action::Procs(Do::Hover(false)))
@@ -75,7 +74,7 @@ fn uptime_text(now_unix: Unix, started_unix: Unix) -> String {
     }
 }
 
-/// Phần nội dung của tab Tiến trình trong thẻ Máy tính (bề ngang khớp CPU/GPU/RAM: 350 px).
+/// The content of the Processes tab of the Computer card (as wide as CPU/GPU/RAM: 350 px).
 pub(super) fn body(cx: &Cx) -> Node<Action> {
     let p = &cx.app.procs;
     let mut kids = vec![search_bar(cx)];
@@ -186,7 +185,8 @@ fn sort_bar(cx: &Cx) -> Node<Action> {
 }
 
 fn list_max_h(cx: &Cx) -> f32 {
-    // Chừa phần đầu đề, 4 ô tab, ô tìm và thanh xếp cột để cả thẻ nằm gọn trên màn hình và chỉ danh sách cuộn.
+    // Leaves room for the title, 4 tabs, the search box and the sort bar, so the whole card fits on the screen and only
+    // the list scrolls.
     (cx.screen_h() - 52.0 - 14.0 - 28.0 - 220.0).clamp(180.0, 440.0)
 }
 
@@ -228,7 +228,7 @@ fn process_list(cx: &Cx) -> Node<Action> {
         .max_h(list_max_h(cx))
         .key(Key::of("procs-list"), Motion::Slide)
         .scroll();
-    track_list(list)
+    track_list(super::cards::beside_scrollbar(list, 0.0))
 }
 
 fn push_proc_row(cx: &Cx, r: &ProcRow, out: &mut Vec<Node<Action>>) {
@@ -540,13 +540,8 @@ fn file_lock_view(cx: &Cx) -> Node<Action> {
                         rows_ui.push(detail_box(cx, entry, 1, entry.ram, entry.threads));
                     }
                 }
-                body_items.push(
-                    col(rows_ui)
-                        .gap(2.0)
-                        .max_h(list_max_h(cx))
-                        .key(Key::of("procs-lock-list"), Motion::Slide)
-                        .scroll(),
-                );
+                let list = col(rows_ui).gap(2.0).max_h(list_max_h(cx)).key(Key::of("procs-lock-list"), Motion::Slide).scroll();
+                body_items.push(super::cards::beside_scrollbar(list, 0.0));
             }
         }
     }

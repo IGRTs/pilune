@@ -1,11 +1,11 @@
-//! Tin tức từ RSS 2.0 và Atom.
+//! News from RSS 2.0 and Atom.
 
 use super::super::{Bit, Block, Face, Line, Tone};
 use crate::app::App;
 use crate::fmt;
 use crate::msg::Action;
 
-/// Chỉ cho phép mở địa chỉ `http` và `https` không chứa ký tự điều khiển.
+/// Only allows opening `http` and `https` addresses without control characters.
 pub fn is_web_url(url: &str) -> bool {
     if url.is_empty() || url.chars().any(char::is_control) {
         return false;

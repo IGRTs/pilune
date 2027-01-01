@@ -1,4 +1,4 @@
-//! Start: ô tìm, app ghim, dự án, file gần đây, tất cả ứng dụng.
+//! Start: the search box, pinned apps, projects, recent files, all apps.
 
 use std::collections::{HashMap, HashSet};
 
@@ -12,9 +12,9 @@ use crate::settings;
 use crate::widget;
 use crate::windows_pages;
 
-/// Gõ ít hơn chừng này chữ thì chưa tìm file.
+/// With fewer letters than this no files are searched yet.
 const FIND_FROM: usize = 2;
-/// Dừng gõ từng này thì mới tìm file, vì tìm file chậm hơn hẳn.
+/// Files are only searched after typing has stopped for this long, because that is much slower.
 const TYPE_PAUSE_MS: Ms = 80;
 const ICONS_KEPT_MS: Ms = 15_000;
 const NEW_APP_SECS: Unix = 3 * 86_400;
@@ -49,7 +49,7 @@ pub enum Folder {
     Save,
 }
 
-/// Trạng thái của Start. Có chữ trong ô tìm thì hiện `found`, không thì hiện `view`.
+/// The state of Start. With text in the search box `found` is shown, otherwise `view`.
 #[derive(Clone, Debug, Default)]
 pub struct Start {
     pub display: String,
@@ -62,50 +62,58 @@ pub struct Start {
     pub windows_build: Option<u32>,
     pub view: View,
     pub query: String,
-    /// Tăng mỗi lần Pilune tự đổi `query`, để ô tìm biết phải thay chữ đang có trong ô.
+    /// Goes up each time Pilune itself changes `query`, so the search box knows it has to replace its text.
     pub refill: u32,
     pub found: Vec<Found>,
-    /// Ô đang chọn: vị trí trong `found`, hoặc trong [`cells`]. `None` khi vừa mở, chưa dùng mũi tên.
+    /// The selected cell: a place in `found`, or in [`cells`]. `None` right after opening, before an arrow is used.
     pub picked: Option<usize>,
-    /// Tăng mỗi lần phải cuộn tới `letter` hoặc `picked`.
+    /// Goes up each time it has to scroll to `letter` or `picked`.
     pub reveal: u32,
     pub letter: Option<char>,
-    /// App đang mở menu bấm phải. Menu nằm đè lên Start, Start vẫn mở.
+    /// The app whose right-click menu is open. The menu lies over Start, and Start stays open.
     pub menu: Option<String>,
     pub picture: Option<Pic>,
     pub picture_source: Picture,
-    /// Khởi động lại hoặc tắt máy đã bấm một lần, chờ bấm lần hai.
+    /// Restart or shut down was clicked once and waits for the second click.
     pub confirm: Option<Sys>,
-    /// Chiều cao màn hình đang mở Start, để biết đủ chỗ cho những phần nào.
+    /// The height of the screen where Start is open, to know which parts fit.
     pub room: f32,
 
-    /// Mọi app trên máy, xếp theo tên tiếng Việt.
+    /// Every app on the PC, sorted by name.
     pub apps: Vec<Installed>,
-    /// App ghim còn cài trên máy, theo thứ tự trong cấu hình.
+    /// The pinned apps that are still installed, in the order of the configuration.
     pub pinned: Vec<String>,
     pub folders: Vec<AppGroup>,
     pub folder: Option<usize>,
     pub moving: Option<String>,
     pub pin_drag: Option<(usize, usize, Option<Ms>)>,
     pub rename: Option<String>,
-    /// App ẩn khỏi "Tất cả" và tìm kiếm, đồng bộ từ `config.start.hidden`.
+    /// The apps hidden from "All" and the search, kept in step with `config.start.hidden`.
     pub hidden: Vec<String>,
-    /// Trang chính chỉ hiện app đã ghim, đồng bộ từ `config.start.pinned_only`.
+    /// The first page shows pinned apps only, kept in step with `config.start.pinned_only`.
     pub pinned_only: bool,
-    /// Dùng gần nhất đứng trước. Trang chính hiện bốn cái đầu.
+    /// The last used comes first. The first page shows the first four.
     pub repos: Vec<Repo>,
     pub recent: Vec<FileHit>,
-    /// Icon đã nạp, theo `Installed::id`. Bỏ hết 15 giây sau khi đóng Start.
+    /// The icons that were loaded, by `Installed::id`. All dropped 15 seconds after Start closes.
     pub icons: HashMap<String, Pic>,
 
-    /// Icon đã hỏi, kể cả app không có icon, để không hỏi lại mãi.
+    /// The icons that were asked for, also of apps without one, so they are not asked for again and again.
     asked: HashSet<String>,
-    /// Số của lần tìm file mới nhất.
+    /// The number of the newest file search.
     turn: u32,
     files: Vec<FileHit>,
     find_at: Option<Ms>,
     drop_icons_at: Option<Ms>,
 }
+
+/// Pinned icons stand on squares of this size, the same gap apart both ways, inside the page margins.
+pub const PIN: f32 = 84.0;
+pub const PIN_GAP: f32 = 4.0;
+pub const MARGIN: f32 = 20.0;
+const COLUMNS: usize = 5;
+/// The usual width, which is also the least: just what the squares need.
+pub const WIDTH: f32 = 2.0 * MARGIN + COLUMNS as f32 * (PIN + PIN_GAP) - PIN_GAP;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Cell {
@@ -121,7 +129,7 @@ impl Start {
 
     // Flat pins remain the source of truth for search, icons and uninstalled apps.
     pub fn columns(&self) -> usize {
-        self.custom.map_or(6, |(w, _)| ((w - 24.) / 100.).floor().clamp(4., 12.) as usize)
+        self.custom.map_or(COLUMNS, |(w, _)| ((w - 2. * MARGIN + PIN_GAP) / (PIN + PIN_GAP)).floor().clamp(COLUMNS as f32, 12.) as usize)
     }
 
     pub fn pin_target(&self, now: Ms) -> Option<(usize, usize, bool)> {
@@ -163,18 +171,19 @@ impl Start {
     }
 }
 
-/// Số dự án và số file hiện ở trang chính. Màn hình thấp thì bỏ file trước, rồi tới dự án.
+/// How many projects and files the first page shows. A low screen drops files first, and then projects.
 pub fn home_counts(s: &Start) -> (usize, usize) {
     if s.pinned_only || s.folder.is_some() || s.moving.is_some() {
         return (0, 0);
     }
-    // Số đo lấy từ mockup: ô tìm và hàng dưới, tiêu đề và lưới app ghim, dự án, file.
+    // The measures of the mockup: the search box and the row below, the title and the grid of pinned apps, projects,
+    // files.
     let half = |n: usize| n.div_ceil(2) as f32;
     let (repos, files) = (s.repos.len().min(HOME_ROWS), s.recent.len().min(HOME_ROWS));
-    let pins = 24.0 + s.tiles().len().div_ceil(s.columns()) as f32 * 88.0;
+    let pins = 24.0 + s.tiles().len().div_ceil(s.columns()) as f32 * (PIN + PIN_GAP);
     let repo_h = if repos == 0 { 0.0 } else { 38.0 + half(repos) * 66.0 - 8.0 };
     let file_h = if files == 0 { 0.0 } else { 38.0 + half(files) * 54.0 - 8.0 };
-    let left = s.room - 24.0 - 136.0 - pins;
+    let left = s.room - 24.0 - 145.0 - pins;
     if s.room == 0.0 || repo_h + file_h <= left {
         (repos, files)
     } else if repo_h <= left {
@@ -184,7 +193,8 @@ pub fn home_counts(s: &Start) -> (usize, usize) {
     }
 }
 
-/// Các ô của trang đang hiện, từ trên xuống, kèm hàng và cột. App ghim sáu cột, còn lại hai cột.
+/// The cells of the current page from top to bottom, with their row and column. Pinned apps follow [`Start::columns`],
+/// the rest has two columns.
 pub fn cells(s: &Start) -> Vec<(u16, u16, Cell)> {
     let mut out = Vec::new();
     if s.view == View::All {
@@ -196,7 +206,7 @@ pub fn cells(s: &Start) -> Vec<(u16, u16, Cell)> {
                 at = (at.0 + 1, 0);
             }
             out.push((at.0, at.1, Cell::App(app.id.clone())));
-            let cols = if s.grid { 6 } else { 2 };
+            let cols = if s.grid { s.columns() as u16 } else { 2 };
             at = if at.1 + 1 < cols { (at.0, at.1 + 1) } else { (at.0 + 1, 0) };
         }
         return out;
@@ -214,7 +224,7 @@ pub fn cells(s: &Start) -> Vec<(u16, u16, Cell)> {
     out
 }
 
-/// Xếp theo tên tiếng Việt, Đ đứng ngay sau D.
+/// Sorted by Vietnamese names, with Đ right after D.
 pub(crate) fn sort(apps: &mut [Installed]) {
     apps.sort_by_cached_key(|a| {
         let l = letter(&a.name);
@@ -223,7 +233,7 @@ pub(crate) fn sort(apps: &mut [Installed]) {
     });
 }
 
-/// Chữ cái để nhóm trong "Tất cả ứng dụng": Đ riêng, số và ký hiệu là '#'.
+/// The letter of the group in "All apps": Đ has its own, and digits and symbols are '#'.
 pub fn letter(name: &str) -> char {
     let first = name.trim_start().chars().next().unwrap_or('#');
     if matches!(first, 'đ' | 'Đ') {
@@ -233,12 +243,13 @@ pub fn letter(name: &str) -> char {
     if plain.is_ascii_alphabetic() { plain.to_ascii_uppercase() } else { '#' }
 }
 
-/// Cài trong ba ngày qua: có chấm cạnh tên.
+/// Installed within the last three days: has a dot next to its name.
 pub fn is_new(app: &Installed, now: Unix) -> bool {
     app.since.is_some_and(|t| now - t < NEW_APP_SECS)
 }
 
-/// Ô gần nhất theo hướng mũi tên. Mỗi hàng có số cột riêng, nên so vị trí theo tỉ lệ chiều ngang.
+/// The nearest cell in the direction of an arrow. Each row has its own number of columns, so places are compared as a
+/// share of the width.
 fn step(cells: &[(u16, u16, Cell)], view: View, from: Option<usize>, nav: Nav) -> Option<usize> {
     let Some(from) = from.filter(|&i| i < cells.len()) else {
         return (nav == Nav::Down && !cells.is_empty()).then_some(0);
@@ -252,7 +263,7 @@ fn step(cells: &[(u16, u16, Cell)], view: View, from: Option<usize>, nav: Nav) -
     let target = match nav {
         Nav::Left => return side(from.checked_sub(1)),
         Nav::Right => return side(Some(from + 1)),
-        // Lên từ hàng đầu thì trở lại ô tìm.
+        // Up from the first row goes back to the search box.
         Nav::Up if row == 0 => return None,
         Nav::Up => row - 1,
         _ => row + 1,
@@ -285,7 +296,8 @@ impl App {
                 self.start.sizing = None;
                 let s = &self.start;
                 if w == 0 || h == 0 {
-                    self.saved.start_sizes.remove(&s.display);
+                    // Another screen would lend this one its size again.
+                    self.saved.start_sizes.clear();
                 } else {
                     let share = |size: u16, limit: f32| (f32::from(size) * 10000. / limit.max(1.)).round() as u16;
                     self.saved.start_sizes.insert(s.display.clone(), (share(w, s.bounds.0), share(h, s.bounds.1)));
@@ -388,7 +400,7 @@ impl App {
         }
     }
 
-    /// Xoá ô tìm.
+    /// Clear the search field.
     fn start_clear(&mut self, fx: &mut Vec<Effect>) {
         self.start.refill += 1;
         self.start_type(String::new(), fx);
@@ -407,15 +419,15 @@ impl App {
         if query.is_empty() {
             self.start.files.clear();
         }
-        // File tìm được ở lần trước mà vẫn khớp thì giữ lại, để danh sách không chớp theo từng phím.
+        // Files found before that still match are kept, so the list does not flicker with every key.
         let wanted = search::bare(query);
         self.start.files.retain(|f| search::bare(&f.name).contains(&wanted));
         self.start.picked = None;
         self.start_refind(fx);
     }
 
-    /// Tìm lại khi chữ hoặc nguồn đổi. Dòng người dùng đã chủ động chọn thì giữ, còn dòng đầu luôn là kết quả tốt nhất:
-    /// nếu không, Enter sẽ mở trang web chỉ vì danh sách dự án tới chậm.
+    /// Search again when the text or a source changes. A row the user chose stays selected, and otherwise the first row
+    /// is always the best result: or else Enter would open a web page only because the list of projects came late.
     fn start_refind(&mut self, fx: &mut Vec<Effect>) {
         let s = &self.start;
         let kept = s.picked.filter(|i| *i > 0).and_then(|i| s.found.get(i).cloned());
@@ -600,7 +612,8 @@ impl App {
         }
     }
 
-    /// `Esc`: đóng menu, rồi xoá chữ, rồi về trang chính, rồi mới đóng Start. Trả `false` khi Start không mở.
+    /// `Esc`: closes the menu, then clears the text, then goes to the first page, and only then closes Start. Returns
+    /// `false` when Start is not open.
     pub(crate) fn start_back(&mut self, fx: &mut Vec<Effect>) -> bool {
         if !self.start_open() {
             return false;
@@ -738,8 +751,8 @@ impl App {
         fx.push(Effect::EditConfig(edit));
     }
 
-    /// Tính lại app ghim và đồng bộ danh sách ẩn, chế độ chỉ hiện app ghim từ cấu hình.
-    /// App đã gỡ hoặc đang ẩn thì không hiện, nhưng vẫn giữ trong cấu hình để cài lại hay hiện lại là có.
+    /// Work out the pinned apps again, with the hidden list and the pinned-only mode of the configuration. An app that
+    /// was removed or is hidden is not shown, but stays in the configuration for when it is installed or shown again.
     pub(crate) fn start_pins(&mut self) {
         self.sync_pins();
         if !self.start.found.is_empty() {
@@ -781,7 +794,7 @@ impl App {
     }
 
     pub(crate) fn start_event(&mut self, ev: Event, fx: &mut Vec<Effect>) {
-        // Dữ liệu đến muộn có thể đẩy ô khác vào vị trí đang chọn.
+        // Data that comes late can push another cell to the selected place.
         let kept = self.start.picked.filter(|_| self.start.found.is_empty()
             && matches!(ev, Event::Installed(_) | Event::Repos(_) | Event::Recent(_)))
             .and_then(|i| {
@@ -796,7 +809,7 @@ impl App {
                 self.start.icons.retain(|id, _| installed.contains(id.as_str()));
                 self.start.apps = apps;
                 self.sync_pins();
-                // Icon của app vừa cập nhật có thể đã đổi.
+                // The icon of an app that was just updated can be another one.
                 self.start.asked.clear();
                 if self.start_open() {
                     self.load_icons(self.start.pinned.clone(), fx);
@@ -804,7 +817,7 @@ impl App {
                 }
             }
             Event::Icons(list) => {
-                // Trả lời tới sau khi icon đã bị bỏ thì không giữ.
+                // An answer that comes after the icons were dropped is not kept.
                 if self.start_open() || self.start.drop_icons_at.is_some() {
                     self.start.icons.extend(list);
                 }
@@ -814,7 +827,7 @@ impl App {
                     && repos.iter().all(|r| self.start.repos.iter().any(|old| old.path == r.path));
                 self.start.repos = repos;
                 self.start_sources_changed(fx);
-                // Có thêm dự án thì cũng có thêm file để tìm.
+                // With more projects there are also more files to search.
                 let searching = self.start.query.trim().chars().count() >= FIND_FROM
                     && self.start.found.iter().any(|f| matches!(f, Found::Web(_)));
                 if !same && searching && self.start.find_at.is_none() {
@@ -842,7 +855,7 @@ impl App {
         }
     }
 
-    /// `open` vừa đổi, `before` là nơi mở trước đó.
+    /// `open` just changed, and `before` is what was open before.
     pub(crate) fn start_moved(&mut self, before: Option<&Open>, fx: &mut Vec<Effect>) {
         let was = before.is_some_and(|o| o.place == Place::Start);
         let monitor = match &self.open {
@@ -889,7 +902,7 @@ impl App {
         }
     }
 
-    /// Mốc sớm nhất mà `start_tick` có việc.
+    /// The earliest time `start_tick` has something to do.
     pub(crate) fn start_wake(&self) -> Option<Ms> {
         [self.start.find_at, self.start.drop_icons_at].into_iter().flatten().min()
     }
@@ -926,7 +939,7 @@ mod tests {
         Repo { path: format!("e:\\{name}"), name: name.into(), branch: "main".into(), dirty: 0, ahead: 0, used: 0 }
     }
 
-    /// Tám app, bảy app ghim, ba dự án, hai file, một màn hình cao `h`.
+    /// Eight apps, seven of them pinned, three projects, two files, and a screen `h` high.
     fn app(h: i32) -> App {
         let mut config = Config::default();
         config.start.pinned = Some(["a1", "a2", "a3", "a4", "a5", "a6", "a7", "removed"].map(String::from).into());
@@ -959,7 +972,7 @@ mod tests {
         let fx = act(&mut app, 10, Action::Hot(Hot::Win));
         assert_eq!(app.open, Some(Open { monitor: 0, place: Place::Start, held: true }));
         assert!(fx.contains(&Effect::LoadStart));
-        // App đã gỡ khỏi máy thì không hiện và không hỏi icon.
+        // An app that was removed from the PC is not shown, and its icon is not asked for.
         let pins: Vec<String> = (1..8).map(|i| format!("a{i}")).collect();
         assert_eq!(app.start.pinned, pins);
         assert!(fx.contains(&Effect::LoadIcons(pins)));
@@ -967,7 +980,7 @@ mod tests {
 
         act(&mut app, 20, Action::StartButton);
         assert_eq!(app.open, None);
-        // Mở lại trong 15 giây thì icon còn, không hỏi lại.
+        // Opened again within 15 seconds the icons are still there and not asked for again.
         let fx = act(&mut app, 30, Action::StartButton);
         assert!(!fx.iter().any(|e| matches!(e, Effect::LoadIcons(_))));
     }
@@ -1003,7 +1016,7 @@ mod tests {
         assert_eq!(app.start.icons.len(), 1);
         app.on(16_000, Msg::Event(Event::Wake));
         assert!(app.start.icons.is_empty());
-        // Icon tới muộn không được giữ lại.
+        // An icon that comes late must not be kept.
         app.on(16_100, Msg::Event(Event::Icons(vec![("a1".into(), pic())])));
         assert!(app.start.icons.is_empty());
         assert!(act(&mut app, 17_000, Action::StartButton).iter().any(|e| matches!(e, Effect::LoadIcons(_))));
@@ -1025,7 +1038,7 @@ mod tests {
         let asked: Vec<_> = fx.iter().filter(|e| matches!(e, Effect::FindFiles(_, q) if q == "dis")).collect();
         assert_eq!(asked.len(), 1);
         assert!(!app.on(500, Msg::Event(Event::Wake)).iter().any(|e| matches!(e, Effect::FindFiles(..))));
-        // Một chữ thì chưa tìm file.
+        // With one letter no files are searched yet.
         act(&mut app, 600, Action::StartType("d".into()));
         assert!(!app.on(900, Msg::Event(Event::Wake)).iter().any(|e| matches!(e, Effect::FindFiles(..))));
     }
@@ -1063,22 +1076,22 @@ mod tests {
         let old = app.start.turn;
         act(&mut app, 110, Action::StartType("disco".into()));
         let turn = app.start.turn;
-        // Câu trả lời của từ khoá cũ bị bỏ.
+        // The answer for an old search text is dropped.
         app.on(200, Msg::Event(Event::Files(old, vec![file("old.txt")])));
         assert_eq!(app.start.found.len(), 3);
-        // Đang chọn dòng tìm trên web, file chen vào phía trên thì vẫn chọn dòng đó.
+        // The web search row is selected and files come in above it: that row stays selected.
         nav(&mut app, &[Nav::Down, Nav::Down]);
         app.on(210, Msg::Event(Event::Files(turn, vec![file("disco.mp3")])));
         assert_eq!(app.start.found.len(), 4);
         assert!(matches!(app.start.found[app.start.picked.unwrap()], Found::Web(_)));
-        // Gõ tiếp mà file cũ còn khớp thì nó ở lại, không chớp.
+        // While typing on, an old file that still matches stays, without flickering.
         act(&mut app, 220, Action::StartType("disco.".into()));
         assert!(app.start.found.contains(&Found::File(file("disco.mp3"))));
     }
 
     #[test]
     fn late_sources_beat_the_web_row() {
-        // Mở Start ngay khi vừa khởi động: danh sách app và dự án chưa tới.
+        // Start is opened right after the start: the lists of apps and projects have not come yet.
         let mut app = App::new(Config::default(), Saved::default());
         act(&mut app, 0, Action::StartButton);
         act(&mut app, 10, Action::StartType("r2".into()));
@@ -1091,7 +1104,7 @@ mod tests {
         let fx = app.on(310, Msg::Event(Event::Installed(vec![installed("Discord")])));
         assert_eq!((&app.start.found[0], app.start.picked), (&Found::App("discord".into()), Some(0)));
         assert!(fx.iter().any(|e| matches!(e, Effect::LoadIcons(ids) if ids.contains(&"discord".into()))));
-        // Đã chủ động chọn dòng web thì ở nguyên dòng web.
+        // When the web row was chosen on purpose, it stays selected.
         act(&mut app, 320, Action::StartNav(Nav::Up));
         app.on(330, Msg::Event(Event::Installed(["Discord", "Discover"].map(installed).into())));
         assert!(matches!(app.start.picked.map(|i| &app.start.found[i]), Some(Found::Web(_))));
@@ -1104,7 +1117,8 @@ mod tests {
         let at_open = app.start.refill;
         act(&mut app, 10, Action::StartType("x".into()));
         assert_eq!(app.start.refill, at_open);
-        // Gõ rồi Esc trong cùng một lượt: chữ về lại rỗng như chưa có gì, nhưng ô tìm phải được bảo xoá.
+        // Typed and then Esc in the same round: the text is empty as if nothing had happened, but the search box has to
+        // be told to clear itself.
         app.on(10, Msg::Do(0, Action::Back));
         assert!(app.start.query.is_empty() && app.start.refill > at_open);
         let before = app.start.refill;
@@ -1127,16 +1141,16 @@ mod tests {
         act(&mut app, 0, Action::StartButton);
         assert_eq!(app.start.picked, None);
         assert_eq!(nav(&mut app, &[Nav::Down]), Some(Cell::App("a1".into())));
-        assert_eq!(nav(&mut app, &[Nav::Right; 5]), Some(Cell::App("a6".into())));
-        assert_eq!(nav(&mut app, &[Nav::Right]), Some(Cell::App("a6".into())));
-        // Hàng ghim thứ hai chỉ có một app, rồi tới dự án bên trái.
+        assert_eq!(nav(&mut app, &[Nav::Right; 5]), Some(Cell::App("a5".into())));
+        assert_eq!(nav(&mut app, &[Nav::Right]), Some(Cell::App("a5".into())));
+        // The second row of pinned apps has only two, and then come the projects on the left.
         assert_eq!(nav(&mut app, &[Nav::Down]), Some(Cell::App("a7".into())));
         assert_eq!(nav(&mut app, &[Nav::Down]), Some(Cell::Repo(0)));
         assert_eq!(nav(&mut app, &[Nav::Right, Nav::Down]), Some(Cell::Repo(2)));
         assert_eq!(nav(&mut app, &[Nav::Down, Nav::Right]), Some(Cell::File(1)));
         assert_eq!(nav(&mut app, &[Nav::Down]), Some(Cell::File(1)));
         assert_eq!(nav(&mut app, &[Nav::Up; 5]), None);
-        // Chưa chọn gì thì Enter không làm gì.
+        // With nothing selected Enter does nothing.
         act(&mut app, 0, Action::StartNav(ENTER));
         assert_eq!(app.open.as_ref().map(|o| &o.place), Some(&Place::Start));
     }
@@ -1158,7 +1172,7 @@ mod tests {
             act(&mut app, 10, Action::StartType("r2".into()));
             let fx = act(&mut app, 20, Action::StartNav(Nav::Enter { ctrl, shift }));
             assert!(fx.contains(&Effect::OpenRepo("e:\\r2".into(), how)));
-            // File lịch sử không được chứa đường dẫn.
+            // The history file must not contain paths.
             assert!(fx.iter().any(|e| matches!(e, Effect::Save(s) if s.uses.len() == 1 && !s.uses[0].id.contains("r2"))));
             assert_eq!(app.open, None);
         }
@@ -1364,7 +1378,7 @@ mod tests {
         act(&mut app, 2, Action::StartButton);
         let fx = act(&mut app, 3, Action::StartGo(View::All));
         assert!(fx.iter().any(|e| matches!(e, Effect::LoadIcons(ids) if ids.len() == 9)));
-        // Nhóm A có ba app: hai cái một hàng, cái thứ ba xuống hàng, nhóm D bắt đầu hàng mới.
+        // Group A has three apps: two in a row, the third on the next one, and group D starts a new row.
         let at: Vec<(u16, u16)> = cells(&app.start).iter().map(|c| (c.0, c.1)).collect();
         assert_eq!(at, [(0, 0), (0, 1), (1, 0), (1, 1), (2, 0), (3, 0), (4, 0), (5, 0), (6, 0)]);
         act(&mut app, 4, Action::StartLetter('Đ'));
@@ -1427,7 +1441,7 @@ mod tests {
         act(&mut app, 3, Action::StartGo(View::All));
         assert!(!cells(&app.start).iter().any(|(_, _, c)| *c == Cell::App("discord".into())));
 
-        // Ẩn một app đang ghim thì nó biến mất khỏi trang chính, hiện lại thì quay lại.
+        // Hiding a pinned app takes it off the first page, and showing it again brings it back.
         act(&mut app, 4, Action::StartGo(View::Home));
         act(&mut app, 5, Action::StartHide("a1".into(), true));
         assert!(!app.start.pinned.contains(&"a1".to_string()));

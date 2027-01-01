@@ -1,4 +1,5 @@
-//! Nguồn thời gian máy chạy, bản Windows (không đọc tên máy) và các lệnh cho `nut_nhanh`.
+//! The source for the time the computer has been on, the Windows version (without reading the computer name) and the
+//! commands of `nut_nhanh`.
 
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
@@ -21,7 +22,7 @@ use windows::core::{HSTRING, PCWSTR, w};
 use super::{Ctx, Source};
 use crate::worker::{self, PollHandle};
 
-/// 15 nhịp × 2 giây = 30 giây; chỉ gửi khi đổi phút.
+/// 15 beats × 2 seconds = 30 seconds, and it is only sent when the minute changes.
 const EVERY_TICKS: u32 = 15;
 
 struct AboutSource {
@@ -36,7 +37,7 @@ pub(super) fn start(ctx: &Ctx) -> Box<dyn Source> {
     let mut last_minute: Option<u64> = None;
 
     let poll = ctx.worker.every(EVERY_TICKS, move || {
-        // SAFETY: `GetTickCount64` không có tham số, trả mili giây từ lúc bật máy.
+        // SAFETY: `GetTickCount64` has no parameters and returns the milliseconds since the computer was turned on.
         let uptime_secs = unsafe { GetTickCount64() } / 1_000;
         let minute = uptime_secs / 60;
         if last_minute == Some(minute) {
@@ -54,7 +55,8 @@ pub(super) fn start(ctx: &Ctx) -> Box<dyn Source> {
 
 pub(super) fn show_desktop() {
     worker::aside(|| {
-        // SAFETY: `worker::aside` đã khởi tạo COM STA; gọi `IShellDispatch4::ToggleDesktop` của Windows Shell.
+        // SAFETY: `worker::aside` has set up COM as STA, and this calls `IShellDispatch4::ToggleDesktop` of the Windows
+        // Shell.
         unsafe {
             if let Ok(shell) = CoCreateInstance::<_, IShellDispatch4>(&Shell, None, CLSCTX_ALL) {
                 let _ = shell.ToggleDesktop();
@@ -70,18 +72,19 @@ pub(super) fn touch_keyboard() {
             .map(|p| p.join(r"microsoft shared\ink\TabTip.exe"))
             .filter(|p| p.is_file());
         let target = tabtip.as_deref().map_or_else(|| HSTRING::from("osk.exe"), HSTRING::from);
-        // SAFETY: `target` sống hết lời gọi `ShellExecuteW`.
+        // SAFETY: `target` lives through the call to `ShellExecuteW`.
         unsafe {
             ShellExecuteW(None, w!("open"), &target, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);
         }
     });
 }
 
-/// Chạy một lệnh người dùng tự đặt, không hiện cửa sổ dòng lệnh. Muốn xem kết quả thì họ gọi `wt` hoặc `cmd /k`.
+/// Run a command that the user wrote, without showing a command window. To see its output they can call `wt` or `cmd
+/// /k`.
 pub(super) fn run(line: String) {
     worker::aside(move || {
         let mut cmd = Command::new("cmd.exe");
-        // `/s` giữ nguyên dấu nháy trong lệnh: chỉ bỏ cặp nháy ngoài cùng.
+        // `/s` keeps the quotes in the command: only the outermost pair is removed.
         cmd.raw_arg(format!("/d /s /c \"{line}\"")).creation_flags(CREATE_NO_WINDOW.0);
         if let Some(home) = std::env::var_os("USERPROFILE") {
             cmd.current_dir(home);
@@ -99,7 +102,7 @@ pub(super) fn open_downloads() {
 }
 
 fn downloads_path() -> Option<PathBuf> {
-    // SAFETY: Con trỏ do `SHGetKnownFolderPath` cấp được chép ra `PathBuf` rồi giải phóng bằng `CoTaskMemFree`.
+    // SAFETY: The pointer from `SHGetKnownFolderPath` is copied to a `PathBuf` and then freed with `CoTaskMemFree`.
     unsafe {
         let raw = SHGetKnownFolderPath(&FOLDERID_Downloads, KF_FLAG_DEFAULT, None).ok()?;
         let text = raw.to_string().ok();
@@ -111,7 +114,8 @@ fn downloads_path() -> Option<PathBuf> {
 fn reg_sz(subkey: PCWSTR, name: PCWSTR) -> String {
     let mut buf = [0u16; 128];
     let mut bytes = (buf.len() * 2) as u32;
-    // SAFETY: `buf` đủ `bytes` byte và chỉ đọc phần UTF-16 kết thúc NUL khi trả về `ERROR_SUCCESS`.
+    // SAFETY: `buf` has `bytes` bytes, and only the UTF-16 part that ends with NUL is read when `ERROR_SUCCESS` is
+    // returned.
     let ok = unsafe {
         RegGetValueW(
             HKEY_LOCAL_MACHINE,

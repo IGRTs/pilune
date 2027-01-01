@@ -1,4 +1,4 @@
-//! Theo dõi nhiều thư mục trên một luồng duy nhất bằng `ReadDirectoryChangesW` bất đồng bộ, không hỏi vòng.
+//! Watches several folders on a single thread with asynchronous `ReadDirectoryChangesW`, without polling.
 
 use pilune_core::{t, tf};
 use std::collections::{HashMap, HashSet};
@@ -34,9 +34,9 @@ use super::scan::{
     strip_extended, to_extended,
 };
 
-/// Ngưỡng số file tới cùng lúc để gộp thành một lần xếp.
+/// From how many files at the same time they are joined into one run.
 const BATCH_THRESHOLD: usize = 20;
-/// Giới hạn `WaitForMultipleObjects` trừ 1 event dừng.
+/// The limit of `WaitForMultipleObjects` minus 1 stop event.
 pub(super) const MAX_WATCHED_FOLDERS: usize = 63;
 
 #[derive(Clone, Copy, Debug)]
@@ -73,7 +73,7 @@ pub(crate) struct WatchHandle {
 impl Drop for WatchHandle {
     fn drop(&mut self) {
         self.stop_flag.store(true, Ordering::Release);
-        // SAFETY: `stop_event` là handle event hợp lệ còn sống đến khi `thread.join()` kết thúc.
+        // SAFETY: `stop_event` is a valid event handle that lives until `thread.join()` is done.
         unsafe {
             let _ = SetEvent(HANDLE(self.stop_event.as_raw_handle()));
         }
@@ -84,7 +84,7 @@ impl Drop for WatchHandle {
 }
 
 fn create_event() -> io::Result<OwnedHandle> {
-    // SAFETY: Tạo event manual-reset không tên, giao quyền sở hữu duy nhất cho `OwnedHandle`.
+    // SAFETY: Makes an unnamed manual-reset event that belongs to `OwnedHandle` alone.
     unsafe {
         Ok(OwnedHandle::from_raw_handle(
             CreateEventW(None, true, false, None)?.0,
@@ -103,7 +103,7 @@ fn parse_notify(mut words: &[u32]) -> Vec<NotifyRec> {
         let byte_len = *len_bytes as usize;
         if byte_len >= 2 && byte_len.is_multiple_of(2) && size_of_val(tail) >= byte_len {
             let u16_len = byte_len / 2;
-            // SAFETY: `tail` căn theo DWORD (đủ cho `u16`) và đã kiểm tra `byte_len <= size_of_val(tail)`.
+            // SAFETY: `tail` is aligned to DWORD (enough for `u16`), and `byte_len <= size_of_val(tail)` was checked.
             let slice = unsafe { std::slice::from_raw_parts(tail.as_ptr().cast::<u16>(), u16_len) };
             out.push(NotifyRec {
                 action: FILE_ACTION(*action),
@@ -156,9 +156,11 @@ struct WatchedFolder {
     folder: Folder,
     real_root: PathBuf,
     io: crate::changes::Changes,
-    /// Tên (chữ thường) các file có sẵn khi bật theo dõi hoặc do người dùng tự đặt lại -> luôn để yên.
+    /// The names (in lowercase) of files that were there when watching was turned on or that the user put back ->
+    /// always left alone.
     known: HashSet<String>,
-    /// Các file Pilune đã từng xếp ra khỏi thư mục này (tên chữ thường -> danh sách FileId và dấu size/mtime).
+    /// The files that Pilune once sorted out of this folder (name in lowercase -> the FileIds and the size/mtime
+    /// marks).
     sorted_out_ids: HashMap<String, HashSet<FileId>>,
     sorted_out_stamps: HashMap<String, HashSet<(u64, i64)>>,
     pending_rename_old: Option<String>,
@@ -200,7 +202,8 @@ impl WatchedFolder {
             }
             for m in run.moves {
                 if run.undo_of.is_some() {
-                    // File vừa được hoàn tác về lại thư mục -> đưa thẳng vào `known` để không xếp lại.
+                    // A file that was just put back into the folder by undoing -> it goes straight into `known`, so it
+                    // is not sorted again.
                     if let Some(leaf) = m.to.rsplit_once(['\\', '/']).map(|(_, n)| n) {
                         self.known.insert(leaf.to_lowercase());
                     }
@@ -272,7 +275,7 @@ impl WatchedFolder {
             let old_key = old_name.to_lowercase();
             self.waiting.remove(&old_key);
             if self.known.remove(&old_key) && !is_unfinished_ext(&old_key) {
-                // Người dùng tự đổi tên một file có sẵn -> giữ nó yên.
+                // The user renamed a file that was there before -> leave it alone.
                 self.known.insert(new_key);
                 return;
             }
@@ -299,7 +302,7 @@ impl WatchedFolder {
         if st.is_dir() {
             return;
         }
-        // Nếu người dùng tự đặt lại file Pilune từng xếp ra ngoài -> ghi vào `known`, không xếp lại nữa.
+        // When the user puts back a file that Pilune sorted out -> note it in `known` and do not sort it again.
         if self.was_put_back(&key, st.file_id, st.size, st.modified) {
             self.waiting.remove(&key);
             self.known.insert(key);
@@ -366,7 +369,7 @@ impl WatchedFolder {
         if self.waiting.is_empty() || stop.load(Ordering::Acquire) {
             return;
         }
-        // Dọn các file không còn tồn tại hoặc bị đổi kích thước ngay trước khi xếp.
+        // Drop files that no longer exist or changed their size right before sorting.
         let mut removed = Vec::new();
         for (key, arr) in &mut self.waiting {
             let path = self.real_root.join(&arr.name);
@@ -391,7 +394,7 @@ impl WatchedFolder {
             return;
         }
 
-        // Gộp lô: từ 20 file mới trở lên thì chờ các file còn lại ổn định, tối đa `batch_max` (30 giây).
+        // Joining: from 20 new files on, wait until the others have settled too, for `batch_max` at most (30 seconds).
         let fresh: Vec<&Arrival> = self.waiting.values().filter(|a| a.failures == 0).collect();
         if fresh.len() >= BATCH_THRESHOLD {
             let any_settling = fresh.iter().any(|a| now < a.due(pace));
@@ -401,24 +404,25 @@ impl WatchedFolder {
             }
         }
 
-        // Quét toàn thư mục một lần để nhận diện đầy đủ nhóm đi chung và file tải dở nằm cạnh.
+        // Scan the whole folder once, to recognize groups that belong together and unfinished downloads next to them.
         let Ok(all_entries) = scan_entries(&self.real_root, &self.folder, ignore, None) else {
             return;
         };
         let together = group_together(&all_entries);
 
-        // Kiểm tra nhóm: chỉ xếp khi mọi file đang chờ trong cùng nhóm đều đã quá hạn đứng yên và không ai mở để ghi.
+        // Check the group: it is only sorted when every waiting file in it has stood still long enough and nobody has
+        // one open for writing.
         let mut ready_names: HashSet<String> = HashSet::new();
         let mut busy_keys: Vec<String> = Vec::new();
 
-        // Map leader_lower -> các thành viên có mặt trong `all_entries`.
+        // Maps leader_lower -> the members found in `all_entries`.
         let mut group_members: HashMap<String, Vec<String>> = HashMap::new();
         for e in &all_entries {
             let lead = together.get(&e.name).unwrap_or(&e.name).to_lowercase();
             group_members.entry(lead).or_default().push(e.name.to_lowercase());
         }
 
-        // Lọc các nhóm có ít nhất một file trong `waiting`.
+        // Keep the groups with at least one file in `waiting`.
         let mut checked_groups = HashSet::new();
         let wait_keys: Vec<String> = self.waiting.keys().cloned().collect();
         for key in wait_keys {
@@ -482,7 +486,7 @@ impl WatchedFolder {
                 Err(std::sync::TryLockError::Poisoned(_)) => return,
             }
         };
-        // Cập nhật thêm danh sách file người dùng vừa hoàn tác trong lúc chờ.
+        // Add the files that the user has undone while waiting.
         self.seed_sorted_out(store);
         let filtered_entries: Vec<_> = selected_entries
             .into_iter()
@@ -502,7 +506,7 @@ impl WatchedFolder {
         }
 
         let p = build_plan_for_entries(&self.real_root, &self.folder, &filtered_entries, home_dir);
-        // File không khớp luật nào thì thôi chờ nữa (đưa vào `known`).
+        // A file that matches no rule is no longer waited for (it goes into `known`).
         for u in &p.unmatched {
             let k = u.to_lowercase();
             self.waiting.remove(&k);
@@ -558,8 +562,8 @@ fn schedule_retry(waiting: &mut HashMap<String, Arrival>, key: &str, now: Instan
 }
 
 impl WatchHandle {
-    /// Khởi chạy MỘT luồng theo dõi duy nhất cho mọi thư mục bật `watch = true`.
-    /// Không có thư mục nào cần theo dõi thì trả về `None` và không tạo luồng nào.
+    /// Start ONE watching thread for every folder with `watch = true`.
+    /// Without any folder to watch it returns `None` and makes no thread.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn start(
         folders: Vec<Folder>,
@@ -674,7 +678,7 @@ fn run_loop(
         if stop_flag.load(Ordering::Acquire) {
             break;
         }
-        // Đặt lại `ReadDirectoryChangesW` cho mọi thư mục chưa có yêu cầu I/O chờ.
+        // Start `ReadDirectoryChangesW` again for every folder without a waiting I/O request.
         let mut i = 0;
         while i < folders.len() {
             if let Err(e) = folders[i].io.arm(false) {
@@ -713,7 +717,7 @@ fn run_loop(
                 .min(u32::MAX as u128) as u32,
         };
 
-        // SAFETY: Mọi handle trong `handles` còn mở và sống suốt lời gọi `WaitForMultipleObjects`.
+        // SAFETY: Every handle in `handles` is open and lives through the call to `WaitForMultipleObjects`.
         let wait = unsafe { WaitForMultipleObjects(&handles, false, timeout_ms) };
         if wait == WAIT_OBJECT_0 || stop_flag.load(Ordering::Acquire) {
             break;

@@ -1,7 +1,7 @@
-//! Logic thuần của Pilune. Không gọi Windows, nên kiểm thử được ở mọi nơi.
+//! The plain logic of Pilune. It does not call Windows, so it can be tested anywhere.
 //!
-//! Luồng dữ liệu: nguồn gửi [`msg::Event`], người dùng tạo [`msg::Action`], [`app::App::on`] đổi trạng thái
-//! rồi trả về các [`msg::Effect`] để `platform` thực hiện. Giao diện chỉ đọc [`app::App`].
+//! How data flows: sources send [`msg::Event`], the user makes [`msg::Action`], and [`app::App::on`] changes the state
+//! and returns [`msg::Effect`]s for `platform` to carry out. The interface only reads [`app::App`].
 
 pub mod agents;
 pub mod artwork;
@@ -37,6 +37,7 @@ mod pill;
 pub mod plugin;
 pub mod procs;
 pub mod quota;
+pub mod roll;
 pub mod sample;
 pub mod search;
 pub mod settings;

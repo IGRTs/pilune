@@ -1,24 +1,24 @@
-//! Chủ đề giao diện, chất liệu nền, kiểm tra tương phản WCAG, kho chủ đề nhúng sẵn và mã chia sẻ `pilune-1:`.
+//! Themes, background material, WCAG contrast checks, the embedded theme library and `pilune-1:` share codes.
 
 use serde::Deserialize;
 
 use crate::color::{Color, MUTED, WHITE, hex, hsl_to_color, rgb_to_hsl};
 use crate::config::Config;
 
-/// Mã chủ đề mặc định (lấy theo hình nền từng màn hình).
+/// The id of the default theme (taken from the wallpaper of each screen).
 pub const WALLPAPER_ID: &str = "wallpaper";
-/// Mã chủ đề đen tuyền cho màn OLED.
+/// The id of the pure black theme for OLED screens.
 pub const OLED_ID: &str = "pure_black";
-/// Tiền tố cho chủ đề lấy từ Kho chủ đề nhúng sẵn.
+/// The prefix of themes from the embedded Theme library.
 pub const CATALOG_PREFIX: &str = "store:";
-/// Tiền tố cho chủ đề người dùng tự lưu trong `themes.toml`.
+/// The prefix of themes the user saved in `themes.toml`.
 pub const CUSTOM_PREFIX: &str = "custom:";
-/// Tiền tố mã chia sẻ phiên bản 1.
+/// The prefix of version 1 share codes.
 pub const SHARE_PREFIX: &str = "pilune-1:";
-/// Giới hạn độ dài mã chia sẻ dán vào để chống dữ liệu rác.
+/// The longest share code that can be pasted, against junk data.
 pub const MAX_SHARE_LEN: usize = 128;
 
-/// Dữ liệu nhị phân gọn của Kho chủ đề (1.326 chủ đề tối từ `themes.json` của rustyfiles, MIT).
+/// The compact binary data of the Theme library (1,326 dark themes from `themes.json` by rustyfiles, MIT).
 static CATALOG_BIN: &[u8] = include_bytes!("theme-catalog.bin");
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -40,18 +40,18 @@ impl Brightness {
     }
 }
 
-/// Chất liệu nền (độc lập với chủ đề).
+/// The background material (independent of the theme).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Material {
-    /// Lấy tông màu từ hình nền. Mặc định.
+    /// Takes its hue from the wallpaper. The default.
     #[default]
     Wallpaper,
-    /// Lấy tông màu từ hình nền, nhiều sắc hơn.
+    /// Takes its hue from the wallpaper, with more color.
     WallpaperVivid,
-    /// Kính mờ làm mờ trực tiếp nền phía sau.
+    /// Frosted glass blurs what is behind it live.
     FrostedGlass,
-    /// Đúng màu của chủ đề, không lấy gì từ hình nền, nhẹ nhất.
+    /// Exactly the color of the theme, nothing from the wallpaper. The lightest one.
     Solid,
     LiquidGlass,
     Mica,
@@ -140,7 +140,7 @@ impl Material {
     }
 }
 
-/// Mức bo góc khung.
+/// How round the corners of frames are.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Corners {
@@ -169,7 +169,7 @@ impl Corners {
         }
     }
 
-    /// Hệ số nhân bán kính góc ở chỗ dựng khung. Hình tròn và viên thuốc luôn giữ tròn.
+    /// The factor for corner radii where frames are built. Circles and capsules always stay round.
     pub const fn factor(self) -> f32 {
         match self {
             Self::Square => 0.42,
@@ -196,14 +196,14 @@ impl Corners {
     }
 }
 
-/// Thông số ba thanh kéo cho chất liệu Kính mờ (`0..=100`).
+/// The three sliders of the Frosted glass material (`0..=100`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GlassTune {
-    /// Độ mờ Gaussian Blur (`0..=100`, mặc định `60`).
+    /// The Gaussian blur (`0..=100`, `60` by default).
     pub blur: u8,
-    /// Độ phủ màu nền tối lên lớp kính (`0..=100`, mặc định `65`).
+    /// How much the dark background color covers the glass (`0..=100`, `65` by default).
     pub opacity: u8,
-    /// Độ đậm sắc màu phủ (`0..=100`, mặc định `50`).
+    /// How strong the covering color is (`0..=100`, `50` by default).
     pub tint: u8,
 }
 
@@ -214,36 +214,36 @@ impl Default for GlassTune {
 }
 
 impl GlassTune {
-    /// Độ lệch chuẩn Gaussian Blur (DIP) gửi cho `Windows.UI.Composition`.
+    /// The standard deviation of the Gaussian blur (DIP) for `Windows.UI.Composition`.
     pub fn blur_sigma(self) -> f32 {
         let v = f32::from(self.blur.min(100)) / 100.0;
         4.0 + v * 26.0
     }
 
-    /// Độ đục lớp phủ màu trên kính mờ (`0.36..=0.76`, mặc định 65 cho đúng `0.62`).
+    /// The opacity of the color over the glass (`0.36..=0.76`, the default 65 gives exactly `0.62`).
     pub fn wash_alpha(self) -> f32 {
         let v = f32::from(self.opacity.min(100)) / 100.0;
         0.36 + v * 0.40
     }
 
-    /// Hệ số nhân độ bão hoà màu phủ trên kính (`0.0..=2.0`, `50` giữ nguyên).
+    /// The factor for the saturation of the color over the glass (`0.0..=2.0`, `50` keeps it).
     pub fn chroma_scale(self) -> f32 {
         f32::from(self.tint.min(100)) / 50.0
     }
 }
 
-/// Một bộ chủ đề có sẵn (2 bộ mặc định của Pilune + 14 chủ đề tối từ rustyfiles MIT).
+/// A built-in theme (2 defaults of Pilune + 14 dark themes from rustyfiles, MIT).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Preset {
     pub id: &'static str,
     pub name: &'static str,
-    /// `None` chỉ dùng cho `Theo hình nền`.
+    /// `None` is only for `From the wallpaper`.
     pub deep: Option<Color>,
     pub top: Option<Color>,
     pub accent: Option<Color>,
 }
 
-/// 17 chủ đề có sẵn: Orbit, Theo hình nền, Đen tuyền và 14 chủ đề tối của rustyfiles (MIT, Özer Güzel).
+/// The 17 built-in themes: Orbit, From the wallpaper, Pure black and 14 dark themes from rustyfiles (MIT, Özer Güzel).
 pub static PRESETS: crate::lang::Table<Preset> = crate::lang::table!(label, [
     Preset { id: WALLPAPER_ID, name: label("Theo hình nền", "Wallpaper"), deep: None, top: None, accent: None },
     Preset {
@@ -360,7 +360,7 @@ pub static PRESETS: crate::lang::Table<Preset> = crate::lang::table!(label, [
     },
 ]);
 
-/// Hàng lọc nhanh trong Kho chủ đề.
+/// The quick filters of the Theme library.
 pub const CATALOG_FILTERS: [&str; 12] = [
     "Catppuccin",
     "Nord",
@@ -376,7 +376,7 @@ pub const CATALOG_FILTERS: [&str; 12] = [
     "GitHub",
 ];
 
-/// Một mục trong Kho chủ đề nhúng sẵn (từ `themes.json` của rustyfiles).
+/// An item of the embedded Theme library (from `themes.json` by rustyfiles).
 #[derive(Clone, Debug, PartialEq)]
 pub struct CatalogEntry {
     pub id: String,
@@ -387,7 +387,7 @@ pub struct CatalogEntry {
     pub accent: Color,
 }
 
-/// Chủ đề riêng do người dùng lưu trong `%APPDATA%\Pilune\themes.toml`.
+/// A theme the user saved in `%APPDATA%\Pilune\themes.toml`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CustomTheme {
     pub id: String,
@@ -399,7 +399,7 @@ pub struct CustomTheme {
     pub thin_border: bool,
 }
 
-/// Dữ liệu một chủ đề đã ghép sẵn để áp lên [`crate::color::Theme`].
+/// The data of a theme, ready to be applied to [`crate::color::Theme`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct Look {
     pub light: bool,
@@ -436,8 +436,8 @@ impl Default for Look {
 }
 
 impl Look {
-    /// Ghép cấu hình `[appearance]`, `[color] accent` và danh sách chủ đề riêng thành `Look`.
-    /// Không cấp phát toàn bộ Kho chủ đề: nếu đang dùng bộ `store:<id>` thì chỉ quét thẳng slice tĩnh để lấy một mục.
+    /// Combine `[appearance]`, `[color] accent` and the user's own themes into a `Look`. The whole Theme library is not
+    /// allocated: for `store:<id>` the static slice is scanned to take one item.
     pub fn resolve(cfg: &Config, custom: &[CustomTheme]) -> Self {
         let g = &cfg.appearance;
         let id = if g.theme.trim().is_empty() { WALLPAPER_ID } else { g.theme.trim() };
@@ -489,7 +489,7 @@ impl Look {
         }
     }
 
-    /// Trả `true` khi là trạng thái mặc định thuần (Theo hình nền, không chỉnh gì thêm) để giữ sai lệch 0 điểm ảnh.
+    /// `true` for the pure default state (From the wallpaper, without any fine-tuning), to stay exact to the pixel.
     pub fn is_plain_wallpaper(&self) -> bool {
         !self.light && self.wallpaper_base
             && self.top.is_none()
@@ -501,7 +501,7 @@ impl Look {
             && !self.thin_border
     }
 
-    /// Chuyển thành dữ liệu gọn để mã hoá chuỗi chia sẻ `pilune-1:…`.
+    /// Turn it into compact data for a `pilune-1:…` share code.
     pub fn to_share(&self) -> ShareLook {
         ShareLook {
             top: self.top,
@@ -515,7 +515,7 @@ impl Look {
     }
 }
 
-/// Dữ liệu gọn để mã hoá thành chuỗi `pilune-1:…` (chỉ chứa màu và số).
+/// The compact data that becomes a `pilune-1:…` text (only colors and numbers).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShareLook {
     pub top: Option<Color>,
@@ -527,12 +527,12 @@ pub struct ShareLook {
     pub thin_border: bool,
 }
 
-/// Tìm bộ chủ đề có sẵn theo mã.
+/// Find a built-in theme by its id.
 pub fn preset(id: &str) -> Option<&'static Preset> {
     PRESETS.iter().find(|p| p.id == id)
 }
 
-/// Số mục trong Kho chủ đề nhúng sẵn (đọc 2 byte đầu, không cấp phát RAM).
+/// The number of items in the embedded Theme library (reads the first 2 bytes, without allocating).
 pub fn catalog_count() -> usize {
     if CATALOG_BIN.len() < 6 || &CATALOG_BIN[..4] != b"PLK1" {
         return 0;
@@ -540,7 +540,7 @@ pub fn catalog_count() -> usize {
     u16::from_le_bytes([CATALOG_BIN[4], CATALOG_BIN[5]]) as usize
 }
 
-/// Duyệt từng bản ghi trong mảng nhị phân nhúng sẵn mà không cấp phát `Vec`.
+/// Go through the records of the embedded binary array without allocating a `Vec`.
 fn scan_catalog(mut f: impl FnMut(&str, &str, &str, Color, Color, Color) -> bool) {
     if CATALOG_BIN.len() < 6 || &CATALOG_BIN[..4] != b"PLK1" {
         return;
@@ -572,7 +572,7 @@ fn scan_catalog(mut f: impl FnMut(&str, &str, &str, Color, Color, Color) -> bool
     }
 }
 
-/// Chỉ gọi khi người dùng mở Kho chủ đề; đóng kho là thả `Vec` để trả RAM.
+/// Called only when the user opens the Theme library. Closing it drops the `Vec` to give its memory back.
 pub fn load_catalog() -> Vec<CatalogEntry> {
     let mut out = Vec::with_capacity(catalog_count());
     scan_catalog(|id, name, author, deep, top, accent| {
@@ -589,7 +589,7 @@ pub fn load_catalog() -> Vec<CatalogEntry> {
     out
 }
 
-/// Tìm đúng một chủ đề trong kho theo `id` mà không tải cả danh sách vào RAM.
+/// Find one theme of the library by `id` without loading the whole list.
 pub fn find_catalog(want: &str) -> Option<CatalogEntry> {
     let mut found = None;
     scan_catalog(|id, name, author, deep, top, accent| {
@@ -610,7 +610,8 @@ pub fn find_catalog(want: &str) -> Option<CatalogEntry> {
     found
 }
 
-/// Gấp chữ thường không dấu đơn giản (ASCII + dấu Latin phổ biến như `é`, tiếng Việt) để tìm nhanh tên và tác giả.
+/// A simple fold to lower case without accents (ASCII + common Latin accents like `é`, Vietnamese), to search names and
+/// authors quickly.
 fn fold_query(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for ch in s.chars().flat_map(char::to_lowercase) {
@@ -633,7 +634,7 @@ fn fold_query(s: &str) -> String {
     out
 }
 
-/// Kiểm tra một mục trong Kho chủ đề có khớp ô tìm (theo tên hoặc tác giả, không phân biệt hoa/thường và dấu).
+/// Check whether an item of the Theme library matches the search (name or author, ignoring case and accents).
 pub fn matches_catalog(entry: &CatalogEntry, query: &str) -> bool {
     let q = fold_query(query.trim());
     if q.is_empty() {
@@ -644,19 +645,19 @@ pub fn matches_catalog(entry: &CatalogEntry, query: &str) -> bool {
     q.split_whitespace().all(|tok| name.contains(tok) || author.contains(tok))
 }
 
-// ---- Tương phản WCAG 2.1 ----
+// ---- WCAG 2.1 contrast ----
 
 fn srgb_to_linear(v: u8) -> f32 {
     let s = f32::from(v) / 255.0;
     if s <= 0.04045 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) }
 }
 
-/// Độ sáng tương đối WCAG 2.1 (`0.0..=1.0`).
+/// The relative luminance of WCAG 2.1 (`0.0..=1.0`).
 pub fn luminance(c: Color) -> f32 {
     0.2126 * srgb_to_linear(c.r) + 0.7152 * srgb_to_linear(c.g) + 0.0722 * srgb_to_linear(c.b)
 }
 
-/// Tỉ lệ tương phản WCAG 2.1 giữa hai màu đặc (`1.0..=21.0`).
+/// The WCAG 2.1 contrast ratio between two solid colors (`1.0..=21.0`).
 pub fn contrast_ratio(a: Color, b: Color) -> f32 {
     let la = luminance(a);
     let lb = luminance(b);
@@ -664,20 +665,21 @@ pub fn contrast_ratio(a: Color, b: Color) -> f32 {
     (hi + 0.05) / (lo + 0.05)
 }
 
-/// Trộn màu có alpha `fg` lên nền đặc `bg`.
+/// Blend a color with alpha `fg` onto a solid background `bg`.
 pub fn blend_over(fg: Color, bg: Color) -> Color {
     let a = fg.a.clamp(0.0, 1.0);
     let mix = |f: u8, b: u8| (f32::from(f) * a + f32::from(b) * (1.0 - a)).round().clamp(0.0, 255.0) as u8;
     Color { r: mix(fg.r, bg.r), g: mix(fg.g, bg.g), b: mix(fg.b, bg.b), a: 1.0 }
 }
 
-/// Nền đạt chuẩn cho chữ trắng (>= 4,5:1) và chữ phụ xám (>= 3:1).
+/// The background is good enough for white text (>= 4.5:1) and gray secondary text (>= 3:1).
 pub fn bg_contrast_ok(bg: Color) -> bool {
     let bg = bg.alpha(1.0);
     contrast_ratio(WHITE, bg) >= 4.5 && contrast_ratio(blend_over(MUTED, bg), bg) >= 3.0
 }
 
-/// Hạ độ sáng nếu màu nền quá sáng, giữ nguyên sắc (hue) và độ bão hoà. Trả `(màu mới, đã_hạ_sáng)`.
+/// Make a background that is too light darker, with the same hue and saturation. Returns `(new color, was made
+/// darker)`.
 pub fn clamp_bg(c: Color) -> (Color, bool) {
     let opaque = c.alpha(1.0);
     if bg_contrast_ok(opaque) {
@@ -702,7 +704,8 @@ pub fn clamp_bg(c: Color) -> (Color, bool) {
     }
 }
 
-/// Đảm bảo màu nhấn đạt tương phản >= 3:1 trên cả `top` và `deep`, nâng nhẹ độ sáng nếu cần, giữ nguyên sắc.
+/// Make sure the accent color has a contrast of >= 3:1 on both `top` and `deep`. It gets a little lighter when needed,
+/// with the same hue.
 pub fn clamp_accent(accent: Color, top: Color, deep: Color) -> Color {
     let opaque = accent.alpha(1.0);
     let ok = |c: Color| contrast_ratio(c, top) >= 3.0 && contrast_ratio(c, deep) >= 3.0;
@@ -724,7 +727,7 @@ pub fn clamp_accent(accent: Color, top: Color, deep: Color) -> Color {
     if ok(out) { out } else { WHITE }
 }
 
-// ---- Mã chia sẻ `pilune-1:…` (chỉ màu và số, 16 byte nhị phân -> 22 ký tự base64url) ----
+// ---- Share codes `pilune-1:…` (only colors and numbers, 16 bytes -> 22 base64url characters) ----
 
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
@@ -799,7 +802,7 @@ fn checksum16(bytes: &[u8]) -> u16 {
     ((h >> 16) ^ (h & 0xffff)) as u16
 }
 
-/// Mã hoá thành một dòng ngắn `pilune-1:…` chỉ gồm màu và số.
+/// Encode it into one short line `pilune-1:…` with only colors and numbers.
 pub fn encode_share(s: &ShareLook) -> String {
     let mut flags = 0u8;
     if s.top.is_some() {
@@ -844,7 +847,7 @@ pub fn encode_share(s: &ShareLook) -> String {
     format!("{SHARE_PREFIX}{}", b64_encode(&raw))
 }
 
-/// Giải mã chuỗi `pilune-1:…`. Không bao giờ panic với mọi đầu vào.
+/// Decode a `pilune-1:…` text. It never panics, whatever the input.
 pub fn decode_share(input: &str) -> Result<ShareLook, String> {
     if input.len() > MAX_SHARE_LEN * 4 {
         return Err(crate::t!("Mã chủ đề quá dài (tối đa 128 ký tự).", "Theme code too long (128 characters max)").into());
@@ -906,7 +909,7 @@ pub fn decode_share(input: &str) -> Result<ShareLook, String> {
     })
 }
 
-// ---- Chủ đề riêng (`%APPDATA%\Pilune\themes.toml`) ----
+// ---- The user's own themes (`%APPDATA%\Pilune\themes.toml`) ----
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
@@ -926,7 +929,8 @@ struct CustomRow {
     thin_border: bool,
 }
 
-/// Đọc danh sách chủ đề riêng từ nội dung `themes.toml`. File hỏng thì trả rỗng, không làm sập app.
+/// Read the user's own themes from the content of `themes.toml`. A broken file gives an empty list and does not crash
+/// the app.
 pub fn parse_custom_themes(text: &str) -> Vec<CustomTheme> {
     let src = text.strip_prefix('\u{feff}').unwrap_or(text);
     let Ok(file) = toml_edit::de::from_str::<CustomFile>(src) else {
@@ -953,7 +957,7 @@ pub fn parse_custom_themes(text: &str) -> Vec<CustomTheme> {
     out
 }
 
-/// Ghi danh sách chủ đề riêng ra chuỗi TOML gọn để lưu `%APPDATA%\Pilune\themes.toml`.
+/// Write the user's own themes as compact TOML for `%APPDATA%\Pilune\themes.toml`.
 pub fn format_custom_themes(list: &[CustomTheme]) -> String {
     let mut doc = toml_edit::DocumentMut::new();
     let mut arr = toml_edit::ArrayOfTables::new();
@@ -980,7 +984,7 @@ pub fn format_custom_themes(list: &[CustomTheme]) -> String {
     format!("# Chủ đề riêng của Pilune (%APPDATA%\\Pilune\\themes.toml).\n{doc}")
 }
 
-/// Tạo mã duy nhất (chỉ ASCII thường và gạch nối) cho chủ đề riêng mới.
+/// Make a unique id (only lower case ASCII and hyphens) for a new theme of the user.
 pub fn unique_custom_id(name: &str, existing: &[CustomTheme]) -> String {
     let folded = fold_query(name);
     let mut slug = String::new();
@@ -1041,7 +1045,7 @@ mod tests {
         for f in CATALOG_FILTERS {
             assert!(all.iter().any(|e| matches_catalog(e, f)), "thiếu kết quả cho bộ lọc {f}");
         }
-        // Tìm không dấu vẫn khớp "Rosé Pine".
+        // A search without accents still finds "Rosé Pine".
         assert!(all.iter().any(|e| matches_catalog(e, "rose pine")));
     }
 
@@ -1065,7 +1069,7 @@ mod tests {
             assert!(bg_contrast_ok(cd), "kho {} deep không đủ tương phản", e.id);
             assert!(contrast_ratio(ca, ct) >= 3.0 && contrast_ratio(ca, cd) >= 3.0);
         }
-        // 500 màu ngẫu nhiên từ sáng chói tới đen thẫm đều phải đạt chuẩn tương phản.
+        // 500 random colors from very light to very dark all have to reach the contrast.
         let mut seed = 0x5eed_cafe_1234_5678u64;
         for i in 0..500 {
             let r = (lcg(&mut seed) >> 32) as u8;
@@ -1142,7 +1146,7 @@ mod tests {
         tampered.push(if last == 'A' { 'B' } else { 'A' });
         assert!(decode_share(&tampered).is_err());
 
-        // 1.000 chuỗi ngẫu nhiên (kể cả Unicode nhiều byte, ký tự điều khiển) không bao giờ panic.
+        // 1,000 random texts (with multi-byte Unicode and control characters) never panic.
         let mut seed = 0xdead_beef_c0de_9999u64;
         let alphabet = ['a', 'Z', '0', ':', '-', '_', 'ế', 'ộ', '🚀', '\0', '\n', ' ', '#', '/', '\\', '='];
         for i in 0..1000 {

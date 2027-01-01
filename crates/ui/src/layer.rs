@@ -1,5 +1,5 @@
-//! So sánh hai cây lớp để chỉ di chuyển hoặc vẽ lại đúng lớp đổi, và điều khiển chuyển động lớp
-//! bằng `Windows.UI.Composition` cho đủ 7 chế độ [`Motion`].
+//! Compares two trees of layers, to move or draw again only the layers that changed, and drives the motion of layers
+//! with `Windows.UI.Composition` for all 7 kinds of [`Motion`].
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -19,12 +19,17 @@ use windows::UI::Composition::{
 use windows::core::{Interface, h};
 
 use crate::layout::{Laid, RectF};
+use pilune_core::config::Edge;
 use crate::node::{Fill, INK, Icon, Key, Kick, Kind, Motion, Node, Shape, TextStyle};
 use crate::paint::{Ink, draw_layer_to_target, draw_text_in};
 use crate::painter::WarpPainter;
 use crate::spring::{Spring, TrackedSpring, TrackedSpring2};
+use glide::LiveGlide;
 
-/// Vùng đệm trong suốt 1 px quanh mỗi lớp mặt vẽ để không răng cưa khi trượt ở vị trí lẻ.
+mod glide;
+
+/// A transparent margin of 1 px around every surface, so its edges are not jagged when it slides over fractions of a
+/// pixel.
 pub(crate) const LAYER_PAD_PX: i32 = 1;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -71,7 +76,7 @@ pub enum LayerOp {
     },
 }
 
-// ---- Băm nội dung hiển thị của từng lớp (FNV-1a 64-bit) ----
+// ---- Hashing what each layer shows (FNV-1a 64-bit) ----
 
 struct Hasher(u64);
 
@@ -99,7 +104,7 @@ impl Hasher {
     }
 
     fn f32_q(&mut self, v: f32) {
-        // Lượng tử 1/100 px để tránh nhiễu dấu phẩy động không làm vẽ lại thừa.
+        // Rounded to 1/100 px, so floating point noise does not draw anything again.
         let q = if v.is_finite() {
             (v * 100.0).round() as i32
         } else {
@@ -137,6 +142,14 @@ impl Hasher {
                     self.color(c);
                 }
             }
+            Fill::Across(stops) => {
+                self.byte(6);
+                self.u32(stops.len() as u32);
+                for &(t, c) in stops {
+                    self.f32_q(t);
+                    self.color(c);
+                }
+            }
             Fill::Pic(p) => {
                 self.byte(4);
                 self.u64(Arc::as_ptr(&p.0) as usize as u64);
@@ -158,23 +171,31 @@ impl Hasher {
     fn style(&mut self, s: TextStyle) {
         self.f32_q(s.size);
         self.u32(crate::text::effective_weight(s.weight));
+        self.u32(crate::text::face_of(s.font).id());
+        self.byte(crate::text::edges() as u8);
         self.f32_q(s.spacing);
         self.f32_q(s.line);
         self.u32(s.lines);
     }
 }
 
-/// Lớp sẽ phóng to thì vẽ sẵn gấp đôi cỡ, để lúc to vẫn nét.
+/// A layer that will be enlarged is drawn at twice the size, so it stays sharp when large.
 fn fineness<A>(n: &Node<A>) -> f32 {
     if n.zoom.is_some() && !matches!(n.motion, Motion::Lyric(_)) { 2.0 } else { 1.0 }
 }
 
-/// Cạnh dài nhất của một mặt vẽ, pixel thật: giới hạn texture của Direct3D 11.
+/// The longest side of a surface in real pixels: the texture limit of Direct3D 11.
 const MAX_SIDE_PX: f32 = 16384.0;
 
-/// Nút cuộn vẽ hết phần nội dung của mình, kể cả phần đang khuất: lúc cuộn thì mặt vẽ chỉ trượt đi, còn cắt theo
-/// khung nhìn là việc của `holder`. Con nào là lớp riêng thì tự có mặt vẽ, nên không tính vào đây.
+/// A scrolled node draws all of its content, also what is hidden: while it scrolls the surface only slides, and cutting
+/// it at the frame is up to the `holder`. Children that are layers have a surface of their own, so they are not counted
+/// here.
 fn unrolled<'a, A>(n: &Node<A>, l: &'a Laid, scale: f32) -> Cow<'a, Laid> {
+    if let Some(w) = glide::full_width(n, l) {
+        // The whole line goes into the surface; a part of it shows at a time.
+        let w = w.min((MAX_SIDE_PX - 2.0 * LAYER_PAD_PX as f32) / scale);
+        return Cow::Owned(Laid { rect: RectF { w, ..l.rect }, kids: l.kids.clone() });
+    }
     let bottom = if n.scroll { painted_bottom(n, l) } else { 0.0 };
     let h = (bottom - l.rect.y).min((MAX_SIDE_PX - 2.0 * LAYER_PAD_PX as f32) / scale);
     if h <= l.rect.h {
@@ -183,7 +204,7 @@ fn unrolled<'a, A>(n: &Node<A>, l: &'a Laid, scale: f32) -> Cow<'a, Laid> {
     Cow::Owned(Laid { rect: RectF { h, ..l.rect }, kids: l.kids.clone() })
 }
 
-/// Mép dưới của phần được vẽ vào mặt của nút này.
+/// The bottom of what is drawn into the surface of this node.
 fn painted_bottom<A>(n: &Node<A>, l: &Laid) -> f32 {
     let own = if n.fill.is_some() { l.rect.y + l.rect.h } else { l.rect.y };
     match &n.kind {
@@ -198,7 +219,8 @@ fn painted_bottom<A>(n: &Node<A>, l: &Laid) -> f32 {
     }
 }
 
-/// Khối màu đặc bo góc: Windows tự vẽ từ bốn mép, nên đổi chỗ hay đổi cỡ đều không phải vẽ lại.
+/// A solid color with round corners: Windows draws it from its four edges, so a new place or size does not draw it
+/// again.
 fn is_pure_stretch<A>(n: &Node<A>) -> bool {
     matches!(n.motion, Motion::Stretch | Motion::Jump)
         && n.key.is_some()
@@ -206,8 +228,9 @@ fn is_pure_stretch<A>(n: &Node<A>) -> bool {
         && matches!(n.fill, Some(Fill::Color(_)))
 }
 
-/// Lớp luôn nằm trên phần không khoá của nút chứa nó. Nên trong một `Stack`, thứ nằm trên một lớp cũng phải là lớp,
-/// không thì nền chọn hay thanh trượt che mất icon ở trên. Hàm này đặt khoá cho những nút đó, theo vị trí trong cây.
+/// A layer is always above the parts without a key of the node that holds it. So in a `Stack`, what lies on a layer has
+/// to be a layer too, or the background of a selection or a slider would cover the icon above it. This function gives
+/// those nodes a key, by their place in the tree.
 pub(crate) fn lift<A>(n: &mut Node<A>, path: Key) {
     let path = n.key.unwrap_or(path);
     let at = |i: usize| Key((path.0 ^ (i as u64 + 1)).wrapping_mul(0x9e37_79b9_7f4a_7c15).rotate_left(23));
@@ -223,10 +246,10 @@ pub(crate) fn lift<A>(n: &mut Node<A>, path: Key) {
     }
 }
 
-/// Trong nút có lớp nào che được thứ khác không. Vòng số liệu và viền thì rỗng ở giữa.
+/// Whether a layer in the node can cover something. Rings with a value and outlines are empty in the middle.
 fn covers<A>(n: &Node<A>) -> bool {
     match &n.kind {
-        Kind::Shape(Shape::Ring { .. } | Shape::Edge { .. }) => false,
+        Kind::Shape(Shape::Ring { .. } | Shape::Edge { .. } | Shape::Rim { .. }) => false,
         Kind::Row(kids) | Kind::Col(kids) | Kind::Stack(kids) => n.key.is_some() || kids.iter().any(covers),
         _ => is_layer_boundary(n),
     }
@@ -272,7 +295,7 @@ fn hash_node_content<A>(
     if !is_root && is_layer_boundary(n) {
         return;
     }
-    // Bỏ qua các nút bố cục/khoảng trống không vẽ điểm ảnh nào trong lớp này.
+    // Skip nodes for layout or space that draw no pixels in this layer.
     if !node_draws_in_layer(n, is_root) {
         if is_root {
             h.byte(0);
@@ -368,7 +391,7 @@ fn hash_node_content<A>(
                     track,
                 } => {
                     h.byte(2);
-                    // Đồng hồ tự chạy trên Composition, không dừng nó mỗi khi có sự kiện khác.
+                    // The clock runs by itself on Composition, and does not stop for every other event.
                     if !matches!(n.motion, Motion::Progress(_)) { h.f32_q(*value); }
                     h.color(*c);
                     h.color(*track);
@@ -394,6 +417,16 @@ fn hash_node_content<A>(
                     }
                 }
                 Shape::Terminal(line) => { h.byte(5); h.u64(line.hash()); }
+                Shape::Peek { radius, color: c } => {
+                    h.byte(7);
+                    h.f32_q(*radius);
+                    h.color(*c);
+                }
+                Shape::Rim { width, color: c } => {
+                    h.byte(6);
+                    h.f32_q(*width);
+                    h.color(*c);
+                }
                 Shape::Edge {
                     width,
                     value,
@@ -432,7 +465,7 @@ fn hash_node_content<A>(
     }
 }
 
-/// Trích danh sách lớp từ cây nút đã bố cục.
+/// Take the list of layers from a tree with its layout.
 pub fn extract<A>(root_key: Key, node: &Node<A>, laid: &Laid) -> LayerTree {
     #[cfg(feature = "measure")]
     let _span = crate::measure::span("hash");
@@ -461,7 +494,8 @@ fn extract_rec<A>(
     scroll_parent: Option<Key>,
     scroll_origin: (f32, f32),
     inherited_color: Color,
-    // Tích độ mờ của các nút cha: lớp con không nằm trong hình của cha nên phải tự mang theo.
+    // Multiplies the opacity of the parents: a child layer is not inside the picture of its parent, so it has to carry
+    // it itself.
     parent_opacity: f32,
     is_root: bool,
     input_seq: &mut usize,
@@ -535,8 +569,8 @@ fn rect_moved(a: RectF, b: RectF, motion: Motion) -> bool {
     }
 }
 
-/// So hai cây lớp: cùng khoá cùng nội dung khác chỗ -> chỉ `Move`; khác nội dung -> `Repaint` đúng lớp đó;
-/// mất khoá -> `FadeOut`; khoá mới -> `FadeIn`; không đổi -> rỗng.
+/// Compare two trees of layers: the same key and content at another place -> only `Move`; other content -> `Repaint`
+/// just that layer; a key that is gone -> `FadeOut`; a new key -> `FadeIn`; no change -> empty.
 pub fn diff(old: &LayerTree, new: &LayerTree) -> Vec<LayerOp> {
     #[cfg(feature = "measure")]
     let _span = crate::measure::span("diff");
@@ -585,8 +619,8 @@ pub fn diff(old: &LayerTree, new: &LayerTree) -> Vec<LayerOp> {
     ops
 }
 
-/// Chỉ số các ký tự đổi giữa hai chuỗi khi dùng [`Motion::Roll`].
-/// Nếu cùng độ dài ký tự, chỉ trả về các vị trí khác nhau (giữ yên chữ số và dấu `:` không đổi).
+/// The indexes of the characters that differ between two texts, for [`Motion::Roll`]. With the same number of
+/// characters only the places that differ are returned (digits and `:` that are the same stay still).
 pub fn roll_changed_indices(old: &str, new: &str) -> Vec<usize> {
     if old == new {
         return Vec::new();
@@ -604,7 +638,7 @@ pub fn roll_changed_indices(old: &str, new: &str) -> Vec<usize> {
     }
 }
 
-// ---- Tầng hiển thị Windows.UI.Composition cho cây lớp ----
+// ---- Showing a tree of layers with Windows.UI.Composition ----
 
 pub(crate) fn to_ui_color(c: Color) -> UiColor {
     UiColor {
@@ -615,7 +649,7 @@ pub(crate) fn to_ui_color(c: Color) -> UiColor {
     }
 }
 
-fn ticks_ms(ms: u64) -> TimeSpan {
+pub(crate) fn ticks_ms(ms: u64) -> TimeSpan {
     TimeSpan {
         duration: (ms as i64) * 10_000,
     }
@@ -644,9 +678,10 @@ pub(crate) fn start_scalar_fade(
     let _ = visual.StartAnimation(prop, &anim);
 }
 
-/// Đổi ngay một thuộc tính có thể đang chuyển động. Lò xo của Composition còn chạy ngầm một hai giây sau khi mắt thấy
-/// đã đứng yên, và trong lúc đó `Set…` bị bỏ qua, kể cả sau `StopAnimation`: chữ số kẹt ở chỗ cũ, đè lên nhau.
-/// Chỉ một chuyển động mới mới thay được chuyển động cũ, nên đi tới đích trong 1 ms.
+/// Change a property at once that may still be moving. A spring of Composition goes on for one or two seconds after it
+/// seems to stand still, and during that time `Set…` is ignored, even after `StopAnimation`: digits would be stuck at
+/// their old place, on top of each other. Only a new animation can replace the old one, so it goes to its goal within 1
+/// ms.
 ///
 /// It must also *start* at the target. An animation shows its first keyframe for a whole screen frame, and without one
 /// that is the old value: a mouse that reports faster than the screen refreshes restarted it every time, so a dragged
@@ -672,19 +707,6 @@ jump!(f32, CreateScalarKeyFrameAnimation);
 jump!(Vector2, CreateVector2KeyFrameAnimation);
 jump!(Vector3, CreateVector3KeyFrameAnimation);
 
-fn selection_animation(comp: &Compositor, end: Vector3, elapsed: Duration, reduced: bool) -> windows::core::Result<KeyFrameAnimation> {
-    let ms = (90. * crate::spring::tune().1).round() as u64;
-    if reduced || elapsed < Duration::from_millis(ms) {
-        return end.anim(comp);
-    }
-    // The compositor moves the ring. Selection and Alt release never wait for it.
-    let anim = comp.CreateVector3KeyFrameAnimation()?;
-    anim.SetDuration(ticks_ms(ms))?;
-    let ease = comp.CreateCubicBezierEasingFunction(Vector2 { x: 0.2, y: 0.8 }, Vector2 { x: 0.4, y: 1. })?;
-    anim.InsertKeyFrameWithEasingFunction(1., end, &ease)?;
-    anim.cast()
-}
-
 pub(crate) fn jump_to(
     comp: &Compositor,
     on: &impl Interface,
@@ -701,11 +723,13 @@ struct OwnedSurface {
     phys_w: i32,
     phys_h: i32,
     sweep: Option<Box<LiveSweep>>,
-    // None nếu không có hoạt ảnh Scale, false nếu giữ nguyên khung.
+    /// The text is wider than its place and slides through it.
+    glide: Option<Box<LiveGlide>>,
+    // None when there is no Scale animation, false when it keeps its frame.
     drifting: Option<bool>,
 }
 
-/// Phần chưa hát tới.
+/// The part that was not sung yet.
 pub(crate) const SWEEP_DIM: f32 = 0.68;
 /// Overlapping copies soften the leading edge of the highlight.
 const SWEEP_EDGE: [(f32, f32); 3] = [(10., 0.33), (5., 0.49), (0., 1.)];
@@ -734,7 +758,8 @@ impl OwnedSurface {
                 self.visual.SetScale(Vector3 { x: 1., y: 1., z: 1. })?;
             }
             Some(true) if self.drifting.is_none() => {
-                // Tâm lệch tạo độ trôi nhỏ với một hoạt ảnh, không dịch mép ảnh vào trong.
+                // A center that is a little off makes it drift with one animation, without moving the edge of the
+                // picture inside.
                 self.visual.SetCenterPoint(Vector3 {
                     x: self.phys_w as f32 * 0.32, y: self.phys_h as f32 * 0.58, z: 0.,
                 })?;
@@ -775,8 +800,9 @@ impl OwnedSurface {
             self.visual.SetOpacity(1.)?;
         }
         let (Some(clock), Kind::Text(s, style)) = (wanted, &n.kind) else { return Ok(()) };
-        // Mỗi chữ là một nhóm bản sao cùng ảnh chữ, cắt đúng phần của mình. Tạo một lần lúc vào câu, sau đó compositor
-        // tự chạy: chữ sáng dần từ trái sang với viền mềm và nảy nhẹ đúng lúc được hát.
+        // Each letter is a group of copies of the same text picture, cut to its own part. They are made once when the
+        // line starts, and then the compositor runs by itself: the letters light up from left to right with a soft
+        // edge, and jump a little just when they are sung.
         let mut words = Vec::new();
         let linear = comp.CreateLinearEasingFunction()?;
         let ease = comp.CreateCubicBezierEasingFunction(Vector2 { x: 0.33, y: 0. }, Vector2 { x: 0.3, y: 1. })?;
@@ -810,7 +836,8 @@ impl OwnedSurface {
             } else {
                 let dim = copy(SWEEP_DIM)?;
                 if fresh {
-                    // Câu vừa tới lượt: mờ dần từ mức đang thấy, không sụp tối một nhịp.
+                    // A line whose turn just came: it fades from the level that is seen, and does not go dark in one
+                    // step.
                     let fade = comp.CreateScalarKeyFrameAnimation()?;
                     fade.SetDuration(ticks_ms(260))?;
                     fade.InsertKeyFrame(0., 0.8)?;
@@ -824,7 +851,7 @@ impl OwnedSurface {
                     let lit = copy(opacity)?;
                     let clip = comp.CreateInsetClip()?;
                     let at = |t: f32| right(word.x + (word.to + lead - word.x) * t);
-                    // Chưa tới lượt thì giấu hẳn, kể cả nét chờm qua mép chữ.
+                    // Before its turn it is hidden completely, also strokes that reach over the edge of a letter.
                     clip.SetRightInset(if pos < word.start { size.x } else { at(sung) })?;
                     lit.SetClip(&clip)?;
                     if clock.playing {
@@ -856,6 +883,7 @@ impl OwnedSurface {
 
     fn close(self, parent: &ContainerVisual) {
         if let Some(sweep) = self.sweep { sweep.close(parent); }
+        if let Some(glide) = self.glide { glide.close(&self.visual); }
         if self.drifting.is_some() { let _ = self.visual.StopAnimation(h!("Scale")); }
         crate::painter::note_freed(self.phys_w as usize * self.phys_h as usize * 4);
         let _ = self.visual.StopAnimation(h!("Offset"));
@@ -916,7 +944,7 @@ struct StretchVisual {
 
 impl StretchVisual {
     fn wave_edge(&mut self, comp: &Compositor, prop: &windows::core::HSTRING, to: f32) -> windows::core::Result<()> {
-        // StartAnimation lấy bản sao, dùng chung khuôn cho cả hai mép cột.
+        // StartAnimation takes a copy, so one template is used for both edges of a column.
         let anim = match &self.wave {
             Some(anim) => anim,
             None => {
@@ -1089,34 +1117,83 @@ enum LayerBody {
     External(crate::surface::ExternalVisual),
 }
 
+/// One moment of a jumping icon: when, how far away from the edge of the screen in pixels, and its size along the bar
+/// and across.
+struct Pose {
+    at: f32,
+    out: f32,
+    w: f32,
+    h: f32,
+}
+
+struct Act {
+    ms: u64,
+    poses: &'static [Pose],
+}
+
+/// Away from the edge at once and stretched, then back with a small bounce.
+const JUMP: Act = Act {
+    ms: 280,
+    poses: &[
+        Pose { at: 0.14, out: 5.5, w: 0.93, h: 1.07 },
+        Pose { at: 0.62, out: -0.6, w: 1.04, h: 0.97 },
+        Pose { at: 1.0, out: 0.0, w: 1.0, h: 1.0 },
+    ],
+};
+
+/// Towards the edge and squashed, then back.
+const PUSH: Act = Act {
+    ms: 230,
+    poses: &[
+        Pose { at: 0.2, out: -3.5, w: 1.04, h: 0.94 },
+        Pose { at: 0.7, out: 0.5, w: 0.99, h: 1.02 },
+        Pose { at: 1.0, out: 0.0, w: 1.0, h: 1.0 },
+    ],
+};
+
+/// The way from this edge into the screen.
+fn inwards(edge: Edge) -> Vector2 {
+    let (x, y) = match edge {
+        Edge::Top => (0.0, 1.0),
+        Edge::Bottom => (0.0, -1.0),
+        Edge::Left => (1.0, 0.0),
+        Edge::Right => (-1.0, 0.0),
+    };
+    Vector2 { x, y }
+}
+
 struct LiveLayer {
     parent_key: Option<Key>,
     holder: ContainerVisual,
     scroll_inner: Option<ContainerVisual>,
-    /// Chỗ vẽ của chính nút cuộn, luôn nằm dưới mọi lớp con trong `scroll_inner`.
+    /// Where a scrolled node itself is drawn, always below all child layers in `scroll_inner`.
     own: Option<ContainerVisual>,
     scroll_clip: Option<windows::UI::Composition::InsetClip>,
-    /// Vị trí cuộn đang đặt, hoặc đang trượt tới.
-    scroll_px: f32,
-    /// Vừa trượt tới bằng lò xo, nên lần cuộn kế không đặt thẳng vị trí được, xem [`jump_to`].
+    /// The scroll position in pixels. The goal is where it is set, or where it slides to.
+    scroll_track: TrackedSpring,
+    /// It just slid there with a spring, so the next scroll cannot set its place directly, see [`jump_to`].
     glided: bool,
     grip: Option<(SpriteVisual, f32, f32)>,
-    /// Chưa vẽ vì còn cách khung nhìn xa, chờ cuộn tới gần.
+    /// Not drawn yet because it is far from what is seen, and waits until it comes near.
     unpainted: bool,
     pos_track: TrackedSpring2,
-    /// Cỡ đang hiện của cả lớp: `zoom` nhân `press`.
+    /// The size that is shown for the whole layer: `zoom` times `press`.
     press_track: TrackedSpring,
     zoom: f32,
     press: f32,
-    /// Hàng đứng yên khi phóng to, tính bằng pixel thật. `None` thì là giữa lớp.
+    /// The line that stays still while it grows, in real pixels. `None` is the middle of the layer.
     zoom_y: Option<f32>,
-    /// Câu hát phóng từ mép trái để chữ luôn thẳng hàng. `None` thì là giữa lớp.
+    /// A line of lyrics grows from its left edge, so the text stays aligned. `None` is the middle of the layer.
     zoom_x: Option<f32>,
     opacity: f32,
     opacity_until: Option<Instant>,
     size_px: (f32, f32),
-    /// Hạt giống lắc hiện tại; `None` là đứng yên.
+    /// The current seed of the shaking. `None` is standing still.
     wiggle_seed: Option<u64>,
+    /// How far the pointer moves it, in real pixels. Kept apart from the place in the layout, so a slide goes on.
+    rise: Vector2,
+    /// A jump of the icon plays until then.
+    pose_until: Option<Instant>,
     body: LayerBody,
 }
 
@@ -1141,7 +1218,7 @@ fn wiggle_keyframe_values(seed: u64) -> [f32; WIGGLE_KEYFRAMES] {
 }
 
 impl LiveLayer {
-    /// Bỏ hình đã vẽ, tới gần thì vẽ lại. Trả `false` khi lớp này không có hình nào để bỏ.
+    /// Drop what was drawn and draw it again when it comes near. Returns `false` when this layer has nothing to drop.
     fn forget(&mut self) -> bool {
         let host = self.own.as_ref().unwrap_or(&self.holder);
         let LayerBody::Surface { current, fading, roll_finish_text, .. } = &mut self.body else { return false };
@@ -1155,7 +1232,7 @@ impl LiveLayer {
         had
     }
 
-    /// Đưa cỡ của cả lớp về `zoom` nhân `press`, giữ đà đang có.
+    /// Bring the size of the whole layer to `zoom` times `press`, with its current momentum.
     fn scale_to(&mut self, comp: &Compositor, spring: Spring, reduced_motion: bool, now: Instant) {
         let to = self.zoom * self.press;
         let y = self.zoom_y.unwrap_or(self.size_px.1 * 0.5);
@@ -1166,15 +1243,45 @@ impl LiveLayer {
             let _ = jump_to(comp, &self.holder, h!("Scale"), full);
             return;
         }
-        let v = self.press_track.retarget(spring, to, now);
+        let v = if spring == Spring::Track { self.press_track.fall(spring, to, now) } else { self.press_track.retarget(spring, to, now) };
         if let Ok(anim) = spring.vector3(comp, full, Some(Vector3 { x: v, y: v, z: 0.0 })) {
             let _ = self.holder.StartAnimation(h!("Scale"), &anim);
         }
     }
 
+    /// Play the poses of `act` on the icon, from wherever it is now, and end where the pointer holds it.
+    fn pose(&mut self, comp: &Compositor, act: &Act, edge: Edge, scale: f32, now: Instant) -> windows::core::Result<()> {
+        let to = self.press_track.target;
+        let y = self.zoom_y.unwrap_or(self.size_px.1 * 0.5);
+        self.holder.SetCenterPoint(Vector3 { x: self.zoom_x.unwrap_or(self.size_px.0 * 0.5), y, z: 0.0 })?;
+        let (size, place) = (comp.CreateVector3KeyFrameAnimation()?, comp.CreateScalarKeyFrameAnimation()?);
+        let (way, side) = (inwards(edge), edge.vertical());
+        let (rise, way, prop) = if side { (self.rise.x, way.x, h!("TransformMatrix._41")) } else { (self.rise.y, way.y, h!("TransformMatrix._42")) };
+        let ms = (act.ms as f32 * crate::spring::tune().1).round() as u64;
+        size.SetDuration(ticks_ms(ms))?;
+        place.SetDuration(ticks_ms(ms))?;
+        let ease = comp.CreateCubicBezierEasingFunction(Vector2 { x: 0.3, y: 0. }, Vector2 { x: 0.45, y: 1. })?;
+        for p in act.poses {
+            let (w, h) = if side { (p.h, p.w) } else { (p.w, p.h) };
+            size.InsertKeyFrameWithEasingFunction(p.at, Vector3 { x: to * w, y: to * h, z: 1.0 }, &ease)?;
+            place.InsertKeyFrameWithEasingFunction(p.at, rise + way * p.out * scale, &ease)?;
+        }
+        self.holder.StartAnimation(h!("Scale"), &size)?;
+        self.holder.StartAnimation(prop, &place)?;
+        self.press_track.snap(to);
+        self.pose_until = Some(now + Duration::from_millis(ms));
+        Ok(())
+    }
+
+    /// Where the scroll thumb belongs when the content is at `y`.
+    fn grip_at(&self, y: f32) -> Vector3 {
+        let (x, ratio) = self.grip.as_ref().map_or((0., 0.), |(_, x, ratio)| (*x, *ratio));
+        Vector3 { x, y: (-y * ratio).max(0.), z: 0. }
+    }
+
     fn move_grip(&self, y: f32) {
-        if let Some((grip, x, ratio)) = &self.grip {
-            let _ = grip.SetOffset(Vector3 { x: *x, y: (-y * ratio).max(0.), z: 0. });
+        if let Some((grip, ..)) = &self.grip {
+            let _ = grip.SetOffset(self.grip_at(y));
         }
     }
 
@@ -1217,17 +1324,36 @@ impl LiveLayer {
     }
 
     fn scroll_to(&mut self, y: f32) {
-        self.move_grip(y);
         if let Some(inner) = &self.scroll_inner
-            && self.scroll_px != y
+            && self.scroll_track.target != y
         {
             let to = Vector3 { x: 0.0, y, z: 0.0 };
             if std::mem::take(&mut self.glided) && let Ok(comp) = inner.Compositor() {
                 let _ = jump_to(&comp, inner, h!("Offset"), to);
+                if let Some((grip, ..)) = &self.grip {
+                    let _ = jump_to(&comp, grip, h!("Offset"), self.grip_at(y));
+                }
             }
             let _ = inner.SetOffset(to);
-            self.scroll_px = y;
+            self.scroll_track.snap(y);
+            self.move_grip(y);
         }
+    }
+
+    /// Slide to `y`. The speed it already has is kept, so turning the wheel on is one motion and not a stop at each notch.
+    fn glide_to(&mut self, comp: &Compositor, y: f32) -> windows::core::Result<()> {
+        let Some(inner) = &self.scroll_inner else { return Ok(()) };
+        let now = Instant::now();
+        let (_, speed) = self.scroll_track.current(now);
+        let at = |y| Vector3 { x: 0., y, z: 0. };
+        inner.StartAnimation(h!("Offset"), &Spring::Scroll.vector3(comp, at(y), Some(at(speed)))?)?;
+        if let Some((grip, _, ratio)) = &self.grip {
+            let anim = Spring::Scroll.vector3(comp, self.grip_at(y), Some(at(-speed * ratio)))?;
+            grip.StartAnimation(h!("Offset"), &anim)?;
+        }
+        self.scroll_track.retarget(Spring::Scroll, y, now);
+        self.glided = true;
+        Ok(())
     }
 
     fn close(self, parent: &ContainerVisual) {
@@ -1283,7 +1409,7 @@ impl LiveLayer {
         if !self.press_track.is_settled(now, 0.002, 0.02) {
             return false;
         }
-        if self.opacity_until.is_some_and(|t| now < t) {
+        if [self.opacity_until, self.pose_until].into_iter().flatten().any(|t| now < t) {
             return false;
         }
         match &self.body {
@@ -1310,6 +1436,7 @@ impl LiveLayer {
             consider(self.press_track.settle_deadline());
         }
         consider(self.opacity_until);
+        consider(self.pose_until);
         match &self.body {
             LayerBody::Surface { fading, .. } => {
                 for f in fading {
@@ -1338,7 +1465,7 @@ struct ExitingLayer {
     expires_at: Instant,
 }
 
-/// Tham chiếu tới một nút trong cây kèm bố cục và màu kế thừa, để vẽ lớp theo khoá.
+/// A reference to a node of the tree with its layout and inherited color, to draw a layer by its key.
 struct NodeRef<'a, A> {
     node: &'a Node<A>,
     laid: &'a Laid,
@@ -1377,15 +1504,17 @@ fn index_layer_nodes<'a, A>(
     }
 }
 
-/// Lớp nằm trong một nút cuộn thì chỉ vẽ khi cách khung nhìn không quá một khung.
-fn near(specs: &HashMap<Key, &LayerSpec>, spec: &LayerSpec, scrolls: &HashMap<Key, f32>) -> bool {
+/// A layer in a scrolled node is only drawn when it is at most one frame away from what is seen. `behind` has the places
+/// that are still on screen in the lists that slide after a fast wheel.
+fn near(specs: &HashMap<Key, &LayerSpec>, spec: &LayerSpec, scrolls: &HashMap<Key, f32>, behind: &HashMap<Key, f32>) -> bool {
     let Some(view) = spec.parent.and_then(|p| specs.get(&p)) else { return true };
-    let top = scrolls.get(&view.key).copied().unwrap_or(0.0);
+    let to = scrolls.get(&view.key).copied().unwrap_or(0.0);
+    let from = behind.get(&view.key).copied().unwrap_or(to);
     let h = view.rect.h;
-    spec.rect.y < top + 2.0 * h && spec.rect.y + spec.rect.h > top - h
+    spec.rect.y < from.max(to) + 2.0 * h && spec.rect.y + spec.rect.h > from.min(to) - h
 }
 
-/// Tập lớp `Windows.UI.Composition` đang sống cho một nội dung khung.
+/// The living `Windows.UI.Composition` layers of the content of a frame.
 pub(crate) struct LayerSet {
     pub(crate) root: ContainerVisual,
     pub(crate) root_key: Key,
@@ -1422,8 +1551,8 @@ impl LayerSet {
         })
     }
 
-    /// Các cột trang trí không nhận chuột, đổi chiều cao quanh tâm mà không
-    /// thay đổi kích thước hàng. Cập nhật luôn mốc cho lần diff cây kế tiếp.
+    /// Decorative columns that take no mouse, and change their height around the middle without changing the size of
+    /// the row. Also updates what the next comparison starts from.
     pub(crate) fn centered_heights(
         &mut self,
         comp: &Compositor,
@@ -1439,7 +1568,7 @@ impl LayerSet {
             let from = spec.rect;
             let to = RectF { y: from.y + (from.h - h) * 0.5, h, ..from };
             if rect_moved(from, to, spec.motion) {
-                Self::apply_move(comp, live, from, to, spec.motion, self.scale, false, now)?;
+                Self::apply_move(comp, live, from, to, spec.motion, self.scale, false, false, now)?;
                 spec.rect = to;
             }
         }
@@ -1493,7 +1622,8 @@ impl LayerSet {
                     x: (spec.rect.x * self.scale).round() - x,
                     y: (spec.rect.y * self.scale).round() - y, z: 0.,
                 });
-                // Chỉ kéo nền đặc. Bìa và lớp phủ có thể tình cờ cao đúng bằng bảng.
+                // Only stretch the solid background. The cover and the layer over it can happen to be exactly as high
+                // as the panel.
                 if (spec.rect.h * self.scale - self.height_px).abs() < 2.
                     && (matches!(live.body, LayerBody::Stretch(_)) || spec.key == self.root_key || spec.motion == Motion::PageShell)
                 {
@@ -1510,7 +1640,7 @@ impl LayerSet {
             .enumerate().filter_map(|(i, l)| matches!(l.motion, Motion::PageShell | Motion::PageBackdrop).then_some(i)).last()
     }
 
-    /// Windows giữ mặt vẽ một lúc sau khi ẩn. Không để vòng lặp chạy trong thời gian đó.
+    /// Windows keeps a surface for a while after it is hidden. Do not let the loop run during that time.
     pub(crate) fn cover_visible(&mut self, comp: &Compositor, visible: bool) {
         for spec in &self.tree.layers {
             if let Motion::Cover { playing } = spec.motion
@@ -1593,9 +1723,9 @@ impl LayerSet {
 
         let new_tree = extract(self.root_key, node, laid);
         let tracking = node.follow.is_some() && node.pointer_x.is_some() && node.pointer_x != self.pointer_x;
-        let direct = reduced_motion || tracking;
 
-        // Khung cuộn vừa xuất hiện hoặc biến mất thì nó và các lớp trong nó đổi cha. Dựng lại ngay tại chỗ, không mờ.
+        // When a scrolled frame appears or goes away, it and the layers in it get another parent. They are made again
+        // right in place, without fading.
         let mut moved = HashSet::new();
         for spec in &new_tree.layers {
             // Positions, spring targets, clips and zoom pivots are stored in pixels.
@@ -1621,15 +1751,17 @@ impl LayerSet {
         index_layer_nodes(node, laid, self.root_key, INK, true, &mut input_seq, &mut node_refs);
 
         let spec_map: HashMap<Key, &LayerSpec> = new_tree.layers.iter().map(|s| (s.key, s)).collect();
+        let behind = self.behind(now);
         let mut discarded_any = !moved.is_empty();
 
-        // 1. Xử lý các lớp biến mất (`FadeOut`).
+        // 1. The layers that go away (`FadeOut`).
         for op in &ops {
             if let LayerOp::FadeOut { key, motion } = *op
                 && let Some(mut live) = self.layers.remove(&key)
             {
                 let parent_vis = self.parent_container(live.parent_key);
-                // Mặt vẽ từ ngoài (MediaPlayer) tách ngay để không giữ brush sau khi bộ phát đóng.
+                // A surface from outside (MediaPlayer) is taken off at once, so the brush is not kept after the player
+                // closes.
                 if reduced_motion
                     || matches!(motion, Motion::Jump | Motion::Lyric(_))
                     || initial
@@ -1663,8 +1795,9 @@ impl LayerSet {
             }
         }
 
-        // 2. Tạo mới các lớp (`FadeIn`) theo đúng thứ tự duyệt cây (để cha cuộn có trước con).
-        // Lớp mới nằm ngay trên lớp đứng trước nó trong cây, không phải trên cùng: nền chọn hiện ra muộn không được che icon.
+        // 2. Make the new layers (`FadeIn`) in the order of the tree (so a scrolled parent is there before its
+        //    children). A new layer goes right above the one before it in the tree and not to the top: the background
+        //    of a selection that comes late must not cover an icon.
         let mut before: HashMap<Option<Key>, Visual> = HashMap::new();
         for spec in &new_tree.layers {
             if let Some(live) = self.layers.get(&spec.key) {
@@ -1687,7 +1820,7 @@ impl LayerSet {
                 nref,
                 scale,
                 reduced_motion || initial || moved.contains(&spec.key),
-                near(&spec_map, spec, scrolls),
+                near(&spec_map, spec, scrolls, &behind),
                 now,
                 &parent_vis,
                 before.get(&spec.parent).or(own.as_ref()),
@@ -1696,8 +1829,8 @@ impl LayerSet {
             self.layers.insert(spec.key, live);
         }
 
-        // 3. Di chuyển (`Move`) và vẽ lại (`Repaint`) cho các lớp còn sống.
-        // Lưu ý: `Repaint` không bao giờ chạm vào `pos_track` hay `Offset` của `holder`, nên không mất đà.
+        // 3. Move (`Move`) and draw again (`Repaint`) the layers that stay. Note: `Repaint` never touches `pos_track`
+        //    or the `Offset` of the `holder`, so no momentum is lost.
         for op in &ops {
             match *op {
                 LayerOp::Move {
@@ -1707,21 +1840,14 @@ impl LayerSet {
                     motion,
                 } => {
                     if let Some(live) = self.layers.get_mut(&key) {
-                        if tracking && !reduced_motion && motion == Motion::Slide && from.y == to.y {
-                            // A horizontal sweep must not interrupt a launch bounce on Offset.Y.
-                            let x = (to.x * scale).round();
-                            live.pos_track.snap_x(x);
-                            jump_to(comp, &live.holder, h!("Offset.X"), x)?;
-                        } else {
-                            Self::apply_move(comp, live, from, to, motion, scale, direct, now)?;
-                        }
+                        Self::apply_move(comp, live, from, to, motion, scale, reduced_motion, tracking, now)?;
                     }
                 }
                 LayerOp::Repaint { key, motion } => {
                     if let (Some(spec), Some(nref)) = (spec_map.get(&key), node_refs.get(&key))
                         && let Some(live) = self.layers.get_mut(&key)
                     {
-                        if !near(&spec_map, spec, scrolls) && matches!(live.body, LayerBody::Surface { .. }) {
+                        if !near(&spec_map, spec, scrolls, &behind) && matches!(live.body, LayerBody::Surface { .. }) {
                             discarded_any |= live.forget();
                             continue;
                         }
@@ -1744,16 +1870,16 @@ impl LayerSet {
                 LayerOp::Zoom { key, to } => {
                     if let (Some(live), Some(nref)) = (self.layers.get_mut(&key), node_refs.get(&key)) {
                         live.zoom = to;
-                        // Hết phóng to thì vẫn co về quanh đúng hàng cũ.
+                        // When it is no longer enlarged it still shrinks around the same line.
                         live.zoom_y = nref.node.zoom.map(|z| z.y * scale).or(live.zoom_y);
-                        live.scale_to(comp, Spring::Slide, direct, now);
+                        live.scale_to(comp, if tracking { Spring::Track } else { Spring::Slide }, reduced_motion, now);
                     }
                 }
                 LayerOp::FadeIn { .. } | LayerOp::FadeOut { .. } => {}
             }
         }
 
-        // 4. Cập nhật opacity và vị trí cuộn cho các lớp hiện tại.
+        // 4. Update the opacity and the scroll position of the current layers.
         for spec in &new_tree.layers {
             if let Some(live) = self.layers.get_mut(&spec.key) {
                 if let Motion::Interlude { delay, duration } = spec.motion {
@@ -1781,6 +1907,7 @@ impl LayerSet {
                     live.holder.SetSize(Vector2 { x: size.0, y: size.1 })?;
                 }
                 let py = -(scrolls.get(&spec.key).copied().unwrap_or(0.0) * scale).round();
+                let mut regrip = false;
                 if spec.scroll && let Some(n) = node_refs.get(&spec.key) {
                     let max = crate::hit::scroll_limit(n.node, n.laid);
                     if max > 0. && spec.rect.h > 22. {
@@ -1794,8 +1921,9 @@ impl LayerSet {
                             live.grip = Some((grip, 0., 0.));
                         }
                         if let Some((grip, x, ratio)) = &mut live.grip {
-                            *x = (spec.rect.w - 6.) * scale;
-                            *ratio = (spec.rect.h - h) / max;
+                            let place = ((spec.rect.w - 6.) * scale, (spec.rect.h - h) / max);
+                            regrip = (*x, *ratio) != place;
+                            (*x, *ratio) = place;
                             let size = Vector2 { x: 3. * scale, y: h * scale };
                             if grip.Size()? != size {
                                 grip.SetSize(size)?;
@@ -1811,6 +1939,13 @@ impl LayerSet {
                     }
                 }
                 live.scroll_to(py);
+                // The thumb got another length or place while the list stands still or slides.
+                if regrip {
+                    if live.glided && let Some((grip, ..)) = &live.grip {
+                        jump_to(comp, grip, h!("Offset"), live.grip_at(py))?;
+                    }
+                    live.move_grip(py);
+                }
             }
             if let (Some(live), Some(nref)) = (self.layers.get_mut(&spec.key), node_refs.get(&spec.key)) {
                 let _ = live.sync_wiggle(comp, nref.node.wiggle, reduced_motion);
@@ -1829,7 +1964,7 @@ impl LayerSet {
                 && let Some(n) = node_refs.get(&spec.key)
                 && let Kind::Shape(Shape::Bar { value, .. }) = &n.node.kind
             {
-                // Thanh tua vẫn chạy ở đoạn không lời, không cần đánh thức luồng UI.
+                // The seek bar also runs during parts without lyrics, and does not have to wake the UI thread.
                 let end = now + Duration::from_millis(u64::from(left));
                 if left > 0 && ends_at.is_some_and(|t| t.max(end).duration_since(t.min(end)) < Duration::from_millis(45)) {
                     continue;
@@ -1850,16 +1985,20 @@ impl LayerSet {
                     fill_geom.StartAnimation(h!("Size.X"), &anim)?;
                 }
             }
-            // Khi tắt hiệu ứng, câu cũ chuyển sang Jump nhưng vẫn cần gỡ lớp tô chữ.
+            // With effects off, the old line changes to Jump, but the layer that colors its letters still has to be
+            // removed.
             if let Some(live) = self.layers.get_mut(&spec.key)
                 && let LayerBody::Surface { current: Some(surface), .. } = &mut live.body
                 && let Some(n) = node_refs.get(&spec.key)
             {
+                if let (Some(live), Some(clock)) = (&mut surface.glide, n.node.glide.as_deref()) {
+                    live.sync(comp, clock, now)?;
+                }
                 if surface.sweep.is_some() || n.node.sweep.is_some() {
                     surface.sync_sweep(comp, &live.holder, n.node, spec.rect.w - n.node.pad[0] - n.node.pad[2], scale, now)?;
                 }
                 if let Motion::Cover { playing } = spec.motion {
-                    // Nếu Windows từ chối hoạt ảnh, vẫn hiện bìa đứng yên.
+                    // When Windows refuses the animation, the cover is still shown without motion.
                     let _ = surface.drift(comp, Some(playing));
                 } else if surface.drifting.is_some() {
                     let _ = surface.drift(comp, None);
@@ -1869,7 +2008,7 @@ impl LayerSet {
         Ok(discarded_any)
     }
 
-    /// Vừa cuộn: vẽ những lớp sắp thấy, bỏ hình của những lớp đã ở xa.
+    /// It just scrolled: draw the layers that will soon be seen, and drop the pictures of those that are far away.
     pub(crate) fn scrolled<A>(
         &mut self,
         comp: &Compositor,
@@ -1887,6 +2026,15 @@ impl LayerSet {
         self.paint_near(comp, painter, ink, &refs, scrolls)
     }
 
+    /// The scroll positions on screen of the lists that are more than one view away from where they slide to.
+    fn behind(&self, now: Instant) -> HashMap<Key, f32> {
+        let far = |(key, l): (&Key, &LiveLayer)| {
+            let (y, _) = l.scroll_track.current(now);
+            ((y - l.scroll_track.target).abs() > l.size_px.1).then_some((*key, -y / self.scale))
+        };
+        self.layers.iter().filter_map(far).collect()
+    }
+
     fn paint_near<A>(
         &mut self,
         comp: &Compositor,
@@ -1896,17 +2044,18 @@ impl LayerSet {
         scrolls: &HashMap<Key, f32>,
     ) -> windows::core::Result<bool> {
         let specs: HashMap<Key, &LayerSpec> = self.tree.layers.iter().map(|s| (s.key, s)).collect();
+        let behind = self.behind(Instant::now());
         let mut dropped = false;
         for spec in self.tree.layers.iter().filter(|s| s.parent.is_some()) {
             let (Some(live), Some(nref)) = (self.layers.get_mut(&spec.key), refs.get(&spec.key)) else { continue };
-            if !near(&specs, spec, scrolls) {
+            if !near(&specs, spec, scrolls, &behind) {
                 dropped |= live.forget();
             } else if live.unpainted {
                 live.unpainted = false;
                 if let LayerBody::Surface { current, roll_meta, .. } = &mut live.body
                     && node_draws_in_layer(nref.node, true)
                 {
-                    // Có thể đã đổi cỡ trong lúc còn ở xa.
+                    // Its size can have changed while it was far away.
                     let size = |v: f32| (v * self.scale).ceil().max(1.0);
                     live.size_px = (size(spec.rect.w), size(spec.rect.h));
                     live.holder.SetSize(Vector2 { x: live.size_px.0, y: live.size_px.1 })?;
@@ -1943,22 +2092,18 @@ impl LayerSet {
         }
     }
 
-    /// Chiều cao khung nhìn của một nút cuộn.
+    /// The height of what is seen of a scrolled node.
     pub(crate) fn view_height(&self, key: Key) -> Option<f32> {
         self.tree.layers.iter().find(|s| s.key == key).map(|s| s.rect.h)
     }
 
-    /// Như [`Self::set_scroll`] nhưng trượt tới nơi.
+    /// Like [`Self::set_scroll`], but it slides there.
     pub(crate) fn glide_scroll(&mut self, comp: &Compositor, key: Key, scroll_y: f32) {
         let y = -(scroll_y * self.scale).round();
         if let Some(live) = self.layers.get_mut(&key)
-            && let Some(inner) = &live.scroll_inner
-            && let Ok(anim) = Spring::Slide.vector3(comp, Vector3 { x: 0.0, y, z: 0.0 }, None)
-            && inner.StartAnimation(h!("Offset"), &anim).is_ok()
+            && live.glide_to(comp, y).is_err()
         {
-            live.move_grip(y);
-            live.scroll_px = y;
-            live.glided = true;
+            live.scroll_to(y);
         }
     }
 
@@ -1976,8 +2121,8 @@ impl LayerSet {
         }
     }
 
-    /// Khoá của các lớp nằm thẳng trong nút cuộn `parent` (hoặc ngoài cùng), từ dưới lên trên. `None` là hình của
-    /// chính nút cuộn.
+    /// The keys of the layers directly in the scrolled node `parent` (or outermost), from bottom to top. `None` is the
+    /// picture of the scrolled node itself.
     #[cfg(test)]
     pub(crate) fn order(&self, parent: Option<Key>) -> Vec<Option<Key>> {
         let key = |v: Visual| {
@@ -1987,7 +2132,7 @@ impl LayerSet {
         self.parent_container(parent).Children().unwrap().into_iter().map(key).collect()
     }
 
-    /// Chiều cao mặt vẽ riêng của một lớp, pixel thật.
+    /// The height of the surface of a layer, in real pixels.
     #[cfg(test)]
     pub(crate) fn surface_height(&self, key: Key) -> Option<i32> {
         match &self.layers.get(&key)?.body {
@@ -2005,15 +2150,16 @@ impl LayerSet {
         self.layers.contains_key(&key)
     }
 
-    /// Sample the same springs and pixel-rounded scroll offset used by Composition.
+    /// Sample the same springs used by Composition.
     pub(crate) fn scrolled_rect(&self, key: Key, frame: RectF, now: Instant) -> Option<RectF> {
         let card = self.layers.get(&key)?;
         let view = self.layers.get(&card.parent_key?)?;
         let (origin, _) = view.pos_track.current(now);
         let (at, _) = card.pos_track.current(now);
+        let (scroll, _) = view.scroll_track.current(now);
         Some(RectF {
             x: frame.x + (origin.x + at.x) / self.scale,
-            y: frame.y + (origin.y + view.scroll_px + at.y) / self.scale,
+            y: frame.y + (origin.y + scroll + at.y) / self.scale,
             w: card.size_px.0 / self.scale,
             h: card.size_px.1 / self.scale,
         })
@@ -2042,7 +2188,7 @@ impl LayerSet {
         self.layers.get(&key).map(|l| l.pos_track.current(now).1)
     }
 
-    /// Cỡ đích của lớp và mặt vẽ nó đang dùng.
+    /// The goal size of a layer, and the surface it uses.
     #[cfg(test)]
     pub(crate) fn layer_zoom(&self, key: Key) -> Option<(f32, isize)> {
         let l = self.layers.get(&key)?;
@@ -2065,8 +2211,38 @@ impl LayerSet {
         }
     }
 
-    /// Hích lớp này một cái, không vẽ lại gì. Trả `false` khi không có lớp đó.
-    pub(crate) fn kick(&mut self, comp: &Compositor, key: Key, how: Kick, now: Instant) -> bool {
+    /// Move an icon away from this edge of the screen while the pointer is on its button, or put it back with 0.
+    pub(crate) fn raise(&mut self, comp: &Compositor, key: Key, by: f32, edge: Edge, reduced_motion: bool) {
+        let way = inwards(edge);
+        let to = Vector2 { x: way.x * by * self.scale, y: way.y * by * self.scale };
+        let Some(live) = self.layers.get_mut(&key).filter(|l| l.rise != to) else { return };
+        let was = std::mem::replace(&mut live.rise, to);
+        for (prop, was, to) in [(h!("TransformMatrix._41"), was.x, to.x), (h!("TransformMatrix._42"), was.y, to.y)] {
+            if was == to { continue; }
+            if reduced_motion {
+                let _ = jump_to(comp, &live.holder, prop, to);
+            } else if let Ok(anim) = Spring::Press.scalar(comp, to, None) {
+                let _ = live.holder.StartAnimation(prop, &anim);
+            }
+        }
+    }
+
+    /// Shift these layers sideways by `x` real pixels and show them this much, at once or with a spring.
+    pub(crate) fn slide(&mut self, comp: &Compositor, keys: &[Key], x: f32, shown: f32, glide: bool) {
+        for live in keys.iter().filter_map(|k| self.layers.get(k)) {
+            let opacity = live.opacity * shown;
+            if glide {
+                if let Ok(a) = Spring::Slide.scalar(comp, x, None) { let _ = live.holder.StartAnimation(h!("TransformMatrix._41"), &a); }
+                if let Ok(v) = live.holder.cast::<Visual>() { start_scalar_fade(comp, &v, h!("Opacity"), None, opacity, 160, 0); }
+            } else {
+                let _ = jump_to(comp, &live.holder, h!("TransformMatrix._41"), x);
+                let _ = jump_to(comp, &live.holder, h!("Opacity"), opacity);
+            }
+        }
+    }
+
+    /// Give this layer a nudge without drawing anything again. Returns `false` when there is no such layer.
+    pub(crate) fn kick(&mut self, comp: &Compositor, key: Key, how: Kick, edge: Edge, now: Instant) -> bool {
         let scale = self.scale;
         let Some(live) = self.layers.get_mut(&key) else { return false };
         match how {
@@ -2079,18 +2255,14 @@ impl LayerSet {
                     let _ = live.holder.StartAnimation(h!("Scale"), &anim);
                 }
             }
-            Kick::Hop { down } => {
-                let speed = 260.0 * scale * if down { 1.0 } else { -1.0 };
-                let v = live.pos_track.kick_y(Spring::Open, speed, now);
-                if let Ok(anim) = Spring::Open.scalar(comp, live.pos_track.target.y, Some(v)) {
-                    let _ = live.holder.StartAnimation(h!("Offset.Y"), &anim);
-                }
+            Kick::Hop | Kick::Push => {
+                let _ = live.pose(comp, if how == Kick::Hop { &JUMP } else { &PUSH }, edge, scale, now);
             }
         }
         true
     }
 
-    /// Dọn các lớp/mặt vẽ đã mờ xong; trả `true` nếu có mặt vẽ bị bỏ.
+    /// Clean up layers and surfaces that have faded out. Returns `true` when a surface was dropped.
     pub(crate) fn cleanup(&mut self, painter: &WarpPainter, now: Instant) -> bool {
         let mut discarded = false;
 
@@ -2130,7 +2302,8 @@ impl LayerSet {
                 }
                 *fading = keep;
 
-                // Khi mọi chữ số đã trượt xong, vẽ lại toàn chuỗi vào đúng `current` tại chỗ (không cấp phát thêm surface).
+                // When all digits have finished sliding, draw the whole text right into `current` (without another
+                // surface).
                 if fading.is_empty()
                     && let Some((txt, st, col, align, rect)) = roll_finish_text.take()
                     && let Some(cur) = current.as_ref()
@@ -2194,7 +2367,8 @@ impl LayerSet {
         let _ = self.root.Close();
     }
 
-    /// Khung chứa lớp `key` và chỗ của lớp trong khung đó. Thứ đặt vào đây trượt và bị cắt cùng với lớp.
+    /// The visual that holds the layer `key`, and the place of the layer in it. What is put there slides and is cut
+    /// together with the layer.
     pub(crate) fn place_of(&self, key: Key) -> Option<(ContainerVisual, RectF)> {
         let spec = self.tree.layers.iter().find(|s| s.key == key)?;
         Some((self.parent_container(spec.parent), spec.rect))
@@ -2303,7 +2477,8 @@ impl LayerSet {
             };
             let body = Self::create_stretch_visual(comp, host, spec.rect, *color, nref.node.radius, scale)?;
             if spec.motion == Motion::Jump {
-                // Không trượt đi đâu nên khung chỉ cần vừa hình: `dwm` chỉ phải ghép lại đúng vùng nhỏ này.
+                // It slides nowhere, so the frame only has to fit the picture: `dwm` then puts together only this small
+                // area.
                 body.shape_visual.SetSize(Vector2 { x: body.r.target + 1.0, y: body.b.target + 1.0 })?;
             }
             LayerBody::Stretch(body)
@@ -2365,7 +2540,7 @@ impl LayerSet {
             scroll_inner,
             own,
             scroll_clip,
-            scroll_px: 0.0,
+            scroll_track: TrackedSpring::settled(0.0),
             glided: false,
             grip: None,
             unpainted: !paint,
@@ -2379,6 +2554,8 @@ impl LayerSet {
             opacity_until,
             size_px: (pw, ph),
             wiggle_seed: None,
+            rise: Vector2::zero(),
+            pose_until: None,
             body,
         })
     }
@@ -2505,7 +2682,8 @@ impl LayerSet {
                 vs.SetStrokeThickness(thick)?;
                 vs.SetStrokeStartCap(CompositionStrokeCap::Round)?;
                 vs.SetStrokeEndCap(CompositionStrokeCap::Round)?;
-                // Ellipse mặc định bắt đầu ở góc 3 giờ; xoay -90 độ để bắt đầu từ đỉnh theo chiều kim đồng hồ.
+                // An ellipse starts at 3 o'clock by default. Turned by -90 degrees it starts at the top and goes
+                // clockwise.
                 vs.SetCenterPoint(Vector2 { x: cx, y: cy })?;
                 vs.SetRotationAngleInDegrees(-90.0)?;
                 sv.Shapes()?.Append(&vs)?;
@@ -2629,7 +2807,7 @@ impl LayerSet {
                     v,
                 )
             }
-            Shape::Terminal(_) | Shape::Line { .. } => {
+            Shape::Terminal(_) | Shape::Line { .. } | Shape::Rim { .. } | Shape::Peek { .. } => {
                 let _ = root.Close();
                 return Ok(None);
             }
@@ -2658,7 +2836,10 @@ impl LayerSet {
             painter.paint_surface(laid.rect.w, laid.rect.h, LAYER_PAD_PX, scale, &|rt| {
                 draw_layer_to_target(ink, rt, nref.node, &laid, scale, nref.color, true);
             })?;
-        let owned = Self::wrap_surface(comp, surface, phys_w, phys_h)?;
+        let mut owned = Self::wrap_surface(comp, surface, phys_w, phys_h)?;
+        if laid.rect.w > nref.laid.rect.w {
+            owned.glide = Some(Box::new(LiveGlide::new(comp, painter, &owned, nref.laid.rect.w, scale)?));
+        }
         if fine != 1.0 {
             let at = -(LAYER_PAD_PX as f32) / fine;
             owned.visual.SetScale(Vector3 { x: 1.0 / fine, y: 1.0 / fine, z: 1.0 })?;
@@ -2680,7 +2861,7 @@ impl LayerSet {
             x: phys_w as f32,
             y: phys_h as f32,
         })?;
-        // Dịch ngược đúng 1 px vùng đệm trong suốt để phần nội dung nằm đúng điểm ảnh nguyên.
+        // Move back by exactly the 1 px transparent margin, so the content is on whole pixels.
         visual.SetOffset(Vector3 {
             x: -(LAYER_PAD_PX as f32),
             y: -(LAYER_PAD_PX as f32),
@@ -2694,6 +2875,7 @@ impl LayerSet {
             phys_w,
             phys_h,
             sweep: None,
+            glide: None,
             drifting: None,
         })
     }
@@ -2707,6 +2889,7 @@ impl LayerSet {
         motion: Motion,
         scale: f32,
         reduced_motion: bool,
+        tracking: bool,
         now: Instant,
     ) -> windows::core::Result<()> {
         #[cfg(feature = "measure")]
@@ -2733,7 +2916,8 @@ impl LayerSet {
                 sv.b.snap(b1);
 
                 if vertical_wave {
-                    // Cột sóng nhạc: chuyển chiều cao mượt bằng hoạt ảnh Composition 100 ms, không vẽ lại mặt vẽ.
+                    // The columns of the music wave: their height changes smoothly with a 100 ms Composition animation,
+                    // without drawing again.
                     if b1 > prev_b {
                         sv.shape_visual.SetSize(Vector2 { x: r1 + 1.0, y: b1 + 1.0 })?;
                     }
@@ -2750,8 +2934,17 @@ impl LayerSet {
                 return Ok(());
             }
 
-            // Khớp `motion.js`: mép đi trước dùng Slide (0,34 / 0,74), mép đi sau dùng Follow (0,50 / 0,84).
-            // Nếu hai mép trái-phải đi ngược chiều (nở ra hoặc co lại quanh tâm), dùng lò xo Mở/Đóng đều hai bên.
+            if tracking {
+                for (track, prop, to) in [(&mut sv.l, h!("L"), l1), (&mut sv.r, h!("R"), r1), (&mut sv.t, h!("T"), t1), (&mut sv.b, h!("B"), b1)] {
+                    let v = track.fall(Spring::Track, to, now);
+                    sv.props.StartAnimation(prop, &Spring::Track.scalar(comp, to, Some(v))?)?;
+                }
+                return Ok(());
+            }
+
+            // Like `motion.js`: the front edge uses Slide (0.34 / 0.74) and the back edge Follow (0.50 / 0.84). When
+            // the left and right edges go in opposite directions (it grows or shrinks around its middle), both use the
+            // Open/Close spring.
             let dx = to.x - from.x;
             let dr = (to.x + to.w) - (from.x + from.w);
             let dy = to.y - from.y;
@@ -2788,14 +2981,6 @@ impl LayerSet {
             x: (to.x * scale).round(),
             y: (to.y * scale).round(),
         };
-        if motion == Motion::Selection {
-            let elapsed = now.saturating_duration_since(live.pos_track.started);
-            live.pos_track.started = now;
-            live.pos_track.snap(target);
-            let end = Vector3 { x: target.x, y: target.y, z: 0. };
-            let anim = selection_animation(comp, end, elapsed, reduced_motion)?;
-            return live.holder.StartAnimation(h!("Offset"), &anim);
-        }
         if reduced_motion || motion == Motion::Jump {
             live.pos_track.snap(target);
             jump_to(comp, &live.holder, h!("Offset.X"), target.x)?;
@@ -2814,6 +2999,16 @@ impl LayerSet {
             live.pos_track.snap(target);
             if (from.x - to.x).abs() > 0.01 { jump_to(comp, &live.holder, h!("Offset.X"), target.x)?; }
             live.holder.StartAnimation(h!("Offset.Y"), &anim)?;
+            return Ok(());
+        }
+
+        if tracking {
+            let vel = live.pos_track.fall(Spring::Track, target, now);
+            live.holder.StartAnimation(h!("Offset.X"), &Spring::Track.scalar(comp, target.x, Some(vel.x))?)?;
+            // A sweep along the bar must not interrupt a launch bounce on Offset.Y.
+            if from.y != to.y {
+                live.holder.StartAnimation(h!("Offset.Y"), &Spring::Track.scalar(comp, target.y, Some(vel.y))?)?;
+            }
             return Ok(());
         }
 
@@ -2844,7 +3039,7 @@ impl LayerSet {
         live.holder.SetSize(Vector2 { x: pw, y: ph })?;
         let host = live.own.clone().unwrap_or_else(|| live.holder.clone());
 
-        // 1. Stretch màu/bo góc đổi -> cập nhật trực tiếp ShapeVisual.
+        // 1. A Stretch with another color or radius -> changed directly on the ShapeVisual.
         if let LayerBody::Stretch(sv) = &mut live.body {
             if let Some(Fill::Color(c)) = &nref.node.fill {
                 if *c != sv.color {
@@ -2854,7 +3049,7 @@ impl LayerSet {
                         && let Ok(ss) = first.cast::<windows::UI::Composition::CompositionSpriteShape>()
                         && let Ok(brush) = ss.FillBrush()
                     {
-                        // Không đặt khung đầu, nên bấm liên tiếp thì màu đi tiếp từ chỗ đang dở.
+                        // No first frame is set, so with quick clicks the color goes on from where it is.
                         let fade = comp.CreateColorKeyFrameAnimation()?;
                         fade.SetDuration(ticks_ms(if reduced_motion { 1 } else { 150 }))?;
                         fade.InsertKeyFrame(1.0, to_ui_color(*c))?;
@@ -2873,14 +3068,14 @@ impl LayerSet {
             return Ok(false);
         }
 
-        // 2. Motion::Value -> giữ đà bằng lò xo Đuổi trực tiếp trên TrimEnd / Size.X.
+        // 2. Motion::Value -> keeps its momentum with the Chase spring directly on TrimEnd / Size.X.
         if let LayerBody::Value(vv) = &mut live.body {
             if let Kind::Shape(sh) = &nref.node.kind
                 && Self::try_update_value_visual(comp, vv, sh, (pw, ph), scale, reduced_motion, now)?
             {
                 return Ok(false);
             }
-            // Hình hoặc màu thay đổi cấu trúc -> dựng lại ValueVisual.
+            // The shape or its colors changed their structure -> make the ValueVisual again.
             if let Kind::Shape(sh) = &nref.node.kind
                 && let Some(next) = Self::create_value_visual(comp, &host, sh, (pw, ph), scale)?
             {
@@ -2890,7 +3085,8 @@ impl LayerSet {
             }
         }
 
-        // 2b. Mặt vẽ từ ngoài (`Kind::Surface`) -> dựng lại ExternalVisual khi cỡ/id/hiệu ứng đổi.
+        // 2b. A surface from outside (`Kind::Surface`) -> make the ExternalVisual again when its size, id or effect
+        // changes.
         if let LayerBody::External(ev) = &mut live.body {
             if let Kind::Surface(surf) = &nref.node.kind {
                 let next = crate::surface::ExternalVisual::create(
@@ -2908,7 +3104,7 @@ impl LayerSet {
             return Ok(false);
         }
 
-        // 3. Lớp mặt vẽ Direct2D (`Surface`): KHÔNG đụng vào `live.holder` Offset/pos_track.
+        // 3. A layer with a Direct2D surface (`Surface`): do NOT touch the Offset/pos_track of `live.holder`.
         let LayerBody::Surface {
             current,
             fading,
@@ -2919,7 +3115,7 @@ impl LayerSet {
             return Ok(false);
         };
 
-        // Lớp không còn vẽ điểm ảnh nào (chỉ chứa con có khoá) thì bỏ mặt vẽ cũ.
+        // A layer that draws no pixels any more (it only holds children with a key) drops its old surface.
         if !node_draws_in_layer(nref.node, true) {
             let mut dropped = false;
             *roll_finish_text = None;
@@ -2934,7 +3130,7 @@ impl LayerSet {
             return Ok(dropped);
         }
 
-        // 3a. Motion::Roll: chỉ trượt chữ số nào đổi.
+        // 3a. Motion::Roll: only the digits that change slide.
         if motion == Motion::Roll
             && !reduced_motion
             && let Kind::Text(new_s, new_style) = &nref.node.kind
@@ -2943,7 +3139,7 @@ impl LayerSet {
             if let Some((old_s, old_style, old_color)) = prev
                 && old_s != *new_s
             {
-                // Huỷ lớp mờ dở trước đó để không dồn mặt vẽ.
+                // Drop the layer that was still fading, so surfaces do not pile up.
                 let mut dropped = false;
                 *roll_finish_text = None;
                 for f in fading.drain(..) {
@@ -2954,7 +3150,9 @@ impl LayerSet {
                 let changed = roll_changed_indices(&old_s, new_s);
                 let old_chars: Vec<char> = old_s.chars().collect();
                 let new_chars: Vec<char> = new_s.chars().collect();
-                let partial_digits = old_chars.len() == new_chars.len()
+                let partial_digits = nref.node.glide.is_none()
+                    && current.as_ref().is_none_or(|c| c.glide.is_none())
+                    && old_chars.len() == new_chars.len()
                     && !changed.is_empty()
                     && changed.len() < new_chars.len()
                     && new_style.lines == 1
@@ -2990,7 +3188,7 @@ impl LayerSet {
                         }
                     };
 
-                    // Vẽ lại phần ký tự không đổi trực tiếp vào `current` (tái dùng surface, không cấp phát mới).
+                    // Draw the characters that stay directly into `current` (uses the same surface, without a new one).
                     let want_w =
                         (nref.laid.rect.w * scale).ceil().max(1.0) as i32 + LAYER_PAD_PX * 2;
                     let want_h =
@@ -3023,7 +3221,7 @@ impl LayerSet {
                         nref.laid.rect,
                     ));
 
-                    // Mỗi chữ số đổi có một ô cắt riêng trượt lên (không làm nhoè).
+                    // Each digit that changes has a cut frame of its own that slides up (without a blur).
                     let roll_box = comp.CreateContainerVisual()?;
                     roll_box.SetSize(Vector2 { x: pw, y: ph })?;
                     let clip = comp.CreateInsetClip()?;
@@ -3125,7 +3323,7 @@ impl LayerSet {
                     return Ok(dropped);
                 }
 
-                // Khác số ký tự -> trượt cả dòng.
+                // Another number of characters -> the whole line slides.
                 let next = Self::paint_node_surface(comp, painter, ink, nref, scale)?;
                 let base_y = -(LAYER_PAD_PX as f32);
                 let shift = ph * 0.75;
@@ -3156,8 +3354,9 @@ impl LayerSet {
             }
         }
 
-        // 3b. Còn lại: vẽ lại ngay tại chỗ. Số liệu tới vài giây một lần, mà mờ chéo thì chữ không đổi cũng tối đi
-        // rồi sáng lại, còn trượt trang thì cả thẻ giật theo. Trang chỉ trượt khi đổi khoá.
+        // 3b. The rest: draw it again in place. Numbers come every few seconds, and with a fade even text that stays
+        // would get darker and lighter, while a page that slides would shake the whole card. A page only slides when
+        // its key changes.
         let mut dropped = false;
         *roll_finish_text = None;
         for f in fading.drain(..) {
@@ -3171,6 +3370,7 @@ impl LayerSet {
         if let Some(cur) = current.as_ref()
             && cur.phys_w == want_w
             && cur.phys_h == want_h
+            && cur.glide.as_ref().map(|g| g.view()) == (laid.rect.w > nref.laid.rect.w).then(|| glide::view_px(nref.laid.rect.w, fine))
         {
             painter.repaint_surface(&cur.surface, LAYER_PAD_PX, fine, &|rt| {
                 draw_layer_to_target(ink, rt, nref.node, &laid, fine, nref.color, true);
@@ -3294,6 +3494,13 @@ impl LayerSet {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_icon_moves_away_from_the_edge_the_bar_is_at() {
+        use super::{Edge, inwards};
+        let way = |e| (inwards(e).x, inwards(e).y);
+        assert_eq!([Edge::Top, Edge::Bottom, Edge::Left, Edge::Right].map(way), [(0., 1.), (0., -1.), (1., 0.), (-1., 0.)]);
+    }
+
     use super::*;
     use crate::layout::layout;
     use crate::node::*;
@@ -3362,11 +3569,7 @@ mod tests {
         let ui = crate::win::Ui::new().unwrap();
         let (comp, painter, ink) = (ui.compositor(), ui.painter(), ui.ink());
         let scrolls = HashMap::new();
-        for (ms, reduced, keys) in [(200, false, 1), (32, false, 2), (200, true, 2)] {
-            let anim = selection_animation(comp, Vector3::zero(), Duration::from_millis(ms), reduced).unwrap();
-            assert_eq!(anim.KeyFrameCount().unwrap(), keys);
-        }
-        let ring = |x| row([space::<()>().bg(WHITE).size(40., 40.).key(Key(7), Motion::Selection)])
+        let ring = |x| row([space::<()>().bg(WHITE).size(40., 40.).key(Key(7), Motion::Slide)])
             .pad(x, 0., 0., 0.).size(160., 40.);
         let n = ring(0.);
         let l = layout(ink, &n, 160., 40.);
@@ -3378,7 +3581,8 @@ mod tests {
             layers.sync(comp, painter, ink, &n, &l, 1., &scrolls, reduced, false).unwrap();
             let live = &layers.layers[&Key(7)];
             assert_eq!(live.pos_track.target.x, x);
-            assert!(live.holder.TryGetAnimationController(h!("Offset")).is_ok());
+            // A quick second press goes on from where the ring is, with the speed it has.
+            assert_eq!(live.pos_track.is_settled(Instant::now()), reduced);
         }
         assert_eq!(PAINTS.get(), 0);
         layers.close(&comp.CreateContainerVisual().unwrap());

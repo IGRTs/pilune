@@ -14,12 +14,12 @@ use super::journal::{JournalStore, parse_journal_reader};
 use super::scan::{Protected, check_folder_with, drive_watchable, scan_folder_with, to_extended};
 use super::watch::{WatchHandle, WatchPace};
 
-/// Thư mục tạm duy nhất cho từng test, tự dọn sạch khi Drop. Không bao giờ đụng file thật của người dùng.
+/// A temporary folder for each test alone, which cleans itself up on Drop. It never touches real files of the user.
 struct TempTree(PathBuf);
 
 impl TempTree {
     fn new(tag: &str) -> Self {
-        // SAFETY: Tạo GUID ngẫu nhiên không cần tham số để đặt tên thư mục tạm duy nhất.
+        // SAFETY: Makes a random GUID without parameters, to give the temporary folder a unique name.
         let guid = unsafe { windows::Win32::System::Com::CoCreateGuid() }.unwrap().to_u128();
         let p = std::env::temp_dir().join(format!("pilune-sort-{tag}-{guid:032x}"));
         fs::create_dir_all(&p).unwrap();
@@ -54,7 +54,8 @@ fn clear_readonly_tree(root: &Path) {
             if let Ok(m) = fs::symlink_metadata(&p) {
                 if m.permissions().readonly() {
                     let wide: Vec<u16> = p.as_os_str().encode_wide().chain([0]).collect();
-                    // SAFETY: `wide` kết thúc NUL, chỉ gỡ cờ chỉ đọc của file tạm trong cây test trước khi dọn.
+                    // SAFETY: `wide` ends with NUL, and only the read-only flag of a temporary file in the test tree is
+                    // removed before the cleanup.
                     unsafe {
                         let _ = SetFileAttributesW(
                             windows::core::PCWSTR(wide.as_ptr()),
@@ -70,7 +71,8 @@ fn clear_readonly_tree(root: &Path) {
     }
 }
 
-/// Thùng rác giả nằm hoàn toàn trong thư mục tạm của test — tuyệt đối không đụng Thùng rác thật của Windows.
+/// The made-up Recycle Bin is completely within the temporary folder of the test — it never touches the real one of
+/// Windows.
 struct FakeTrash {
     dir: PathBuf,
     log: Mutex<Vec<PathBuf>>,
@@ -126,7 +128,8 @@ fn collision_case_insensitive_and_two_files_same_dest() {
     assert_eq!(plan.items.len(), 1);
     assert!(plan.items[0].to.ends_with("report 2.pdf"), "{}", plan.items[0].to);
 
-    // Chèn thêm một file `report 2.pdf` ở đích SAU khi xem trước để buộc bộ chuyển tự đẩy sang số 3 (không bao giờ ghi đè!).
+    // Put another `report 2.pdf` at the target AFTER the preview, so the mover has to go on to number 3 (and never
+    // overwrite!).
     fs::write(docs.join("report 2.pdf"), b"raced-file").unwrap();
     let store = t.store();
     let trash = FakeTrash::new(t.dir("trash"));
@@ -153,9 +156,9 @@ fn changed_after_preview_locked_and_readonly_files() {
     let plan = scan_folder_with(&f, &[], &t.0.to_string_lossy(), &Protected::empty()).unwrap();
     assert_eq!(plan.items.len(), 3);
 
-    // Sửa nội dung changed.pdf sau khi lập kế hoạch.
+    // Change the content of changed.pdf after the plan was made.
     fs::write(src.join("changed.pdf"), b"modified-longer-content").unwrap();
-    // Khóa locked.pdf bằng một handle khác không chia sẻ xóa.
+    // Lock locked.pdf with another handle that does not share deletion.
     let _hold = OpenOptions::new().read(true).share_mode(1).open(src.join("locked.pdf")).unwrap();
 
     let store = t.store();
@@ -200,7 +203,7 @@ fn long_path_over_260_unicode_nfc_nfd_and_emoji() {
     assert!(to_extended(&src.join("Kế toán 🎉").join(nfc)).exists());
     assert!(to_extended(&src.join("Kế toán 🎉").join(nfd)).exists());
 
-    // Hoàn tác cũng hoạt động với đường dẫn > 260 ký tự và Unicode.
+    // Undoing also works with paths > 260 characters and Unicode.
     let undo = execute_undo(&entry.id, None, &store, ExecOpts::default()).unwrap();
     assert_eq!(undo.moves.len(), 2);
     assert!(to_extended(&src.join(nfc)).exists());
@@ -216,7 +219,7 @@ fn junction_in_dest_and_dest_replaced_by_file_are_rejected() {
     make_junction(&src.join("Tài liệu"), &outside);
     fs::write(src.join("secret.pdf"), b"secret").unwrap();
     fs::write(src.join("photo.jpg"), b"img").unwrap();
-    // Thay thư mục đích "Ảnh" bằng một file thường.
+    // Replace the target folder "Ảnh" with an ordinary file.
     fs::write(src.join("Ảnh"), b"i-am-a-file").unwrap();
 
     let f = folder_cfg(&src, preset_by_kind());
@@ -249,7 +252,8 @@ fn cross_drive_keeps_zone_and_times_and_simulated_disk_full_cleans_up() {
     let store = t.store();
     let trash = FakeTrash::new(t.dir("trash"));
 
-    // 1. Giả lập ổ đầy giữa chừng sau 1024 byte -> thất bại sạch, không còn file tạm, file nguồn còn nguyên.
+    // 1. The drive seems to be full after 1024 bytes -> a clean failure, no temporary file left, and the source file
+    //    intact.
     let full_opts = ExecOpts { force_cross_drive: true, max_copy_bytes: Some(1024), ..Default::default() };
     let entry_full = execute_plan(&plan, &all_ids(&plan), false, &store, &trash, full_opts).unwrap();
     assert_eq!(entry_full.moves.len(), 0);
@@ -259,7 +263,7 @@ fn cross_drive_keeps_zone_and_times_and_simulated_disk_full_cleans_up() {
         assert_eq!(rd.count(), 0, "không được để lại file tạm sau lỗi ổ đầy");
     }
 
-    // 2. Chép khác ổ thành công -> giữ đủ nội dung và dòng Zone.Identifier.
+    // 2. Copying to another drive succeeds -> the whole content and the Zone.Identifier stream are there.
     let ok_opts = ExecOpts { force_cross_drive: true, ..Default::default() };
     let entry_ok = execute_plan(&plan, &all_ids(&plan), false, &store, &trash, ok_opts).unwrap();
     assert_eq!(entry_ok.moves.len(), 1);
@@ -272,7 +276,7 @@ fn cross_drive_keeps_zone_and_times_and_simulated_disk_full_cleans_up() {
     assert!(zone.contains("github.com"), "{zone}");
 }
 
-/// Không tách nhóm nếu không bảo đảm chuyển được tất cả thành viên khác ổ.
+/// Do not split a group when it is not certain that all members can move to the other drive.
 #[test]
 fn cross_drive_keeps_group_together() {
     let t = TempTree::new("xgroup");
@@ -313,8 +317,8 @@ fn power_cut_at_every_byte_of_journal_and_recovery() {
     let full_bytes = fs::read(&jfile).unwrap();
     assert!(full_bytes.len() > 50);
 
-    // Cắt sổ ở MỌI vị trí byte 0..=len: không bao giờ panic, nhận diện đúng dở dang vs hoàn tất.
-    // Byte cuối cùng là `\n`, nên từ `len - 1` trở đi dòng `commit` đã trọn vẹn JSON.
+    // Cut the log at EVERY byte 0..=len: it never panics, and tells unfinished from finished correctly.
+    // The last byte is `\n`, so from `len - 1` on the `commit` line is complete JSON.
     let commit_complete_at = full_bytes.len() - 1;
     let mut saw_pending = false;
     let mut saw_done = false;
@@ -331,7 +335,7 @@ fn power_cut_at_every_byte_of_journal_and_recovery() {
     }
     assert!(saw_pending && saw_done);
 
-    // Đồng thời kiểm tra đọc trực tiếp từ đĩa ở các mốc giữa từng dòng và cuối từng dòng.
+    // Also check reading straight from disk, in the middle and at the end of each line.
     let probe_store = JournalStore::new(t.dir("probe"));
     let probe_file = probe_store.dir.join("cut.jsonl");
     let mut line_starts = vec![0usize];
@@ -358,7 +362,8 @@ fn power_cut_at_every_byte_of_journal_and_recovery() {
         }
     }
 
-    // Thử khôi phục "Trả về chỗ cũ" khi sổ chỉ còn intent + các dòng mkdir (file đã chuyển nhưng dòng done chưa kịp ghi!).
+    // Try "Put back" when the log only has the intent + the mkdir lines (the file has moved, but its done line was not
+    // written in time!).
     let text_full = String::from_utf8(full_bytes.clone()).unwrap();
     let before_done: String = text_full
         .lines()
@@ -376,7 +381,7 @@ fn power_cut_at_every_byte_of_journal_and_recovery() {
     assert!(!src.join("Ảnh").exists());
     assert!(store.load_all().1.is_empty());
 
-    // Thử khôi phục "Để nguyên" khi sổ dở dang.
+    // Try "Leave as it is" with an unfinished log.
     let plan2 = scan_folder_with(&f, &[], &t.0.to_string_lossy(), &Protected::empty()).unwrap();
     let done2 = execute_plan(&plan2, &all_ids(&plan2), false, &store, &trash, ExecOpts::default()).unwrap();
     let jfile2 = store.dir.join(format!("{}.jsonl", done2.id));
@@ -407,31 +412,31 @@ fn undo_twice_edited_deleted_moved_and_single_file() {
     let run = execute_plan(&plan, &all_ids(&plan), false, &store, &trash, ExecOpts::default()).unwrap();
     assert_eq!(run.moves.len(), 4);
 
-    // 1. Sửa tại chỗ `edited.pdf` (giữ cùng FileId).
+    // 1. Change `edited.pdf` in place (with the same FileId).
     fs::write(src.join(r"Tài liệu\edited.pdf"), b"v2-edited-by-user").unwrap();
     // 2. Xoá `deleted.pdf`.
     fs::remove_file(src.join(r"Tài liệu\deleted.pdf")).unwrap();
-    // 3. Tự dời `moved.pdf` sang chỗ khác và đặt một file mới hoàn toàn (FileId khác) vào vị trí cũ.
+    // 3. Move `moved.pdf` elsewhere by hand, and put a completely new file (another FileId) in its old place.
     fs::rename(src.join(r"Tài liệu\moved.pdf"), src.join("renamed-by-user.pdf")).unwrap();
     fs::write(src.join(r"Tài liệu\moved.pdf"), b"brand-new-unrelated-file").unwrap();
 
-    // 4. Hoàn tác riêng một file `untouched.jpg` trước.
+    // 4. Undo the single file `untouched.jpg` first.
     let img_to = run.moves.iter().find(|m| m.from.ends_with("untouched.jpg")).unwrap().to.clone();
     let u1 = execute_undo(&run.id, Some(&img_to), &store, ExecOpts::default()).unwrap();
     assert_eq!(u1.moves.len(), 1);
     assert!(src.join("untouched.jpg").exists());
     assert!(!src.join("Ảnh").exists(), "thư mục mình tạo giờ rỗng phải bị xoá");
 
-    // 5. Hoàn tác phần còn lại của lần xếp.
+    // 5. Undo the rest of the run.
     let u2 = execute_undo(&run.id, None, &store, ExecOpts::default()).unwrap();
     assert_eq!(u2.moves.len(), 1, "chỉ edited.pdf cùng FileId được trả về");
     assert_eq!(fs::read(src.join("edited.pdf")).unwrap(), b"v2-edited-by-user");
-    // File mới của người dùng ở Tài liệu\moved.pdf phải còn nguyên vẹn, và báo "Bạn đã dời file này".
+    // The user's new file at Tài liệu\moved.pdf has to be intact, with the message "Bạn đã dời file này".
     assert_eq!(fs::read(src.join(r"Tài liệu\moved.pdf")).unwrap(), b"brand-new-unrelated-file");
     assert!(u2.skipped.iter().any(|s| s.reason == "Bạn đã dời file này"));
     assert!(src.join("Tài liệu").exists(), "thư mục còn file của người dùng không được xoá");
 
-    // 6. Hoàn tác lần hai không làm gì thêm và không ghi đè file.
+    // 6. Undoing a second time does nothing more and overwrites no file.
     let u3 = execute_undo(&run.id, None, &store, ExecOpts::default()).unwrap();
     assert!(u3.moves.is_empty());
 }
@@ -457,21 +462,21 @@ fn together_group_stays_whole_when_one_part_missing_and_trash_runs_last() {
     let plan = scan_folder_with(&f, &[], &t.0.to_string_lossy(), &Protected::empty()).unwrap();
     assert_eq!(plan.items.len(), 4);
 
-    // Xóa một phần trong nhóm đi chung sau khi xem trước -> cả nhóm IMG_2041 phải ở lại!
+    // Delete a part of a group after the preview -> the whole group IMG_2041 has to stay!
     fs::remove_file(src.join("IMG_2041.MOV")).unwrap();
     let store = t.store();
     let trash = FakeTrash::new(t.dir("trash"));
     let run = execute_plan(&plan, &all_ids(&plan), false, &store, &trash, ExecOpts::default()).unwrap();
     assert!(src.join("IMG_2041.JPG").exists(), "thiếu một file trong nhóm đi chung thì cả nhóm phải ở lại");
     assert!(!src.join(r"Ảnh\IMG_2041.JPG").exists());
-    // File thường và Thùng rác vẫn chạy bình thường, Thùng rác chạy sau cùng.
+    // Ordinary files and the Recycle Bin still work, with the Recycle Bin last.
     assert_eq!(run.moves.len(), 2);
     assert!(!run.moves[0].trash);
     assert!(run.moves[1].trash);
     assert!(!src.join("drop.log").exists());
     assert_eq!(trash.log.lock().unwrap().len(), 1);
 
-    // Hoàn tác trả cả file từ FakeTrash về chỗ cũ.
+    // Undoing puts files from FakeTrash back in their old place too.
     let undo = execute_undo(&run.id, None, &store, ExecOpts::default()).unwrap();
     assert_eq!(undo.moves.len(), 2);
     assert!(src.join("drop.log").exists());
@@ -482,9 +487,9 @@ fn together_group_stays_whole_when_one_part_missing_and_trash_runs_last() {
 fn unfinished_downloads_ignored_and_watcher_sorts_renamed_and_batches() {
     let t = TempTree::new("watch");
     let src = t.dir("src");
-    // File có sẵn lúc bật theo dõi phải ở yên.
+    // A file that was there when watching was turned on has to stay.
     fs::write(src.join("existing.pdf"), b"old").unwrap();
-    // Các file luôn bỏ qua.
+    // Files that are always skipped.
     fs::write(src.join("in-progress.zip.crdownload"), b"dl").unwrap();
     fs::write(src.join("movie.iso"), b"iso").unwrap();
     fs::write(src.join("movie.iso.aria2"), b"meta").unwrap();
@@ -495,11 +500,12 @@ fn unfinished_downloads_ignored_and_watcher_sorts_renamed_and_batches() {
     let mut f = folder_cfg(&src, preset_by_kind());
     f.watch = true;
     let plan = scan_folder_with(&f, &["skipped.*".into()], &t.0.to_string_lossy(), &Protected::empty()).unwrap();
-    // Chỉ `existing.pdf` xuất hiện khi quét thủ công; mọi file tải dở/khoá/desktop.ini/never_touch bị lọc sạch.
+    // Only `existing.pdf` appears in a manual scan. Every unfinished download, lock, desktop.ini and never_touch is
+    // left out.
     assert_eq!(plan.items.len(), 1);
     assert_eq!(plan.items[0].source, "existing.pdf");
 
-    // Bật watcher với nhịp nhanh cho test.
+    // Turn on the watcher with a fast beat for the test.
     let (tx, rx) = mpsc::channel();
     let emit: Emit = Arc::new(move |ev| {
         let _ = tx.send(ev);
@@ -528,7 +534,7 @@ fn unfinished_downloads_ignored_and_watcher_sorts_renamed_and_batches() {
     )
     .expect("watcher phải khởi chạy");
 
-    // 1. Tải dở `.crdownload` rồi đổi tên thành `new.pdf` -> tự xếp vào Tài liệu.
+    // 1. An unfinished `.crdownload` is renamed to `new.pdf` -> it goes to Tài liệu by itself.
     fs::write(src.join("new.pdf.crdownload"), b"downloading").unwrap();
     std::thread::sleep(Duration::from_millis(60));
     fs::rename(src.join("new.pdf.crdownload"), src.join("new.pdf")).unwrap();
@@ -548,12 +554,12 @@ fn unfinished_downloads_ignored_and_watcher_sorts_renamed_and_batches() {
     assert!(src.join("existing.pdf").exists(), "file có sẵn lúc bật phải ở yên");
     assert!(src.join(r"Tài liệu\new.pdf").exists());
 
-    // 2. Người dùng đặt lại `new.pdf` về chỗ cũ -> watcher KHÔNG được xếp lại nữa.
+    // 2. The user puts `new.pdf` back in its old place -> the watcher must NOT sort it again.
     fs::rename(src.join(r"Tài liệu\new.pdf"), src.join("new.pdf")).unwrap();
     std::thread::sleep(Duration::from_millis(350));
     assert!(src.join("new.pdf").exists(), "file người dùng đặt lại chỗ cũ phải ở yên");
 
-    // 3. Từ 20 file tới cùng lúc -> gộp thành một lần xếp.
+    // 3. 20 files or more arrive at once -> they are joined into one run.
     for i in 0..22 {
         fs::write(src.join(format!("lo-{i:02}.jpg")), b"pic").unwrap();
     }
@@ -592,7 +598,7 @@ fn watcher_retries_locked_file_and_spawns_no_thread_when_disabled_and_rejects_ne
         retry_max: Duration::from_millis(240),
     };
 
-    // 1. Không bật theo dõi -> không khởi tạo luồng nào (`None`).
+    // 1. Watching is not turned on -> no thread is made (`None`).
     assert!(
         WatchHandle::start(
             vec![f_off.clone()],
@@ -609,10 +615,11 @@ fn watcher_retries_locked_file_and_spawns_no_thread_when_disabled_and_rejects_ne
         .is_none()
     );
 
-    // 2. Đường dẫn ổ mạng bị từ chối trước khi mở handle.
+    // 2. A path on a network drive is refused before a handle is opened.
     assert!(drive_watchable(Path::new(r"\\server\share\dir")).is_err());
 
-    // 3. File đang mở để ghi -> watcher chờ và thử lại theo backoff; khi đóng handle thì tự xếp xong.
+    // 3. A file open for writing -> the watcher waits and tries again with a growing delay, and sorts it once the
+    //    handle is closed.
     let mut f_on = f_off;
     f_on.watch = true;
     let _watcher = WatchHandle::start(
@@ -634,14 +641,14 @@ fn watcher_retries_locked_file_and_spawns_no_thread_when_disabled_and_rejects_ne
         .create(true)
         .truncate(true)
         .write(true)
-        .share_mode(1) // Chỉ chia sẻ đọc, không chia sẻ ghi hay xoá.
+        .share_mode(1) // Only shares reading, not writing or deleting.
         .open(&busy_path)
         .unwrap();
     use std::io::Write;
     handle.write_all(b"writing").unwrap();
     handle.flush().unwrap();
 
-    // Giữ khoá vượt quá `settle` để buộc watcher gặp file đang mở và đẩy vào lịch thử lại.
+    // Hold the lock longer than `settle`, so the watcher meets an open file and plans another attempt.
     std::thread::sleep(Duration::from_millis(160));
     assert!(busy_path.exists(), "file đang mở không được di chuyển");
     drop(handle);
@@ -689,14 +696,14 @@ fn saved_web_page_dir_moves_and_undoes_and_hidden_file_ignored() {
     fs::create_dir_all(&files_dir).unwrap();
     fs::write(files_dir.join("logo.png"), b"png").unwrap();
 
-    // File ẩn phải luôn bị bỏ qua dù luật khớp.
+    // A hidden file always has to be skipped, even when a rule matches.
     let hidden = src.join("an.pdf");
     fs::write(&hidden, b"secret").unwrap();
     let wide: Vec<u16> = {
         use std::os::windows::ffi::OsStrExt;
         to_extended(&hidden).as_os_str().encode_wide().chain([0]).collect()
     };
-    // SAFETY: `wide` kết thúc NUL, chỉ đặt cờ ẩn trên file tạm do test tạo.
+    // SAFETY: `wide` ends with NUL, and only a temporary file made by the test gets the hidden flag.
     unsafe {
         let _ = windows::Win32::Storage::FileSystem::SetFileAttributesW(
             windows::core::PCWSTR(wide.as_ptr()),
@@ -744,7 +751,7 @@ fn journal_prunes_to_50_runs_and_90_days_keeping_pending() {
     let t = TempTree::new("prune");
     let store = t.store();
     let now = super::scan::now_unix();
-    // 55 lần đã hoàn tất gần đây.
+    // 55 runs that finished recently.
     for i in 0..55i64 {
         let id = format!("done-{i:03}");
         let at = now - (60 - i) * 60;
@@ -754,7 +761,7 @@ fn journal_prunes_to_50_runs_and_90_days_keeping_pending() {
         );
         fs::write(store.dir.join(format!("{id}.jsonl")), body).unwrap();
     }
-    // 1 lần đã xong quá 90 ngày (100 ngày trước).
+    // 1 run that finished more than 90 days ago (100 days).
     let old_at = now - 100 * 86_400;
     fs::write(
         store.dir.join("too-old.jsonl"),
@@ -764,7 +771,7 @@ fn journal_prunes_to_50_runs_and_90_days_keeping_pending() {
         ),
     )
     .unwrap();
-    // 1 lần dở dang từ 100 ngày trước -> không bao giờ bị tự xoá trước khi người dùng chọn.
+    // 1 unfinished run from 100 days ago -> it is never deleted automatically before the user has chosen.
     fs::write(
         store.dir.join("pending-old.jsonl"),
         format!(
@@ -781,7 +788,8 @@ fn journal_prunes_to_50_runs_and_90_days_keeping_pending() {
     assert_eq!(inter[0].id, "pending-old");
 }
 
-/// Kiểm tra thủ công Thùng rác thật bằng `IFileOperation` (bỏ qua mặc định để không đụng Thùng rác khi chạy test tự động).
+/// A manual check of the real Recycle Bin with `IFileOperation` (skipped by default, so automatic tests do not touch
+/// the Recycle Bin).
 #[test]
 #[ignore]
 fn manual_real_recycle_bin_smoke() {
@@ -792,7 +800,7 @@ fn manual_real_recycle_bin_smoke() {
     let id = super::scan::file_info(&fs::File::open(&f).unwrap()).unwrap().file_id;
     let recycled = ShellTrash.recycle(&f, id).unwrap();
     assert!(!f.exists());
-    // Trả lại ngay từ Thùng rác nếu Windows báo đường dẫn để không để rác lại trong máy.
+    // Take it back from the Recycle Bin at once if Windows reports the path, so nothing is left on the computer.
     if let Some(p) = recycled {
         let _ = fs::rename(to_extended(&p), to_extended(&f));
     }
@@ -865,7 +873,7 @@ fn sort_config_locked_read_does_not_overwrite_and_concurrent_saves_keep_latest()
     super::save_config(&cfg_path, &loaded).unwrap();
     assert_eq!(fs::read_to_string(&cfg_path).unwrap(), original);
 
-    // Gửi nhiều SaveConfig liên tiếp rồi thoát ngay: bản cuối phải thắng và không đụng tên tạm.
+    // Send several SaveConfig in a row and leave at once: the last one has to win, without touching temporary names.
     let (tx, _rx) = std::sync::mpsc::channel();
     let emit: pilune_core::msg::Emit = std::sync::Arc::new(move |ev| {
         let _ = tx.send(ev);
@@ -931,7 +939,7 @@ fn cross_drive_skips_file_open_for_write_with_share_delete() {
     let f = folder_cfg(&src, preset_by_kind());
     let plan = scan_folder_with(&f, &[], &t.0.to_string_lossy(), &Protected::empty()).unwrap();
 
-    // Chương trình khác mở ghi kèm FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE (7).
+    // Another program has it open for writing with FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE (7).
     let writer = fs::OpenOptions::new().write(true).share_mode(7).open(&file).unwrap();
     let store = t.store();
     let trash = FakeTrash::new(t.dir("trash"));
@@ -996,7 +1004,7 @@ fn sort_ui_session_round_trip_and_pending_restart() {
         let (tx, rx) = mpsc::channel();
         let emit: Emit = Arc::new(move |e| { let _ = tx.send(e); });
         let mut session = super::Session::start(path.clone(), t.dir("journal"), emit.clone());
-        // Thư mục tạm nằm trong AppData, chỉ bỏ danh sách bảo vệ trong phiên thử này.
+        // The temporary folder is in AppData, so the protected list is only left out in this test session.
         session.prot = Protected::empty();
         let mut app = App::new(Default::default(), Default::default());
         let mut act = move |app: &mut App, action: Option<Do>| {
@@ -1055,7 +1063,7 @@ fn recover_keeps_pending_when_rollback_has_skipped_item() {
     let trash = FakeTrash::new(t.dir("trash"));
     let done = execute_plan(&plan, &all_ids(&plan), false, &store, &trash, ExecOpts::default()).unwrap();
 
-    // Cắt dòng commit để biến thành sổ Pending, và đặt file khác chiếm chỗ gốc `src/doc.pdf`.
+    // Cut off the commit line to make the log Pending, and put another file in the original place `src/doc.pdf`.
     let jfile = store.dir.join(format!("{}.jsonl", done.id));
     let text = fs::read_to_string(&jfile).unwrap();
     let without_commit: String = text.lines().filter(|l| !l.contains("\"commit\"")).map(|l| format!("{l}\n")).collect();
@@ -1129,7 +1137,7 @@ fn cross_drive_web_page_group_skips_whole_group_and_undo_never_auto_renames() {
     assert!(entry.moves.is_empty(), "nhóm chứa thư mục không chuyển khác ổ được phải bỏ qua cả nhóm");
     assert!(src.join("page.html").exists() && sub.exists());
 
-    // Thử kiểm tra hoàn tác khác ổ cấm tự đánh số khi tên cũ bị chiếm.
+    // Check that undoing between drives does not number a file when its old name is taken.
     fs::write(src.join("note.pdf"), b"pdf").unwrap();
     let f2 = folder_cfg(&src, preset_by_kind());
     let plan2 = scan_folder_with(&f2, &[], &t.0.to_string_lossy(), &Protected::empty()).unwrap();
@@ -1168,11 +1176,12 @@ fn dest_dir_handle_blocks_rename_and_junction_swap() {
     let t = TempTree::new("dest-pin");
     let dest = t.dir("dest");
     let renamed = t.0.join("dest_moved");
-    // Dùng đường dẫn đã kiểm tra như khi lập kế hoạch sắp xếp.
+    // Use the checked path, as when a sorting plan is made.
     let dest = check_folder_with(&dest, &Protected::empty()).unwrap();
     let mut created = Vec::new();
     let (handle, _) = super::exec::ensure_safe_dir(&dest, &mut created, None).unwrap();
-    // Khi `dest_dir_handle` đang mở với SHARE_PIN (không có FILE_SHARE_DELETE), Windows phải chặn đổi tên thư mục đích.
+    // While `dest_dir_handle` is open with SHARE_PIN (without FILE_SHARE_DELETE), Windows has to refuse renaming the
+    // target folder.
     assert!(fs::rename(&dest, &renamed).is_err(), "không được cho phép đổi tên thư mục đích khi đang ghim");
     drop(handle);
     assert!(fs::rename(&dest, &renamed).is_ok());

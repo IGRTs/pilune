@@ -1,5 +1,5 @@
-//! Mã hoá/giải mã PNG (WIC), tạo dữ liệu clipboard ảnh, lưu vào `Ảnh\Pilune` tên không trùng
-//! và giữ đúng 20 ảnh gần nhất trong `%LOCALAPPDATA%\Pilune\chup\`.
+//! Encodes and decodes PNG (WIC), makes the clipboard data of a picture, saves to `Ảnh\Pilune` under a new name,
+//! and keeps exactly the last 20 pictures in `%LOCALAPPDATA%\Pilune\chup\`.
 
 use pilune_core::t;
 use std::ffi::OsString;
@@ -36,27 +36,29 @@ use windows::core::w;
 
 use crate::icons::ComGuard;
 
-/// Số ảnh tối đa giữ trong `%LOCALAPPDATA%\Pilune\chup\`.
+/// How many pictures are kept in `%LOCALAPPDATA%\Pilune\chup\` at most.
 pub const HISTORY_LIMIT: usize = 20;
 
 static HISTORY_SEQ: AtomicU64 = AtomicU64::new(0);
 
-/// Dữ liệu sẵn sàng đặt vào clipboard (tách khỏi lời gọi `SetClipboardData` để kiểm thử không đụng clipboard thật).
+/// The data that is ready for the clipboard (apart from the `SetClipboardData` call, so tests do not touch the real
+/// clipboard).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClipboardImage {
-    /// Ảnh PNG nén không mất dữ liệu (định dạng đăng ký `"PNG"`).
+    /// A PNG compressed without loss (the registered format `"PNG"`).
     pub png: Vec<u8>,
-    /// Khối `CF_DIB` 32bpp `BI_RGB` lật từ dưới lên để mọi app Windows cũ và mới đều dán được.
+    /// A `CF_DIB` block with 32bpp `BI_RGB` from bottom to top, so both old and new Windows apps can paste it.
     pub dib: Vec<u8>,
 }
 
-/// Mã hoá `Bitmap` (BGRA 32bpp) sang PNG nén bằng WIC.
+/// Encode a `Bitmap` (BGRA 32bpp) to a compressed PNG with WIC.
 pub fn encode_png(bmp: &Bitmap) -> io::Result<Vec<u8>> {
     if bmp.w == 0 || bmp.h == 0 || bmp.px.len() < (bmp.w as usize) * (bmp.h as usize) * 4 {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, t!("ảnh rỗng", "Empty image")));
     }
     let _com = ComGuard::init();
-    // SAFETY: COM đã khởi tạo qua `ComGuard`; WIC ghi PNG vào `IStream` trên `HGLOBAL` do COM quản lý.
+    // SAFETY: COM is set up through `ComGuard`, and WIC writes the PNG into an `IStream` on an `HGLOBAL` that COM
+    // manages.
     unsafe {
         let factory: IWICImagingFactory =
             CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).map_err(io::Error::other)?;
@@ -99,13 +101,13 @@ pub fn encode_png(bmp: &Bitmap) -> io::Result<Vec<u8>> {
     }
 }
 
-/// Giải mã PNG từ bộ nhớ về `Bitmap` (BGRA 32bpp nhân sẵn alpha).
+/// Decode a PNG in memory to a `Bitmap` (BGRA 32bpp with premultiplied alpha).
 pub fn decode_png(bytes: &[u8]) -> io::Result<Bitmap> {
     if bytes.is_empty() {
         return Err(io::Error::new(io::ErrorKind::InvalidData, t!("dữ liệu PNG rỗng", "Empty PNG data")));
     }
     let _com = ComGuard::init();
-    // SAFETY: COM đã khởi tạo qua `ComGuard`; WIC giải mã từ `IStream` nội bộ sang 32bppPBGRA.
+    // SAFETY: COM is set up through `ComGuard`, and WIC decodes from an `IStream` of our own to 32bppPBGRA.
     unsafe {
         let factory: IWICImagingFactory =
             CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).map_err(io::Error::other)?;
@@ -137,7 +139,7 @@ pub fn decode_png(bytes: &[u8]) -> io::Result<Bitmap> {
     }
 }
 
-/// Tạo đồng thời dữ liệu `"PNG"` và `CF_DIB` từ ảnh chụp mà không chạm clipboard thật của máy.
+/// Make both the `"PNG"` and the `CF_DIB` data of a screenshot, without touching the real clipboard.
 pub fn build_clipboard_image(bmp: &Bitmap) -> io::Result<ClipboardImage> {
     let png = encode_png(bmp)?;
     let row_bytes = (bmp.w as usize) * 4;
@@ -145,7 +147,7 @@ pub fn build_clipboard_image(bmp: &Bitmap) -> io::Result<ClipboardImage> {
     let hdr = BITMAPINFOHEADER {
         biSize: size_of::<BITMAPINFOHEADER>() as u32,
         biWidth: bmp.w as i32,
-        // Dương là DIB lật từ dưới lên (tương thích rộng nhất với mọi app Windows).
+        // Positive means a DIB from bottom to top (which most Windows apps understand).
         biHeight: bmp.h as i32,
         biPlanes: 1,
         biBitCount: 32,
@@ -154,7 +156,7 @@ pub fn build_clipboard_image(bmp: &Bitmap) -> io::Result<ClipboardImage> {
         ..Default::default()
     };
     let mut dib = Vec::with_capacity(size_of::<BITMAPINFOHEADER>() + img_bytes);
-    // SAFETY: `BITMAPINFOHEADER` là kiểu POD đóng gói C không chứa byte chưa khởi tạo.
+    // SAFETY: `BITMAPINFOHEADER` is a POD type in C layout, without uninitialized bytes.
     dib.extend_from_slice(unsafe {
         std::slice::from_raw_parts((&raw const hdr).cast::<u8>(), size_of::<BITMAPINFOHEADER>())
     });
@@ -165,9 +167,10 @@ pub fn build_clipboard_image(bmp: &Bitmap) -> io::Result<ClipboardImage> {
     Ok(ClipboardImage { png, dib })
 }
 
-/// Đặt ảnh đã chuẩn bị vào clipboard Windows (chỉ gọi từ tương tác thật của người dùng).
+/// Put the prepared picture on the Windows clipboard (only called by a real action of the user).
 pub fn copy_image_to_clipboard(owner: HWND, img: &ClipboardImage) -> io::Result<()> {
-    // SAFETY: Clipboard mở và đóng trên cùng luồng; các khối `GMEM_MOVEABLE` thuộc Windows khi đặt thành công.
+    // SAFETY: The clipboard is opened and closed on the same thread, and `GMEM_MOVEABLE` blocks belong to Windows once
+    // they were set.
     unsafe {
         let mut tries = 0;
         while let Err(e) = OpenClipboard(Some(owner)) {
@@ -191,7 +194,7 @@ pub fn copy_image_to_clipboard(owner: HWND, img: &ClipboardImage) -> io::Result<
 }
 
 fn put_clipboard(format: u32, bytes: &[u8]) -> io::Result<()> {
-    // SAFETY: Cấp khối vừa đủ `bytes.len()`, giải phóng nếu không bàn giao được cho Windows.
+    // SAFETY: Allocates a block of exactly `bytes.len()`, and frees it when it cannot be handed over to Windows.
     unsafe {
         let block: HGLOBAL = GlobalAlloc(GMEM_MOVEABLE, bytes.len())?;
         let dst = GlobalLock(block).cast::<u8>();
@@ -210,13 +213,14 @@ fn put_clipboard(format: u32, bytes: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
-/// Thư mục lưu mặc định `Ảnh\Pilune`, hoặc thư mục người dùng đã đặt trong Cài đặt.
+/// The default folder `Ảnh\Pilune`, or the one the user has set in Settings.
 pub fn resolve_save_dir(custom: &str) -> PathBuf {
     let trimmed = custom.trim();
     if !trimmed.is_empty() {
         return PathBuf::from(trimmed);
     }
-    // SAFETY: `SHGetKnownFolderPath` cấp chuỗi UTF-16 kết thúc NUL, sao chép xong mới `CoTaskMemFree`.
+    // SAFETY: `SHGetKnownFolderPath` allocates a UTF-16 string that ends with NUL, and `CoTaskMemFree` only comes after
+    // copying.
     unsafe {
         if let Ok(ptr) = SHGetKnownFolderPath(&FOLDERID_Pictures, KF_FLAG_DEFAULT, None) {
             let path = OsString::from_wide(ptr.as_wide());
@@ -231,9 +235,9 @@ pub fn resolve_save_dir(custom: &str) -> PathBuf {
         .join("Pilune")
 }
 
-/// Tạo tên file theo ngày giờ (`YYYY-MM-DD_HH-MM-SS`) theo giờ địa phương hiện tại.
+/// Make a file name from the current local date and time (`YYYY-MM-DD_HH-MM-SS`).
 pub fn local_stamp_now() -> String {
-    // SAFETY: `GetLocalTime` trả giờ hệ thống địa phương không có con trỏ ngoài.
+    // SAFETY: `GetLocalTime` returns the local system time without any outside pointer.
     let st = unsafe { GetLocalTime() };
     format!(
         "{:04}-{:02}-{:02}_{:02}-{:02}-{:02}",
@@ -241,7 +245,7 @@ pub fn local_stamp_now() -> String {
     )
 }
 
-/// Lưu `png_bytes` vào `dir` với tên `pilune-<stamp>.png`, tự thêm hậu tố `-2`, `-3`… bằng `create_new` nếu trùng.
+/// Save `png_bytes` in `dir` as `pilune-<stamp>.png`, and add `-2`, `-3`… through `create_new` when the name is taken.
 pub fn save_unique_png(dir: &Path, stamp: &str, png_bytes: &[u8]) -> io::Result<PathBuf> {
     fs::create_dir_all(dir)?;
     for n in 1u32..10_000 {
@@ -263,7 +267,8 @@ pub fn save_unique_png(dir: &Path, stamp: &str, png_bytes: &[u8]) -> io::Result<
     Err(io::Error::new(io::ErrorKind::AlreadyExists, t!("không tìm được tên file trống", "No free filename")))
 }
 
-/// Lưu bản lịch sử vào `history_dir` và xoá các ảnh cũ hơn để luôn giữ tối đa [`HISTORY_LIMIT`] (20) ảnh.
+/// Save a copy for the history in `history_dir` and delete older pictures, so there are always [`HISTORY_LIMIT`] (20)
+/// at most.
 pub fn save_history(history_dir: &Path, png_bytes: &[u8]) -> io::Result<PathBuf> {
     fs::create_dir_all(history_dir)?;
     let ms = SystemTime::now()
@@ -301,7 +306,7 @@ fn png_entries_newest_first(dir: &Path) -> Vec<(String, PathBuf, Unix)> {
                 return None;
             }
             let name = p.file_name()?.to_string_lossy().into_owned();
-            // Bản thu nhỏ không thuộc 20 ảnh chụp tạm.
+            // The small version is not one of the 20 temporary screenshots.
             if name.rsplit_once("-pilune-").is_some_and(|(_,tail)|tail.trim_end_matches(".png").parse::<u32>().is_ok()){return None;}
             let unix = parse_history_unix(&name).unwrap_or_else(|| {
                 e.metadata()
@@ -333,7 +338,7 @@ fn prune_history(dir: &Path, limit: usize) {
 
 fn decode_thumb(bytes: &[u8], side: u32) -> Option<(u32, u32, Pic)> {
     let _com = ComGuard::init();
-    // SAFETY: COM đã khởi tạo; WIC thu nhỏ ảnh trực tiếp trong luồng giải mã để ít tốn RAM.
+    // SAFETY: COM is set up, and WIC shrinks the picture right while decoding, to use little RAM.
     unsafe {
         let factory: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
         let stream = SHCreateMemStream(Some(bytes))?;
@@ -370,7 +375,8 @@ fn decode_thumb(bytes: &[u8], side: u32) -> Option<(u32, u32, Pic)> {
     }
 }
 
-/// Đọc tối đa [`HISTORY_LIMIT`] ảnh gần nhất (mới nhất đứng trước) kèm ảnh nhỏ cạnh `thumb_side`.
+/// Read the last [`HISTORY_LIMIT`] pictures at most (the newest first), with a small picture with the side
+/// `thumb_side`.
 pub fn list_history(history_dir: &Path, thumb_side: u32) -> Vec<HistoryItem> {
     png_entries_newest_first(history_dir)
         .into_iter()
@@ -390,7 +396,7 @@ pub fn list_history(history_dir: &Path, thumb_side: u32) -> Vec<HistoryItem> {
         .collect()
 }
 
-/// Đọc lại toàn bộ ảnh PNG từ đường dẫn để mở lại phần vẽ.
+/// Read the whole PNG again from its path, to open the drawing again.
 pub fn load_png_file(path: &Path) -> io::Result<Bitmap> {
     let bytes = fs::read(path)?;
     decode_png(&bytes)
@@ -440,13 +446,13 @@ mod tests {
         let bmp = sample_bitmap(32, 16, 42);
         let clip = build_clipboard_image(&bmp).expect("tạo dữ liệu clipboard ảnh phải thành công");
 
-        // PNG có chữ ký chuẩn và giải mã ngược về đúng pixel gốc.
+        // The PNG has the standard signature and decodes back to the very original pixels.
         assert!(clip.png.starts_with(&[137, 80, 78, 71, 13, 10, 26, 10]));
         let back = decode_png(&clip.png).expect("giải mã PNG phải thành công");
         assert_eq!((back.w, back.h), (32, 16));
         assert_eq!(back.px, bmp.px);
 
-        // DIB có header 40 byte, 32bpp bottom-up: hàng 0 của DIB là hàng cuối cùng của bmp.
+        // The DIB has a header of 40 bytes, 32bpp from bottom to top: row 0 of the DIB is the last row of the bmp.
         assert_eq!(clip.dib.len(), 40 + 32 * 16 * 4);
         assert_eq!(u32::from_le_bytes(clip.dib[0..4].try_into().unwrap()), 40);
         assert_eq!(i32::from_le_bytes(clip.dib[4..8].try_into().unwrap()), 32);
@@ -498,12 +504,12 @@ mod tests {
 
         let list = list_history(&dir.0, 48);
         assert_eq!(list.len(), HISTORY_LIMIT);
-        // Ảnh mới nhất (i = 24, w = 64) đứng đầu; ảnh cũ nhất còn lại (i = 5, w = 45) đứng cuối.
+        // The newest picture (i = 24, w = 64) comes first, and the oldest one left (i = 5, w = 45) last.
         assert_eq!(list[0].w, 64);
         assert_eq!(list[HISTORY_LIMIT - 1].w, 45);
         assert!(list[0].thumb.is_some());
 
-        // Mở lại ảnh đầu tiên ra đúng kích thước gốc.
+        // Opening the first picture again gives the original size.
         let reopened = load_png_file(Path::new(&list[0].path)).unwrap();
         assert_eq!((reopened.w, reopened.h), (64, 20));
     }

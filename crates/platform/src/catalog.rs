@@ -1,4 +1,5 @@
-//! Mọi app cài trên máy: danh sách, icon, app ghim của Start gốc, và các việc trong menu bấm phải.
+//! Every app installed on the computer: the list, the icons, the pinned apps of the original Start, and what the
+//! right-click menu does.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -47,7 +48,7 @@ use crate::apps;
 use crate::icons::{self, ComGuard, encode_wide_nul, ensure_worker_com, looks_like_path};
 use crate::worker::Worker;
 
-/// `System.AppUserModel.PackageFullName` (`PSGetPropertyKeyFromName`), chứa số phiên bản của app Store/MSIX.
+/// `System.AppUserModel.PackageFullName` (`PSGetPropertyKeyFromName`), which holds the version of a Store/MSIX app.
 const PKEY_APPUSERMODEL_PACKAGEFULLNAME: PROPERTYKEY = PROPERTYKEY {
     fmtid: GUID::from_u128(0x9f4c2855_9f79_4b39_a8d0_e1d42de1d5f3),
     pid: 21,
@@ -77,7 +78,7 @@ struct OwnedPidl(*mut ITEMIDLIST);
 impl Drop for OwnedPidl {
     fn drop(&mut self) {
         if !self.0.is_null() {
-            // SAFETY: PIDL do Shell cấp phát và thuộc sở hữu duy nhất của OwnedPidl.
+            // SAFETY: The PIDL was allocated by the Shell and belongs to OwnedPidl alone.
             unsafe { ILFree(Some(self.0)) };
         }
     }
@@ -88,7 +89,7 @@ struct OwnedBitmap(HBITMAP);
 impl Drop for OwnedBitmap {
     fn drop(&mut self) {
         if !self.0.0.is_null() {
-            // SAFETY: HBITMAP do IShellItemImageFactory::GetImage cấp phát riêng cho người gọi.
+            // SAFETY: The HBITMAP was allocated by IShellItemImageFactory::GetImage for the caller alone.
             unsafe {
                 let _ = DeleteObject(HGDIOBJ(self.0.0));
             }
@@ -104,7 +105,7 @@ impl Drop for TempFileGuard {
     }
 }
 
-/// Dữ liệu nhỏ của một app đã quét (không giữ ảnh trong bộ nhớ).
+/// The small data of a scanned app (no picture stays in memory).
 struct ScannedApp {
     installed: Installed,
     raw_aumid: String,
@@ -115,7 +116,7 @@ struct ScannedApp {
 #[derive(Default)]
 struct CatalogMeta {
     apps: Option<Vec<Installed>>,
-    /// `id -> (raw_aumid khi khác id, stamp phiên bản)`. Không giữ bất kỳ bitmap nào.
+    /// `id -> (raw_aumid when it differs from the id, version stamp)`. It holds no bitmap at all.
     info: HashMap<String, (Option<String>, u64)>,
 }
 
@@ -149,7 +150,7 @@ impl Shared {
                     || !shared.rescan_again.swap(false, Ordering::AcqRel)
                 {
                     shared.scan_in_flight.store(false, Ordering::Release);
-                    // Kiểm tra lại một lần sau khi hạ cờ để không lọt yêu cầu xen vào giữa chừng.
+                    // Check once more after the flag is cleared, so a request that comes in between is not lost.
                     if shared.alive.load(Ordering::Acquire)
                         && shared.rescan_again.swap(false, Ordering::AcqRel)
                         && !shared.scan_in_flight.swap(true, Ordering::AcqRel)
@@ -169,18 +170,19 @@ pub struct Catalog {
     shared: Arc<Shared>,
     watch_hwnd: HWND,
     notify_ids: Vec<u32>,
-    /// Báo khi Windows ghi tên một app chạy thẳng vừa mở lần đầu.
+    /// Reports when Windows writes down the name of a standalone app that was opened for the first time.
     _loose: Option<crate::status::RegWatch>,
 }
 
 impl Catalog {
-    /// Đọc trước ở luồng nền trong lúc giao diện khởi tạo.
+    /// Read ahead on a background thread while the interface is being set up.
     pub fn cached(dir: &Path) -> Option<Vec<Installed>> {
         load_apps(&dir.join("apps.json")).filter(|list| !list.is_empty())
     }
 
-    /// Gửi ngay danh sách đã nhớ trong `dir\apps.json`, rồi đọc lại ở luồng nền. Sau đó chỉ đọc lại khi Windows báo
-    /// có app cài thêm hoặc gỡ đi.
+    /// Send the list remembered in `dir\apps.json` at once, then read it again on a background thread. After that it is
+    /// only read again when Windows reports
+    /// that an app was installed or removed.
     pub fn start(worker: &Worker, dir: PathBuf, cached: Option<Vec<Installed>>, emit: Emit) -> Self {
         if let Some(list) = cached.clone() {
             emit(Event::Installed(list));
@@ -219,7 +221,7 @@ impl Catalog {
         }
     }
 
-    /// Nạp icon vuông cạnh `px` của các app này, trả về bằng `Event::Icons`.
+    /// Load square icons with a side of `px` for these apps, and return them with `Event::Icons`.
     pub fn icons(&self, ids: Vec<String>, px: u32) {
         if ids.is_empty() || px == 0 || px > MAX_ICON_SIDE {
             return;
@@ -236,7 +238,7 @@ impl Drop for Catalog {
         self.shared.alive.store(false, Ordering::Release);
         for notify_id in self.notify_ids.drain(..) {
             if notify_id != 0 {
-                // SAFETY: `notify_id` là mã đăng ký hợp lệ từ `SHChangeNotifyRegister`.
+                // SAFETY: `notify_id` is a valid registration from `SHChangeNotifyRegister`.
                 unsafe {
                     let _ = SHChangeNotifyDeregister(notify_id);
                 }
@@ -247,7 +249,7 @@ impl Drop for Catalog {
         if !hwnd.0.is_null() {
             let key = hwnd.0 as isize;
             WATCH_BY_HWND.with(|slot| slot.borrow_mut().retain(|(k, _)| *k != key));
-            // SAFETY: watch_hwnd do luồng tạo Catalog tạo và sở hữu.
+            // SAFETY: watch_hwnd was made and is owned by the thread that made the Catalog.
             unsafe {
                 let _ = KillTimer(Some(hwnd), TIMER_RESCAN);
                 if IsWindow(Some(hwnd)).as_bool() {
@@ -258,7 +260,7 @@ impl Drop for Catalog {
     }
 }
 
-/// App ghim trong Start của Windows, chỉ dùng ở lần chạy đầu.
+/// The pinned apps of the Windows Start, only used on the first run.
 pub fn start_pins() -> Vec<String> {
     let Some(json) = export_start_layout_json() else {
         return vec![];
@@ -308,7 +310,7 @@ pub fn verb(id: &str, verb: Verb) -> Result<()> {
     }
 }
 
-/// Mở trang cài đặt hoặc công cụ Windows từ bảng hằng [`pilune_core::windows_pages::PAGES`].
+/// Open a settings page or a Windows tool from the constant table [`pilune_core::windows_pages::PAGES`].
 pub fn open_windows_page(idx: usize) -> Result<()> {
     let page = pilune_core::windows_pages::get(idx).ok_or(E_INVALIDARG)?;
     if !page.available_on(crate::widgets::windows_build()) {
@@ -318,7 +320,7 @@ pub fn open_windows_page(idx: usize) -> Result<()> {
     shell_exec_file(w!("open"), page.target, None, page.args)
 }
 
-// ---- Theo dõi thay đổi trên shell:AppsFolder và thư mục steamapps ----
+// ---- Watching for changes in shell:AppsFolder and the steamapps folders ----
 
 fn register_apps_watcher(shared: &Arc<Shared>) -> (HWND, Vec<u32>) {
     let _com = ComGuard::init();
@@ -327,7 +329,7 @@ fn register_apps_watcher(shared: &Arc<Shared>) -> (HWND, Vec<u32>) {
         return (HWND::default(), Vec::new());
     }
 
-    // SAFETY: Lấy PIDL của FOLDERID_AppsFolder, OwnedPidl giải phóng sau khi SHChangeNotifyRegister sao chép xong.
+    // SAFETY: Gets the PIDL of FOLDERID_AppsFolder, and OwnedPidl frees it after SHChangeNotifyRegister has copied it.
     let pidl = match unsafe {
         SHGetKnownFolderIDList(&FOLDERID_AppsFolder, KF_FLAG_DEFAULT.0 as u32, None)
     } {
@@ -335,11 +337,11 @@ fn register_apps_watcher(shared: &Arc<Shared>) -> (HWND, Vec<u32>) {
         _ => {
             let mut raw: *mut ITEMIDLIST = std::ptr::null_mut();
             let wide = encode_wide_nul("shell:AppsFolder");
-            // SAFETY: wide kết thúc bằng NUL; PIDL được OwnedPidl giải phóng.
+            // SAFETY: wide ends with NUL, and OwnedPidl frees the PIDL.
             match unsafe { SHParseDisplayName(PCWSTR(wide.as_ptr()), None, &mut raw, 0, None) } {
                 Ok(()) if !raw.is_null() => OwnedPidl(raw),
                 _ => {
-                    // SAFETY: Hủy cửa sổ vừa tạo vì không lấy được PIDL để đăng ký.
+                    // SAFETY: Destroys the window that was just made, as there is no PIDL to register.
                     unsafe {
                         let _ = DestroyWindow(hwnd);
                     }
@@ -364,10 +366,10 @@ fn register_apps_watcher(shared: &Arc<Shared>) -> (HWND, Vec<u32>) {
         .0 as i32;
     let sources = SHCNRF_InterruptLevel | SHCNRF_ShellLevel | SHCNRF_NewDelivery;
 
-    // SAFETY: hwnd thuộc luồng hiện tại; entry và pidl sống suốt lời gọi SHChangeNotifyRegister.
+    // SAFETY: hwnd belongs to the current thread, and entry and pidl live through the call to SHChangeNotifyRegister.
     let reg = unsafe { SHChangeNotifyRegister(hwnd, sources, events, WM_APPS_CHANGED, 1, &entry) };
     if reg == 0 {
-        // SAFETY: Đăng ký thất bại thì hủy cửa sổ ẩn để không rò tài nguyên.
+        // SAFETY: When the registration fails the hidden window is destroyed, so nothing leaks.
         unsafe {
             let _ = DestroyWindow(hwnd);
         }
@@ -375,12 +377,13 @@ fn register_apps_watcher(shared: &Arc<Shared>) -> (HWND, Vec<u32>) {
     }
 
     let mut regs = vec![reg];
-    // Theo dõi thêm các thư mục `steamapps` nếu máy có cài Steam; không có Steam thì không đăng ký gì.
+    // Also watch the `steamapps` folders when Steam is installed. Without Steam nothing is registered.
     if let Some(steam_root) = crate::steam::steam_path() {
         for dir in crate::steam::library_steamapps_dirs(&steam_root) {
             let wide = encode_wide_nul(&dir.to_string_lossy());
             let mut raw: *mut ITEMIDLIST = std::ptr::null_mut();
-            // SAFETY: `wide` kết thúc bằng NUL; PIDL do `OwnedPidl` giải phóng sau khi `SHChangeNotifyRegister` sao chép.
+            // SAFETY: `wide` ends with NUL, and `OwnedPidl` frees the PIDL after `SHChangeNotifyRegister` has copied
+            // it.
             if unsafe { SHParseDisplayName(PCWSTR(wide.as_ptr()), None, &mut raw, 0, None) }.is_ok()
                 && !raw.is_null()
             {
@@ -389,7 +392,7 @@ fn register_apps_watcher(shared: &Arc<Shared>) -> (HWND, Vec<u32>) {
                     pidl: dir_pidl.0,
                     fRecursive: BOOL(0),
                 };
-                // SAFETY: `hwnd` thuộc luồng hiện tại; `dir_entry` và `dir_pidl` sống suốt lời gọi.
+                // SAFETY: `hwnd` belongs to the current thread, and `dir_entry` and `dir_pidl` live through the call.
                 let dir_reg = unsafe {
                     SHChangeNotifyRegister(hwnd, sources, events, WM_APPS_CHANGED, 1, &dir_entry)
                 };
@@ -408,7 +411,8 @@ fn register_apps_watcher(shared: &Arc<Shared>) -> (HWND, Vec<u32>) {
 }
 
 fn create_watch_window() -> HWND {
-    // SAFETY: Đăng ký lớp cửa sổ ẩn chỉ dùng để nhận SHChangeNotify và WM_TIMER gộp 2 giây.
+    // SAFETY: Registers a hidden window class that only gets SHChangeNotify and the WM_TIMER that gathers for 2
+    // seconds.
     unsafe {
         let Ok(inst) = GetModuleHandleW(None) else {
             return HWND::default();
@@ -448,7 +452,7 @@ unsafe extern "system" fn watch_wnd_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     if msg == WM_APPS_CHANGED {
-        // SAFETY: Giải phóng bộ nhớ thông báo SHCNRF_NewDelivery do Shell gửi tới.
+        // SAFETY: Frees the notification memory of SHCNRF_NewDelivery that the Shell sent.
         unsafe {
             let lock = SHChangeNotification_Lock(
                 HANDLE(wparam.0 as *mut c_void),
@@ -459,13 +463,14 @@ unsafe extern "system" fn watch_wnd_proc(
             if !lock.0.is_null() {
                 let _ = SHChangeNotification_Unlock(lock);
             }
-            // Đặt lại bộ hẹn giờ 2 giây để gộp mọi thông báo dồn dập khi cài hoặc cập nhật app.
+            // Start the 2-second timer again, to gather the many reports that come while an app is installed or
+            // updated.
             let _ = SetTimer(Some(hwnd), TIMER_RESCAN, RESCAN_DEBOUNCE_MS, None);
         }
         return LRESULT(0);
     }
     if msg == WM_TIMER && wparam.0 == TIMER_RESCAN {
-        // SAFETY: Hủy bộ hẹn giờ một lần để không đánh thức khi rảnh.
+        // SAFETY: Stops the one-time timer, so it does not wake an idle computer.
         unsafe {
             let _ = KillTimer(Some(hwnd), TIMER_RESCAN);
         }
@@ -481,11 +486,11 @@ unsafe extern "system" fn watch_wnd_proc(
         }
         return LRESULT(0);
     }
-    // SAFETY: Chuyển tiếp mọi thông điệp khác cho DefWindowProcW.
+    // SAFETY: Passes every other message on to DefWindowProcW.
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
 
-// ---- Quét shell:AppsFolder và đối chiếu danh sách ----
+// ---- Scanning shell:AppsFolder and comparing the lists ----
 
 fn run_scan(shared: &Shared, from_change: bool) {
     if !shared.alive.load(Ordering::Acquire) {
@@ -543,7 +548,8 @@ fn scan_apps() -> Vec<Installed> {
         .collect()
 }
 
-/// Mã trong Start của app có đúng tên này. Quét lại mọi app nên chỉ gọi khi không còn cách khác.
+/// The id in Start of the app with this very name. It scans every app again, so it is only called when there is no
+/// other way.
 pub(crate) fn id_by_name(name: &str) -> Option<String> {
     let app = scan_apps_detailed().into_iter().find(|a| a.installed.name.eq_ignore_ascii_case(name))?;
     Some(app.installed.id)
@@ -553,7 +559,7 @@ fn scan_apps_detailed() -> Vec<ScannedApp> {
     let _com = ComGuard::init();
     let aliases = windows_apps_exe_aliases();
 
-    // SAFETY: COM đã khởi tạo; mở FOLDERID_AppsFolder chỉ đọc và lấy bộ liệt kê con.
+    // SAFETY: COM is set up. Opens FOLDERID_AppsFolder for reading only and gets the enumerator of its children.
     let enumerator: IEnumShellItems = unsafe {
         let folder: IShellItem =
             match SHGetKnownFolderItem(&FOLDERID_AppsFolder, KF_FLAG_DEFAULT, None) {
@@ -577,7 +583,7 @@ fn scan_apps_detailed() -> Vec<ScannedApp> {
 
     loop {
         let mut fetched = 0u32;
-        // SAFETY: enumerator hợp lệ trên luồng COM hiện tại; batch được làm sạch sau mỗi vòng.
+        // SAFETY: enumerator is valid on the current COM thread, and batch is cleared after each round.
         let res = unsafe { enumerator.Next(&mut batch, Some(&mut fetched)) };
         if res.is_err() || fetched == 0 {
             break;
@@ -652,19 +658,20 @@ fn scan_apps_detailed() -> Vec<ScannedApp> {
     out
 }
 
-/// Nơi Windows ghi tên mọi file chạy từng mở. App không cài đặt như UniKey chỉ có ở đây.
+/// Where Windows writes down the name of every program file that was ever opened. Apps that are not installed, like
+/// UniKey, are only here.
 const MUI_CACHE: &str = r"Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache";
 
-/// Thêm các app chạy thẳng đã từng mở mà Start của Windows không có.
+/// Add the standalone apps that were opened before and are not in the Windows Start.
 fn add_loose_apps(out: &mut Vec<ScannedApp>) {
-    // Thư mục của app đã có: file chạy phụ nằm trong đó không phải app riêng.
+    // The folder of an app that is already there: an extra program file in it is not an app of its own.
     let known: Vec<String> = out
         .iter()
         .filter_map(|s| {
             let path = s.target_path.as_deref().or_else(|| looks_like_fs_path(&s.installed.id).then_some(&s.installed.id))?;
             let path = Path::new(path);
             let dir = if path.extension().is_some() { path.parent()? } else { path };
-            // Bỏ gốc ổ đĩa, không thì cả ổ bị coi là của một app.
+            // Leave out the root of a drive, or the whole drive would belong to one app.
             dir.parent()?;
             Some(format!("{}\\", dir.to_string_lossy().trim_end_matches('\\').to_lowercase()))
         })
@@ -679,7 +686,7 @@ fn add_loose_apps(out: &mut Vec<ScannedApp>) {
         }
         let Some(time) = fs::metadata(path).ok().filter(fs::Metadata::is_file).and_then(|m| m.modified().ok()) else { continue };
         let exe = Path::new(path).file_stem().unwrap_or_default().to_string_lossy().into_owned();
-        // File không ghi mô tả thì Windows trả về chính tên file.
+        // For a file without a description Windows returns the file name itself.
         let name = name.strip_suffix(".exe").unwrap_or(name).to_string();
         let app = ScannedApp {
             stamp: compute_app_stamp(&name, path, None, Some(path)),
@@ -687,7 +694,7 @@ fn add_loose_apps(out: &mut Vec<ScannedApp>) {
             target_path: Some(path.into()),
             installed: Installed { id, name: name.clone(), exe, since: None, loose: true },
         };
-        // Tải nhiều bản của cùng một app thì chỉ giữ bản mới nhất.
+        // When several versions of one app were downloaded, only the newest is kept.
         match newest.entry(name.to_lowercase()) {
             std::collections::hash_map::Entry::Occupied(mut e) if e.get().0 < time => {
                 e.insert((time, app));
@@ -701,7 +708,7 @@ fn add_loose_apps(out: &mut Vec<ScannedApp>) {
     out.extend(newest.into_values().map(|(_, app)| app));
 }
 
-/// `path` viết thường. Loại file của Windows, app đã cài, bản dựng khi lập trình và file cài đặt.
+/// `path` is in lowercase. Files of Windows, installed apps, builds made while programming and installers are left out.
 fn is_loose_app(path: &str, name: &str) -> bool {
     const PLACES: [&str; 9] = [
         ":\\windows\\", ":\\program files\\", ":\\program files (x86)\\", ":\\programdata\\", "\\appdata\\",
@@ -724,7 +731,7 @@ fn inspect_apps_folder_item(
     item: &IShellItem2,
     aliases: &HashMap<String, String>,
 ) -> Option<ScannedApp> {
-    // SAFETY: item là IShellItem2 hợp lệ trên luồng COM hiện tại; mọi PWSTR được giải phóng qua take_cotask_pwstr.
+    // SAFETY: item is a valid IShellItem2 on the current COM thread, and take_cotask_pwstr frees every PWSTR.
     let (name, raw_aumid, target, pkg_full_name) = unsafe {
         let name = item
             .GetDisplayName(SIGDN_NORMALDISPLAY)
@@ -833,11 +840,12 @@ fn is_runnable_app(raw_aumid: &str, target: Option<&str>) -> bool {
         if is_url_scheme(t) {
             return false;
         }
-        // Shell CLSID (File Explorer, Control Panel, Run) hoặc mục gói UWP đích.
+        // A Shell CLSID (File Explorer, Control Panel, Run) or the UWP package it points to.
         if t.starts_with("::{") || (t.contains('!') && !looks_like_fs_path(t)) {
             return true;
         }
-        // Không gọi `exists()` vì thư mục WindowsApps có thể chặn duyệt; chỉ loại thư mục thật và đuôi không chạy được.
+        // `exists()` is not called, as the WindowsApps folder may refuse to be listed. Only real folders and extensions
+        // that cannot run are left out.
         if fs::metadata(t).is_ok_and(|m| m.is_dir()) {
             return false;
         }
@@ -849,8 +857,8 @@ fn is_runnable_app(raw_aumid: &str, target: Option<&str>) -> bool {
     true
 }
 
-/// Đưa mã từ `shell:AppsFolder` về đúng quy ước của `AppEntry::id`: giữ nguyên AppUserModelID thật,
-/// còn mã tự sinh `{GUID}\...` hoặc đường dẫn file thì đổi sang đường dẫn viết thường.
+/// Bring the ids of `shell:AppsFolder` to the convention of `AppEntry::id`: a real AppUserModelID stays as it is,
+/// while a generated `{GUID}\...` or a file path becomes a lowercase path.
 fn normalize_app_id(raw_aumid: &str, target: Option<&str>) -> Option<String> {
     if is_known_folder_aumid(raw_aumid) {
         let resolved = target
@@ -870,7 +878,7 @@ fn expand_known_folder_aumid(raw: &str) -> Option<String> {
     let rest = raw.strip_prefix('{')?;
     let (guid_str, rel) = rest.split_once(r"}\")?;
     let guid = parse_guid(guid_str)?;
-    // SAFETY: SHGetKnownFolderPath cấp chuỗi bằng CoTaskMem, giải phóng trong take_cotask_pwstr.
+    // SAFETY: SHGetKnownFolderPath allocates the string with CoTaskMem, and take_cotask_pwstr frees it.
     let folder = unsafe { SHGetKnownFolderPath(&guid, KF_FLAG_DEFAULT, None) }
         .ok()
         .and_then(apps::take_cotask_pwstr)?;
@@ -897,10 +905,11 @@ fn parse_guid(s: &str) -> Option<GUID> {
     Some(GUID::from_values(d1, d2, d3, d4))
 }
 
-/// Đọc các tên lệnh ngắn trong `%LOCALAPPDATA%\Microsoft\WindowsApps\<PackageFamilyName>\*.exe` (ví dụ `wt`, `notepad`).
+/// Read the short command names in `%LOCALAPPDATA%\Microsoft\WindowsApps\<PackageFamilyName>\*.exe` (for example `wt`,
+/// `notepad`).
 fn windows_apps_exe_aliases() -> HashMap<String, String> {
     let mut map = HashMap::new();
-    // SAFETY: Đọc thư mục LocalAppData chuẩn của Windows, giải phóng chuỗi bằng take_cotask_pwstr.
+    // SAFETY: Reads the standard LocalAppData folder of Windows, and take_cotask_pwstr frees the string.
     let Some(local) = unsafe { SHGetKnownFolderPath(&FOLDERID_LocalAppData, KF_FLAG_DEFAULT, None) }
         .ok()
         .and_then(apps::take_cotask_pwstr)
@@ -992,8 +1001,8 @@ fn compute_app_stamp(
     hash_bytes(&buf)
 }
 
-/// So danh sách mới đọc với danh sách trước: lần đọc đầu (`previous` chưa có hoặc rỗng) để `since = None`,
-/// các lần sau giữ nguyên `since` của app cũ và đặt `Some(now)` cho app mới xuất hiện.
+/// Compare the new list with the last one: the first time (`previous` is missing or empty) `since = None` is set,
+/// and later a known app keeps its `since` and an app that just appeared gets `Some(now)`.
 fn merge_installed(
     previous: Option<&[Installed]>,
     mut scanned: Vec<Installed>,
@@ -1017,7 +1026,7 @@ fn merge_installed(
     scanned
 }
 
-// ---- Lưu và đọc `dir\apps.json` (ẩn đường dẫn thư mục người dùng) ----
+// ---- Saving and reading `dir\apps.json` (without the path of the user's folder) ----
 
 fn portable_id(id: &str) -> String {
     USER_FOLDERS
@@ -1083,7 +1092,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     res
 }
 
-// ---- Icon: `IShellItemImageFactory` và file `dir\icons-<px>.bin` ----
+// ---- Icons: `IShellItemImageFactory` and the file `dir\icons-<px>.bin` ----
 
 #[derive(Clone, Debug)]
 struct CachedIcon {
@@ -1319,8 +1328,9 @@ fn extract_and_cache_missing(
         if let Some(pic) = extract_app_icon(&id, raw_aumid.as_deref(), px) {
             pending_emit.push((id.clone(), pic.clone()));
             extracted.push(CachedIcon { id, stamp, pic });
-            // Khi nạp hàng trăm icon lần đầu, gửi theo từng đợt nhỏ để giao diện hiện dần;
-            // đợt cuối gửi sau khi lưu file `icons-<px>.bin` xong.
+            // When hundreds of icons are loaded for the first time they are sent in small batches, so they appear bit
+            // by bit.
+            // The last batch is sent after the file `icons-<px>.bin` is saved.
             if pending_emit.len() >= 24 && idx + 1 < total && shared.alive.load(Ordering::Acquire) {
                 (shared.emit)(Event::Icons(std::mem::take(&mut pending_emit)));
             }
@@ -1353,7 +1363,7 @@ fn extract_and_cache_missing(
     }
 }
 
-/// Kiểm tra mọi file `dir\icons-<px>.bin`: bỏ app đã gỡ và nạp lại icon cho app vừa đổi bản.
+/// Check every file `dir\icons-<px>.bin`: drop removed apps, and load the icon again for an app with a new version.
 fn refresh_icon_caches(
     dir: &Path,
     info: &HashMap<String, (Option<String>, u64)>,
@@ -1387,7 +1397,7 @@ fn refresh_icon_caches(
                 continue;
             }
             let Some((raw_aumid, cur_stamp)) = info.get(&item.id) else {
-                // App đã gỡ khỏi máy: bỏ khỏi file icon.
+                // An app that was removed from the computer: drop it from the icon file.
                 needs_write = true;
                 continue;
             };
@@ -1455,8 +1465,8 @@ fn extract_app_icon(id: &str, raw_aumid: Option<&str>, px: u32) -> Option<Pic> {
             .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
         {
             let wide = encode_wide_nul(id);
-            // Không lấy hình mặc định chung của Windows khi file exe không nhúng icon nào.
-            // SAFETY: wide kết thúc bằng NUL; chỉ đếm số icon nhúng.
+            // Do not take the general default picture of Windows when the exe has no icon in it.
+            // SAFETY: wide ends with NUL, and only the number of icons in the file is counted.
             let embedded = unsafe { ExtractIconExW(PCWSTR(wide.as_ptr()), -1, None, None, 0) };
             if embedded == 0 {
                 return None;
@@ -1486,15 +1496,15 @@ fn resolve_system_tool_path(file: &str) -> Option<String> {
 
 fn shell_item_icon_exact(parsing_name: &str, px: u32) -> Option<Pic> {
     let wide = encode_wide_nul(parsing_name);
-    // SAFETY: COM đã khởi tạo; wide kết thúc bằng NUL.
+    // SAFETY: COM is set up, and wide ends with NUL.
     let factory: IShellItemImageFactory =
         unsafe { SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None) }.ok()?;
     let size = SIZE {
         cx: px as i32,
         cy: px as i32,
     };
-    // Không dùng SIIGBF_ICONBACKGROUND để icon ứng dụng Store giữ nền trong suốt.
-    // SAFETY: factory hợp lệ trên luồng COM hiện tại; HBITMAP trả về được OwnedBitmap giải phóng.
+    // SIIGBF_ICONBACKGROUND is not used, so the icon of a Store app keeps its transparent background.
+    // SAFETY: factory is valid on the current COM thread, and OwnedBitmap frees the HBITMAP.
     let hbm = unsafe {
         factory
             .GetImage(size, SIIGBF_ICONONLY | SIIGBF_SCALEUP)
@@ -1512,7 +1522,7 @@ fn shell_item_icon_exact(parsing_name: &str, px: u32) -> Option<Pic> {
     }
 }
 
-/// Co hoặc đặt giữa ảnh BGRA nhân sẵn alpha vào khung vuông `px × px` nền trong suốt.
+/// Shrink or center a BGRA picture with premultiplied alpha in a square of `px × px` with a transparent background.
 fn fit_square(src: &Pic, px: u32) -> Pic {
     let sw = src.0.w;
     let sh = src.0.h;
@@ -1568,7 +1578,7 @@ fn fit_square(src: &Pic, px: u32) -> Pic {
     }))
 }
 
-// ---- App ghim của Start gốc (`Export-StartLayout`) ----
+// ---- The pinned apps of the original Start (`Export-StartLayout`) ----
 
 fn export_start_layout_json() -> Option<String> {
     let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
@@ -1595,7 +1605,7 @@ fn export_start_layout_json() -> Option<String> {
         .spawn()
         .ok()?;
 
-    // SAFETY: Handle của tiến trình con sống trong suốt thời gian chờ WaitForSingleObject.
+    // SAFETY: The handle of the child process lives as long as WaitForSingleObject waits.
     let wait = unsafe {
         WaitForSingleObject(
             HANDLE(child.as_raw_handle()),
@@ -1682,7 +1692,7 @@ fn parse_start_layout_with(
     out
 }
 
-// ---- Menu bấm phải (`verb`) ----
+// ---- The right-click menu (`verb`) ----
 
 fn try_admin_link(first: &Result<()>) -> bool {
     first.as_ref().is_err_and(|e| e.code() != ERROR_CANCELLED.to_hresult())
@@ -1726,7 +1736,7 @@ fn location_target(id: &str) -> Option<PathBuf> {
         return p.exists().then_some(p);
     }
     let wide = encode_wide_nul(&format!("shell:AppsFolder\\{id}"));
-    // SAFETY: COM đã khởi tạo; wide kết thúc bằng NUL; chuỗi trả về giải phóng trong take_cotask_pwstr.
+    // SAFETY: COM is set up, wide ends with NUL, and take_cotask_pwstr frees the returned string.
     let target = unsafe {
         let item: IShellItem2 = SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None).ok()?;
         item.GetString(&PKEY_Link_TargetParsingPath)
@@ -1744,11 +1754,11 @@ fn open_and_select(path: &Path) -> Result<()> {
     let s = path.to_str().ok_or(E_INVALIDARG)?;
     let wide = encode_wide_nul(s);
     let mut raw: *mut ITEMIDLIST = std::ptr::null_mut();
-    // SAFETY: COM đã khởi tạo; wide kết thúc bằng NUL; PIDL được OwnedPidl giải phóng.
+    // SAFETY: COM is set up, wide ends with NUL, and OwnedPidl frees the PIDL.
     unsafe { SHParseDisplayName(PCWSTR(wide.as_ptr()), None, &mut raw, 0, None)? };
     let pidl = OwnedPidl(raw);
-    // Truyền `apidl = None` (cidl = 0) để mở thư mục cha và chọn sẵn mục trỏ bởi `pidl`.
-    // SAFETY: pidl là PIDL đầy đủ hợp lệ, sống suốt lời gọi SHOpenFolderAndSelectItems.
+    // Pass `apidl = None` (cidl = 0) to open the parent folder with the item of `pidl` selected.
+    // SAFETY: pidl is a full and valid PIDL that lives through the call to SHOpenFolderAndSelectItems.
     unsafe { SHOpenFolderAndSelectItems(pidl.0, None, 0) }
 }
 
@@ -1775,14 +1785,14 @@ fn shell_exec_file(
         nShow: SW_SHOWNORMAL.0,
         ..Default::default()
     };
-    // SAFETY: Mọi chuỗi UTF-16 sống suốt lời gọi ShellExecuteExW và cbSize đúng kích thước cấu trúc.
+    // SAFETY: Every UTF-16 string lives through the call to ShellExecuteExW, and cbSize is the size of the struct.
     unsafe { ShellExecuteExW(&mut sei) }
 }
 
 fn shell_exec_apps_folder_pidl(verb_w: PCWSTR, id: &str) -> Result<()> {
     let apps_path = encode_wide_nul(&format!("shell:AppsFolder\\{id}"));
     let mut raw: *mut ITEMIDLIST = std::ptr::null_mut();
-    // SAFETY: COM đã khởi tạo; apps_path kết thúc bằng NUL; PIDL do OwnedPidl giải phóng.
+    // SAFETY: COM is set up, apps_path ends with NUL, and OwnedPidl frees the PIDL.
     unsafe { SHParseDisplayName(PCWSTR(apps_path.as_ptr()), None, &mut raw, 0, None)? };
     let pidl = OwnedPidl(raw);
     let mut sei = SHELLEXECUTEINFOW {
@@ -1793,7 +1803,7 @@ fn shell_exec_apps_folder_pidl(verb_w: PCWSTR, id: &str) -> Result<()> {
         nShow: SW_SHOWNORMAL.0,
         ..Default::default()
     };
-    // SAFETY: pidl hợp lệ và sống suốt lời gọi ShellExecuteExW.
+    // SAFETY: pidl is valid and lives through the call to ShellExecuteExW.
     unsafe { ShellExecuteExW(&mut sei) }
 }
 
@@ -1862,7 +1872,7 @@ mod tests {
         let mut out = Vec::new();
         for hwnd in apps::enumerate_app_windows(&[]) {
             let mut pid = 0u32;
-            // SAFETY: Đọc PID của HWND đang mở từ EnumWindows.
+            // SAFETY: Reads the PID of an open HWND from EnumWindows.
             unsafe {
                 GetWindowThreadProcessId(hwnd, Some(&mut pid));
             }
@@ -1928,7 +1938,7 @@ mod tests {
             );
         }
 
-        // Nếu máy có Windows Terminal thì `exe` phải chứa `wt` để gõ `wt` tìm thấy ngay.
+        // If Windows Terminal is installed, `exe` has to contain `wt`, so that typing `wt` finds it at once.
         if let Some(wt) = list
             .iter()
             .find(|a| a.id.eq_ignore_ascii_case("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App"))
@@ -1939,7 +1949,7 @@ mod tests {
             );
         }
 
-        // Mọi cửa sổ đang mở có mặt trong danh sách (so không phân biệt hoa thường) phải khớp chính xác chuỗi `id`.
+        // Every open window that is in the list (compared without case) has to match the string `id` exactly.
         let lower_map: HashMap<String, &str> = list
             .iter()
             .map(|a| (a.id.to_lowercase(), a.id.as_str()))
@@ -2014,7 +2024,7 @@ mod tests {
         let loaded = load_apps(&path).expect("phải đọc lại được apps.json");
         assert_eq!(loaded, apps);
 
-        // File hỏng không được làm panic.
+        // A broken file must not cause a panic.
         fs::write(&path, b"{broken").unwrap();
         assert!(load_apps(&path).is_none());
     }
@@ -2029,29 +2039,29 @@ mod tests {
             loose: false,
         };
 
-        // Lần đọc đầu tiên: mọi app có sẵn đều để `since = None`.
+        // The first read: every app that is there has `since = None`.
         let first = merge_installed(None, vec![app("a"), app("b")], 1_000);
         assert_eq!(first.len(), 2);
         assert_eq!(first[0].since, None);
         assert_eq!(first[1].since, None);
 
-        // Lần đọc thứ hai: chỉ app mới (`c`) có `since = Some(2_000)`.
+        // The second read: only the new app (`c`) has `since = Some(2_000)`.
         let second = merge_installed(Some(&first), vec![app("a"), app("b"), app("c")], 2_000);
         assert_eq!(second[0].since, None);
         assert_eq!(second[1].since, None);
         assert_eq!(second[2].since, Some(2_000));
 
-        // Lần đọc thứ ba: app cũ giữ mốc cũ, app mới có mốc mới, app đã gỡ biến mất.
+        // The third read: old apps keep their time, a new app has a new one, and a removed app is gone.
         let third = merge_installed(Some(&second), vec![app("a"), app("c"), app("d")], 3_000);
         assert_eq!(third[0].since, None);
         assert_eq!(third[1].since, Some(2_000));
         assert_eq!(third[2].since, Some(3_000));
 
-        // Gỡ rồi cài lại thì được tính là mới ở lần cài lại.
+        // An app that was removed and installed again counts as new from the second time on.
         let fourth = merge_installed(Some(&third), vec![app("a"), app("b"), app("c"), app("d")], 4_000);
         assert_eq!(fourth[1].since, Some(4_000));
 
-        // Danh sách trước rỗng cũng coi như lần đầu, không đánh dấu tất cả là mới.
+        // An empty previous list also counts as the first time, so not everything is marked as new.
         let reset = merge_installed(Some(&[]), vec![app("x")], 5_000);
         assert_eq!(reset[0].since, None);
     }
@@ -2093,33 +2103,33 @@ mod tests {
         assert_eq!(loaded[1].id, entries[1].id);
         assert_eq!(loaded[1].pic.0.px, entries[1].pic.0.px);
 
-        // Hỏi sai cạnh `px` phải từ chối.
+        // Asking for the wrong side `px` has to be refused.
         assert!(load_icon_cache(&path, 48, None).is_none());
 
-        // Cắt cụt file phải từ chối.
+        // A file that was cut short has to be refused.
         fs::write(&path, &raw[..raw.len() - 1]).unwrap();
         assert!(load_icon_cache(&path, 34, None).is_none());
 
-        // Lật 1 bit trong dữ liệu ảnh phải bị checksum bắt.
+        // One flipped bit in the picture data has to be caught by the checksum.
         let mut flipped = raw.clone();
         let mid = flipped.len() / 2;
         flipped[mid] ^= 0x01;
         fs::write(&path, &flipped).unwrap();
         assert!(load_icon_cache(&path, 34, None).is_none());
 
-        // Sai chữ ký đầu file phải từ chối.
+        // A wrong signature at the start of the file has to be refused.
         let mut bad_magic = raw.clone();
         bad_magic[0] ^= 0xFF;
         fs::write(&path, &bad_magic).unwrap();
         assert!(load_icon_cache(&path, 34, None).is_none());
 
-        // Thêm byte thừa ở cuối phải từ chối.
+        // Extra bytes at the end have to be refused.
         let mut trailing = raw;
         trailing.push(0);
         fs::write(&path, &trailing).unwrap();
         assert!(load_icon_cache(&path, 34, None).is_none());
 
-        // File rỗng phải từ chối.
+        // An empty file has to be refused.
         fs::write(&path, b"").unwrap();
         assert!(load_icon_cache(&path, 34, None).is_none());
     }
@@ -2268,7 +2278,7 @@ mod tests {
         assert_eq!((settings_pic.0.w, settings_pic.0.h), (px, px));
         assert!(settings_pic.0.px.as_chunks::<4>().0.iter().any(|c| c[3] != 0));
 
-        // Kiểm tra icon thật cho đủ ba dạng công cụ: .exe, .msc và .cpl.
+        // Check the real icons of all three kinds of tools: .exe, .msc and .cpl.
         for id in ["win:control-panel", "win:regedit", "win:services", "win:disk-management", "win:net-connections"] {
             let pic = extract_app_icon(id, None, px)
                 .unwrap_or_else(|| panic!("phải lấy được icon thật cho {id}"));
@@ -2301,14 +2311,15 @@ mod tests {
                 let _ = tx.send(ev);
             }),
         );
-        // Bản nhớ trong `apps.json` phải được gửi ngay lập tức trong `Catalog::start`.
+        // The list remembered in `apps.json` has to be sent at once in `Catalog::start`.
         let first = rx
             .recv_timeout(Duration::from_millis(50))
             .expect("phải gửi ngay bản nhớ từ apps.json");
         assert!(matches!(first, Event::Installed(ref l) if l == &cached_list));
         drop(catalog);
 
-        // Khi stamp đổi (app đổi bản), file icon phải được làm mới và app đã gỡ phải bị xóa.
+        // When the stamp changes (a new version of the app), the icon file has to be renewed, and a removed app has to
+        // go.
         let icon_path = dir.0.join("icons-34.bin");
         let fake_red = make_pic(34, [0, 0, 255, 255]);
         save_icon_cache(
@@ -2430,7 +2441,8 @@ mod tests {
         let first_ms = t_first.elapsed();
         assert!(real_count > 0);
 
-        // Nếu máy có ít hơn 300 app, nhân bản thêm cho đủ đúng 300 mục để đo đúng mốc đọc 300 icon từ file.
+        // With fewer than 300 apps on the computer, copies fill the list up to exactly 300, to measure reading 300
+        // icons from the file.
         let mut idx = 0usize;
         while icons.len() < 300 {
             let src = &icons[idx % real_count];

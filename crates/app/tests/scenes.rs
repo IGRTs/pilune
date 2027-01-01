@@ -1,6 +1,7 @@
-//! Cảnh tiếng Anh cho trang giới thiệu và video: lái app bằng đúng hành động gắn trên từng nút, dữ liệu mẫu.
+//! English scenes for the web page and the video: drives the app with the very actions of each button, on sample data.
 //!
-//! `PILUNE_SCENES=<thư mục>` thì mỗi bước ghi từng khung thành một PNG kèm `<bước>.json` có vị trí khung và mọi nút bấm được.
+//! With `PILUNE_SCENES=<folder>` every step writes each frame as a PNG, with `<step>.json` for the places of the frames
+//! and of every button.
 use pilune::frames;
 use pilune::view::Cx;
 use pilune_core::app::{App, Open, Pill};
@@ -38,7 +39,7 @@ fn frames_of(ink: &Ink, app: &App, art: Option<&Surface>) -> Vec<Frame<Action>> 
         let home = frames::home(app, card);
         let mut from = spots.iter().find(|(c, _)| *c == home).map_or(RectF { x: W / 2.0, y: 8.0, w: 40.0, h: 34.0 }, |(_, r)| *r);
         if let Card::Windows(id) = card {
-            // Thẻ xem trước chảy ra từ icon của app, không phải cả cụm.
+            // The preview card flows out of the icon of its app, not out of the whole group.
             let name = app.apps.iter().find(|a| a.id == *id).map(|a| a.name.clone()).unwrap_or_default();
             for f in &all {
                 let l = layout(ink, &f.content, f.rect.w, f.rect.h);
@@ -56,7 +57,7 @@ fn frames_of(ink: &Ink, app: &App, art: Option<&Surface>) -> Vec<Frame<Action>> 
         ..
     }) = &app.open
     {
-        // Menu bấm phải mở ngay dưới nút của nó.
+        // The right-click menu opens right under its button.
         let want = match menu {
             Menu::App(id) => app
                 .apps
@@ -124,7 +125,8 @@ fn name_of(n: &Node<Action>) -> String {
     })
 }
 
-/// Nội dung kèm nền và góc bo của khung. Notch chỉ bo hai góc: để vuông, trang ghép ảnh tự bo theo `radii`.
+/// The content with the background and the corners of its frame. The notch only rounds two corners: it is left square,
+/// and the page that joins the pictures rounds them by `radii`.
 fn solid(mut node: Node<Action>, fill: Fill, radius: [f32; 4]) -> Node<Action> {
     if node.fill.is_none() && !frames::is_clear(&fill) {
         node.fill = Some(fill);
@@ -167,7 +169,8 @@ impl Scene<'_> {
         std::fs::write(dir.join(format!("{name}.json")), json + "]").unwrap();
     }
 
-    /// Bấm đúng nút đang thấy: nút phải có thật và phải làm app đổi trạng thái qua `App::on`.
+    /// Clicks exactly the button that is seen: it has to be there, and has to change the state of the app through
+    /// `App::on`.
     fn click(&self, app: &mut App, now: u64, label: &str) {
         let mut action = None;
         for f in &frames_of(self.ink, app, self.art.borrow().as_ref()) {
@@ -182,7 +185,7 @@ impl Scene<'_> {
     }
 }
 
-/// Plugin kèm sẵn vẽ từ trả lời mẫu của dịch vụ, nội dung mẫu đổi sang tiếng Anh.
+/// The bundled plugins draw from sample answers of their services, with the sample content in English.
 fn plugin(id: &str) -> Plugin {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let toml = std::fs::read_to_string(root.join("../platform/plugin").join(id).join("plugin.toml")).unwrap();
@@ -259,12 +262,12 @@ fn every_scene_is_reached_by_real_clicks() {
     let ink = Ink::new().unwrap();
     let pic = |s: &str| sample_pic(&ink, s);
     lang::set_english(true);
-    // Bộ luật có sẵn tạo thư mục theo đúng ngôn ngữ đang dùng.
+    // The built-in rules make folders in the language that is in use.
     assert_eq!(pilune_core::sort::preset_by_kind()[0].to, pilune_core::sort::To::Folder("Documents".into()));
     let s = Scene { ink: &ink, art: Default::default(), dir: std::env::var_os("PILUNE_SCENES").map(PathBuf::from) };
     let at = |place| Some(Open { monitor: 0, place, held: true });
 
-    // Một máy duy nhất cho mọi cảnh, để cụm trên thanh không đổi chỗ giữa chừng.
+    // One computer for all the scenes, so the groups on the bar do not move halfway.
     let mut rich = sample::coding(&pic);
     rich.open = None;
     rich.monitors = vec![MonitorInfo { rect: Rect { x: 0, y: 0, w: 1440, h: 810 }, scale: 1.0, hz: 60 }];
@@ -314,7 +317,7 @@ fn every_scene_is_reached_by_real_clicks() {
         s.shot(&format!("switch-{i}"), &switch);
     }
 
-    // Nhạc: đổi bài thì bìa, màu bảng và lời trên pill đổi theo.
+    // Music: with another song the cover, the colour of the panel and the lyrics on the pill change too.
     let mut music = switch;
     music.switch = None;
     let songs = [
@@ -323,7 +326,7 @@ fn every_scene_is_reached_by_real_clicks() {
         ("Slow Tide", "pourville", "Let the slow tide carry us home"),
     ];
     for (i, (title, cover, line)) in songs.into_iter().enumerate() {
-        // Máy thiếu bộ giải mã WebP (máy CI) thì dùng bản nhỏ.
+        // Without a WebP decoder (the CI computer) the small version is used.
         let file = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../docs/mockup/assets/{cover}.webp"));
         let cover = std::fs::read(file).ok().and_then(|b| pilune_ui::load_cover(&b, 480)).unwrap_or_else(|| pic(&format!("{cover}-small")));
         let media = Media {
@@ -358,7 +361,7 @@ fn every_scene_is_reached_by_real_clicks() {
     *s.art.borrow_mut() = None;
     music.open = None;
 
-    // Pill đổi mặt theo việc đang diễn ra.
+    // The pill changes its face with what is going on.
     let agent = music.agents.as_ref().unwrap()[0].clone();
     for (name, pill) in [
         ("code", Pill::Code { app: "Messages".into(), code: "482913".into(), ends: 460_000 }),
@@ -372,7 +375,7 @@ fn every_scene_is_reached_by_real_clicks() {
     }
     music.pill = Pill::Date;
 
-    // Plugin: năm cụm trên thanh, bấm vào cụm thì thẻ mở ra.
+    // Plugins: five groups on the bar, and a click on a group opens its card.
     let mut plug = music;
     let left = plug.config.bar.left.clone();
     let ids = ["stripe", "vercel", "sentry", "youtube", "plausible", "linear", "service-status"];

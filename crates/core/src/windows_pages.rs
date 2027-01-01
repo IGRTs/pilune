@@ -1,8 +1,8 @@
-//! Bảng hằng các trang Cài đặt (`ms-settings:`) và công cụ sẵn có của Windows 11.
+//! The constant table of the Settings pages (`ms-settings:`) and the tools that come with Windows 11.
 //!
-//! Địa chỉ mở luôn lấy từ bảng hằng [`PAGES`], không bao giờ lấy từ chữ người dùng gõ.
+//! The address to open always comes from the constant table [`PAGES`], never from what the user typed.
 
-/// Khoá icon dùng chung cho mọi trang `ms-settings:` (icon thật của app Cài đặt trên máy).
+/// The icon key shared by every `ms-settings:` page (the real icon of the Settings app on the computer).
 pub const SETTINGS_ICON_KEY: &str = "win:settings";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -13,20 +13,20 @@ pub enum Kind {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WindowsPage {
-    /// Mã duy nhất bắt đầu bằng `"win:"`, cũng là khoá icon cho công cụ.
+    /// A unique code that begins with `"win:"`, also the icon key of a tool.
     pub id: &'static str,
     pub kind: Kind,
-    /// Tên tiếng Việt như Windows 11 tiếng Việt hiển thị.
+    /// The Vietnamese name, as Windows 11 in Vietnamese shows it.
     pub vi: &'static str,
-    /// Tên tiếng Anh chính thức trên Windows 11.
+    /// The official English name on Windows 11.
     pub en: &'static str,
-    /// Từ khoá bổ sung không dấu để tìm nhanh hơn.
+    /// Extra keywords without accents, to find it faster.
     pub keywords: &'static str,
-    /// Đích mở hằng số (`ms-settings:...`, `services.msc`, `control.exe`, ...).
+    /// The constant target to open (`ms-settings:...`, `services.msc`, `control.exe`, ...).
     pub target: &'static str,
-    /// Tham số hằng số nếu cần.
+    /// Constant parameters, if needed.
     pub args: Option<&'static str>,
-    /// Tên file exe/msc/cpl lấy icon thật cho công cụ. `None` với trang `ms-settings:`.
+    /// The exe/msc/cpl file the real icon of a tool is taken from. `None` for `ms-settings:` pages.
     pub icon_source: Option<&'static str>,
 }
 
@@ -98,9 +98,9 @@ const fn tool(
     }
 }
 
-/// 72 trang Cài đặt Windows 11 (`ms-settings:` theo tài liệu Microsoft) và 25 công cụ Windows.
+/// 72 Windows 11 Settings pages (`ms-settings:`, from Microsoft's documentation) and 25 Windows tools.
 pub static PAGES: &[WindowsPage] = &[
-    // ---- Hệ thống (System) ----
+    // ---- System ----
     page("win:display", "Màn hình", "Display", "do sang phan giai hz ti le scale", "ms-settings:display"),
     page("win:nightlight", "Ánh sáng ban đêm", "Night light", "anh sang xanh blue light loc mau", "ms-settings:nightlight"),
     page("win:graphics", "Cài đặt đồ họa", "Graphics settings", "gpu card man hinh do hoa", "ms-settings:display-advancedgraphics"),
@@ -125,7 +125,7 @@ pub static PAGES: &[WindowsPage] = &[
     page("win:about", "Giới thiệu máy", "About", "cau hinh ram cpu ten may", "ms-settings:about"),
     page("win:nearby-share", "Chia sẻ lân cận", "Nearby sharing", "trai nghiem chia se", "ms-settings:crossdevice"),
 
-    // ---- Bluetooth và thiết bị (Bluetooth & devices) ----
+    // ---- Bluetooth & devices ----
     page("win:bluetooth", "Bluetooth và thiết bị", "Bluetooth & devices", "tai nghe khong day ghep noi", "ms-settings:bluetooth"),
     page("win:printers", "Máy in và máy quét", "Printers & scanners", "in an scan", "ms-settings:printers"),
     page("win:mobile-devices", "Thiết bị di động", "Mobile devices", "dien thoai phone link", "ms-settings:mobile-devices"),
@@ -136,7 +136,7 @@ pub static PAGES: &[WindowsPage] = &[
     page("win:autoplay", "Tự động phát", "AutoPlay", "usb the nho", "ms-settings:autoplay"),
     page("win:usb", "USB", "USB", "cong usb ket noi", "ms-settings:usb"),
 
-    // ---- Mạng và Internet (Network & internet) ----
+    // ---- Network & internet ----
     page("win:network", "Mạng và Internet", "Network & internet", "mang ket noi", "ms-settings:network-status"),
     page("win:wifi", "Wi-Fi", "Wi-Fi", "wifi mang khong day", "ms-settings:network-wifi"),
     page("win:wifi-known", "Quản lý mạng đã biết", "Manage known networks", "mat khau wifi", "ms-settings:network-wifisettings"),
@@ -158,14 +158,14 @@ pub static PAGES: &[WindowsPage] = &[
     page("win:fonts", "Phông chữ", "Fonts", "font chu", "ms-settings:fonts"),
     page("win:dynamic-lighting", "Ánh sáng động", "Dynamic Lighting", "rgb den led", "ms-settings:personalization-lighting"),
 
-    // ---- Ứng dụng (Apps) ----
+    // ---- Apps ----
     page("win:installed-apps", "Ứng dụng đã cài đặt", "Installed apps", "go cai dat uninstall", "ms-settings:appsfeatures"),
     page("win:default-apps", "Ứng dụng mặc định", "Default apps", "trinh duyet mac dinh mo file", "ms-settings:defaultapps"),
     page("win:optional-features", "Tính năng tùy chọn", "Optional features", "them tinh nang windows", "ms-settings:optionalfeatures"),
     page("win:startup-apps", "Ứng dụng khởi động", "Startup apps", "khoi dong cung windows", "ms-settings:startupapps"),
     page("win:video-playback", "Phát lại video", "Video playback", "hdr phim", "ms-settings:videoplayback"),
 
-    // ---- Tài khoản (Accounts) ----
+    // ---- Accounts ----
     page("win:your-info", "Thông tin của bạn", "Your info", "tai khoan anh dai dien", "ms-settings:yourinfo"),
     page("win:accounts", "Email và tài khoản", "Email & accounts", "microsoft account", "ms-settings:emailandaccounts"),
     page("win:signin", "Tùy chọn đăng nhập", "Sign-in options", "mat khau pin van tay hello", "ms-settings:signinoptions"),
@@ -173,22 +173,22 @@ pub static PAGES: &[WindowsPage] = &[
     page("win:workplace", "Truy cập cơ quan hoặc trường học", "Access work or school", "domain cong ty", "ms-settings:workplace"),
     page("win:backup", "Sao lưu Windows", "Windows backup", "dong bo tai khoan", "ms-settings:sync"),
 
-    // ---- Giờ và ngôn ngữ (Time & language) ----
+    // ---- Time & language ----
     page("win:date-time", "Ngày và giờ", "Date & time", "mui gio dong ho timezone", "ms-settings:dateandtime"),
     page("win:language", "Ngôn ngữ và khu vực", "Language & region", "tieng viet tieng anh ban phim", "ms-settings:regionlanguage"),
     page("win:typing", "Nhập liệu", "Typing", "ban phim goi y tu", "ms-settings:typing"),
 
-    // ---- Trò chơi (Gaming) ----
+    // ---- Gaming ----
     page("win:gamebar", "Game Bar", "Game Bar", "xbox quay man hinh", "ms-settings:gaming-gamebar"),
     page("win:gamemode", "Chế độ trò chơi", "Game Mode", "choi game toi uu", "ms-settings:gaming-gamemode"),
 
-    // ---- Trợ năng (Accessibility) ----
+    // ---- Accessibility ----
     page("win:text-size", "Kích cỡ văn bản", "Text size", "co chu phong to", "ms-settings:easeofaccess-display"),
     page("win:visual-effects", "Hiệu ứng hình ảnh", "Visual effects", "hieu ung dong trong suot", "ms-settings:easeofaccess-visualeffects"),
     page("win:magnifier", "Kính lúp", "Magnifier", "phong to man hinh", "ms-settings:easeofaccess-magnifier"),
     page("win:color-filters", "Bộ lọc màu", "Color filters", "mu mau", "ms-settings:easeofaccess-colorfilter"),
 
-    // ---- Quyền riêng tư, Bảo mật và Cập nhật ----
+    // ---- Privacy, Security and Update ----
     page("win:security", "Bảo mật Windows", "Windows Security", "defender antivirus virus tuong lua", "ms-settings:windowsdefender"),
     page("win:developers", "Dành cho nhà phát triển", "For developers", "developer mode sudo", "ms-settings:developers"),
     page("win:privacy", "Quyền riêng tư", "Privacy", "bao mat rieng tu", "ms-settings:privacy-general"),
@@ -198,7 +198,7 @@ pub static PAGES: &[WindowsPage] = &[
     page("win:update", "Windows Update", "Windows Update", "cap nhat he thong", "ms-settings:windowsupdate"),
     page("win:update-history", "Lịch sử cập nhật", "Update history", "ban cap nhat da cai", "ms-settings:windowsupdate-history"),
 
-    // ---- 25 công cụ Windows (.exe, .msc, .cpl) ----
+    // ---- 25 Windows tools (.exe, .msc, .cpl) ----
     tool("win:control-panel", "Bảng điều khiển", "Control Panel", "control panel cai dat co dien", "control.exe", None, "control.exe"),
     tool("win:regedit", "Trình chỉnh sửa Sổ đăng ký", "Registry Editor", "regedit registry", "regedit.exe", None, "regedit.exe"),
     tool("win:services", "Dịch vụ", "Services", "services msc dich vu he thong", "services.msc", None, "services.msc"),

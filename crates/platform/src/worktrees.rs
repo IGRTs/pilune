@@ -1,4 +1,4 @@
-//! Đọc và thay đổi worktree ở luồng nền.
+//! Reads and changes worktrees on a background thread.
 use pilune_core::t;
 use crate::{
     repos::{find_in_path, is_remote_or_wsl, run_hidden_with_timeout, tree_status},
@@ -221,7 +221,7 @@ pub(crate) fn remove(exe: &Path, root: &Path, expected: &Worktree, active: &[Pat
         && row.branch == expected.branch
         && check(exe, root, &mut row, base(exe, root).as_deref(), active).is_none()
         && (!expected.merged || row.merged)
-        // Thư mục có node_modules hay target thì xoá lâu, ngắt giữa chừng là để lại một nửa.
+        // A folder with node_modules or target takes long to delete, and stopping in the middle would leave half of it.
         && git_within(exe, root, &["worktree", "remove", "--", &row.path], 300).is_some()
 }
 

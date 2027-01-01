@@ -1,4 +1,4 @@
-//! Đọc lời bài hát định dạng LRC, lưu đệm 30 bài trong RAM và hẹn đúng lúc đổi câu.
+//! Reads lyrics in the LRC format, keeps 30 tracks in RAM and sets a timer for exactly when the line changes.
 
 use std::borrow::Cow;
 use std::collections::VecDeque;
@@ -6,21 +6,21 @@ use std::collections::VecDeque;
 use crate::config::LyricsScript;
 use crate::data::{Media, Ms};
 
-/// Số bài gần nhất giữ lời trong RAM.
+/// The number of recent tracks whose lyrics stay in RAM.
 pub const CACHE_MAX: usize = 30;
 
-/// Khoá định danh một bài hát để hỏi và lưu đệm lời.
+/// The key of a track, to ask for its lyrics and keep them.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct TrackKey {
     pub title: String,
     pub artist: String,
     pub album: String,
-    /// Độ dài làm tròn theo giây. `0` là không biết.
+    /// The length, rounded to seconds. `0` means unknown.
     pub duration_s: u32,
 }
 
-/// Một mốc lời trong file LRC. `text` rỗng là đoạn không lời.
+/// A mark in an LRC file. An empty `text` is a part without lyrics.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct LyricLine {
@@ -28,7 +28,7 @@ pub struct LyricLine {
     pub text: String,
     pub romanization: Option<String>,
     pub translation: Option<String>,
-    /// Thời gian tuyệt đối và số ký tự đứng trước mốc trong câu đã bỏ thẻ.
+    /// The absolute time, and the number of characters before the mark in the line without its tags.
     pub words: Vec<(Ms, usize)>,
 }
 
@@ -54,17 +54,17 @@ pub enum Provider {
     BetterLyrics,
 }
 
-/// Lời bài hát đã sắp theo thời gian tăng dần.
+/// Lyrics in the order of their time.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Lyrics {
     pub lines: Vec<LyricLine>,
     pub plain: bool,
     pub provider: Provider,
-    /// Chỉ số câu dùng để đo pill, tính một lần khi nhận lời.
+    /// The index of the line used to measure the pill, worked out once when the lyrics come.
     typical: Option<usize>,
 }
 
-/// Tạo khoá tìm lời từ thông tin bài đang phát. Trả `None` khi chưa có tên bài.
+/// Make the key to look up lyrics from the current track. Returns `None` while there is no track name.
 pub fn track_key(media: &Media) -> Option<TrackKey> {
     let title = media.title.trim();
     if title.is_empty() {
@@ -75,20 +75,20 @@ pub fn track_key(media: &Media) -> Option<TrackKey> {
     Some(TrackKey { title: title.to_string(), artist, album: media.album.trim().into(), duration_s })
 }
 
-/// Tính vị trí hiện tại của bài hát (mili giây) từ [`Media::position`] và [`Media::at`].
+/// Work out the current position in the track (milliseconds) from [`Media::position`] and [`Media::at`].
 pub fn media_position(media: &Media, now: Ms) -> Ms {
     let pos = if media.playing { media.position.saturating_add(now.saturating_sub(media.at).saturating_mul(u64::from(media.rate_milli)) / 1000) } else { media.position };
     if media.length > 0 { pos.min(media.length) } else { pos }
 }
 
-/// Đọc chuỗi LRC (`syncedLyrics`) thành danh sách câu theo thời gian.
+/// Read an LRC text (`syncedLyrics`) into a list of lines in the order of their time.
 pub fn parse_lrc(raw: &str) -> Lyrics {
     let mut offset_ms: i64 = 0;
     let mut lines: Vec<LyricLine> = Vec::new();
-    // Một dòng có thể lặp hàng nghìn mốc, không nhân bản vô hạn dữ liệu từ mạng.
+    // One line can repeat thousands of marks. Do not multiply data from the network without a limit.
     let mut budget = 512 * 1024;
     let raw = mend(raw);
-    // Dòng vừa đọc, khi nó chỉ có một mốc. Mốc từng chữ có thể nằm ở dòng ngay sau.
+    // The line that was just read, when it has only one mark. The marks of its words can be on the next line.
     let mut single: Option<usize> = None;
 
     for line in raw.lines() {
@@ -127,7 +127,7 @@ pub fn parse_lrc(raw: &str) -> Lyrics {
             continue;
         }
         let (mut text, words) = split_words(voice(rest));
-        // Nốt nhạc đứng một mình là đoạn không lời.
+        // A musical note alone is a part without lyrics.
         if text.chars().all(|c| "♪♫♬♩ ".contains(c)) {
             text.clear();
         }
@@ -143,7 +143,7 @@ pub fn parse_lrc(raw: &str) -> Lyrics {
         }
     }
     for line in &mut lines {
-        // Theo chuẩn LRC, offset dương đẩy lời sớm hơn.
+        // By the LRC standard, a positive offset makes the lyrics earlier.
         let shift = |t: Ms| t.saturating_add_signed(offset_ms.saturating_neg());
         line.at = shift(line.at);
         for (at, _) in &mut line.words {
@@ -174,8 +174,9 @@ pub fn parse_lrc(raw: &str) -> Lyrics {
     Lyrics::synced(deduped, Provider::Lrclib)
 }
 
-/// Nhịp chữ ước lượng cho câu chỉ có mốc đầu câu, chia theo số âm tiết và chỗ ngắt. `end` là lúc câu sau bắt đầu.
-/// Câu ngắn trước đoạn nghỉ dài vẫn sáng hết theo tốc độ hát thường, không kéo lê tới câu sau.
+/// Estimated times for the words of a line that has only a mark at its start, shared by syllables and pauses. `end` is
+/// when the next line starts. A short line before a long break still lights up at a normal singing speed and is not
+/// stretched to the next line.
 pub fn guess_words(text: &str, at: Ms, end: Ms) -> Vec<(Ms, usize)> {
     const SLOWEST: f32 = 650.;
     let mut parts: Vec<(usize, f32)> = Vec::new();
@@ -185,8 +186,8 @@ pub fn guess_words(text: &str, at: Ms, end: Ms) -> Vec<(Ms, usize)> {
             gap = true;
             continue;
         }
-        // Chữ Hán và kana viết liền, mỗi chữ là một nhịp. Hangul tách theo từ, mỗi chữ một âm tiết.
-        // Dakuten và handakuten dạng kết hợp thuộc về chữ kana đứng trước.
+        // Chinese characters and kana are written without spaces, and each one is a beat. Hangul is split by words,
+        // with a syllable for each character. Combining dakuten and handakuten belong to the kana before them.
         if matches!(c, '\u{3099}' | '\u{309a}') {
             continue;
         }
@@ -222,7 +223,8 @@ pub fn guess_words(text: &str, at: Ms, end: Ms) -> Vec<(Ms, usize)> {
     marks
 }
 
-/// Vài bản trên LRCLIB bị đăng hỏng: chỗ xuống dòng thành chữ `\n`, hoặc chỉ còn chữ `n`, nên cả bài dính thành một câu.
+/// Some entries on LRCLIB were uploaded broken: line breaks became the text `\n`, or only the letter `n`, so the whole
+/// song is one line.
 fn mend(raw: &str) -> Cow<'_, str> {
     if raw.trim().contains('\n') || !(raw.contains("\\n") || raw.contains("n[") || raw.contains("n<")) {
         return Cow::Borrowed(raw);
@@ -248,7 +250,7 @@ fn mend(raw: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
-/// Bỏ dấu ca sĩ đầu câu: `{agent:v1}`, `{bg}`, `v2:`.
+/// Remove the singer marks at the start of a line: `{agent:v1}`, `{bg}`, `v2:`.
 fn voice(text: &str) -> &str {
     let mut text = text.trim();
     while let Some((tag, rest)) = text.strip_prefix('{').and_then(|t| t.split_once('}'))
@@ -263,7 +265,7 @@ fn voice(text: &str) -> &str {
     }
 }
 
-/// Mốc từng chữ dạng `<Baby,:16.987:17.312|come:17.312:17.581>`, tính bằng giây. `None` khi không phải dạng này.
+/// Marks for each word like `<Baby,:16.987:17.312|come:17.312:17.581>`, in seconds. `None` when it is another form.
 fn word_block(block: &str, line: &LyricLine) -> Option<Vec<(Ms, usize)>> {
     let block = block.strip_prefix('<')?.strip_suffix('>')?;
     let ms = |s: &str| s.parse::<f64>().ok().filter(|v| (0.0..86_400.0).contains(v)).map(|v| (v * 1000.0).round() as Ms);
@@ -273,7 +275,8 @@ fn word_block(block: &str, line: &LyricLine) -> Option<Vec<(Ms, usize)>> {
         let (word, start) = rest.rsplit_once(':')?;
         let start = ms(start)?;
         end = ms(stop)?;
-        // Chữ không khớp câu hoặc mốc chạy lùi thì bỏ mốc từng chữ, cả câu vẫn sáng như thường.
+        // When the words do not match the line or the marks go backwards, they are dropped, and the whole line lights
+        // up as usual.
         let Some(at) = line.text[from..].find(word) else { return Some(Vec::new()) };
         if word.is_empty() || words.len() >= 256 || words.last().is_some_and(|&(t, _)| t >= start) {
             return Some(Vec::new());
@@ -289,7 +292,8 @@ fn word_block(block: &str, line: &LyricLine) -> Option<Vec<(Ms, usize)>> {
 }
 
 pub fn parse_plain(raw: &str) -> Option<Lyrics> {
-    // Lời thường mà còn mốc thời gian là bản đăng nhầm chỗ, chữ phải được gỡ khỏi mốc.
+    // Plain lyrics that still have time marks were uploaded in the wrong place, and the text has to be separated from
+    // the marks.
     let timed = parse_lrc(raw).lines;
     let clean = timed.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join("\n");
     let raw = if clean.trim().is_empty() { raw } else { &clean };
@@ -398,7 +402,7 @@ impl Lyrics {
         self.lines[..end].partition_point(|l| l.at < last.at)..end
     }
 
-    /// Câu đang hát ở vị trí `pos`. `None` trước câu đầu hoặc ở đoạn không lời.
+    /// The line that is sung at `pos`. `None` before the first line or during a part without lyrics.
     pub fn line_at(&self, pos: Ms) -> Option<&str> {
         self.line_at_script(pos, LyricsScript::Original)
     }
@@ -408,7 +412,8 @@ impl Lyrics {
         (!text.is_empty()).then_some(text)
     }
 
-    /// Đang ở đoạn dạo dài không có lời. Khoảng lặng ngắn giữa hai câu thì không tính, để pill khỏi co giãn liên tục.
+    /// In a long break without lyrics. A short pause between two lines does not count, so the pill does not change its
+    /// size all the time.
     pub fn rests_at(&self, pos: Ms) -> bool {
         if self.plain || self.line_at(pos).is_some() {
             return self.plain;
@@ -420,7 +425,7 @@ impl Lyrics {
     }
 }
 
-/// Bộ nhớ đệm lời của 30 bài gần nhất và yêu cầu đang chờ.
+/// The lyrics of the 30 most recent tracks, and the request that waits.
 #[derive(Default)]
 pub struct LyricsState {
     cache: VecDeque<(TrackKey, Option<Lyrics>)>,
@@ -436,7 +441,7 @@ impl LyricsState {
         self.cache.iter().find(|(k, _)| k == key).map(|(_, v)| v)
     }
 
-    /// Nếu bài chưa có trong đệm và chưa đang hỏi thì đánh dấu đang hỏi và trả về khoá.
+    /// When the track is not here and was not asked for yet, mark it as asked and return its key.
     pub fn request_if_needed(&mut self, key: TrackKey) -> Option<TrackKey> {
         if let Some(pos) = self.cache.iter().position(|(k, _)| k == &key) {
             if pos > 0
@@ -453,7 +458,7 @@ impl LyricsState {
         Some(key)
     }
 
-    /// Lưu kết quả từ nguồn vào đầu đệm (tối đa [`CACHE_MAX`] bài).
+    /// Put the result of the source at the front (at most [`CACHE_MAX`] tracks).
     pub fn insert(&mut self, key: TrackKey, lyrics: Option<Lyrics>) {
         if self.pending.as_ref() == Some(&key) {
             self.pending = None;
@@ -506,7 +511,7 @@ pub enum LyricDo {
 }
 
 impl TrackKey {
-    /// Khoá cho lớp chữ và thao tác tua, tránh dùng câu của bài trước.
+    /// A key for the text layer and for seeking, so no line of the track before is used.
     pub fn id(&self) -> u64 {
         self.artist
             .bytes()
@@ -555,14 +560,15 @@ mod tests {
 
     #[test]
     fn guessed_words_stay_inside_the_line_and_follow_the_beat() {
-        // Câu sát nhau: sáng hết ngay trước câu sau, từ dài và chỗ ngắt lâu hơn từ ngắn.
+        // Lines close together: all lit up right before the next line, and long words and pauses take longer than short
+        // words.
         let w = guess_words("Gió, nghiêng về", 10_000, 11_000);
         assert_eq!(w.iter().map(|m| m.1).collect::<Vec<_>>(), [0, 5, 13, 15]);
         assert!(w.is_sorted() && w[0].0 == 10_000 && w[3].0 == 10_920);
         assert!(w[2].0 - w[1].0 > w[3].0 - w[2].0);
-        // Nghỉ dài sau câu: không kéo lê.
+        // A long break after the line: it is not stretched.
         assert!(guess_words("Hey", 0, 30_000).last().unwrap().0 < 600);
-        // Chữ Hán từng chữ, Hangul từng từ.
+        // Chinese by character, Hangul by word.
         assert_eq!(guess_words("我愛你", 0, 900).len(), 4);
         assert_eq!(guess_words("이 여름 위를", 0, 3_000).iter().map(|m| m.1).collect::<Vec<_>>(), [0, 2, 5, 7]);
         assert!(guess_words("  ", 0, 900).is_empty() && guess_words("a", 5, 5).is_empty());
@@ -570,7 +576,7 @@ mod tests {
 
     #[test]
     fn broken_lrclib_upload_becomes_normal_lines() {
-        // Dạng thật của một bản ghi hỏng trên LRCLIB, chữ được viết lại.
+        // The real form of a broken entry on LRCLIB, with other words.
         let raw = "[00:08.55]{agent:v1}Yeahn<Yeah:8.555:9.015>n[00:13.06]{agent:v2}Nắng, lênn<Nắng,:13.065:13.594|lên:14.852:15.757>n[00:16.98]Đi về đâun<Đi:16.98:17.3|về:17.3:17.5|đâu:17.5:18>n";
         for raw in [raw.to_string(), raw.replace("n<", "\\n<").replace(">n", ">\\n"), raw.replace("n<", "\n<").replace(">n", ">\n")] {
             let l = parse_lrc(&raw);
@@ -589,7 +595,7 @@ mod tests {
         let text: Vec<_> = l.lines.iter().map(|l| l.text.as_str()).collect();
         assert_eq!(text, ["Một", "", "Hai {tim}", "Ba", "Ôn [x] nối", "view: 5"]);
         assert!(l.lines.iter().all(|l| l.words.is_empty()));
-        // Chữ n cuối câu của bản lành không bị đụng tới.
+        // The letter n at the end of a line in a healthy entry is not touched.
         assert_eq!(parse_lrc("[00:01]Nắng vàn\n[00:02]Con\n").lines[0].text, "Nắng vàn");
         assert_eq!(parse_lrc("[00:01]Chỉ một câu n").lines[0].text, "Chỉ một câu n");
     }
@@ -627,7 +633,7 @@ mod tests {
 [00:25.00] Câu sau đoạn nhạc
 ";
         let lyr = parse_lrc(raw);
-        // offset +500 ms -> mọi mốc sớm hơn 500 ms.
+        // offset +500 ms -> every mark is 500 ms earlier.
         assert_eq!(lyr.line_at(9_999), None);
         assert_eq!(lyr.line_at(10_000), Some("Câu đầu tiên"));
         assert_eq!(lyr.line_at(15_000), Some("Điệp khúc"));
@@ -687,13 +693,13 @@ mod tests {
         let mut st = LyricsState::default();
         let k = |i: u32| TrackKey { album: String::new(), title: format!("Bài {i}"), artist: "A".into(), duration_s: 180 };
 
-        // Hỏi cùng một bài nhiều lần khi đang chờ hoặc đã lưu thì chỉ phát yêu cầu 1 lần.
+        // Asking for the same track many times while it waits or is kept sends only 1 request.
         assert_eq!(st.request_if_needed(k(0)), Some(k(0)));
         assert_eq!(st.request_if_needed(k(0)), None);
         st.insert(k(0), None);
         assert_eq!(st.request_if_needed(k(0)), None);
 
-        // Chèn thêm 30 bài mới -> tổng vẫn tối đa 30, bài 0 bị đẩy ra.
+        // With 30 new tracks -> there are still at most 30, and track 0 is pushed out.
         for i in 1..=30 {
             st.insert(k(i), Some(parse_lrc("[00:01.00] hi")));
         }
@@ -708,10 +714,10 @@ mod tests {
         let m = sample_media("Đêm mưa", 5_000, 1_000, true);
         let key = track_key(&m).unwrap();
 
-        // Khi `config.music.lyrics` bật và nhạc đang phát: hỏi lời đúng 1 lần.
+        // With `config.music.lyrics` on and music playing: the lyrics are asked for exactly once.
         let fx = app.on(1_000, Msg::Event(Event::Media(Some(m.clone()))));
         assert!(fx.contains(&Effect::FetchLyrics(key.clone())));
-        // Mọi màn hình đều đang toàn màn hình thì không hỏi, vì không ai thấy lời.
+        // When every screen has a fullscreen app nothing is asked, because nobody sees the lyrics.
         let mut hidden = App::new(Config::default(), Saved::default());
         hidden.fullscreen = vec![true, true];
         let fx = hidden.on(1_000, Msg::Event(Event::Media(Some(m.clone()))));
@@ -719,42 +725,43 @@ mod tests {
         let fx2 = app.on(1_100, Msg::Event(Event::Media(Some(sample_media("Đêm mưa", 5_100, 1_100, true)))));
         assert!(!fx2.iter().any(|e| matches!(e, Effect::FetchLyrics(_))));
 
-        // Nhận lời: câu 1 lúc 10s, không lời lúc 15s, câu 2 lúc 20s.
+        // The lyrics come: line 1 at 10s, nothing at 15s, line 2 at 20s.
         let lyr = parse_lrc("[00:10.00] Câu một\n[00:15.00]\n[00:20.00] Câu hai");
         let fx3 = app.on(1_200, Msg::Event(Event::Lyrics(key, Some(lyr))));
-        // Ở t=1200: pos = 5100 + (1200 - 1100) = 5200 -> trước câu đầu -> None, hẹn Wake đúng lúc pos=10000 (t=6000).
+        // At t=1200: pos = 5100 + (1200 - 1100) = 5200 -> before the first line -> None, and Wake is set for exactly
+        // pos=10000 (t=6000).
         assert_eq!(app.current_lyric(), None);
         assert!(fx3.contains(&Effect::Wake(Some(6_000))));
 
-        // Tới t=6000: hiện "Câu một", hẹn câu tiếp (không lời) lúc pos=15000 (t=11000).
+        // At t=6000: shows the first line, and the next one (no lyrics) is set for pos=15000 (t=11000).
         let fx4 = app.on(6_000, Msg::Event(Event::Wake));
         assert_eq!(app.current_lyric(), Some("Câu một"));
         assert!(fx4.contains(&Effect::Wake(Some(11_000))));
 
-        // Tới t=11000: đoạn không lời -> None (hiện tên bài), hẹn câu 2 lúc pos=20000 (t=16000).
+        // At t=11000: a part without lyrics -> None (shows the track name), and line 2 is set for pos=20000 (t=16000).
         let fx5 = app.on(11_000, Msg::Event(Event::Wake));
         assert_eq!(app.current_lyric(), None);
         assert!(fx5.contains(&Effect::Wake(Some(16_000))));
 
-        // Tua nhanh tới 21s lúc t=12000 -> lập tức ra "Câu hai".
+        // Seeking forward to 21s at t=12000 -> the second line at once.
         app.on(12_000, Msg::Event(Event::Media(Some(sample_media("Đêm mưa", 21_000, 12_000, true)))));
         assert_eq!(app.current_lyric(), Some("Câu hai"));
 
-        // Tua ngược về 11s lúc t=13000 -> lập tức quay về "Câu một", hẹn đổi lúc t=17000.
+        // Seeking back to 11s at t=13000 -> back to the first line at once, and the change is set for t=17000.
         let fx_seek = app.on(13_000, Msg::Event(Event::Media(Some(sample_media("Đêm mưa", 11_000, 13_000, true)))));
         assert_eq!(app.current_lyric(), Some("Câu một"));
         assert!(fx_seek.contains(&Effect::Wake(Some(17_000))));
 
-        // Dừng nhạc -> không hẹn Wake cho lời.
+        // The music stops -> no Wake for the lyrics.
         let fx_pause = app.on(13_500, Msg::Event(Event::Media(Some(sample_media("Đêm mưa", 11_500, 13_500, false)))));
         assert!(!fx_pause.contains(&Effect::Wake(Some(17_000))));
 
-        // Phát lại rồi khoá máy -> không hẹn Wake nào.
+        // It plays again and the PC is locked -> no Wake.
         app.on(14_000, Msg::Event(Event::Media(Some(sample_media("Đêm mưa", 11_500, 14_000, true)))));
         let fx_away = app.on(14_100, Msg::Event(Event::Away(true)));
         assert!(fx_away.contains(&Effect::Wake(None)));
 
-        // Tắt `config.music.lyrics` -> trả None và không hỏi lời cho bài mới.
+        // With `config.music.lyrics` off -> returns None and asks for no lyrics for a new track.
         app.on(15_000, Msg::Event(Event::Away(false)));
         let mut cfg = app.config.clone();
         cfg.music.lyrics = false;
@@ -822,7 +829,7 @@ mod tests {
             let song = parse_lrc("[00:00]A\n[00:00]테스트\n[00:05]B\n[00:09]C");
             app.on(0, Msg::Event(Event::Lyrics(key, Some(song))));
             let scroll = || Msg::Do(0, Action::Lyric(LyricDo::Scroll(-1)));
-            // Câu A vẫn đang hát cho đến đúng mốc 5000.
+            // Line A is still sung until exactly 5000.
             app.on(4900, scroll());
             assert_eq!(app.lyrics.preview, Some(1));
             app.on(4901, Msg::Do(0, Action::Lyric(LyricDo::Follow)));

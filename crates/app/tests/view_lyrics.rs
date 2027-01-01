@@ -1,4 +1,4 @@
-//! Ảnh mẫu chỉ dùng lời tự viết. Đặt PILUNE_OUT để xuất PNG.
+//! The sample pictures only use lyrics written for them. Set PILUNE_OUT to write PNG files.
 use pilune::{view, view::Cx};
 use pilune_core::{
     lyrics::{LyricDo as Do, parse_lrc, parse_plain, track_key},
@@ -345,6 +345,8 @@ fn lyrics_on_light_and_dark_wallpapers() {
     for (tone, bgra) in [("light", [242, 208, 171, 255]), ("dark", [45, 30, 23, 255])] {
         let mut app = sample::app(&|name| sample_pic(&ink, name));
         app.themes[0] = color::theme(&Bitmap { w: 4, h: 4, px: bgra.repeat(16) }, None);
+        // Fresh notices go above the music on the home page.
+        app.notices.clear();
         app.config.music.album_background = pilune_core::config::AlbumBackground::WholePanel;
         app.config.pill.shape = pilune_core::config::Shape::Floating;
         app.config.pill.tiles = ["music", "timer", "focus", "calendar"].map(String::from).into();
@@ -400,17 +402,19 @@ fn lyrics_on_light_and_dark_wallpapers() {
     }
 }
 
-// Dùng cùng bìa neo trên, trang lời phủ kín chiều cao. Chỉ dịch hai phần nội dung như lúc kéo trong Win.
+// With the same cover fixed above, the lyrics page fills the whole height. Only the two contents move, as when dragging
+// in Win.
 fn compare_pages(ink: &Ink, tone: &str, a: Node<Action>, b: Node<Action>) {
     fn shift(l: &mut Laid, dx: f32) {
         l.rect.x += dx;
         for kid in &mut l.kids { shift(kid, dx); }
     }
     let w = view::PANEL_W;
-    let check = |n: &Node<Action>, tall: f32| {
+    let check = |n: &Node<Action>, tall: Option<f32>| {
         let l = layout(ink, n, w, 900.);
         let tree = layer::extract(Key::of("panel"), n, &l);
-        // Trên trang chính, toạ độ ô nhạc tính từ đầu vùng cuộn, dưới hàng tiêu đề.
+        // On the main page, the coordinates of the music tile count from the start of the scrolling area, below the
+        // header row.
         let rect = |name| {
             let find = |key| tree.layers.iter().find(|s| s.key == key).unwrap();
             let layer = find(Key::at(name, 9));
@@ -421,12 +425,17 @@ fn compare_pages(ink: &Ink, tone: &str, a: Node<Action>, b: Node<Action>) {
             }
             rect
         };
-        let video = rect("home-video");
-        assert_eq!((video.x, video.y, video.w, video.h), (0., 0., w, tall));
+        // Only the lyrics have the cover behind them.
+        if let Some(tall) = tall {
+            let video = rect("home-video");
+            assert_eq!((video.x, video.y, video.w, video.h), (0., 0., w, tall));
+        } else {
+            assert!(tree.layers.iter().all(|s| s.key != Key::at("home-video", 9)));
+        }
         (l.rect.h, rect("media-art-cover"))
     };
-    let (ha, ra) = check(&a, w);
-    let (hb, rb) = check(&b, 548.);
+    let (ha, ra) = check(&a, None);
+    let (hb, rb) = check(&b, Some(548.));
     assert_eq!(ra, rb, "bìa nhỏ không dịch khi đổi trang");
     let Some(dir) = std::env::var_os("ANH_PILL") else { return };
     let dir = std::path::Path::new(&dir);
@@ -468,7 +477,7 @@ fn lyrics_swipe_both_ways_with_scrolling_and_shared_art() {
     app.config.pill.tiles = ["music", "timer", "focus", "calendar", "notifications", "todos"].map(String::from).into();
     app.config.music.album_background = pilune_core::config::AlbumBackground::WholePanel;
     let m = app.media.as_ref().unwrap();
-    // Một nguồn Composition đổi độ sáng thay cho bộ giải mã và luồng nhạc thật.
+    // A Composition source that changes its brightness takes the place of the decoder and the real music stream.
     let comp = ui.compositor();
     let sprite = comp.CreateSpriteVisual().unwrap();
     let mut size = sprite.Size().unwrap();

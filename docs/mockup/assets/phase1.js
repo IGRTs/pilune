@@ -1,5 +1,5 @@
-/* Những trạng thái của Đợt 1: bỏ các cụm và ô thuộc đợt sau, thêm các trang con của bảng chính.
-   Mở bằng index.html?d1=<tên>, ví dụ ?d1=viec. Danh sách tên nằm ở D1.ten. */
+/* The states of round 1: without the groups and tiles of later rounds, and with the inner pages of the main panel.
+   Open with index.html?d1=<name>, for example ?d1=viec. The names are listed in D1.ten. */
 (()=>{
 const G='<style>.bar .isl[data-card=walls],.bar .isl[data-card=weather],.bar .isl[data-card=repo],.bar .isl[data-card=github]{display:none!important}'
 +'.pg{padding-bottom:18px}.pg .bk{height:62px;margin:0 0 2px}.pg .bk>.r{margin-left:auto;font-size:14px;font-weight:500;color:var(--g)}.pg h4{margin:16px 0 7px;font-size:13px;font-weight:600;color:var(--g)}.pg .li{padding:8px 0}'
@@ -53,7 +53,7 @@ const C1={
     lay.append(e)},
   menupill:()=>mn([['Tạm ẩn thanh và pill','eye-off'],['Chỉnh Pill và Notch','options'],['Cài đặt Pilune','settings'],['Hiện taskbar Windows','desktop'],['Chạy cùng Windows','checkmark'],0,['Thoát Pilune','power']],860),
 };
-/* Nhóm: thanh (chụp dải 60 px), pill, bang, the */
+/* Groups: thanh (the bar, a strip of 60 px), pill, bang (panels), the (cards) */
 const ten={thanh:['clock','music'],pill:['clock','music','agent','code','vol','done','timer','msg',...Object.keys(S)],bang:Object.keys(P),the:['ai','pc/cpu','pc/gpu','pc/ram','pc/clean','tray',...Object.keys(C1)]};
 window.D1={ten,nhac,mo:(nhom,t,dang='float')=>{lay.querySelectorAll('#d1the').forEach(e=>e.remove());
   if(nhom=='bang'){V.home=P[t];go({state:'music',card:null,shape:dang});go({state:'home'});return'#pill'}

@@ -1,4 +1,4 @@
-//! Đổi đơn vị: 10 nhóm (Dài, Nặng, Dung lượng 1000/1024, Thời gian, Nhiệt độ, Tốc độ, Diện tích, Thể tích, Góc, CSS).
+//! Unit conversion: 10 groups (Length, Weight, Data 1000/1024, Time, Temperature, Speed, Area, Volume, Angle, CSS).
 
 use std::f64::consts::PI;
 
@@ -12,15 +12,15 @@ const TEMP_CAT: usize = 4;
 const CSS_CAT: usize = 9;
 
 struct Unit {
-    /// Ký hiệu hiển thị trong kết quả và trên thanh.
+    /// The symbol shown in the results and on the bar.
     sym: &'static str,
-    /// Nhãn nút chọn đơn vị gốc (tránh ký tự quá mảnh).
+    /// The label of the button that picks the source unit (avoiding characters that are too thin).
     chip: &'static str,
-    /// Tên tiếng Việt trên từng dòng.
+    /// The name on each row.
     name: &'static str,
-    /// Hệ số đổi sang đơn vị cơ sở (không dùng cho Nhiệt độ).
+    /// The factor to the base unit (not used for Temperature).
     factor: f64,
-    /// Các cách gõ tắt nhận diện được (chữ thường).
+    /// The short forms it recognises (lower case).
     aliases: &'static [&'static str],
 }
 
@@ -233,7 +233,7 @@ fn convert(cat: usize, from: usize, to: usize, v: f64) -> f64 {
     v * units[from].factor / units[to].factor
 }
 
-/// Viết số kiểu Việt Nam: dấu chấm ngăn hàng nghìn, dấu phẩy thập phân.
+/// Writes numbers the Vietnamese way: a dot between thousands, a decimal comma.
 pub fn format_vn(v: f64) -> String {
     if !v.is_finite() {
         return "—".into();
@@ -390,7 +390,7 @@ pub fn pick_source(app: &mut App, cat: usize, unit: usize) {
     slot.from = unit;
 }
 
-/// Chọn dòng kết quả làm cặp chính trên thanh và trả chuỗi để chép.
+/// Makes a result row the main pair on the bar and returns the text to copy.
 pub fn pick_target(app: &mut App, cat: usize, unit: usize) -> Option<String> {
     if cat >= CAT_COUNT || unit >= CATEGORIES[cat].units.len() {
         return None;
@@ -478,7 +478,7 @@ fn find_unit(prefer_cat: usize, raw: &str) -> Option<(usize, usize)> {
         }
         None
     };
-    // Ưu tiên khớp đúng hoa/thường trong nhóm đang chọn, rồi mọi nhóm, cuối cùng mới bỏ hoa/thường.
+    // Prefers an exact match of case in the selected group, then in every group, and only then ignores case.
     if let Some(hit) = check_cat(prefer_cat, true) {
         return Some(hit);
     }
@@ -523,7 +523,7 @@ mod tests {
         let f = face(&app);
         assert_eq!(f.chip, vec![Bit::Text("5 km = 3,1069 mi".into(), Tone::Plain)]);
 
-        // "1,5 GB" tự chuyển sang nhóm Dung lượng và có cả hệ 1000 lẫn 1024.
+        // "1,5 GB" changes to the Data group by itself and has both the 1000 and the 1024 systems.
         set_input(&mut app, "1,5 GB");
         assert_eq!(app.tab("unit_converter"), 2);
         let f = face(&app);
@@ -539,7 +539,7 @@ mod tests {
         assert!(lines.iter().any(|(_, v)| v == "1.500 MB"), "{lines:?}");
         assert!(lines.iter().any(|(_, v)| v == "1,397 GiB"), "{lines:?}");
 
-        // "72 F" tự chuyển sang Nhiệt độ.
+        // "72 F" changes to Temperature by itself.
         set_input(&mut app, "72 F");
         assert_eq!(app.tab("unit_converter"), 4);
         let f = face(&app);
@@ -555,11 +555,11 @@ mod tests {
         assert!(lines.iter().any(|v| v == "22,2222 °C"), "{lines:?}");
         assert!(lines.iter().any(|v| v == "295,3722 K"), "{lines:?}");
 
-        // Nhiệt độ âm: -40 C = -40 F.
+        // Negative temperatures: -40 C = -40 F.
         set_input(&mut app, "-40 C");
         assert_eq!(convert(TEMP_CAT, 0, 1, -40.0), -40.0);
 
-        // CSS gốc 16: 16 px = 1 rem = 1 em = 12 pt.
+        // CSS with a base of 16: 16 px = 1 rem = 1 em = 12 pt.
         set_input(&mut app, "16 px");
         assert_eq!(app.tab("unit_converter"), 9);
         let f = face(&app);

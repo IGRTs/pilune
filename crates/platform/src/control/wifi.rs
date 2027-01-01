@@ -1,4 +1,4 @@
-//! Nối mạng Wi-Fi bằng mật khẩu, đọc chi tiết và mật khẩu của mạng đang nối.
+//! Connect to a Wi-Fi network with a password, and read the details and the password of the connected network.
 use pilune_core::t;
 use super::radio::{Wlan, known, ssid};
 use crate::status::wlan_ok;
@@ -22,14 +22,16 @@ use windows::{
     core::{GUID, HSTRING, PWSTR},
 };
 
-/// Windows tự thử vài lần rồi mới chịu thua, bộ phát yếu cũng cần vài giây để cấp quyền vào.
+/// Windows tries a few times by itself before it gives up, and a weak access point needs a few seconds to let a device
+/// in.
 const JOIN: Duration = Duration::from_secs(20);
-/// Sau lần thử hỏng vì sai khoá, chỉ chờ thêm chừng này.
+/// After an attempt that failed because of a wrong key, only wait this much longer.
 const LAST_CHANCE: Duration = Duration::from_secs(4);
 
-// ---- Nối ----
+// ---- Connecting ----
 
-/// Tên kiểu khoá và kiểu mã hoá trong hồ sơ mạng. `None` khi phải đăng nhập bằng tài khoản, hoặc khoá WEP đã quá cũ.
+/// The names of the kinds of key and encryption in a network profile. `None` when an account is needed to sign in, or
+/// for the outdated WEP key.
 pub(super) fn lock(n: &WLAN_AVAILABLE_NETWORK_V2) -> Option<(&'static str, &'static str)> {
     let cipher = if n.dot11DefaultCipherAlgorithm == DOT11_CIPHER_ALGO_TKIP { "TKIP" } else { "AES" };
     match n.dot11DefaultAuthAlgorithm {
@@ -51,7 +53,7 @@ fn escape(s: &str) -> String {
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
             '\'' => out.push_str("&apos;"),
-            // XML 1.0 không nhận ký tự điều khiển, tên mạng thì được phép có.
+            // XML 1.0 does not take control characters, while a network name may have them.
             c if c.is_control() => {}
             c => out.push(c),
         }
@@ -64,7 +66,8 @@ fn unescape(s: &str) -> String {
     named.iter().fold(s.to_string(), |s, (from, to)| s.replace(from, to))
 }
 
-/// Hồ sơ mạng theo khuôn của Windows. Tên mạng ghi bằng số hệ 16 vì nó là byte, không chắc là chữ.
+/// A network profile in the form that Windows uses. The network name is written in hexadecimal, as it is made of bytes
+/// and may not be text.
 fn profile(name: &str, id: &[u8], (auth, cipher): (&str, &str), key: Option<&str>) -> String {
     let hex: String = id.iter().map(|b| format!("{b:02X}")).collect();
     let shared = key.map_or(String::new(), |k| {
@@ -89,7 +92,8 @@ fn tag<'a>(xml: &'a str, name: &str) -> Option<&'a str> {
     xml.get(from..)?.split_once(&format!("</{name}>")).map(|(value, _)| value)
 }
 
-/// Lý do nói rằng khoá không khớp. Windows đặt mọi lỗi lúc trao đổi khoá trong một dải riêng.
+/// The reasons that say the key does not match. Windows has a range of its own for every error while keys are
+/// exchanged.
 fn wrong_key(reason: u32) -> bool {
     matches!(reason, WLAN_REASON_CODE_MSMSEC_PSK_MISMATCH_SUSPECTED | WLAN_REASON_CODE_KEY_MISMATCH)
 }
@@ -101,7 +105,8 @@ struct Note {
 }
 
 unsafe extern "system" fn on_note(data: *mut L2_NOTIFICATION_DATA, tx: *mut c_void) {
-    // SAFETY: Windows đưa vùng nhớ còn sống trong lời gọi; `tx` sống tới sau khi gỡ đăng ký, mà gỡ thì chờ lời gọi xong.
+    // SAFETY: Windows gives memory that lives during the call. `tx` lives until after unregistering, which waits for
+    // the call to finish.
     let (n, tx) = unsafe { (&*data, &*tx.cast::<(GUID, Sender<Note>)>()) };
     let code = WLAN_NOTIFICATION_ACM(n.NotificationCode as i32);
     let done = code == wlan_notification_acm_connection_complete;
@@ -112,7 +117,7 @@ unsafe extern "system" fn on_note(data: *mut L2_NOTIFICATION_DATA, tx: *mut c_vo
     {
         return;
     }
-    // SAFETY: Hai mã trên luôn kèm kiểu này, kích thước vừa được kiểm tra.
+    // SAFETY: Both codes above always come with this type, and the size was just checked.
     let c = unsafe { &*n.pData.cast::<WLAN_CONNECTION_NOTIFICATION_DATA>() };
     let _ = tx.1.send(Note { done, reason: c.wlanReasonCode, profile: wide(&c.strProfileName) });
 }
@@ -123,7 +128,7 @@ fn wide(s: &[u16]) -> String {
 
 fn read_profile(client: &Wlan, id: &GUID, name: &str, mut flags: u32) -> Option<(String, u32)> {
     let mut xml = PWSTR::null();
-    // SAFETY: Windows cấp chuỗi có NUL ở cuối, chép xong thì trả lại.
+    // SAFETY: Windows allocates a string that ends with NUL, which is given back after copying.
     unsafe {
         if !wlan_ok("WlanGetProfile", WlanGetProfile(client.0, id, &HSTRING::from(name), None, &mut xml, Some(&mut flags), None)) || xml.is_null() {
             return None;
@@ -136,7 +141,8 @@ fn read_profile(client: &Wlan, id: &GUID, name: &str, mut flags: u32) -> Option<
 
 fn write_profile(client: &Wlan, id: &GUID, xml: &str, existing: Option<u32>) -> std::result::Result<(), Tried> {
     let xml = HSTRING::from(xml);
-    // Hồ sơ dùng chung cho cả máy, như khi nối bằng Windows. Máy công ty có thể cấm, khi đó lưu riêng cho người dùng này.
+    // A profile for the whole computer, as when connecting through Windows. A company computer may forbid it, and then
+    // it is saved for this user only.
     save_scope(existing, |scope| {
         let mut reason = 0;
         // SAFETY: The XML is NUL-terminated and both the GUID and reason outlive the call.
@@ -159,8 +165,9 @@ fn save_scope(existing: Option<u32>, mut write: impl FnMut(u32) -> u32) -> std::
     }
 }
 
-/// Nối và chờ kết quả, tối đa [`JOIN`]. Có mật khẩu thì ghi hồ sơ mới; nối hỏng thì trả lại hồ sơ cũ hoặc xoá hồ sơ vừa ghi,
-/// để Windows không giữ một mật khẩu sai.
+/// Connect and wait for the result, [`JOIN`] at most. With a password a new profile is written. If connecting fails,
+/// the old profile is put back or the new one deleted,
+/// so Windows does not keep a wrong password.
 pub(super) fn join(name: &str, key: Option<&Secret>, adapter: Option<u128>) -> Tried {
     let Ok(client) = Wlan::open() else { return Tried::Failed };
     let Some(id) = client.adapter().map(|a| a.InterfaceGuid) else { return Tried::Failed };
@@ -188,7 +195,7 @@ pub(super) fn join(name: &str, key: Option<&Secret>, adapter: Option<u128>) -> T
     if how != Tried::Joined && fresh {
         match old {
             Some((xml, flags)) => _ = write_profile(&client, &id, &xml, Some(flags)),
-            // SAFETY: Tên có NUL còn sống trong lời gọi, hồ sơ này do chính lần nối vừa rồi tạo ra.
+            // SAFETY: The name ends with NUL and lives during the call, and this very connection made the profile.
             None => _ = wlan_ok("WlanDeleteProfile", unsafe { WlanDeleteProfile(client.0, &id, &HSTRING::from(&label), None) }),
         }
     }
@@ -200,7 +207,8 @@ fn connect(client: &Wlan, id: &GUID, label: &str, bss: DOT11_BSS_TYPE) -> Tried 
     let tx = Box::new((*id, tx));
     let listen = |on: bool| {
         let (source, call) = if on { (WLAN_NOTIFICATION_SOURCE_ACM, Some(on_note as _)) } else { (WLAN_NOTIFICATION_SOURCE_NONE, None) };
-        // SAFETY: `tx` sống lâu hơn lần đăng ký: luôn gỡ ở cuối hàm, và Windows chờ lời gọi đang chạy xong rồi mới trả về.
+        // SAFETY: `tx` lives longer than the registration: it is always removed at the end of the function, and Windows
+        // waits for a running call before it returns.
         unsafe { WlanRegisterNotification(client.0, source, false, call, Some(ptr::from_ref(&*tx).cast()), None, None) }
     };
     if !wlan_ok("WlanRegisterNotification", listen(true)) {
@@ -213,7 +221,7 @@ fn connect(client: &Wlan, id: &GUID, label: &str, bss: DOT11_BSS_TYPE) -> Tried 
         dot11BssType: bss,
         ..Default::default()
     };
-    // SAFETY: Tên hồ sơ có NUL còn sống tới khi WlanConnect trả về.
+    // SAFETY: The profile name ends with NUL and lives until WlanConnect returns.
     let started = wlan_ok("WlanConnect", unsafe { WlanConnect(client.0, id, &params, None) });
     let how = if started { wait(&rx, label, JOIN, LAST_CHANCE) } else { Tried::Failed };
     wlan_ok("WlanRegisterNotification", listen(false));
@@ -244,9 +252,10 @@ fn wait(rx: &mpsc::Receiver<Note>, label: &str, mut left: Duration, last: Durati
     how
 }
 
-// ---- Mạng đang nối ----
+// ---- The connected network ----
 
-/// Mật khẩu Windows đang lưu cho mạng đang nối. `None` khi Windows không cho đọc hoặc mạng không có mật khẩu.
+/// The password that Windows keeps for the connected network. `None` when Windows does not let it be read or the
+/// network has none.
 pub fn key(adapter: Option<u128>, expected: Option<&str>) -> Option<Secret> {
     let client = Wlan::open().ok()?;
     let id = client.adapter()?.InterfaceGuid;
@@ -291,7 +300,8 @@ fn standard(phy: DOT11_PHY_TYPE) -> &'static str {
     }
 }
 
-/// Phần hiếm khi đổi: tần số và các địa chỉ. Hỏi Windows mất khoảng 30 ms nên không hỏi lại ở mỗi nhịp 2 giây.
+/// The part that rarely changes: the frequency and the addresses. Asking Windows takes about 30 ms, so it is not asked
+/// again on every beat of 2 seconds.
 pub(super) struct Kept {
     at: Instant,
     ip: String,
@@ -299,7 +309,7 @@ pub(super) struct Kept {
 }
 const KEEP: Duration = Duration::from_secs(20);
 
-/// Địa chỉ IPv4 đang dùng, và mọi chi tiết khác.
+/// The IPv4 address in use, and every other detail.
 pub(super) fn about(
     client: &Wlan,
     id: &GUID,
@@ -328,15 +338,15 @@ pub(super) fn about(
         return (Some(k.ip.clone()), out);
     }
     let ip = addresses(id, &mut out);
-    // Chưa được cấp địa chỉ thì nhịp sau hỏi lại.
+    // There is no address yet, so ask again on the next beat.
     *kept = ip.clone().map(|ip| Kept { at: Instant::now(), ip, about: out.clone() });
     (ip, out)
 }
 
-/// Tần số của đúng bộ phát đang nối, tính bằng MHz.
+/// The frequency of the very access point that is connected, in MHz.
 fn station(client: &Wlan, id: &GUID, a: &WLAN_ASSOCIATION_ATTRIBUTES, s: &WLAN_SECURITY_ATTRIBUTES) -> Option<u32> {
     let mut list = ptr::null_mut();
-    // SAFETY: Windows cấp mảng có đúng dwNumberOfItems mục; tìm xong mới trả lại.
+    // SAFETY: Windows allocates an array with exactly dwNumberOfItems items, which is given back after the search.
     unsafe {
         let secured = s.bSecurityEnabled.as_bool();
         if !client.check_station(WlanGetNetworkBssList(client.0, id, Some(&a.dot11Ssid), a.dot11BssType, secured, None, &mut list)) || list.is_null() {
@@ -352,7 +362,7 @@ fn station(client: &Wlan, id: &GUID, a: &WLAN_ASSOCIATION_ATTRIBUTES, s: &WLAN_S
 
 fn rssi(client: &Wlan, id: &GUID) -> Option<i32> {
     let (mut data, mut len) = (ptr::null_mut(), 0);
-    // SAFETY: Mã này trả một số LONG, kiểm tra kích thước trước khi đọc.
+    // SAFETY: This code returns one LONG number, and the size is checked before reading.
     unsafe {
         if !wlan_ok("WlanQueryInterface(rssi)", WlanQueryInterface(client.0, id, wlan_intf_opcode_rssi, None, &mut len, &mut data, None)) || data.is_null() {
             return None;
@@ -368,7 +378,7 @@ fn ip(a: &SOCKET_ADDRESS) -> Option<IpAddr> {
     if a.lpSockaddr.is_null() || len < size_of::<SOCKADDR_IN>() {
         return None;
     }
-    // SAFETY: Khác null và đủ dài cho kiểu ứng với họ địa chỉ.
+    // SAFETY: It is not null and long enough for the type that goes with the address family.
     unsafe {
         match (*a.lpSockaddr).sa_family {
             AF_INET => Some(Ipv4Addr::from((*a.lpSockaddr.cast::<SOCKADDR_IN>()).sin_addr.S_un.S_addr.to_ne_bytes()).into()),
@@ -380,14 +390,14 @@ fn ip(a: &SOCKET_ADDRESS) -> Option<IpAddr> {
     }
 }
 
-/// Địa chỉ của card Wi-Fi: IPv4 trả về, phần còn lại ghi vào `out`.
+/// The addresses of the Wi-Fi adapter: IPv4 is returned, and the rest is written to `out`.
 fn addresses(id: &GUID, out: &mut WifiAbout) -> Option<String> {
     let flags = GAA_FLAG_INCLUDE_GATEWAYS | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST;
     let mut size = 16_384u32;
-    // Mảng u64 để đúng canh lề của cấu trúc.
+    // An array of u64, so the struct is aligned correctly.
     let mut buf = vec![0u64; size as usize / 8];
     let ok = (0..3).any(|_| {
-        // SAFETY: Vùng đệm dài đúng `size` byte.
+        // SAFETY: The buffer is exactly `size` bytes long.
         let rc = unsafe { GetAdaptersAddresses(AF_UNSPEC.0 as u32, flags, None, Some(buf.as_mut_ptr().cast()), &mut size) };
         if rc == ERROR_BUFFER_OVERFLOW.0 {
             buf.resize((size as usize).div_ceil(8), 0);
@@ -398,7 +408,8 @@ fn addresses(id: &GUID, out: &mut WifiAbout) -> Option<String> {
         return None;
     }
     let name = format!("{{{id:?}}}");
-    // SAFETY: Danh sách móc nối nằm trọn trong `buf`, mọi con trỏ trong đó do Windows ghi và còn sống tới cuối hàm.
+    // SAFETY: The linked list lies completely within `buf`, and every pointer in it was written by Windows and lives
+    // until the end of the function.
     unsafe {
         let mut at = buf.as_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
         while !at.is_null() && !(*at).AdapterName.to_string().is_ok_and(|n| n.eq_ignore_ascii_case(&name)) {
@@ -428,7 +439,7 @@ fn addresses(id: &GUID, out: &mut WifiAbout) -> Option<String> {
             dns.extend(ip(&row.Address));
             d = row.Next;
         }
-        // Địa chỉ IPv4 ngắn và quen hơn, đứng trước.
+        // The IPv4 address is shorter and more familiar, so it comes first.
         gates.sort_by_key(IpAddr::is_ipv6);
         dns.sort_by_key(IpAddr::is_ipv6);
         out.gateway = gates.first().map(IpAddr::to_string);
@@ -486,7 +497,7 @@ mod tests {
         assert_eq!(lock(&net(DOT11_AUTH_ALGO_WPA_PSK, DOT11_CIPHER_ALGO_TKIP, true)), Some(("WPAPSK", "TKIP")));
         assert_eq!(lock(&net(DOT11_AUTH_ALGO_WPA3_SAE, DOT11_CIPHER_ALGO_CCMP, true)), Some(("WPA3SAE", "AES")));
         assert_eq!(lock(&net(DOT11_AUTH_ALGO_80211_OPEN, DOT11_CIPHER_ALGO_NONE, false)), Some(("open", "none")));
-        // WEP và mạng công ty.
+        // WEP and company networks.
         assert_eq!(lock(&net(DOT11_AUTH_ALGO_80211_OPEN, DOT11_CIPHER_ALGO_WEP, true)), None);
         assert_eq!(lock(&net(DOT11_AUTH_ALGO_RSNA, DOT11_CIPHER_ALGO_CCMP, true)), None);
     }
@@ -512,7 +523,8 @@ mod tests {
         assert_eq!(run(&[(true, 0, "Khác")]), Tried::Failed);
     }
 
-    /// Đọc máy thật, chỉ in có hay không. Không nối, không ngắt, không ghi hồ sơ.
+    /// Reads the real computer and only prints whether something is there. It does not connect, disconnect or write a
+    /// profile.
     #[test]
     fn reads_the_connected_network() {
         let Some((client, id)) = Wlan::open().ok().and_then(|c| c.adapter().map(|a| (c, a.InterfaceGuid))) else {

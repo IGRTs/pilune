@@ -1,6 +1,6 @@
-//! Mặt chung của tiện ích: dựng mọi loại khối để soi bằng mắt, và kiểm tra những gì đo được.
+//! The common side of widgets: draws every kind of block to look at, and checks what can be measured.
 //!
-//! Đặt biến môi trường `PILUNE_OUT` là một thư mục thì ảnh được ghi vào đó.
+//! When the environment variable `PILUNE_OUT` is a folder, the pictures are written there.
 
 use std::collections::HashMap;
 
@@ -162,7 +162,7 @@ fn every_widget_icon_exists() {
     look("bau-troi", &ink, &pilune_ui::node::row(sky).gap(6.0).bg(Color::rgb(0x1a1a20)));
 }
 
-/// Mọi tiện ích có sẵn phải có tên icon thật và một cụm không trống.
+/// Every built-in widget has to have the name of a real icon and a group that is not empty.
 #[test]
 fn every_built_in_widget_has_a_cluster() {
     let ink = Ink::new().unwrap();
@@ -180,7 +180,7 @@ fn every_built_in_widget_has_a_cluster() {
     }
 }
 
-/// Cụm nào trên thanh bấm vào cũng phải mở được thứ gì đó, ở cả hai dáng.
+/// A click on any group on the bar has to open something, in both shapes.
 #[test]
 fn every_cluster_on_the_bar_opens_something_when_clicked() {
     let ink = Ink::new().unwrap();
@@ -239,7 +239,7 @@ fn the_bar_page_shows_what_is_picked_found_and_hidden() {
     look("menu-chip", &ink, &menu("machine"));
     look("menu-wallpaper", &ink, &menu("wallpaper"));
     look("menu-ai", &ink, &menu("quota"));
-    // Nhiều cụm hơn chỗ trống: mô hình vẫn vừa khung và nói rõ cụm nào đang ẩn.
+    // More groups than there is room for: the model still fits its frame and says clearly which groups are hidden.
     for id in ["device_batteries", "calendar", "world_clock", "timer", "network", "disks", "todos", "notes", "weather"] {
         run(&mut app, Do::Place(intern(id), Some(pilune_core::settings::Side::Left)));
     }
@@ -278,7 +278,7 @@ fn a_carried_cluster_keeps_its_frame_and_leaves_a_gap() {
     };
     let before = bar(&app);
     let gap = find(&before, "apps").unwrap().0;
-    // Kéo Ổ đĩa vào trước hàng app: hàng app dạt ra đúng một cụm.
+    // Drags Drives in front of the row of apps: the row gives way by exactly one group.
     step(&mut app, "disks", Sorted::Start);
     step(&mut app, "disks", Sorted::Near(code("apps"), false));
     let moved = bar(&app);
@@ -287,13 +287,13 @@ fn a_carried_cluster_keeps_its_frame_and_leaves_a_gap() {
     assert!((apps.x - (disk.x + disk.w + 6.0)).abs() < 1.0);
     step(&mut app, "disks", Sorted::Cancel);
 
-    // Kéo cụm cuối cùng của bên trái ra ngoài: khung vẫn còn, mờ đi, và bên trái có chỗ để thả về.
+    // Drags the last group on the left out: its frame is still there, faint, and the left has a place to drop it back.
     step(&mut app, "machine", Sorted::Start);
     step(&mut app, "machine", Sorted::Away);
     let out = bar(&app);
     assert_eq!(find(&out, "machine").unwrap().1, 0.5);
     assert!(out.iter().any(|f| f.content.sort.as_ref().is_some_and(|s| s.id == LEFT_END)));
-    // Màn hình khác không có cụm nào đang bay.
+    // No group is flying on the other display.
     let other = pilune::frames::bar(&Cx::new(&app, 1, &ink), 1920.0).0;
     assert!(find(&other, "machine").is_none());
     step(&mut app, "machine", Sorted::Near(LEFT_END, false));

@@ -1,4 +1,4 @@
-//! Đọc mã QR trên ảnh BGRA nhân sẵn alpha, không mở liên kết tại đây.
+//! Reads the QR code in a BGRA picture with premultiplied alpha, and opens no link here.
 use std::io::{Read, Write};
 use std::os::windows::{io::AsRawHandle, process::CommandExt};
 use std::process::{Command, Stdio};
@@ -118,7 +118,7 @@ fn scan_qr(bmp: &Bitmap) -> Vec<QrHit> {
     let small = (bmp.w.max(bmp.h) > LIMIT).then(|| bmp.shrunk(LIMIT));
     let src = small.as_ref().map_or(bmp, |pic| pic.0.as_ref());
     let (w, h) = (src.w as usize, src.h as usize);
-    // Chừa nền trắng cho mã bị cắt sát cạnh. Trộn cả pixel trong suốt lên nền trắng.
+    // Leaves a white margin for a code that was cut right at its edge. Transparent pixels are mixed with white too.
     let pad = (w.min(h) / 12).clamp(12, 128);
     let mut image = rqrr::PreparedImage::prepare_from_greyscale(w + 2 * pad, h + 2 * pad, |x, y| {
         if x < pad || y < pad || x >= w + pad || y >= h + pad {
@@ -145,7 +145,7 @@ fn scan_qr(bmp: &Bitmap) -> Vec<QrHit> {
 mod tests {
     use super::*;
 
-    // QR phiên bản 1-L, chế độ byte, nội dung https://pilune.io
+    // QR version 1-L, byte mode, with the content https://pilune.io
     const MATRIX: [&str; 21] = [
         "111111101101001111111",
         "100000101101001000001",

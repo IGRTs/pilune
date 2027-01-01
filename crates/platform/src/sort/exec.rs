@@ -1,4 +1,5 @@
-//! Thực thi kế hoạch và hoàn tác bằng handle (`FileRenameInfoEx`), chép khác ổ an toàn và `IFileOperation` cho Thùng rác.
+//! Carries out a plan and undoes it through handles (`FileRenameInfoEx`), copies safely between drives, and uses
+//! `IFileOperation` for the Recycle Bin.
 
 use pilune_core::{t, tf};
 use std::collections::{HashMap, HashSet};
@@ -49,7 +50,7 @@ fn user_moved_msg() -> &'static str { t!("Bạn đã dời file này", "You move
 
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
-/// Giao diện tách riêng Thùng rác để kiểm thử không bao giờ đụng Thùng rác thật của Windows.
+/// The Recycle Bin has its own interface, so the tests never touch the real one of Windows.
 pub(crate) trait Trash: Send + Sync {
     fn recycle(&self, path: &Path, expected: FileId) -> io::Result<Option<PathBuf>>;
 }
@@ -129,8 +130,9 @@ impl IFileOperationProgressSink_Impl for RecycleSink_Impl {
     ) -> windows_core::Result<()> {
         Ok(())
     }
-    /// File lớn hơn Thùng rác, hoặc ổ đã tắt Thùng rác, thì Windows xoá hẳn mà không hỏi vì đang chạy không giao diện.
-    /// Thà không làm: chỉ cho đi tiếp khi Windows báo là bỏ vào Thùng rác được.
+    /// When a file is larger than the Recycle Bin, or it is off for the drive, Windows deletes the file for good
+    /// without asking, as there is no interface here.
+    /// Better not to do it at all: it only goes on when Windows says that the file can go to the Recycle Bin.
     fn PreDeleteItem(&self, dwflags: u32, _psiitem: Ref<'_, IShellItem>) -> windows_core::Result<()> {
         if dwflags & windows::Win32::UI::Shell::TSF_DELETE_RECYCLE_IF_POSSIBLE.0 as u32 == 0
             || !open_no_follow(&self.path, FILE_READ_ATTRIBUTES.0, SHARE_ALL)
@@ -151,7 +153,8 @@ impl IFileOperationProgressSink_Impl for RecycleSink_Impl {
         if hrdelete.is_ok()
             && let Some(item) = psinewlycreated.as_ref()
         {
-            // SAFETY: `item` là `IShellItem` hợp lệ từ Shell; chuỗi `SIGDN_FILESYSPATH` giải phóng bằng `CoTaskMemFree`.
+            // SAFETY: `item` is a valid `IShellItem` from the Shell, and `CoTaskMemFree` frees the `SIGDN_FILESYSPATH`
+            // string.
             unsafe {
                 if let Ok(pw) = item.GetDisplayName(SIGDN_FILESYSPATH) {
                     if let Ok(text) = pw.to_string() {
@@ -203,7 +206,7 @@ impl Trash for ShellTrash {
         let wide = to_wide_shell(path);
         let sink_obj = RecycleSink { path: path.into(), expected, trashed: Mutex::new(None) };
         let sink_iface: IFileOperationProgressSink = sink_obj.into();
-        // SAFETY: COM STA đã khởi tạo; `wide` kết thúc bằng NUL; mọi đối tượng COM được quản lý đúng vòng đời.
+        // SAFETY: COM is set up as STA, `wide` ends with NUL, and every COM object lives as long as it should.
         unsafe {
             let op: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_INPROC_SERVER)
                 .map_err(io::Error::from)?;
@@ -226,7 +229,7 @@ impl Trash for ShellTrash {
             })();
             let _ = op.Unadvise(cookie);
             res?;
-            // Đọc đường dẫn trong Thùng rác từ sink nếu Windows có trả về.
+            // Read the path in the Recycle Bin from the sink when Windows returned one.
             let impl_ref: &RecycleSink = windows_core::AsImpl::as_impl(&sink_iface);
             let out = impl_ref.trashed.lock().unwrap().clone();
             Ok(out)
@@ -268,8 +271,10 @@ fn is_cross_device_err(e: &io::Error) -> bool {
     e.raw_os_error().map(|c| WIN32_ERROR(c as u32)) == Some(ERROR_NOT_SAME_DEVICE)
 }
 
-/// Đổi tên/di chuyển file qua chính handle đã kiểm tra bằng `FileRenameInfoEx` (Flags = 0, tuyệt đối không ghi đè).
-/// `dest_dir_handle` được mở không có `FILE_SHARE_DELETE` để khoá cứng cây thư mục đích, và luôn đối chiếu lại đường dẫn thật.
+/// Rename or move a file through the very handle that was checked, with `FileRenameInfoEx` (Flags = 0, and never
+/// overwriting).
+/// `dest_dir_handle` was opened without `FILE_SHARE_DELETE` to lock the target folder tree, and the real path is always
+/// compared again.
 fn rename_by_handle(
     src_handle: &File,
     dest_dir: &Path,
@@ -295,7 +300,7 @@ fn rename_by_handle(
     let words = total_bytes.div_ceil(size_of::<u64>());
     let mut buf = vec![0u64; words];
 
-    // SAFETY: `buf` căn theo `u64` (đủ cho `FILE_RENAME_INFO`) và có dung lượng `>= total_bytes`.
+    // SAFETY: `buf` is aligned to `u64` (enough for `FILE_RENAME_INFO`) and has `>= total_bytes`.
     unsafe {
         let info = buf.as_mut_ptr().cast::<FILE_RENAME_INFO>();
         (*info).Anonymous.Flags = 0;
@@ -315,14 +320,16 @@ fn rename_by_handle(
     }
 }
 
-/// Xoá nguồn qua chính handle đang giữ (xử lý được cả file chỉ đọc như `sweep/guard.rs`).
+/// Delete the source through the very handle that is held (which also works for read-only files, like
+/// `sweep/guard.rs`).
 fn delete_by_handle(f: &File) -> io::Result<()> {
     let info = FILE_DISPOSITION_INFO_EX {
         Flags: FILE_DISPOSITION_INFO_EX_FLAGS(
             FILE_DISPOSITION_FLAG_DELETE.0 | FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE.0,
         ),
     };
-    // SAFETY: `f` là handle mở với quyền `DELETE`, `info` sống suốt lời gọi `SetFileInformationByHandle`.
+    // SAFETY: `f` is a handle opened with the `DELETE` right, and `info` lives through the call to
+    // `SetFileInformationByHandle`.
     unsafe {
         SetFileInformationByHandle(
             HANDLE(f.as_raw_handle()),
@@ -334,15 +341,15 @@ fn delete_by_handle(f: &File) -> io::Result<()> {
     }
 }
 
-/// Kiểm tra các luồng dữ liệu NTFS của chính handle nguồn: ngoài luồng chính `::$DATA` và `:Zone.Identifier:$DATA`,
-/// nếu có luồng phụ lạ thì từ chối chuyển khác ổ để không làm mất dữ liệu.
+/// Check the NTFS data streams of the source handle itself: besides the main `::$DATA` and `:Zone.Identifier:$DATA`,
+/// any unknown extra stream means that moving to another drive is refused, so no data is lost.
 fn check_cross_drive_streams(src_handle: &File) -> io::Result<bool> {
     let mut has_zone = false;
     let mut cap = 4096usize;
     let buf: Vec<u64> = loop {
         let words = cap.div_ceil(size_of::<u64>());
         let mut b = vec![0u64; words];
-        // SAFETY: `src_handle` đang mở hợp lệ; `b` căn theo `u64` đủ cho `FILE_STREAM_INFO`.
+        // SAFETY: `src_handle` is open and valid, and `b` is aligned to `u64`, enough for `FILE_STREAM_INFO`.
         let res = unsafe {
             GetFileInformationByHandleEx(
                 HANDLE(src_handle.as_raw_handle()),
@@ -360,7 +367,7 @@ fn check_cross_drive_streams(src_handle: &File) -> io::Result<bool> {
                 if e.code() == ERROR_INVALID_FUNCTION.to_hresult()
                     || e.code() == ERROR_NOT_SUPPORTED.to_hresult() =>
             {
-                // Ổ nguồn không hỗ trợ NTFS ADS (ví dụ FAT32/exFAT): không có luồng phụ để mất.
+                // The source drive has no NTFS ADS (for example FAT32/exFAT): there are no extra streams to lose.
                 return Ok(false);
             }
             Err(e) => return Err(io::Error::from(e)),
@@ -375,7 +382,7 @@ fn check_cross_drive_streams(src_handle: &File) -> io::Result<bool> {
         if offset + name_off > bytes {
             break;
         }
-        // SAFETY: `offset` luôn căn theo cấu trúc kernel trả về và nằm trong vùng đệm `buf`.
+        // SAFETY: `offset` is always aligned for the struct that the kernel returns and lies within the buffer `buf`.
         let (next, name_bytes) = unsafe {
             let entry = base.add(offset).cast::<FILE_STREAM_INFO>();
             ((*entry).NextEntryOffset as usize, (*entry).StreamNameLength as usize)
@@ -386,7 +393,7 @@ fn check_cross_drive_streams(src_handle: &File) -> io::Result<bool> {
         if offset + name_off + name_bytes > bytes || !name_bytes.is_multiple_of(2) {
             return Err(io::Error::other(t!("Không đọc được danh sách luồng dữ liệu NTFS", "Cannot list NTFS streams")));
         }
-        // SAFETY: Vùng `StreamName` dài `name_bytes / 2` phần tử `u16` nằm gọn trong `buf`.
+        // SAFETY: The `StreamName` of `name_bytes / 2` `u16` items lies completely within `buf`.
         let slice = unsafe {
             std::slice::from_raw_parts(
                 base.add(offset + name_off).cast::<u16>(),
@@ -410,8 +417,10 @@ fn check_cross_drive_streams(src_handle: &File) -> io::Result<bool> {
     Ok(has_zone)
 }
 
-/// Kiểm tra từng đoạn từ gốc ổ xuống `dest_dir`: không cho junction/reparse point và không cho file thế chỗ thư mục.
-/// Tạo các thư mục còn thiếu, ghi nhận đường dẫn + `FileId` vào `created` và sổ, rồi trả về handle ghim không cho đổi tên (`SHARE_PIN`).
+/// Check each part from the root of the drive down to `dest_dir`: no junction or reparse point, and no file in the
+/// place of a folder.
+/// Make the folders that are missing, note their path + `FileId` in `created` and the log, and return a handle that
+/// does not let them be renamed (`SHARE_PIN`).
 pub(super) fn ensure_safe_dir(
     dest_dir: &Path,
     created: &mut Vec<(String, Option<FileId>)>,
@@ -475,7 +484,8 @@ pub(super) fn ensure_safe_dir(
         }
     }
 
-    // Ghim thư mục đích bằng `FILE_LIST_DIRECTORY` + `SHARE_PIN` (không chia sẻ xoá): Windows bắt buộc chặn đổi tên/tráo junction.
+    // Pin the target folder with `FILE_LIST_DIRECTORY` + `SHARE_PIN` (without sharing deletion): Windows then has to
+    // refuse renaming it or swapping in a junction.
     let final_h = open_no_follow(
         Path::new(&clean),
         FILE_LIST_DIRECTORY.0 | FILE_READ_ATTRIBUTES.0,
@@ -519,7 +529,8 @@ fn apply_basic_info(f: &File, src_stat: &FileStat) {
         ChangeTime: 0,
         FileAttributes: if src_stat.is_readonly() { FILE_ATTRIBUTE_READONLY.0 } else { 0 },
     };
-    // SAFETY: `f` đang mở quyền `FILE_WRITE_ATTRIBUTES`, `info` sống suốt lời gọi `SetFileInformationByHandle`.
+    // SAFETY: `f` is open with the `FILE_WRITE_ATTRIBUTES` right, and `info` lives through the call to
+    // `SetFileInformationByHandle`.
     unsafe {
         let _ = SetFileInformationByHandle(
             HANDLE(f.as_raw_handle()),
@@ -530,8 +541,10 @@ fn apply_basic_info(f: &File, src_stat: &FileStat) {
     }
 }
 
-/// Chép khác ổ an toàn qua handle: khoá đọc nguồn, chặn luồng phụ NTFS lạ, tạo tệp tạm độc quyền,
-/// ghi sổ đích + ID trước khi xoá nguồn, và chỉ dọn/hoàn tác bằng chính handle đã giữ.
+/// Copy safely between drives through handles: lock the source for reading, refuse unknown NTFS streams, make a
+/// temporary file of our own,
+/// write the target + ID to the log before the source is deleted, and only clean up or undo through the very handles
+/// that are held.
 #[allow(clippy::too_many_arguments)]
 fn move_cross_drive(
     src_path: &Path,
@@ -561,7 +574,7 @@ fn move_cross_drive(
         ));
     }
 
-    // Tạo mới file tạm độc quyền (không bao giờ xoá file trùng tên đã có từ trước).
+    // Make a new temporary file of our own (never deleting a file of the same name that was there before).
     let mut created: Option<(PathBuf, File)> = None;
     for _ in 0..64 {
         let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
@@ -605,7 +618,8 @@ fn move_cross_drive(
             w.record_temp(&normalize_path(&strip_extended(&tmp_path)), tmp_id)?;
         }
 
-        // Chép trực tiếp từ chính `src_handle` đã khoá không chia sẻ ghi/xoá (không mở lại theo đường dẫn).
+        // Copy straight from the very `src_handle` that is locked without shared writing or deleting (without opening
+        // it again by path).
         let mut buf = [0u8; 64 * 1024];
         let mut total = 0u64;
         loop {
@@ -641,7 +655,7 @@ fn move_cross_drive(
         opts.check_stop()?;
         apply_basic_info(&tmp_file, src_stat);
 
-        // Đổi tên trực tiếp bằng chính `tmp_file` đang giữ độc quyền (không đóng rồi mở lại).
+        // Rename through the very `tmp_file` that is held alone (without closing and opening it again).
         let (stem, ext) = split_ext(orig_leaf);
         let mut chosen = dest_leaf.to_string();
         let mut n = 1usize;
@@ -656,13 +670,14 @@ fn move_cross_drive(
             }
         }
 
-        // Xác minh danh tính bản sao sau khi đổi tên trước khi ghi sổ và xoá nguồn.
+        // Check the identity of the copy after the rename, before writing the log and deleting the source.
         let after_rename = file_info(&tmp_file)?;
         if after_rename.file_id != tmp_id {
             return Err(io::Error::other(t!("Danh tính bản sao thay đổi bất thường", "Copy identity changed")));
         }
 
-        // Ghi bền vững vị trí và ID đích thực vào sổ TRƯỚC KHI xoá nguồn để mất điện vẫn còn đường hoàn tác.
+        // The real target place and ID are written to the log for good BEFORE the source is deleted, so it can be
+        // undone even after a power cut.
         if let Some(w) = jw.as_deref_mut() {
             let actual_to = format!("{actual_dest_dir}\\{chosen}");
             let rec = MoveRecord {
@@ -679,7 +694,8 @@ fn move_cross_drive(
             w.prepare(&rec)?;
         }
 
-        // Xoá nguồn bằng handle; nếu lỗi thì hoàn tác bản sao bằng CHÍNH `tmp_file` (không xoá theo tên đường dẫn).
+        // Delete the source through its handle. After an error the copy is undone through the VERY `tmp_file` (and not
+        // deleted by its path).
         opts.check_stop()?;
         delete_by_handle(src_handle)?;
         Ok((chosen, tmp_id))
@@ -700,7 +716,8 @@ struct OpenedMember<'a> {
 
 fn verify_and_open_item<'a>(item: &'a PlanItem) -> Result<OpenedMember<'a>, String> {
     let from = Path::new(&item.from);
-    // File thường: mở đọc + xoá và KHÔNG chia sẻ ghi/xoá (`FILE_SHARE_READ`) để chặn app khác sửa trong suốt giao dịch.
+    // An ordinary file: open it to read + delete, and do NOT share writing or deleting (`FILE_SHARE_READ`), so other
+    // apps cannot change it during the whole transaction.
     let (access, share) = if item.is_dir {
         (DELETE.0 | FILE_READ_ATTRIBUTES.0 | SYNCHRONIZE.0, SHARE_PIN)
     } else {
@@ -735,7 +752,8 @@ fn parent_dir(path: &str) -> Option<&str> {
     path.rsplit_once(['\\', '/']).map(|(dir, _)| dir)
 }
 
-/// Thực thi kế hoạch cho các mục được chọn. Ghi sổ trước khi chuyển file đầu tiên, Thùng rác chạy sau cùng.
+/// Carry out the plan for the chosen items. The log is written before the first file moves, and the Recycle Bin comes
+/// last.
 pub(crate) fn execute_plan(
     plan: &Plan,
     selected_ids: &[String],
@@ -765,7 +783,8 @@ pub(crate) fn execute_plan(
     let mut jw = JournalWriter::create(&store.dir, &run_id, &plan.folder, at, auto, None, planned)
         .map_err(|e| tf!("Không ghi được sổ giao dịch: {e}", "Cannot write journal: {e}"))?;
 
-    // Gom theo nhóm file đi chung (file chính đứng đầu) và tách riêng nhóm vào Thùng rác để chạy sau cùng.
+    // Gather files that belong together (with the main file first), and keep the group for the Recycle Bin apart to run
+    // it last.
     let mut regular_groups: Vec<Vec<&PlanItem>> = Vec::new();
     let mut trash_groups: Vec<Vec<&PlanItem>> = Vec::new();
     let mut group_pos: HashMap<&str, (bool, usize)> = HashMap::new();
@@ -795,12 +814,12 @@ pub(crate) fn execute_plan(
     let mut skipped = Vec::new();
     let mut dest_cache: HashMap<String, (File, FileStat)> = HashMap::new();
 
-    // 1. Chuyển các nhóm file thường trước.
+    // 1. Move the groups of ordinary files first.
     for group in regular_groups {
         if opts.stopped() {
             break;
         }
-        // Kiểm tra và mở handle cho TẤT CẢ file trong nhóm đi chung trước khi chuyển bất kỳ file nào.
+        // Check and open the handles of ALL files in a group before any of them moves.
         let mut opened = Vec::with_capacity(group.len());
         let mut group_err: Option<String> = None;
         for item in &group {
@@ -849,7 +868,7 @@ pub(crate) fn execute_plan(
         }
         let (dest_handle, dest_stat) = &dest_cache[&dest_key];
 
-        // Dùng tên gốc của file chính để nếu phát sinh trùng tên lúc chạy sẽ tăng thành `tên 3.pdf` thay vì `tên 2 2.pdf`.
+        // Use the original name of the main file, so a clash while it runs becomes `name 3.pdf` and not `name 2 2.pdf`.
         let lead_src = opened[0].item.source.as_str();
         let (lead_stem, lead_ext) = if opened[0].item.is_dir {
             (lead_src, "")
@@ -886,7 +905,8 @@ pub(crate) fn execute_plan(
                 continue;
             }
 
-            // Chép khác ổ từng file trong nhóm; `move_cross_drive` ghi sổ bền vững vị trí và ID đích trước khi xoá nguồn.
+            // Copy each file of the group to another drive. `move_cross_drive` writes the target place and ID to the
+            // log for good before it deletes the source.
             let mut moved_group: Vec<MoveRecord> = Vec::new();
             let mut fail_reason: Option<String> = None;
             for m in &opened {
@@ -941,7 +961,7 @@ pub(crate) fn execute_plan(
             continue;
         }
 
-        // Cùng ổ đĩa: đổi tên nguyên tử bằng `FileRenameInfoEx`.
+        // The same drive: rename in one step with `FileRenameInfoEx`.
         let mut suffix = 1usize;
         let mut final_names: Vec<String> = opened.iter().map(|m| leaf_name(&m.item.to).to_string()).collect();
         let mut moved_indices: Vec<(usize, String)> = Vec::new();
@@ -982,7 +1002,8 @@ pub(crate) fn execute_plan(
             if !collision && group_failed.is_none() {
                 break 'attempt;
             }
-            // Trả các thành viên đã đổi tên trong cùng nhóm về chỗ cũ; nếu trả lại lỗi thì phải ghi nhận vị trí thực ở đích.
+            // Put the renamed members of the group back in their old place. If that fails, their real place at the
+            // target has to be noted.
             let src_dir_res = open_no_follow(Path::new(&plan.folder), FILE_READ_ATTRIBUTES.0, SHARE_PIN);
             let mut rollback_failed = false;
             for &(idx, ref dest_leaf) in moved_indices.iter().rev() {
@@ -1067,10 +1088,11 @@ pub(crate) fn execute_plan(
         }
     }
 
-    // Thả handle thư mục đích để không giữ chân thư mục nếu cần dọn thư mục rỗng.
+    // Drop the handle of the target folder, so it does not hold the folder when empty ones are cleaned up.
     drop(dest_cache);
 
-    // 2. Thùng rác chạy SAU CÙNG. Không bao giờ tự đưa thư mục vào Thùng rác, giữ handle tới sát thao tác.
+    // 2. The Recycle Bin comes LAST. A folder is never put into it automatically, and handles are held until right
+    //    before the operation.
     for group in trash_groups {
         if opts.stopped() {
             break;
@@ -1108,7 +1130,8 @@ pub(crate) fn execute_plan(
             }
             continue;
         }
-        // Giữ nguyên handle của các file còn lại trong nhóm, chỉ thả từng handle ngay sau khi xác minh sát thao tác.
+        // Keep the handles of the other files in the group, and only drop each one right after it was checked, just
+        // before the operation.
         for m in opened {
             if opts.stopped() {
                 break;
@@ -1177,7 +1200,7 @@ pub(crate) fn execute_plan(
         }
     }
 
-    // Xoá các thư mục mình vừa tạo (khớp FileId) nhưng cuối cùng rỗng.
+    // Delete the folders that were made here (with a matching FileId) but ended up empty.
     remove_empty_dirs_verified(&created_dirs);
     let surviving_dirs: Vec<String> = created_dirs
         .into_iter()
@@ -1252,7 +1275,8 @@ fn move_back_one(
     let leaf = leaf_name(&orig_from.to_string_lossy()).to_string();
 
     let result_id = if opts.force_cross_drive || st.file_id.volume != dest_st.file_id.volume {
-        // Cấm tự đánh số khi hoàn tác khác ổ: trùng tên gốc phải dừng và báo lỗi.
+        // No automatic numbering when undoing between drives: if the original name is taken it has to stop with an
+        // error.
         let (_, new_id) =
             move_cross_drive(cur_path, &h, &st, parent, &dest_h, &leaf, &leaf, false, Some(jw), opts)
                 .map_err(|e| {
@@ -1290,7 +1314,7 @@ fn move_back_one(
     })
 }
 
-/// Chỉ xoá thư mục rỗng bằng handle khi khớp đúng `FileId` đã ghi trong sổ của chính lần xếp này.
+/// Only delete an empty folder through its handle when it has the very `FileId` in the log of this same run.
 fn remove_empty_dirs_verified(dirs: &[(String, Option<FileId>)]) {
     let mut sorted = dirs.to_vec();
     sorted.sort_by_key(|(d, _)| std::cmp::Reverse(d.len()));
@@ -1312,7 +1336,8 @@ fn remove_empty_dirs_verified(dirs: &[(String, Option<FileId>)]) {
     }
 }
 
-/// Chỉ xoá tệp tạm đã được chính giao dịch ghi vào sổ và khớp đúng `FileId` bằng handle.
+/// Only delete a temporary file that this very transaction wrote to the log and that has the same `FileId`, through its
+/// handle.
 fn clean_recorded_temps(temps: &[(String, FileId)]) {
     for (path, expected_id) in temps {
         let Ok(h) = open_no_follow(Path::new(path), FILE_READ_ATTRIBUTES.0 | DELETE.0, 0) else {
@@ -1328,7 +1353,7 @@ fn clean_recorded_temps(temps: &[(String, FileId)]) {
     }
 }
 
-/// Hoàn tác cả một lần xếp hoặc một file riêng lẻ (`only_to`).
+/// Undo a whole run or a single file (`only_to`).
 pub(crate) fn execute_undo(
     run_id: &str,
     only_to: Option<&str>,
@@ -1452,7 +1477,7 @@ pub(crate) fn execute_undo(
     })
 }
 
-/// Xử lý sổ dở dang lúc mở app: `rollback = true` ("Trả về chỗ cũ") hoặc `false` ("Để nguyên").
+/// Deal with an unfinished log when the app opens: `rollback = true` ("Put back") or `false` ("Leave as it is").
 pub(crate) fn execute_recover(
     run_id: &str,
     rollback: bool,
@@ -1465,7 +1490,8 @@ pub(crate) fn execute_recover(
         return Ok(run.entry);
     }
 
-    // Chỉ dọn đúng tệp tạm đã được chính giao dịch này ghi ID vào sổ (tuyệt đối không quét tiền tố).
+    // Only clean up the very temporary files whose ID this transaction wrote to the log (never by looking for a
+    // prefix).
     clean_recorded_temps(&run.temps);
 
     if !rollback {
@@ -1499,7 +1525,7 @@ pub(crate) fn execute_recover(
         if !seen_from.insert(p.from.to_lowercase()) {
             continue;
         }
-        // Nếu file gốc vẫn còn ở đúng chỗ cũ thì không cần khôi phục mục này.
+        // If the original file is still in its old place, this item needs no restoring.
         if let Ok(h) = open_no_follow(Path::new(&p.from), FILE_READ_ATTRIBUTES.0, SHARE_ALL)
             && let Ok(st) = file_info(&h)
             && !is_reparse(st.attrs)
@@ -1519,7 +1545,8 @@ pub(crate) fn execute_recover(
         {
             to_restore.push((to.clone(), p.from.clone(), id, false, p.is_dir));
         } else {
-            // File đã rời chỗ cũ nhưng không đối soát được ở đích dự kiến: báo rõ và giữ Pending.
+            // The file has left its old place but could not be matched at the expected target: say so clearly and keep
+            // it Pending.
             skipped.push(Skipped {
                 name: leaf_name(&p.from).into(),
                 reason: tf!(
@@ -1533,7 +1560,8 @@ pub(crate) fn execute_recover(
     let mut jw = JournalWriter::append(&run.file_path).map_err(|e| tf!("Không mở được sổ: {e}", "Cannot open log: {e}"))?;
     let mut restored = Vec::new();
     for (cur, orig_from, fid, is_trash, is_dir) in to_restore {
-        // Nếu đã được khôi phục trong lần chạy trước (đích không còn và gốc đã có đúng ID), bỏ qua.
+        // It was already restored in an earlier run (the target is gone and the original place has the right ID), so
+        // skip it.
         if !to_extended(Path::new(&cur)).exists()
             && let Ok(h) = open_no_follow(Path::new(&orig_from), FILE_READ_ATTRIBUTES.0, SHARE_ALL)
             && let Ok(st) = file_info(&h)
@@ -1560,10 +1588,10 @@ pub(crate) fn execute_recover(
         }
     }
 
-    // Chỉ xoá thư mục rỗng có bản ghi `mkdir` và khớp `FileId` của chính lần xếp này.
+    // Only delete empty folders that have a `mkdir` record and the matching `FileId` of this very run.
     remove_empty_dirs_verified(&run.created_dir_ids);
 
-    // Chỉ chốt `RolledBack` khi mọi mục đều đã đối soát và hoàn tác xong; còn mục lỗi thì giữ `Pending`.
+    // `RolledBack` is only final when every item was matched and undone. With an item that failed it stays `Pending`.
     drop(jw);
     let final_status = if skipped.is_empty() {
         store

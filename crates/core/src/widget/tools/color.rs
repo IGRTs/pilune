@@ -1,4 +1,4 @@
-//! Lấy màu: định dạng HEX, RGB, HSL, OKLCH, độ tương phản với trắng và đen theo chuẩn AA.
+//! The colour picker: HEX, RGB, HSL and OKLCH formats, and the contrast with white and black by the AA standard.
 
 use super::Do;
 use crate::app::App;
@@ -46,7 +46,7 @@ fn srgb_to_linear(v: u8) -> f64 {
     if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
 }
 
-/// Chuyển sRGB sang OKLCH theo công thức OKLab của Björn Ottosson (CSS Color 4).
+/// Turns sRGB into OKLCH with Björn Ottosson's OKLab formula (CSS Color 4).
 pub fn oklch_str(c: Color) -> String {
     let (lr, lg, lb) = (srgb_to_linear(c.r), srgb_to_linear(c.g), srgb_to_linear(c.b));
     let l = 0.412_221_470_8 * lr + 0.536_332_536_3 * lg + 0.051_445_992_9 * lb;
@@ -73,7 +73,7 @@ pub fn oklch_str(c: Color) -> String {
     format!("oklch({ok_l:.3} {chroma:.3} {hue:.1})")
 }
 
-/// Tỉ lệ tương phản theo WCAG 2.1 (từ 1:1 tới 21:1).
+/// The contrast ratio by WCAG 2.1 (from 1:1 to 21:1).
 pub fn contrast_ratio(a: Color, b: Color) -> f64 {
     let lum = |c: Color| 0.2126 * srgb_to_linear(c.r) + 0.7152 * srgb_to_linear(c.g) + 0.0722 * srgb_to_linear(c.b);
     let (l1, l2) = (lum(a), lum(b));

@@ -1,4 +1,4 @@
-//! Bộ đếm theo byte, không thu nội dung hay tên đối tượng.
+//! Counters in bytes. No content and no object names are collected.
 use std::cell::RefCell;
 
 use pilune_core::{
@@ -11,13 +11,13 @@ use windows::Win32::System::{
     WindowsProgramming::QueryThreadCycleTime,
 };
 
-/// Heap mặc định của tiến trình. Ba số 0 nếu hệ thống không trả được số liệu.
+/// The default heap of the process. Three zeros when the system gives no numbers.
 pub fn heap() -> [usize; 3] {
     let mut s = HEAP_SUMMARY {
         cb: size_of::<HEAP_SUMMARY>() as u32,
         ..Default::default()
     };
-    // SAFETY: Heap mặc định tồn tại suốt tiến trình, s có đủ kích thước và chỉ ghi trong lời gọi.
+    // SAFETY: The default heap exists for the whole process, and s is large enough and only written during the call.
     unsafe {
         if let Ok(h) = GetProcessHeap()
             && HeapSummary(h, 0, &mut s).as_bool()
@@ -37,20 +37,21 @@ pub(crate) fn due(now: u64, next: &mut u64) -> bool {
 }
 
 thread_local! {
-    /// Tên nhóm, số lần, chu kỳ CPU của luồng giao diện. Chỉ vài chục nhóm tên cố định.
+    /// The name of a group, how often it ran, and the CPU cycles of the UI thread. There are only a few dozen fixed
+    /// names.
     static COSTS: RefCell<Vec<(&'static str, u32, u64)>> = const { RefCell::new(Vec::new()) };
 }
 
 fn cycles() -> u64 {
     let mut n = 0;
-    // SAFETY: Đọc bộ đếm của chính luồng này, n là vùng ghi hợp lệ.
+    // SAFETY: Reads the counter of this same thread, and n is a valid place to write to.
     let _ = unsafe { QueryThreadCycleTime(GetCurrentThread(), &mut n) };
     n
 }
 
 pub(crate) struct Cost(&'static str, u64);
 
-/// Tính CPU từ đây tới khi thả vào nhóm `name`. Nhóm lồng nhau được tính cả hai.
+/// Count the CPU from here until it is dropped into the group `name`. Nested groups are counted in both.
 pub(crate) fn cost(name: &'static str) -> Cost {
     Cost(name, cycles())
 }
@@ -65,7 +66,7 @@ impl Drop for Cost {
     }
 }
 
-/// Tổng của luồng giao diện từ lúc mở, rồi `nhóm=số lần/triệu chu kỳ` từ lần đọc trước.
+/// The total of the UI thread since it started, then `group=times/million cycles` since the last reading.
 pub(crate) fn take_costs() -> String {
     use std::fmt::Write;
     let mut all = COSTS.take();
@@ -151,7 +152,7 @@ pub(crate) fn line(
     let private = pilune_platform::snap::process_memory_bytes().0;
     let [used, committed, reserved] = heap();
     let mut handles = 0;
-    // SAFETY: Handle giả của tiến trình hiện tại và con trỏ đầu ra hợp lệ.
+    // SAFETY: The pseudo handle of the current process, and valid output pointers.
     let (gdi, user) = unsafe {
         let h = GetCurrentProcess();
         let _ = GetProcessHandleCount(h, &mut handles);

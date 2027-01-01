@@ -1,29 +1,29 @@
-//! Trang Wi-Fi: nối mạng bằng mật khẩu, xem mật khẩu và chi tiết của mạng đang nối.
+//! The Wi-Fi page: connecting with a password, and seeing the password and details of the connected network.
 
 use crate::app::App;
 use crate::data::{Secret, Wifi, WifiNet};
 use crate::msg::{ControlPage, Effect, Set, Sys};
 use crate::pill::FEEDBACK_MS;
 
-/// Bấm hoặc gõ trên trang Wi-Fi.
+/// A click or typing on the Wi-Fi page.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Do {
-    /// Bấm vào một mạng trong danh sách.
+    /// A network in the list was clicked.
     Pick(String),
     Typed(Secret),
     Join,
-    /// Hiện hoặc che chữ đang gõ.
+    /// Shows or hides the text being typed.
     Reveal,
-    /// Mở hoặc gấp phần chi tiết.
+    /// Opens or folds the details.
     More,
-    /// Hiện hoặc che mật khẩu của mạng đang nối.
+    /// Shows or hides the password of the connected network.
     ShowKey,
     CopyKey,
-    /// Tên của thứ được chép, và nội dung.
+    /// The name of what was copied, and its content.
     Copy(&'static str, String),
 }
 
-/// Kết quả một lần nối.
+/// The result of one connection attempt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tried {
     Joined,
@@ -39,11 +39,11 @@ pub struct State {
     pub more: bool,
 }
 
-/// Mạng đang nối hoặc đang chờ mật khẩu. Dòng của nó nở ra trong danh sách.
+/// The network being connected or waiting for a password. Its row expands in the list.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Joining {
     pub name: String,
-    /// Có ô mật khẩu. Mạng mở hoặc mạng Windows đã lưu thì không.
+    /// Has a password box. Open networks and those Windows has saved do not.
     pub ask: bool,
     pub key: Secret,
     pub shown: bool,
@@ -51,19 +51,19 @@ pub struct Joining {
     pub error: Option<&'static str>,
 }
 
-/// Mật khẩu của mạng đang nối. Chỉ đọc khi người dùng bấm, rời trang là quên.
+/// The password of the connected network. Only read when the user clicks, and forgotten when leaving the page.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum KeyView {
     #[default]
     Hidden,
-    /// Đang hỏi Windows. `true` là để chép, không hiện ra.
+    /// Windows is being asked. `true` means it is for copying, not for showing.
     Reading(bool),
     Shown(Secret),
-    /// Windows không cho đọc.
+    /// Windows did not allow reading it.
     Denied,
 }
 
-/// Tên băng tần và số kênh từ tần số giữa, tính bằng MHz.
+/// The band name and channel number from the centre frequency in MHz.
 pub fn band(mhz: u32) -> Option<(&'static str, u32)> {
     match mhz {
         2_484 => Some(("2,4 GHz", 14)),
@@ -75,7 +75,7 @@ pub fn band(mhz: u32) -> Option<(&'static str, u32)> {
     }
 }
 
-/// Mật khẩu WPA có 8 tới 63 ký tự không dấu, hoặc là khoá 64 chữ số hệ 16.
+/// A WPA password has 8 to 63 characters without accents, or is a key of 64 hexadecimal digits.
 fn fault(key: &str) -> Option<&'static str> {
     let n = key.chars().count();
     if !key.chars().all(|c| (' '..='~').contains(&c)) {
@@ -166,7 +166,7 @@ impl App {
         if (changed || wifi.as_ref().is_none_or(|w| w.issue.is_some())) && c.wifi_ui.joining.as_ref().is_none_or(|j| !j.busy) {
             c.wifi_ui.joining = None;
         }
-        // Lượt quét sóng thỉnh thoảng sót một mạng. Đang gõ mật khẩu cho nó thì giữ dòng lại.
+        // A scan sometimes misses a network. While its password is being typed, keep the row.
         if let (Some(j), Some(new)) = (&c.wifi_ui.joining, &mut wifi)
             && new.issue.is_none()
             && new.name.as_ref() != Some(&j.name)
@@ -211,7 +211,7 @@ impl App {
         };
     }
 
-    /// Rời trang thì quên mọi mật khẩu. Mạng đang nối dở vẫn nối tiếp.
+    /// Leaving the page forgets every password. A network that is still connecting keeps going.
     pub(crate) fn wifi_left(&mut self) {
         let ui = &mut self.control.wifi_ui;
         ui.key = KeyView::Hidden;
@@ -242,7 +242,7 @@ mod tests {
         app
     }
 
-    /// Bỏ những việc lõi tự nhờ lúc mới chạy.
+    /// Drop the things the core asks for by itself when it starts.
     fn act(app: &mut App, what: Do) -> Vec<Effect> {
         let mut fx = app.on(1, Msg::Do(0, Action::Wifi(what)));
         fx.retain(|e| matches!(e, Effect::Set(_) | Effect::WifiKey | Effect::CopyText(_) | Effect::Sys(_)));
@@ -310,7 +310,7 @@ mod tests {
         act(&mut app, Do::Pick("Đã lưu".into()));
         app.on(2, Msg::Event(Event::WifiTried("Đã lưu".into(), Tried::WrongKey)));
         assert!(joining(&app).ask && !joining(&app).busy);
-        // Bấm lại vào dòng thì gấp vào.
+        // Clicking the row again folds it.
         act(&mut app, Do::Pick("Đã lưu".into()));
         assert_eq!(app.control.wifi_ui.joining, None);
     }
@@ -341,7 +341,7 @@ mod tests {
         assert_eq!(joining(&app).key, Secret::default());
         app.on(4, Msg::Event(Event::WifiTried("Mới".into(), Tried::Joined)));
         assert_eq!(app.pill, Pill::Said("Đã nối Mới".into()));
-        // Đang gõ dở mà rời trang thì bỏ luôn.
+        // Leaving the page while typing drops it.
         app.on(5, Msg::Do(0, Action::Open(Place::Card(Card::Control(ControlPage::Wifi)))));
         act(&mut app, Do::Pick("Mới".into()));
         app.on(6, Msg::Do(0, Action::Dismiss));
@@ -358,7 +358,7 @@ mod tests {
         act(&mut app, Do::ShowKey);
         app.on(3, Msg::Event(Event::WifiKey(None)));
         assert_eq!(app.control.wifi_ui.key, KeyView::Denied);
-        // Đổi sang mạng khác thì mật khẩu cũ không còn đúng.
+        // On another network the old password is no longer right.
         act(&mut app, Do::ShowKey);
         app.on(4, Msg::Event(Event::WifiKey(Some(Secret("bimat-123".into())))));
         app.on(5, Msg::Event(Event::Wifi(Some(Wifi { name: Some("Khác".into()), ..Wifi::default() }))));

@@ -1,24 +1,24 @@
-//! Kho tạm: nhận loại đoạn vừa chép, lọc và tìm trong danh sách.
+//! Clipboard: recognises the kind of what was just copied, and filters and searches the list.
 
 use crate::color::Color;
 use crate::data::{Clip, ClipKind};
 use crate::search::bare;
 
-/// Dòng hiện trong danh sách dài tối đa chừng này ký tự.
+/// The line shown in the list has at most this many characters.
 pub const MAX_LINE_CHARS: usize = 200;
-/// JSON dài hơn thì không đọc thử, coi là chữ.
+/// Longer JSON is not parsed to check, it counts as text.
 const MAX_JSON_BYTES: usize = 1024 * 1024;
 const COMMANDS: &[&str] = &[
     "npm", "pnpm", "yarn", "bun", "cargo", "git", "docker", "python", "pip", "uv", "node", "npx",
     "gh", "cd", "curl", "winget", "dotnet", "go",
 ];
-/// Đầu dòng chỉ gặp trong mã nguồn.
+/// Line starts that are only met in source code.
 const CODE_STARTS: &[&str] = &[
     "fn ", "pub ", "impl ", "use ", "def ", "class ", "import ", "from ", "#include", "function ", "const ",
     "let ", "var ", "package ", "public ", "private ", "return ", "if (", "for (", "while (", "#!/",
 ];
 
-/// Loại và dòng để hiện của một đoạn chữ.
+/// The kind of a piece of text and the line to show for it.
 pub fn classify(text: &str) -> (ClipKind, String) {
     let t = text.trim();
     let line = |s: &str| one_line(s, MAX_LINE_CHARS);
@@ -45,7 +45,8 @@ fn is_json(t: &str) -> bool {
     wrapped && t.len() <= MAX_JSON_BYTES && serde_json::from_str::<serde::de::IgnoredAny>(t).is_ok()
 }
 
-/// Chỉ nhận khi chắc: có `#!` ở dòng đầu, hoặc từ hai dòng với nửa số dòng kết thúc bằng `;`, `{`, `}`, hoặc có dòng mở đầu bằng từ khoá kèm ký hiệu.
+/// Only accepted when sure: a `#!` on the first line, or two lines or more with half of them ending in `;`, `{`, `}`,
+/// or a line that starts with a keyword together with a symbol.
 fn is_code(t: &str) -> bool {
     let lines: Vec<&str> = t.lines().map(str::trim).filter(|l| !l.is_empty()).take(64).collect();
     if lines.len() < 2 {
@@ -60,7 +61,7 @@ fn is_code(t: &str) -> bool {
     ends * 2 >= lines.len() || (starts && ends >= 1 && t.contains(['{', '(', ';', '=']))
 }
 
-/// Phần sau `prefix`, không phân biệt hoa thường. `get` vì chữ có dấu có thể nằm vắt qua chỗ cắt.
+/// The part after `prefix`, ignoring case. `get` because an accented letter may straddle the cut.
 fn after<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
     s.get(..prefix.len()).filter(|p| p.eq_ignore_ascii_case(prefix)).map(|_| &s[prefix.len()..])
 }
@@ -147,9 +148,9 @@ fn hsl(h: f32, s: f32, l: f32, a: f32) -> Color {
     Color { r: to(r), g: to(g), b: to(b), a }
 }
 
-/// Gộp khoảng trắng, cắt ở `max_chars` mà không tách cụm ký tự.
+/// Collapse whitespace and cut at `max_chars` without splitting a grapheme cluster.
 pub fn one_line(text: &str, max_chars: usize) -> String {
-    // Chỉ gom phần đầu dư 64 ký tự để không quét hết chuỗi nhiều MB.
+    // Only collects the start plus 64 spare characters, so a string of many MB is not scanned to the end.
     let (mut flat, mut space) = (Vec::with_capacity(max_chars.min(text.len()) + 64), false);
     for ch in text.chars() {
         if ch.is_whitespace() {
@@ -197,7 +198,7 @@ pub fn one_line(text: &str, max_chars: usize) -> String {
     out
 }
 
-/// Tách dòng của liên kết thành phần tên miền (hiện đậm) và phần sau (hiện nhạt).
+/// Splits the line of a link into the domain (shown bold) and the rest (shown faint).
 pub fn link_parts(line: &str) -> (&str, &str) {
     let skip = if after(line, "https://").is_some() {
         8
@@ -246,7 +247,7 @@ impl Filter {
     }
 }
 
-/// Các mục đang hiện theo bộ lọc và ô tìm, giữ thứ tự của kho.
+/// The items shown for the current filter and search box, in the order of the store.
 pub fn shown<'a>(clips: &'a [Clip], filter: Filter, query: &str) -> Vec<&'a Clip> {
     let q = bare(query.trim());
     let words: Vec<&str> = q.split_whitespace().collect();
@@ -301,7 +302,7 @@ mod tests {
             ("hsl(400, 10%, 10%)", ClipKind::Text, "hsl(400, 10%, 10%)"),
             ("hsl(", ClipKind::Text, "hsl("),
             ("Xem https://example.com nhé", ClipKind::Text, "Xem https://example.com nhé"),
-            // Dấu tiếng Việt nằm vắt qua đúng chỗ so với "rgb(", "hsl(", "http://" và "https://".
+            // Vietnamese accents straddle the exact spot compared with "rgb(", "hsl(", "http://" and "https://".
             ("Tiếng Việt có dấu", ClipKind::Text, "Tiếng Việt có dấu"),
             ("abcdefếgh", ClipKind::Text, "abcdefếgh"),
             ("abcdefgếh", ClipKind::Text, "abcdefgếh"),
@@ -330,7 +331,7 @@ mod tests {
         for s in code {
             assert_eq!(classify(s).0, ClipKind::Code, "{s:?}");
         }
-        // Không chắc thì là chữ thường: một dòng mã, JSON hỏng, văn xuôi có dấu câu.
+        // When not sure it is plain text: a single line of code, broken JSON, prose with punctuation.
         let text = [
             "const x = 1;",
             "{\"a\": }",

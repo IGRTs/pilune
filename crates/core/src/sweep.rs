@@ -94,7 +94,7 @@ pub struct State {
     pub fraction: u8,
     pub result: Option<(u64, u64)>,
     pub freed: u64,
-    /// Người dùng bấm Dừng lúc đang quét.
+    /// The user pressed Stop while scanning.
     pub halted: bool,
     pub error: bool,
     pub bin_changed: bool,
@@ -337,7 +337,7 @@ fn sweep_lifetime() {
     app.on(61001, Msg::Do(0, open()));
     app.sweep_do(Do::Stop, &mut fx);
     assert!(!app.sweep.busy && app.sweep.halted);
-    // Dừng giữa lúc dọn vẫn báo phần đã lấy lại.
+    // Stopping in the middle of cleaning still reports what was already freed.
     app.sweep.rows = vec![r];
     app.sweep_do(Do::Clean, &mut fx);
     app.sweep_do(Do::Clean, &mut fx);

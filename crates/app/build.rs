@@ -1,5 +1,6 @@
-//! Bản canh chừng dùng chung file chạy với thanh nhưng không vẽ gì. Nạp trễ các DLL đồ hoạ để nó chỉ tốn
-//! vài MB RAM: DLL nào chưa gọi tới thì chưa nằm trong bộ nhớ.
+//! The watchdog shares the program file with the bar but draws nothing. The graphics DLLs are loaded late, so it only
+//! takes
+//! a few MB of RAM: a DLL that was never called is not in memory.
 
 const LAZY: [&str; 12] = [
     "d2d1", "d3d11", "dwrite", "dxgi", "dcomp", "dwmapi", "imm32", "winmm", "mmdevapi", "wlanapi", "iphlpapi", "secur32",
@@ -18,7 +19,7 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("msvc") {
         return;
     }
-    // Icon và tên hiện trong Alt+Tab, Task Manager. Tạo bằng `node tools/mockup-capture.mjs --logo`.
+    // The icon and the name in Alt+Tab and Task Manager. Made with `node tools/mockup-capture.mjs --logo`.
     println!("cargo:rustc-link-arg-bins={}/pilune.res", env!("CARGO_MANIFEST_DIR"));
     println!("cargo:rustc-link-arg-bins=/MANIFEST:EMBED");
     println!("cargo:rustc-link-arg-bins=/MANIFESTINPUT:{}/pilune.manifest", env!("CARGO_MANIFEST_DIR"));
@@ -26,6 +27,6 @@ fn main() {
     for dll in LAZY {
         println!("cargo:rustc-link-arg-bins=/DELAYLOAD:{dll}.dll");
     }
-    // Không báo khi một DLL trong danh sách không được dùng tới.
+    // No warning when a DLL in the list is not used.
     println!("cargo:rustc-link-arg-bins=/IGNORE:4199");
 }

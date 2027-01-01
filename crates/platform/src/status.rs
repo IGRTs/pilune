@@ -1,7 +1,8 @@
-//! Trạng thái máy cho cụm góc phải: giờ, mạng, âm lượng, pin, micro/camera, bàn phím, khoá máy, hiệu ứng động.
+//! The state of the PC for the cluster in the right corner: clock, network, volume, battery, microphone/camera,
+//! keyboard, lock, animation effects.
 //!
-//! Mọi nguồn đều theo sự kiện: một cửa sổ ẩn duy nhất trên luồng giao diện (dùng chung với `wallpaper`)
-//! nhận tin của Windows, còn callback của Core Audio, mạng và registry chạy trên luồng của Windows rồi gọi `emit`.
+//! Every source works by events: one hidden window on the UI thread (shared with `wallpaper`) gets the messages of
+//! Windows, while the callbacks of Core Audio, network and registry run on threads of Windows and then call `emit`.
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -114,7 +115,7 @@ use windows::core::{BOOL, GUID, HSTRING, HRESULT, IUnknown, IUnknown_Vtbl, Inter
 
 use crate::worker::Worker;
 
-/// Ngữ cảnh riêng của Pilune khi gọi `set_volume`, để callback Core Audio không dội ngược gây giật.
+/// The context Pilune uses in `set_volume`, so the Core Audio callback does not echo back and make the slider jump.
 const PILUNE_VOLUME_CTX: GUID = GUID::from_u128(0x7c8e_5a3d_91b4_4f20_a83c_51e6_90d2_4b17);
 
 const HOST_CLASS: PCWSTR = w!("Pilune.StatusHost");
@@ -135,19 +136,19 @@ const WM_APP_DROP_RESUME: u32 = WM_APP + 5;
 
 static NEXT_TOKEN: AtomicU64 = AtomicU64::new(1);
 static REGISTER_CLASS: Once = Once::new();
-/// Cờ đọc không khoá cho hook bàn phím biết máy có loa mặc định hay không.
+/// A flag read without a lock, which tells the keyboard hook whether the PC has a default speaker.
 static HAS_AUDIO_OUTPUT: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn has_audio_output() -> bool {
     HAS_AUDIO_OUTPUT.load(Ordering::Relaxed)
 }
 
-/// Khởi tạo COM STA trên luồng hiện tại và tự `CoUninitialize` đúng quy tắc khi rơi khỏi phạm vi.
+/// Initialize COM STA on the current thread, and call `CoUninitialize` as the rules ask when it goes out of scope.
 pub(crate) struct ComGuard(bool);
 
 impl ComGuard {
     pub(crate) fn init() -> Self {
-        // SAFETY: Khởi tạo COM STA trên luồng hiện tại; chỉ gọi CoUninitialize khi trả S_OK/S_FALSE.
+        // SAFETY: Initialize COM STA on the current thread. CoUninitialize is called only after S_OK/S_FALSE.
         let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
         Self(hr.is_ok())
     }
@@ -156,7 +157,7 @@ impl ComGuard {
 impl Drop for ComGuard {
     fn drop(&mut self) {
         if self.0 {
-            // SAFETY: Khớp 1-1 với lời gọi CoInitializeEx thành công trong ComGuard::init.
+            // SAFETY: Pairs one to one with a successful CoInitializeEx in ComGuard::init.
             unsafe { CoUninitialize() };
         }
     }
@@ -171,7 +172,7 @@ fn utf16_z(buf: &[u16]) -> String {
     String::from_utf16_lossy(&buf[..end])
 }
 
-/// Gói handle Win32 để giữ trong struct `Send` sau khi đã đồng bộ huỷ an toàn.
+/// Wraps a Win32 handle so it can be kept in a `Send` struct once its release is safely synchronized.
 #[derive(Clone, Copy)]
 struct RawHandle(isize);
 
@@ -209,7 +210,7 @@ impl RawHkey {
 }
 
 // ================================================================================================
-// Cửa sổ ẩn dùng chung trên luồng giao diện (Status + Wallpaper)
+// The hidden window shared on the UI thread (Status + Wallpaper)
 // ================================================================================================
 
 struct PeakCache {
@@ -228,7 +229,7 @@ struct HostInner {
 
 thread_local! {
     static HOST: RefCell<Option<HostInner>> = const { RefCell::new(None) };
-    /// Còn đọc lại bàn phím bao nhiêu lần sau khi Windows báo đổi.
+    /// How many times the keyboard is read again after Windows reports a change.
     static KEYBOARD_READS: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
 }
 
@@ -250,14 +251,14 @@ fn ensure_host_hwnd() -> Option<HWND> {
     })
 }
 
-/// Dừng sóng hoặc đổi thiết bị thì trả bộ đo ngay trên chính luồng đã mở.
+/// When the wave stops or the device changes, release the meter on the thread that opened it.
 pub fn release_peak() {
     let meter = HOST.with_borrow_mut(|host| host.as_mut()?.peak.take());
     drop(meter);
 }
 
 fn create_host_window() -> Option<HWND> {
-    // SAFETY: Đăng ký lớp cửa sổ tĩnh một lần cho tiến trình.
+    // SAFETY: Register a static window class once for the process.
     let hinst = unsafe { HINSTANCE(GetModuleHandleW(None).ok()?.0) };
     REGISTER_CLASS.call_once(|| {
         let wc = WNDCLASSW {
@@ -266,14 +267,14 @@ fn create_host_window() -> Option<HWND> {
             lpszClassName: HOST_CLASS,
             ..Default::default()
         };
-        // SAFETY: Tên lớp tĩnh và hàm xử lý cửa sổ sống suốt tiến trình.
+        // SAFETY: The class name is static and the window procedure lives as long as the process.
         unsafe {
             let _ = RegisterClassW(&wc);
         }
     });
-    // Cửa sổ top-level ẩn (không dùng HWND_MESSAGE) để nhận đủ tin quảng bá WM_SETTINGCHANGE,
-    // WM_TIMECHANGE, WM_POWERBROADCAST và WM_WTSSESSION_CHANGE.
-    // SAFETY: Tạo cửa sổ ẩn 0×0 không hiện trên taskbar và không cướp tiêu điểm.
+    // A hidden top-level window (not HWND_MESSAGE), so it gets the broadcasts WM_SETTINGCHANGE, WM_TIMECHANGE,
+    // WM_POWERBROADCAST and WM_WTSSESSION_CHANGE.
+    // SAFETY: Create a hidden 0×0 window that is not on the taskbar and does not take the focus.
     unsafe {
         CreateWindowExW(
             WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
@@ -300,7 +301,7 @@ fn maybe_destroy_host() {
         if inner.status_slots.is_empty() && inner.wallpaper_slots.is_empty() && inner.resume_slots.is_empty() {
             inner.peak = None;
             for hook in inner.layout_hooks.into_iter().flatten() {
-                // SAFETY: Gỡ WinEventHook do chính luồng này cài.
+                // SAFETY: Remove the WinEventHook installed by this very thread.
                 unsafe {
                     let _ = UnhookWinEvent(hook);
                 }
@@ -313,7 +314,7 @@ fn maybe_destroy_host() {
         }
     });
     if let Some(hwnd) = to_destroy {
-        // SAFETY: Đã bỏ mọi khoá RefCell trước khi gọi DestroyWindow trên luồng chủ sở hữu.
+        // SAFETY: Every RefCell borrow ended before DestroyWindow is called on the owning thread.
         unsafe {
             let _ = DestroyWindow(hwnd);
         }
@@ -381,7 +382,7 @@ fn is_wallpaper_setting_change(wparam: usize, lparam: isize) -> bool {
     if wparam == 0 && lparam != 0 {
         let ptr = lparam as *const u16;
         let mut len = 0usize;
-        // SAFETY: Trong WM_SETTINGCHANGE, lParam khác 0 là chuỗi UTF-16 kết thúc NUL của Windows.
+        // SAFETY: In WM_SETTINGCHANGE an lParam other than 0 is a UTF-16 string from Windows that ends with NUL.
         unsafe {
             while len < 64 && *ptr.add(len) != 0 {
                 len += 1;
@@ -394,19 +395,19 @@ fn is_wallpaper_setting_change(wparam: usize, lparam: isize) -> bool {
     false
 }
 
-/// Đặt lại bộ hẹn 300 ms để gộp các tin đổi hình nền liên tiếp của Windows.
+/// Restart the 300 ms timer that merges several wallpaper messages of Windows in a row.
 fn wallpaper_touched(hwnd: HWND) {
     if HOST.with(|c| c.borrow().as_ref().is_some_and(|h| !h.wallpaper_slots.is_empty())) {
-        // SAFETY: Hẹn giờ trên cửa sổ ẩn của chính luồng này.
+        // SAFETY: A timer on the hidden window of this very thread.
         unsafe {
             let _ = SetTimer(Some(hwnd), TIMER_WALLPAPER, WALLPAPER_DEBOUNCE_MS, None);
         }
     }
 }
 
-/// Đính một bộ nghe đổi hình nền vào cửa sổ ẩn dùng chung trên luồng giao diện (gộp trong 300 ms).
+/// Attach a wallpaper listener to the hidden window shared on the UI thread (merged within 300 ms).
 pub(crate) struct WallpaperHook {
-    /// Đổi riêng hình nền một màn hình thì Windows không gửi tin nào, chỉ ghi vào khoá này.
+    /// When the wallpaper of a single screen changes, Windows sends no message and only writes to this key.
     _watch: Option<RegWatch>,
     _we_reg: Option<RegWatch>,
     _we_dir: Option<DirWatch>,
@@ -424,11 +425,11 @@ pub(crate) fn register_wallpaper_hook(on_change: impl Fn() + 'static) -> Option<
             inner.wallpaper_slots.push((token, cb));
         }
     });
-    // SAFETY: Đọc mã luồng hiện tại.
+    // SAFETY: Read the id of the current thread.
     let ui_tid = unsafe { GetCurrentThreadId() };
     let host = hwnd.0 as isize;
     let post: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
-        // SAFETY: Chỉ gửi một tin số nguyên. Cửa sổ đã huỷ thì Windows trả lỗi, không sao cả.
+        // SAFETY: Only sends one message with a number. If the window is gone Windows returns an error, which is fine.
         unsafe {
             let _ = PostMessageW(Some(HWND(host as *mut c_void)), WM_APP_WALLPAPER, WPARAM(0), LPARAM(0));
         }
@@ -455,7 +456,7 @@ fn remove_wallpaper_slot(token: u64) {
         inner.wallpaper_slots.is_empty().then_some(inner.hwnd)
     });
     if let Some(hwnd) = kill_hwnd {
-        // SAFETY: Không còn bộ nghe hình nền nào, huỷ bộ hẹn gộp 300 ms.
+        // SAFETY: No wallpaper listener is left, so the 300 ms timer is killed.
         unsafe {
             let _ = KillTimer(Some(hwnd), TIMER_WALLPAPER);
         }
@@ -465,11 +466,11 @@ fn remove_wallpaper_slot(token: u64) {
 
 impl Drop for WallpaperHook {
     fn drop(&mut self) {
-        // SAFETY: Kiểm tra có đang ở cùng luồng giao diện tạo cửa sổ ẩn không.
+        // SAFETY: Check whether this is the UI thread that created the hidden window.
         if unsafe { GetCurrentThreadId() } == self.ui_tid {
             remove_wallpaper_slot(self.token);
         } else if self.hwnd != 0 {
-            // SAFETY: Báo luồng giao diện gỡ slot và huỷ cửa sổ nếu trống.
+            // SAFETY: Tell the UI thread to remove the slot, and to destroy the window when it is empty.
             unsafe {
                 let _ = PostMessageW(
                     Some(HWND(self.hwnd as *mut c_void)),
@@ -482,7 +483,8 @@ impl Drop for WallpaperHook {
     }
 }
 
-/// Đính một bộ nghe máy ngủ dậy (`PBT_APMRESUMEAUTOMATIC` / `PBT_APMRESUMESUSPEND`) vào cửa sổ ẩn dùng chung.
+/// Attach a listener for the PC waking up (`PBT_APMRESUMEAUTOMATIC` / `PBT_APMRESUMESUSPEND`) to the shared hidden
+/// window.
 pub(crate) struct ResumeHook {
     token: u64,
     ui_tid: u32,
@@ -498,7 +500,7 @@ pub(crate) fn register_resume_hook(on_resume: impl Fn() + 'static) -> Option<Res
             inner.resume_slots.push((token, cb));
         }
     });
-    // SAFETY: Đọc mã luồng hiện tại.
+    // SAFETY: Read the id of the current thread.
     let ui_tid = unsafe { GetCurrentThreadId() };
     Some(ResumeHook { token, ui_tid, hwnd: hwnd.0 as isize })
 }
@@ -514,11 +516,11 @@ fn remove_resume_slot(token: u64) {
 
 impl Drop for ResumeHook {
     fn drop(&mut self) {
-        // SAFETY: Kiểm tra có đang ở cùng luồng giao diện tạo cửa sổ ẩn không.
+        // SAFETY: Check whether this is the UI thread that created the hidden window.
         if unsafe { GetCurrentThreadId() } == self.ui_tid {
             remove_resume_slot(self.token);
         } else if self.hwnd != 0 {
-            // SAFETY: Báo luồng giao diện gỡ slot và huỷ cửa sổ nếu trống.
+            // SAFETY: Tell the UI thread to remove the slot, and to destroy the window when it is empty.
             unsafe {
                 let _ = PostMessageW(
                     Some(HWND(self.hwnd as *mut c_void)),
@@ -545,7 +547,7 @@ fn remove_status_slot(token: u64) {
         (Some(slot), kill_hwnd)
     });
     if let Some(hwnd) = kill_clock_hwnd {
-        // SAFETY: Chỉ huỷ bộ hẹn đồng hồ khi không còn Status nào trên cửa sổ ẩn này.
+        // SAFETY: The clock timer is killed only when no Status is left on this hidden window.
         unsafe {
             let _ = KillTimer(Some(hwnd), TIMER_CLOCK);
         }
@@ -586,7 +588,7 @@ unsafe extern "system" fn host_wnd_proc(
                 };
                 KEYBOARD_READS.set(left);
                 if left == 0 {
-                    // SAFETY: Gỡ hẹn giờ của chính cửa sổ này.
+                    // SAFETY: Kill a timer of this very window.
                     unsafe {
                         let _ = KillTimer(Some(hwnd), TIMER_KEYBOARD);
                     }
@@ -595,7 +597,7 @@ unsafe extern "system" fn host_wnd_proc(
                 return LRESULT(0);
             }
             if wparam.0 == TIMER_WALLPAPER {
-                // SAFETY: Bộ hẹn một lần cho gộp 300 ms đổi hình nền.
+                // SAFETY: The one-time timer that merges wallpaper changes within 300 ms.
                 unsafe {
                     let _ = KillTimer(Some(hwnd), TIMER_WALLPAPER);
                 }
@@ -626,7 +628,7 @@ unsafe extern "system" fn host_wnd_proc(
             }
             return LRESULT(0);
         }
-        // DBT_DEVNODES_CHANGED cũng tới khi cắm UPS vào máy trước đó không có pin.
+        // DBT_DEVNODES_CHANGED also comes when a UPS is connected to a PC that had no battery before.
         windows::Win32::UI::WindowsAndMessaging::WM_DEVICECHANGE if wparam.0 == 7 => {
             let slots = HOST.with(|c| c.borrow().as_ref().map(|h| h.status_slots.clone()).unwrap_or_default());
             for slot in slots {
@@ -684,7 +686,7 @@ unsafe extern "system" fn host_wnd_proc(
                     }
                 }
                 PBT_POWERSETTINGCHANGE if lparam.0 != 0 => {
-                    // SAFETY: Windows truyền con trỏ POWERBROADCAST_SETTING hợp lệ suốt WM_POWERBROADCAST.
+                    // SAFETY: Windows gives a POWERBROADCAST_SETTING pointer that is valid during WM_POWERBROADCAST.
                     let (guid, display_val) = unsafe {
                         let p = &*(lparam.0 as *const POWERBROADCAST_SETTING);
                         let val = if p.DataLength >= 4 {
@@ -815,12 +817,12 @@ unsafe extern "system" fn host_wnd_proc(
         }
         _ => {}
     }
-    // SAFETY: Chuyển các tin còn lại cho hàm xử lý mặc định của Windows.
+    // SAFETY: Pass the remaining messages to the default handler of Windows.
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
 
 // ================================================================================================
-// Phần trên luồng giao diện của Status (giờ, pin, khoá/tắt màn, hiệu ứng động, bàn phím, Core Audio)
+// The part of Status on the UI thread (clock, battery, lock/screen off, animations, keyboard, Core Audio)
 // ================================================================================================
 
 struct StatusUi {
@@ -856,7 +858,7 @@ struct AudioBinding {
 ///
 /// `PowerSettingRegisterNotification` takes only a service or a callback, not a window.
 fn register_power(h: HWND, guid: windows::core::GUID, handles: &mut Vec<HPOWERNOTIFY>) {
-    // SAFETY: Cửa sổ ẩn còn sống, mỗi đăng ký thành công được gỡ khi dừng.
+    // SAFETY: The hidden window is alive, and each successful registration is removed when it stops.
     if let Ok(reg) = unsafe { RegisterPowerSettingNotification(HANDLE(h.0), &guid, DEVICE_NOTIFY_WINDOW_HANDLE) } {
         handles.push(reg);
     }
@@ -869,9 +871,9 @@ fn register_battery(h: HWND, handles: &mut Vec<HPOWERNOTIFY>) {
 
 impl StatusUi {
     fn arm_clock_timer(&self, sec: u8, millis: u16) {
-        // Cộng thêm 20 ms để tránh bộ đếm tick 15,6 ms đánh thức sớm ngay trước giây :00.
+        // Add 20 ms, so the 15.6 ms tick does not wake it up right before second :00.
         let delay = ms_until_next_minute(sec, millis).saturating_add(20);
-        // SAFETY: Bộ hẹn có thể gộp tối đa 500 ms (sai lệch luôn dưới 1 giây).
+        // SAFETY: The timer may be merged by up to 500 ms (it is always less than 1 second off).
         unsafe {
             SetCoalescableTimer(
                 Some(self.hwnd),
@@ -923,7 +925,7 @@ impl StatusUi {
             register_battery(self.hwnd, &mut self.battery_handles);
         } else if !has_battery() {
             for h in self.battery_handles.drain(..) {
-                // SAFETY: Chỉ gỡ đăng ký pin của cửa sổ này một lần.
+                // SAFETY: Removes the battery registration of this window only once.
                 unsafe { let _ = UnregisterPowerSettingNotification(h); }
             }
         }
@@ -985,7 +987,7 @@ impl StatusUi {
         }
         let audio = self.audio.as_mut()?;
         if let Some(old) = audio.endpoint.take() {
-            // SAFETY: Gỡ callback khỏi loa mặc định cũ trước khi bỏ tham chiếu.
+            // SAFETY: Remove the callback from the old default speaker before letting go of it.
             unsafe {
                 let _ = old.UnregisterControlChangeNotify(&audio.vol_callback);
             }
@@ -1010,19 +1012,19 @@ impl StatusUi {
         self.dead.store(true, Ordering::Release);
         if self.wts_registered {
             self.wts_registered = false;
-            // SAFETY: Gỡ đăng ký nhận sự kiện khoá phiên WTS.
+            // SAFETY: Remove the registration for WTS session lock events.
             unsafe {
                 let _ = WTSUnRegisterSessionNotification(self.hwnd);
             }
         }
         for h in self.power_handles.drain(..).chain(self.battery_handles.drain(..)) {
-            // SAFETY: Gỡ từng đăng ký RegisterPowerSettingNotification đã cấp.
+            // SAFETY: Remove every RegisterPowerSettingNotification that was given out.
             unsafe {
                 let _ = UnregisterPowerSettingNotification(h);
             }
         }
         if let Some(h) = self.suspend_handle.take() {
-            // SAFETY: Gỡ đăng ký nhận sự kiện ngủ/thức Modern Standby.
+            // SAFETY: Remove the registration for Modern Standby sleep and wake events.
             unsafe {
                 let _ = UnregisterSuspendResumeNotification(h);
             }
@@ -1030,12 +1032,12 @@ impl StatusUi {
         if let Some(mut audio) = self.audio.take() {
             HAS_AUDIO_OUTPUT.store(false, Ordering::Release);
             if let Some(ep) = audio.endpoint.take() {
-                // SAFETY: Gỡ callback âm lượng trước khi thả IAudioEndpointVolume.
+                // SAFETY: Remove the volume callback before IAudioEndpointVolume is released.
                 unsafe {
                     let _ = ep.UnregisterControlChangeNotify(&audio.vol_callback);
                 }
             }
-            // SAFETY: Gỡ IMMNotificationClient khỏi IMMDeviceEnumerator trước khi thả.
+            // SAFETY: Remove the IMMNotificationClient from the IMMDeviceEnumerator before it is released.
             unsafe {
                 let _ = audio
                     .enumerator
@@ -1046,10 +1048,10 @@ impl StatusUi {
 }
 
 // ================================================================================================
-// Core Audio callbacks (chạy trên luồng của Windows, chỉ gọi emit hoặc PostMessageW)
+// Core Audio callbacks (run on threads of Windows and only call emit or PostMessageW)
 // ================================================================================================
 
-/// Đối tượng COM tối giản dùng trực tiếp vtable của crate `windows` (không cần crate `windows-core` rời).
+/// A minimal COM object right on the vtable of the `windows` crate (without a separate `windows-core` crate).
 #[repr(C)]
 struct ComObj<V: 'static, T> {
     vtbl: &'static V,
@@ -1066,14 +1068,14 @@ unsafe extern "system" fn com_query<V: 'static, T, I: Interface>(
         return E_POINTER;
     }
     if iid.is_null() {
-        // SAFETY: `out` vừa kiểm tra khác null.
+        // SAFETY: `out` was just checked for null.
         unsafe { *out = std::ptr::null_mut() };
         return E_POINTER;
     }
-    // SAFETY: `iid` hợp lệ trong lời gọi COM QueryInterface.
+    // SAFETY: `iid` is valid in a COM QueryInterface call.
     let target = unsafe { *iid };
     if target == IUnknown::IID || target == I::IID {
-        // SAFETY: `this` trỏ tới ComObj<V, T> sống; tăng refcount theo quy tắc COM.
+        // SAFETY: `this` points to a live ComObj<V, T>, and its refcount goes up by the rules of COM.
         unsafe {
             let obj = &*(this as *const ComObj<V, T>);
             obj.refs.fetch_add(1, Ordering::Relaxed);
@@ -1081,20 +1083,20 @@ unsafe extern "system" fn com_query<V: 'static, T, I: Interface>(
         }
         S_OK
     } else {
-        // SAFETY: `out` khác null, ghi null khi không hỗ trợ interface.
+        // SAFETY: `out` is not null, and null is written when the interface is not supported.
         unsafe { *out = std::ptr::null_mut() };
         E_NOINTERFACE
     }
 }
 
 unsafe extern "system" fn com_add_ref<V: 'static, T>(this: *mut c_void) -> u32 {
-    // SAFETY: `this` trỏ tới ComObj<V, T> sống.
+    // SAFETY: `this` points to a live ComObj<V, T>.
     let obj = unsafe { &*(this as *const ComObj<V, T>) };
     obj.refs.fetch_add(1, Ordering::Relaxed) + 1
 }
 
 unsafe extern "system" fn com_release<V: 'static, T>(this: *mut c_void) -> u32 {
-    // SAFETY: `this` trỏ tới ComObj<V, T> được cấp phát bằng Box::into_raw; khi ref về 0 thì thu hồi.
+    // SAFETY: `this` points to a ComObj<V, T> allocated with Box::into_raw. It is taken back when the count reaches 0.
     unsafe {
         let prev = (*(this as *const ComObj<V, T>)).refs.fetch_sub(1, Ordering::Release);
         if prev == 1 {
@@ -1127,7 +1129,7 @@ unsafe extern "system" fn volume_cb_on_notify(
     if this.is_null() || pnotify.is_null() {
         return S_OK;
     }
-    // SAFETY: `this` là ComObj của VolumeCbData; `pnotify` do Core Audio cấp hợp lệ suốt OnNotify.
+    // SAFETY: `this` is a ComObj of VolumeCbData, and `pnotify` from Core Audio is valid during OnNotify.
     let (obj, data) = unsafe {
         (&*(this as *const ComObj<IAudioEndpointVolumeCallback_Vtbl, VolumeCbData>), &*pnotify)
     };
@@ -1155,7 +1157,7 @@ fn new_volume_callback(
         refs: AtomicU32::new(1),
         data: VolumeCbData { emit, dead, last },
     })) as *mut c_void;
-    // SAFETY: `raw` tuân thủ ABI IAudioEndpointVolumeCallback với refs = 1, giao quyền sở hữu cho wrapper.
+    // SAFETY: `raw` follows the ABI of IAudioEndpointVolumeCallback with refs = 1, and the wrapper takes ownership.
     unsafe { IAudioEndpointVolumeCallback::from_raw(raw) }
 }
 
@@ -1199,14 +1201,15 @@ unsafe extern "system" fn device_cb_default_changed(
     if this.is_null() {
         return S_OK;
     }
-    // SAFETY: `this` là ComObj của DeviceCbData còn sống suốt lời gọi COM.
+    // SAFETY: `this` is a ComObj of DeviceCbData that lives through the COM call.
     let obj = unsafe { &*(this as *const ComObj<IMMNotificationClient_Vtbl, DeviceCbData>) };
     if obj.data.dead.load(Ordering::Acquire) {
         return S_OK;
     }
-    // Không gọi lại COM Core Audio ngay trên luồng RPC này để tránh deadlock; báo luồng giao diện đổi loa.
+    // Do not call Core Audio COM again on this RPC thread, which could deadlock. Tell the UI thread to change the
+    // speaker.
     if flow == eRender && role == eConsole && obj.data.hwnd != 0 {
-        // SAFETY: PostMessageW an toàn gọi từ luồng khác tới cửa sổ ẩn.
+        // SAFETY: PostMessageW is safe to call from another thread to the hidden window.
         unsafe {
             let _ = PostMessageW(
                 Some(HWND(obj.data.hwnd as *mut c_void)),
@@ -1233,7 +1236,7 @@ fn new_device_callback(hwnd: isize, token: u64, dead: Arc<AtomicBool>) -> IMMNot
         refs: AtomicU32::new(1),
         data: DeviceCbData { hwnd, token, dead },
     })) as *mut c_void;
-    // SAFETY: `raw` tuân thủ ABI IMMNotificationClient với refs = 1, giao quyền sở hữu cho wrapper.
+    // SAFETY: `raw` follows the ABI of IMMNotificationClient with refs = 1, and the wrapper takes ownership.
     unsafe { IMMNotificationClient::from_raw(raw) }
 }
 
@@ -1241,7 +1244,7 @@ fn bind_default_endpoint(
     enumerator: &IMMDeviceEnumerator,
     vol_cb: &IAudioEndpointVolumeCallback,
 ) -> Option<(IAudioEndpointVolume, Volume)> {
-    // SAFETY: Đọc loa mặc định (eRender, eConsole), kích hoạt IAudioEndpointVolume và gắn callback.
+    // SAFETY: Read the default speaker (eRender, eConsole), activate IAudioEndpointVolume and attach the callback.
     unsafe {
         let dev: IMMDevice = enumerator.GetDefaultAudioEndpoint(eRender, eConsole).ok()?;
         let ep: IAudioEndpointVolume = dev.Activate(CLSCTX_ALL, None).ok()?;
@@ -1258,13 +1261,13 @@ fn setup_audio(
     emit: &Emit,
     dead: &Arc<AtomicBool>,
 ) -> Option<(AudioBinding, Volume)> {
-    // SAFETY: Tạo IMMDeviceEnumerator trên luồng giao diện đã khởi tạo COM.
+    // SAFETY: Create an IMMDeviceEnumerator on the UI thread, which has COM initialized.
     let enumerator: IMMDeviceEnumerator =
         unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()? };
     let last_volume = Arc::new(Mutex::new(None));
     let vol_callback = new_volume_callback(emit.clone(), dead.clone(), last_volume.clone());
     let notif_client = new_device_callback(hwnd.0 as isize, token, dead.clone());
-    // SAFETY: Đăng ký nhận thông báo khi người dùng đổi loa mặc định.
+    // SAFETY: Ask to be told when the user changes the default speaker.
     if unsafe { enumerator.RegisterEndpointNotificationCallback(&notif_client) }.is_err() {
         return None;
     }
@@ -1281,7 +1284,7 @@ fn setup_audio(
 }
 
 // ================================================================================================
-// Theo dõi mạng (NotifyIpInterfaceChange + NotifyRouteChange2 + WLAN + chế độ máy bay)
+// Watching the network (NotifyIpInterfaceChange + NotifyRouteChange2 + WLAN + airplane mode)
 // ================================================================================================
 
 struct NetCtx {
@@ -1331,7 +1334,7 @@ unsafe extern "system" fn ip_interface_cb(
     if caller_ctx.is_null() {
         return;
     }
-    // SAFETY: Con trỏ trỏ tới Arc<NetCtx> sống cho tới sau khi CancelMibChangeNotify2 trả về.
+    // SAFETY: The pointer is to an Arc<NetCtx> that lives until after CancelMibChangeNotify2 returns.
     let ctx = unsafe { &*(caller_ctx as *const NetCtx) };
     schedule_raw_net(ctx);
 }
@@ -1344,7 +1347,7 @@ unsafe extern "system" fn ip_route_cb(
     if caller_ctx.is_null() {
         return;
     }
-    // SAFETY: Con trỏ trỏ tới Arc<NetCtx> sống cho tới sau khi CancelMibChangeNotify2 trả về.
+    // SAFETY: The pointer is to an Arc<NetCtx> that lives until after CancelMibChangeNotify2 returns.
     let ctx = unsafe { &*(caller_ctx as *const NetCtx) };
     schedule_raw_net(ctx);
 }
@@ -1354,7 +1357,7 @@ unsafe extern "system" fn wlan_notif_cb(data: *mut L2_NOTIFICATION_DATA, caller_
     if data.is_null() || caller_ctx.is_null() {
         return;
     }
-    // SAFETY: Windows cấp L2_NOTIFICATION_DATA hợp lệ trong suốt callback WLAN.
+    // SAFETY: Windows gives an L2_NOTIFICATION_DATA that is valid during the WLAN callback.
     let (source, code) = unsafe { ((*data).NotificationSource, (*data).NotificationCode) };
     let relevant = if source == WLAN_NOTIFICATION_SOURCE_ACM {
         matches!(
@@ -1381,7 +1384,7 @@ unsafe extern "system" fn wlan_notif_cb(data: *mut L2_NOTIFICATION_DATA, caller_
     if !relevant {
         return;
     }
-    // SAFETY: Con trỏ trỏ tới Arc<NetCtx> sống cho tới sau khi WlanCloseHandle trả về.
+    // SAFETY: The pointer is to an Arc<NetCtx> that lives until after WlanCloseHandle returns.
     let ctx = unsafe { &*(caller_ctx as *const NetCtx) };
     schedule_raw_net(ctx);
 }
@@ -1390,8 +1393,8 @@ fn schedule_raw_net(ctx: &NetCtx) {
     if ctx.dead.load(Ordering::Acquire) || ctx.pending.swap(true, Ordering::AcqRel) {
         return;
     }
-    // SAFETY: NetCtx nằm trong Arc của NetWatcher và mọi callback đều bị chờ xong trước khi Arc drop;
-    // tăng refcount trước khi đưa sang luồng worker.
+    // SAFETY: NetCtx is in the Arc of NetWatcher, and every callback has ended before that Arc drops. The refcount goes
+    // up before it is given to the worker thread.
     let arc = unsafe {
         Arc::increment_strong_count(ctx as *const NetCtx);
         Arc::from_raw(ctx as *const NetCtx)
@@ -1438,7 +1441,7 @@ impl NetWatcher {
         let raw_ctx = Arc::as_ptr(&ctx) as *const c_void;
 
         let mut ip_h = HANDLE::default();
-        // SAFETY: Đăng ký nhận thay đổi giao diện IP; Drop gọi CancelMibChangeNotify2 trước khi thả ctx.
+        // SAFETY: Ask for changes of the IP interfaces. Drop calls CancelMibChangeNotify2 before releasing ctx.
         let ip_handle = unsafe {
             if NotifyIpInterfaceChange(AF_UNSPEC, Some(ip_interface_cb), Some(raw_ctx), 0, &mut ip_h)
                 == ERROR_SUCCESS
@@ -1450,7 +1453,8 @@ impl NetWatcher {
         };
 
         let mut route_h = HANDLE::default();
-        // SAFETY: Đăng ký nhận thay đổi bảng định tuyến (DHCP cấp/thu gateway); Drop huỷ trước khi thả ctx.
+        // SAFETY: Ask for changes of the routing table (DHCP adds or removes a gateway). Drop cancels it before
+        // releasing ctx.
         let route_handle = unsafe {
             if NotifyRouteChange2(AF_UNSPEC, Some(ip_route_cb), raw_ctx, 0, &mut route_h)
                 == ERROR_SUCCESS
@@ -1463,7 +1467,8 @@ impl NetWatcher {
 
         let mut negotiated = 0u32;
         let mut wlan_h = HANDLE::default();
-        // SAFETY: Mở handle WLAN để nghe sự kiện kết nối và vạch sóng; Drop gỡ và đóng trước khi thả ctx.
+        // SAFETY: Open a WLAN handle for connection events and signal bars. Drop removes and closes it before releasing
+        // ctx.
         let wlan_handle = unsafe {
             if wlan_ok("WlanOpenHandle", WlanOpenHandle(2, None, &mut negotiated, &mut wlan_h)) {
                 let register = |source| WlanRegisterNotification(
@@ -1506,12 +1511,12 @@ impl NetWatcher {
 impl Drop for NetWatcher {
     fn drop(&mut self) {
         self.ctx.dead.store(true, Ordering::Release);
-        // Huỷ mọi callback và chờ các lần đang chạy kết thúc trước khi thả Arc<NetCtx>.
+        // Cancel every callback and wait for the running ones before the Arc<NetCtx> is released.
         self.radio_watch.take();
         if self.wlan_handle.is_valid() {
             let h = self.wlan_handle.as_handle();
             self.wlan_handle = RawHandle::INVALID;
-            // SAFETY: Gỡ thông báo và đóng handle WLAN; không giữ khoá nào mà callback dùng.
+            // SAFETY: Remove the notification and close the WLAN handle, without holding a lock that the callback uses.
             unsafe {
                 wlan_ok("WlanRegisterNotification", WlanRegisterNotification(
                     h,
@@ -1528,7 +1533,7 @@ impl Drop for NetWatcher {
         if self.route_handle.is_valid() {
             let h = self.route_handle.as_handle();
             self.route_handle = RawHandle::INVALID;
-            // SAFETY: Huỷ NotifyRouteChange2 và chờ callback đang chạy xong.
+            // SAFETY: Cancel NotifyRouteChange2 and wait for a running callback.
             unsafe {
                 let _ = CancelMibChangeNotify2(h);
             }
@@ -1536,7 +1541,7 @@ impl Drop for NetWatcher {
         if self.ip_handle.is_valid() {
             let h = self.ip_handle.as_handle();
             self.ip_handle = RawHandle::INVALID;
-            // SAFETY: Huỷ NotifyIpInterfaceChange và chờ callback đang chạy xong.
+            // SAFETY: Cancel NotifyIpInterfaceChange and wait for a running callback.
             unsafe {
                 let _ = CancelMibChangeNotify2(h);
             }
@@ -1611,7 +1616,7 @@ fn scan_ip_adapters() -> (bool, bool) {
     let mut size = 16_384u32;
     let mut buf = vec![0u8; size as usize];
     for attempt in 0..3 {
-        // SAFETY: Truyền vùng đệm đúng kích thước `size` cho GetAdaptersAddresses.
+        // SAFETY: Give GetAdaptersAddresses a buffer of exactly `size`.
         let rc = unsafe {
             GetAdaptersAddresses(
                 AF_UNSPEC.0 as u32,
@@ -1635,13 +1640,13 @@ fn scan_ip_adapters() -> (bool, bool) {
     let mut has_wifi = false;
     let mut ptr = buf.as_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
     while !ptr.is_null() {
-        // SAFETY: Con trỏ nằm trong vùng đệm hợp lệ do GetAdaptersAddresses ghi.
+        // SAFETY: The pointer is inside the valid buffer written by GetAdaptersAddresses.
         let a = unsafe { &*ptr };
         if a.OperStatus == IfOperStatusUp && !a.FirstGatewayAddress.is_null() {
             if a.IfType == IF_TYPE_ETHERNET_CSMACD {
-                // Kiểm tra card mạng phần cứng có cổng kết nối thật, loại bỏ vEthernet (WSL/Hyper-V/VPN).
+                // Check for a hardware network adapter with a real port, which leaves out vEthernet (WSL/Hyper-V/VPN).
                 let mut row = MIB_IF_ROW2 { InterfaceLuid: a.Luid, ..Default::default() };
-                // SAFETY: Đọc MIB_IF_ROW2 theo InterfaceLuid hợp lệ.
+                // SAFETY: Read the MIB_IF_ROW2 of a valid InterfaceLuid.
                 if unsafe { GetIfEntry2(&mut row) } == ERROR_SUCCESS {
                     let flags_bits = row.InterfaceAndOperStatusFlags._bitfield;
                     let is_hw = (flags_bits & 0x01) != 0;
@@ -1666,13 +1671,13 @@ fn scan_ip_adapters() -> (bool, bool) {
 fn query_wlan_signal() -> Option<u32> {
     let mut negotiated = 0u32;
     let mut client = HANDLE::default();
-    // SAFETY: Mở handle ngắn hạn trên luồng worker để truy vấn vạch sóng WLAN hiện tại.
+    // SAFETY: Open a short-lived handle on the worker thread to ask for the current WLAN signal.
     if !wlan_ok("WlanOpenHandle", unsafe { WlanOpenHandle(2, None, &mut negotiated, &mut client) }) {
         return None;
     }
     let mut best: Option<u32> = None;
     let mut list_ptr: *mut WLAN_INTERFACE_INFO_LIST = std::ptr::null_mut();
-    // SAFETY: Liệt kê các card WLAN và giải phóng bộ nhớ bằng WlanFreeMemory.
+    // SAFETY: List the WLAN adapters and free the memory with WlanFreeMemory.
     unsafe {
         if wlan_ok("WlanEnumInterfaces", WlanEnumInterfaces(client, None, &mut list_ptr)) && !list_ptr.is_null()
         {
@@ -1724,7 +1729,7 @@ fn read_airplane_mode() -> bool {
 }
 
 // ================================================================================================
-// Theo dõi registry bằng RegNotifyChangeKeyValue + RegisterWaitForSingleObject (không tạo luồng)
+// Watching the registry with RegNotifyChangeKeyValue + RegisterWaitForSingleObject (without a thread)
 // ================================================================================================
 
 struct RegWatchCtx {
@@ -1750,7 +1755,7 @@ impl RegWatch {
     ) -> Option<Self> {
         let sub_w = wide(subkey);
         let mut hkey = HKEY::default();
-        // SAFETY: Mở khoá registry chỉ đọc với quyền nhận thông báo thay đổi.
+        // SAFETY: Open a registry key read only, with the right to be told about changes.
         if unsafe {
             RegOpenKeyExW(
                 root,
@@ -1763,9 +1768,9 @@ impl RegWatch {
         {
             return None;
         }
-        // SAFETY: Tạo sự kiện auto-reset vô danh cho RegNotifyChangeKeyValue.
+        // SAFETY: Create an unnamed auto-reset event for RegNotifyChangeKeyValue.
         let Ok(event) = (unsafe { CreateEventW(None, false, false, PCWSTR::null()) }) else {
-            // SAFETY: Đóng HKEY vừa mở khi tạo sự kiện thất bại.
+            // SAFETY: Close the HKEY that was just opened when the event cannot be created.
             unsafe {
                 let _ = RegCloseKey(hkey);
             }
@@ -1780,7 +1785,7 @@ impl RegWatch {
             on_change: Box::new(on_change),
         });
         if !arm_reg_notify(&ctx) {
-            // SAFETY: Đóng tài nguyên vừa tạo khi RegNotifyChangeKeyValue thất bại.
+            // SAFETY: Close what was just created when RegNotifyChangeKeyValue fails.
             unsafe {
                 let _ = RegCloseKey(hkey);
                 let _ = CloseHandle(event);
@@ -1789,7 +1794,8 @@ impl RegWatch {
         }
 
         let mut wait_h = HANDLE::default();
-        // SAFETY: Đăng ký chờ trên thread pool của Windows; Drop gọi UnregisterWaitEx(INVALID_HANDLE_VALUE) trước khi thả ctx.
+        // SAFETY: Register a wait on the thread pool of Windows. Drop calls UnregisterWaitEx(INVALID_HANDLE_VALUE)
+        // before releasing ctx.
         if unsafe {
             RegisterWaitForSingleObject(
                 &mut wait_h,
@@ -1802,7 +1808,7 @@ impl RegWatch {
         }
         .is_err()
         {
-            // SAFETY: Đóng HKEY và event khi đăng ký chờ thất bại.
+            // SAFETY: Close the HKEY and the event when the wait cannot be registered.
             unsafe {
                 let _ = RegCloseKey(hkey);
                 let _ = CloseHandle(event);
@@ -1815,7 +1821,8 @@ impl RegWatch {
 
 fn arm_reg_notify(ctx: &RegWatchCtx) -> bool {
     let filter = REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_LAST_SET | REG_NOTIFY_THREAD_AGNOSTIC;
-    // SAFETY: REG_NOTIFY_THREAD_AGNOSTIC giữ đăng ký độc lập với tuổi đời luồng thread-pool gọi nó.
+    // SAFETY: REG_NOTIFY_THREAD_AGNOSTIC keeps the registration independent of the life of the thread pool thread that
+    // called it.
     unsafe {
         RegNotifyChangeKeyValue(
             ctx.hkey.as_hkey(),
@@ -1831,12 +1838,12 @@ unsafe extern "system" fn reg_wait_cb(param: *mut c_void, _timed_out: u8) {
     if param.is_null() {
         return;
     }
-    // SAFETY: Con trỏ trỏ tới Arc<RegWatchCtx> sống cho tới sau UnregisterWaitEx trong Drop.
+    // SAFETY: The pointer is to an Arc<RegWatchCtx> that lives until after UnregisterWaitEx in Drop.
     let ctx = unsafe { &*(param as *const RegWatchCtx) };
     if ctx.dead.load(Ordering::Acquire) {
         return;
     }
-    // Gắn lại trước khi đọc để không bỏ lỡ thay đổi xảy ra ngay trong lúc đang đọc.
+    // Register again before reading, so a change during the reading is not missed.
     let _ = arm_reg_notify(ctx);
     (ctx.on_change)();
 }
@@ -1846,19 +1853,19 @@ impl Drop for RegWatch {
         if self.wait_handle.is_valid() {
             let wh = self.wait_handle.as_handle();
             self.wait_handle = RawHandle::INVALID;
-            // SAFETY: Chờ mọi callback đang chạy kết thúc trước khi đóng HKEY và thả ctx.
+            // SAFETY: Wait for every running callback before the HKEY is closed and ctx is released.
             unsafe {
                 let _ = UnregisterWaitEx(wh, Some(INVALID_HANDLE_VALUE));
             }
         }
         if self.ctx.hkey.is_valid() {
-            // SAFETY: Đóng khoá registry (tự huỷ mọi RegNotifyChangeKeyValue còn treo).
+            // SAFETY: Close the registry key (which cancels every pending RegNotifyChangeKeyValue).
             unsafe {
                 let _ = RegCloseKey(self.ctx.hkey.as_hkey());
             }
         }
         if self.ctx.event.is_valid() {
-            // SAFETY: Đóng handle sự kiện sau khi UnregisterWaitEx đã trả về.
+            // SAFETY: Close the event handle after UnregisterWaitEx has returned.
             unsafe {
                 let _ = CloseHandle(self.ctx.event.as_handle());
             }
@@ -1929,7 +1936,7 @@ impl Drop for DirWatch {
 }
 
 // ================================================================================================
-// Theo dõi quyền riêng tư (micro và camera) + lọc tiến trình đã đóng đột ngột
+// Watching privacy (microphone and camera) + leaving out processes that ended suddenly
 // ================================================================================================
 
 const REG_MIC: &str =
@@ -2015,7 +2022,7 @@ impl PrivacyCtx {
                 .filter(|p| !watched.contains(p))
                 .collect();
         }
-        // Giải phóng khoá trước khi gọi UnregisterWaitEx để không deadlock với callback.
+        // Release the lock before UnregisterWaitEx, so it does not deadlock with the callback.
         for w in stale {
             close_proc_watch(w);
         }
@@ -2048,10 +2055,10 @@ impl PrivacyCtx {
 }
 
 fn create_proc_watch(pid: u32, ctx: &Arc<PrivacyCtx>) -> Option<ProcExitWatch> {
-    // SAFETY: Mở tiến trình chỉ với quyền SYNCHRONIZE để Windows tự báo khi tiến trình tắt đột ngột.
+    // SAFETY: Open the process with SYNCHRONIZE only, so Windows tells when it ends suddenly.
     let proc_h = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid).ok()? };
     let mut wait_h = HANDLE::default();
-    // SAFETY: Chờ một lần khi tiến trình kết thúc; close_proc_watch gọi UnregisterWaitEx trước khi thả ctx.
+    // SAFETY: Wait once for the process to end. close_proc_watch calls UnregisterWaitEx before releasing ctx.
     if unsafe {
         RegisterWaitForSingleObject(
             &mut wait_h,
@@ -2064,7 +2071,7 @@ fn create_proc_watch(pid: u32, ctx: &Arc<PrivacyCtx>) -> Option<ProcExitWatch> {
     }
     .is_err()
     {
-        // SAFETY: Đóng handle tiến trình khi đăng ký chờ thất bại.
+        // SAFETY: Close the process handle when the wait cannot be registered.
         unsafe {
             let _ = CloseHandle(proc_h);
         }
@@ -2079,13 +2086,13 @@ fn create_proc_watch(pid: u32, ctx: &Arc<PrivacyCtx>) -> Option<ProcExitWatch> {
 
 fn close_proc_watch(w: ProcExitWatch) {
     if w.wait_handle.is_valid() {
-        // SAFETY: Chờ callback (nếu đang chạy) xong hẳn trước khi đóng handle tiến trình.
+        // SAFETY: Wait until the callback (if it runs) has ended before the process handle is closed.
         unsafe {
             let _ = UnregisterWaitEx(w.wait_handle.as_handle(), Some(INVALID_HANDLE_VALUE));
         }
     }
     if w.proc_handle.is_valid() {
-        // SAFETY: Đóng handle tiến trình đã mở bằng OpenProcess.
+        // SAFETY: Close the process handle that OpenProcess opened.
         unsafe {
             let _ = CloseHandle(w.proc_handle.as_handle());
         }
@@ -2096,12 +2103,12 @@ unsafe extern "system" fn proc_exit_cb(param: *mut c_void, _timed_out: u8) {
     if param.is_null() {
         return;
     }
-    // SAFETY: PrivacyCtx sống tới sau khi mọi ProcExitWatch đều UnregisterWaitEx xong trong Drop.
+    // SAFETY: PrivacyCtx lives until every ProcExitWatch has finished UnregisterWaitEx in Drop.
     let ctx = unsafe { &*(param as *const PrivacyCtx) };
     if ctx.dead.load(Ordering::Acquire) {
         return;
     }
-    // SAFETY: Tăng refcount tạm thời để gọi schedule an toàn sang luồng worker.
+    // SAFETY: Raise the refcount for a moment, to call schedule safely on the worker thread.
     let arc = unsafe {
         Arc::increment_strong_count(ctx as *const PrivacyCtx);
         Arc::from_raw(ctx as *const PrivacyCtx)
@@ -2169,9 +2176,9 @@ struct LiveProc {
 
 fn pids_with_visible_windows() -> HashSet<u32> {
     unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
-        // SAFETY: `lparam` trỏ tới `HashSet<u32>` trên stack suốt lời gọi đồng bộ `EnumWindows`.
+        // SAFETY: `lparam` points to a `HashSet<u32>` on the stack through the synchronous `EnumWindows` call.
         let set = unsafe { &mut *(lparam.0 as *mut HashSet<u32>) };
-        // SAFETY: Chỉ đọc trạng thái hiển thị và chủ sở hữu của `hwnd` từ `EnumWindows`.
+        // SAFETY: Only the visibility and the owner of an `hwnd` from `EnumWindows` are read.
         unsafe {
             if !IsWindowVisible(hwnd).as_bool() {
                 return BOOL(1);
@@ -2193,7 +2200,7 @@ fn pids_with_visible_windows() -> HashSet<u32> {
     }
 
     let mut set = HashSet::new();
-    // SAFETY: `collect` khớp chữ ký `WNDENUMPROC` và `set` sống suốt lời gọi `EnumWindows`.
+    // SAFETY: `collect` matches the signature of `WNDENUMPROC`, and `set` lives through the `EnumWindows` call.
     let _ = unsafe { EnumWindows(Some(collect), LPARAM((&raw mut set) as isize)) };
     set
 }
@@ -2216,7 +2223,7 @@ fn read_consent_store(base_subkey: &str) -> Vec<RawPrivacyEntry> {
     let mut out = Vec::new();
     let base_w = wide(base_subkey);
     let mut hbase = HKEY::default();
-    // SAFETY: Mở khoá ConsentStore của người dùng hiện tại chỉ để đọc.
+    // SAFETY: Open the ConsentStore key of the current user, only to read.
     if unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, PCWSTR(base_w.as_ptr()), Some(0), KEY_READ, &mut hbase) }
         != ERROR_SUCCESS
     {
@@ -2227,7 +2234,7 @@ fn read_consent_store(base_subkey: &str) -> Vec<RawPrivacyEntry> {
         if name.eq_ignore_ascii_case("NonPackaged") {
             let np_w = wide("NonPackaged");
             let mut hnp = HKEY::default();
-            // SAFETY: Mở khoá con NonPackaged chỉ đọc.
+            // SAFETY: Open the NonPackaged subkey, read only.
             if unsafe { RegOpenKeyExW(hbase, PCWSTR(np_w.as_ptr()), Some(0), KEY_READ, &mut hnp) }
                 == ERROR_SUCCESS
             {
@@ -2236,7 +2243,7 @@ fn read_consent_store(base_subkey: &str) -> Vec<RawPrivacyEntry> {
                         out.push(RawPrivacyEntry::NonPackaged(decode_nonpackaged_path(&sub)));
                     }
                 }
-                // SAFETY: Đóng khoá NonPackaged.
+                // SAFETY: Close the NonPackaged key.
                 unsafe {
                     let _ = RegCloseKey(hnp);
                 }
@@ -2246,7 +2253,7 @@ fn read_consent_store(base_subkey: &str) -> Vec<RawPrivacyEntry> {
         }
     }
 
-    // SAFETY: Đóng khoá gốc ConsentStore.
+    // SAFETY: Close the root key of the ConsentStore.
     unsafe {
         let _ = RegCloseKey(hbase);
     }
@@ -2265,7 +2272,7 @@ fn enum_subkeys(hkey: HKEY) -> Vec<String> {
     let mut index = 0u32;
     loop {
         let mut len = buf.len() as u32;
-        // SAFETY: Duyệt tên khoá con vào bộ đệm cố định 512 ký tự UTF-16.
+        // SAFETY: List the names of the subkeys into a fixed buffer of 512 UTF-16 units.
         let rc = unsafe {
             RegEnumKeyExW(
                 hkey,
@@ -2289,7 +2296,8 @@ fn enum_subkeys(hkey: HKEY) -> Vec<String> {
 
 fn snapshot_live_processes(visible_pids: &HashSet<u32>) -> Vec<LiveProc> {
     let mut out = Vec::new();
-    // SAFETY: Chụp danh sách tiến trình đang chạy (chỉ gọi khi registry báo có app đang dùng mic/camera).
+    // SAFETY: Take a snapshot of the running processes (only when the registry says an app uses the microphone or
+    // camera).
     let Ok(snap) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
         return out;
     };
@@ -2299,7 +2307,7 @@ fn snapshot_live_processes(visible_pids: &HashSet<u32>) -> Vec<LiveProc> {
     };
     let mut path_buf = [0u16; 512];
     let mut pfn_buf = [0u16; 256];
-    // SAFETY: Duyệt PROCESSENTRY32W và mở từng tiến trình với quyền chỉ truy vấn giới hạn.
+    // SAFETY: Go through PROCESSENTRY32W and open each process with the limited query right only.
     unsafe {
         if Process32FirstW(snap, &mut pe).is_ok() {
             loop {
@@ -2605,13 +2613,13 @@ pub(crate) fn resolve_exe_display_name(path: &str) -> String {
 
 fn read_file_version_description(path: &str) -> Option<String> {
     let path_w = wide(path);
-    // SAFETY: Đọc kích thước khối thông tin phiên bản của file exe.
+    // SAFETY: Read the size of the version information of the executable.
     let size = unsafe { GetFileVersionInfoSizeW(PCWSTR(path_w.as_ptr()), None) };
     if size == 0 || size > 4 * 1024 * 1024 {
         return None;
     }
     let mut buf = vec![0u8; size as usize];
-    // SAFETY: Bộ đệm có kích thước đúng `size` vừa lấy.
+    // SAFETY: The buffer has exactly the `size` that was just returned.
     if unsafe { GetFileVersionInfoW(PCWSTR(path_w.as_ptr()), None, size, buf.as_mut_ptr().cast()) }
         .is_err()
     {
@@ -2622,7 +2630,7 @@ fn read_file_version_description(path: &str) -> Option<String> {
     let trans_q = wide(r"\VarFileInfo\Translation");
     let mut trans_ptr: *mut c_void = std::ptr::null_mut();
     let mut trans_len = 0u32;
-    // SAFETY: Đọc bảng (lang, codepage) từ khối phiên bản hợp lệ trong `buf`.
+    // SAFETY: Read the (lang, codepage) table from the valid version block in `buf`.
     unsafe {
         if VerQueryValueW(
             buf.as_ptr().cast(),
@@ -2652,7 +2660,7 @@ fn read_file_version_description(path: &str) -> Option<String> {
             let sub = wide(&format!(r"\StringFileInfo\{lang:04X}{cp:04X}\{field}"));
             let mut val_ptr: *mut c_void = std::ptr::null_mut();
             let mut val_len = 0u32;
-            // SAFETY: VerQueryValueW trả con trỏ UTF-16 trỏ vào bên trong `buf`.
+            // SAFETY: VerQueryValueW returns a UTF-16 pointer to inside `buf`.
             unsafe {
                 if VerQueryValueW(
                     buf.as_ptr().cast(),
@@ -2682,13 +2690,13 @@ fn read_package_display_name(pfn: &str) -> Option<String> {
     );
     let fam_w = wide(&fam_path);
     let mut hfam = HKEY::default();
-    // SAFETY: Mở khoá AppModel Families chỉ đọc để tra tên gói đầy đủ của PFN.
+    // SAFETY: Open the AppModel Families key read only, to look up the full package name of a PFN.
     if unsafe {
         RegOpenKeyExW(HKEY_CURRENT_USER, PCWSTR(fam_w.as_ptr()), Some(0), KEY_READ, &mut hfam)
     } == ERROR_SUCCESS
     {
         let pkgs = enum_subkeys(hfam);
-        // SAFETY: Đóng khoá Families.
+        // SAFETY: Close the Families key.
         unsafe {
             let _ = RegCloseKey(hfam);
         }
@@ -2715,7 +2723,7 @@ pub(crate) fn read_reg_u32(root: HKEY, subkey: &str, value: &str) -> Option<u32>
     let val_w = wide(value);
     let mut out = 0u32;
     let mut size = size_of::<u32>() as u32;
-    // SAFETY: Đọc một DWORD từ registry vào biến cục bộ.
+    // SAFETY: Read a DWORD from the registry into a local variable.
     let rc = unsafe {
         RegGetValueW(
             root,
@@ -2735,7 +2743,7 @@ fn read_reg_u64(root: HKEY, subkey: &str, value: &str) -> Option<u64> {
     let val_w = wide(value);
     let mut out = 0u64;
     let mut size = size_of::<u64>() as u32;
-    // SAFETY: Đọc một QWORD từ registry vào biến cục bộ.
+    // SAFETY: Read a QWORD from the registry into a local variable.
     let rc = unsafe {
         RegGetValueW(
             root,
@@ -2750,11 +2758,11 @@ fn read_reg_u64(root: HKEY, subkey: &str, value: &str) -> Option<u64> {
     (rc == ERROR_SUCCESS).then_some(out)
 }
 
-/// Giải địa chỉ tài nguyên của Windows (`@{…?ms-resource:…}`) ra chữ hoặc đường dẫn file thật.
+/// Resolve a resource address of Windows (`@{…?ms-resource:…}`) into text or a real file path.
 pub(crate) fn resource_string(raw: &str) -> Option<String> {
     let src = wide(raw);
     let mut out = [0u16; 512];
-    // SAFETY: `src` kết thúc bằng NUL, `out` là vùng ghi hợp lệ cùng độ dài đã báo.
+    // SAFETY: `src` ends with NUL, and `out` is valid memory of the length that is given.
     unsafe { SHLoadIndirectString(PCWSTR(src.as_ptr()), &mut out, None) }.ok()?;
     let text = utf16_z(&out).trim().to_string();
     (!text.is_empty()).then_some(text)
@@ -2764,7 +2772,7 @@ pub(crate) fn read_reg_string(root: HKEY, subkey: &str, value: &str) -> Option<S
     let sub_w = wide(subkey);
     let val_w = wide(value);
     let mut size = 0u32;
-    // SAFETY: Lấy kích thước chuỗi REG_SZ trong registry.
+    // SAFETY: Get the size of a REG_SZ string in the registry.
     let rc = unsafe {
         RegGetValueW(
             root,
@@ -2784,7 +2792,7 @@ pub(crate) fn read_reg_string(root: HKEY, subkey: &str, value: &str) -> Option<S
     }
     let mut buf = vec![0u16; (size as usize).div_ceil(2)];
     let mut bytes = (buf.len() * 2) as u32;
-    // SAFETY: Đọc chuỗi UTF-16 vào bộ đệm vừa cấp phát.
+    // SAFETY: Read a UTF-16 string into the buffer that was just allocated.
     let rc = unsafe {
         RegGetValueW(
             root,
@@ -2800,11 +2808,12 @@ pub(crate) fn read_reg_string(root: HKEY, subkey: &str, value: &str) -> Option<S
 }
 
 // ================================================================================================
-// Đọc giờ, pin, hiệu ứng động, bàn phím từ Windows
+// Reading the clock, battery, animation effects and keyboard from Windows
 // ================================================================================================
 
 fn read_clock() -> (Clock, u8, u16) {
-    // SAFETY: Đọc mốc UTC hiện tại một lần rồi đổi sang giờ địa phương để `unix` và `hour:minute` khớp cùng thời điểm.
+    // SAFETY: Read the current UTC time once and then convert it to local time, so `unix` and `hour:minute` are the
+    // same moment.
     let ft: FILETIME = unsafe { GetSystemTimeAsFileTime() };
     let ticks = (u64::from(ft.dwHighDateTime) << 32) | u64::from(ft.dwLowDateTime);
     const EPOCH_DIFF_100NS: u64 = 116_444_736_000_000_000;
@@ -2812,7 +2821,7 @@ fn read_clock() -> (Clock, u8, u16) {
 
     let mut utc = SYSTEMTIME::default();
     let mut local = SYSTEMTIME::default();
-    // SAFETY: Chuyển đổi cùng FILETIME sang SYSTEMTIME địa phương.
+    // SAFETY: Convert that same FILETIME to a local SYSTEMTIME.
     let ok = unsafe {
         FileTimeToSystemTime(&ft, &mut utc).is_ok()
             && SystemTimeToTzSpecificLocalTime(None, &utc, &mut local).is_ok()
@@ -2820,7 +2829,7 @@ fn read_clock() -> (Clock, u8, u16) {
     let st = if ok {
         local
     } else {
-        // SAFETY: Dự phòng GetLocalTime nếu đổi múi giờ thất bại.
+        // SAFETY: Fall back to GetLocalTime when the time zone conversion fails.
         unsafe { windows::Win32::System::SystemInformation::GetLocalTime() }
     };
     let clock = clock_from_parts(
@@ -2843,7 +2852,7 @@ pub(crate) fn has_battery() -> bool {
 
 fn read_battery() -> Option<Battery> {
     let mut s = SYSTEM_POWER_STATUS::default();
-    // SAFETY: Đọc trạng thái pin và nguồn AC từ nhân Windows.
+    // SAFETY: Read the battery and AC state from the Windows kernel.
     if unsafe { GetSystemPowerStatus(&mut s) }.is_err() {
         return None;
     }
@@ -2853,7 +2862,7 @@ fn read_battery() -> Option<Battery> {
 
 fn read_reduced_motion() -> bool {
     let mut enabled = BOOL(1);
-    // SAFETY: Hỏi Windows có đang bật hiệu ứng động cửa sổ không.
+    // SAFETY: Ask Windows whether window animations are on.
     if unsafe {
         SystemParametersInfoW(
             SPI_GETCLIENTAREAANIMATION,
@@ -2870,7 +2879,7 @@ fn read_reduced_motion() -> bool {
 }
 
 fn keyboard_layout_count() -> i32 {
-    // SAFETY: Truyền None để lấy số lượng bố cục bàn phím đang cài trên phiên.
+    // SAFETY: None asks for the number of keyboard layouts installed in the session.
     unsafe { GetKeyboardLayoutList(None) }
 }
 
@@ -2879,9 +2888,9 @@ fn read_keyboard(count: i32) -> Option<String> {
         return None;
     }
     let tid = {
-        // SAFETY: Lấy luồng của cửa sổ đang ở trên cùng để biết đúng ngôn ngữ đang gõ.
+        // SAFETY: Get the thread of the foreground window to know the language that is really being typed.
         unsafe {
-            // App UWP gõ chữ ở cửa sổ con thuộc luồng khác với cửa sổ khung.
+            // A UWP app takes text in a child window on another thread than its frame window.
             let mut gui = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
             let _ = GetGUIThreadInfo(0, &mut gui);
             let fg = if gui.hwndFocus.0.is_null() { GetForegroundWindow() } else { gui.hwndFocus };
@@ -2892,10 +2901,10 @@ fn read_keyboard(count: i32) -> Option<String> {
             }
         }
     };
-    // SAFETY: Đọc HKL của cửa sổ đang gõ (dự phòng luồng hiện tại nếu trả 0).
+    // SAFETY: Read the HKL of the window being typed in (the current thread when it returns 0).
     let mut hkl = unsafe { GetKeyboardLayout(tid) };
     if hkl.0.is_null() && tid != 0 {
-        // SAFETY: Dự phòng bố cục mặc định của luồng hiện tại.
+        // SAFETY: Fall back to the default layout of the current thread.
         hkl = unsafe { GetKeyboardLayout(0) };
     }
     if hkl.0.is_null() {
@@ -2958,7 +2967,7 @@ fn keyboard_label(layout: u32) -> Option<String> {
         return None;
     }
     let mut buf = [0u16; 85];
-    // SAFETY: Đổi LANGID sang mã BCP-47 (ví dụ "en-US", "vi-VN").
+    // SAFETY: Convert the LANGID to a BCP-47 name (for example "en-US", "vi-VN").
     let written = unsafe { LCIDToLocaleName(lang_id, Some(&mut buf), 0) };
     if written <= 1 {
         return None;
@@ -2967,10 +2976,10 @@ fn keyboard_label(layout: u32) -> Option<String> {
 }
 
 // ================================================================================================
-// Giao diện công khai: Status, set_volume, peak, open_start, chime
+// Public interface: Status, set_volume, peak, open_start, chime
 // ================================================================================================
 
-/// Nguồn trạng thái máy cho cụm góc phải. Bỏ đi (`Drop`) thì ngừng mọi bộ nghe.
+/// The source of the PC state for the cluster in the right corner. `Drop` stops every listener.
 pub struct Status {
     token: u64,
     ui_tid: u32,
@@ -2981,11 +2990,11 @@ pub struct Status {
 }
 
 impl Status {
-    /// Bắt đầu nghe mọi nguồn trạng thái trên luồng giao diện và luồng `worker`.
+    /// Start listening to every source on the UI thread and on the `worker` thread.
     pub fn start(worker: &Worker, emit: Emit) -> Self {
         let dead = Arc::new(AtomicBool::new(false));
         let token = NEXT_TOKEN.fetch_add(1, Ordering::Relaxed);
-        // SAFETY: Đọc mã luồng giao diện hiện tại.
+        // SAFETY: Read the id of the current UI thread.
         let ui_tid = unsafe { GetCurrentThreadId() };
         let hwnd = ensure_host_hwnd();
 
@@ -2998,7 +3007,7 @@ impl Status {
         let mut initial_vol = None;
         if let Some(h) = hwnd {
             let com = ComGuard::init();
-            // SAFETY: Đăng ký nhận sự kiện khoá/mở khoá màn hình cho phiên hiện tại.
+            // SAFETY: Ask for the lock and unlock events of the current session.
             let wts_registered = unsafe {
                 WTSRegisterSessionNotification(h, NOTIFY_FOR_THIS_SESSION).is_ok()
             };
@@ -3011,7 +3020,7 @@ impl Status {
                 register_battery(h, &mut battery_handles);
             }
 
-            // SAFETY: Đăng ký nhận sự kiện thức dậy (kể cả Modern Standby) gửi về cửa sổ ẩn.
+            // SAFETY: Ask for wake events (also from Modern Standby), sent to the hidden window.
             let suspend_handle = unsafe {
                 RegisterSuspendResumeNotification(HANDLE(h.0), DEVICE_NOTIFY_WINDOW_HANDLE).ok()
             };
@@ -3050,7 +3059,7 @@ impl Status {
             sync_fg_hook_on_ui_thread(count >= 2);
         }
 
-        // Gửi giá trị ban đầu ngay khi khởi động.
+        // Send the first values right at the start.
         emit(Event::Clock(clock));
         emit(Event::Battery(battery));
         emit(Event::Away(false));
@@ -3077,11 +3086,11 @@ impl Status {
 impl Drop for Status {
     fn drop(&mut self) {
         self.dead.store(true, Ordering::Release);
-        // SAFETY: Nếu đang ở luồng giao diện thì dọn trực tiếp, không thì nhờ luồng giao diện dọn.
+        // SAFETY: On the UI thread it cleans up directly, otherwise the UI thread is asked to do it.
         if unsafe { GetCurrentThreadId() } == self.ui_tid {
             remove_status_slot(self.token);
         } else if self.hwnd != 0 {
-            // SAFETY: PostMessageW tới cửa sổ ẩn để gỡ slot an toàn trên đúng luồng COM/UI.
+            // SAFETY: PostMessageW to the hidden window, to remove the slot safely on the right COM/UI thread.
             unsafe {
                 let _ = PostMessageW(
                     Some(HWND(self.hwnd as *mut c_void)),
@@ -3094,10 +3103,11 @@ impl Drop for Status {
     }
 }
 
-/// Mức mới nhất đang chờ đặt. Kéo thanh thì mức tới dồn dập mà mở loa mất vài mili giây, nên một luồng riêng
-/// giữ loa mở suốt lúc kéo và bỏ qua các mức đã cũ. Hết kéo thì luồng tự hết.
+/// The newest level that waits to be set. While the slider is dragged, levels come in quickly but opening the speaker
+/// takes a few milliseconds, so a thread of its own keeps the speaker open during the drag and skips old levels. It
+/// ends by itself after the drag.
 struct Latest {
-    /// Mức âm lượng, trạng thái tắt tiếng đang chờ, và luồng còn chạy hay không.
+    /// The volume and mute state that are waiting, and whether the thread still runs.
     state: Mutex<(Option<u8>, Option<bool>, bool)>,
     wake: Condvar,
 }
@@ -3107,7 +3117,7 @@ impl Latest {
         Self { state: Mutex::new((None, None, false)), wake: Condvar::new() }
     }
 
-    /// Trả về `true` nếu chưa có luồng nào chạy [`Latest::run`], bên gọi phải mở một luồng.
+    /// Returns `true` when no thread runs [`Latest::run`] yet, and then the caller has to start one.
     fn put(&self, level: u8) -> bool {
         let mut st = self.state.lock().unwrap();
         st.0 = Some(level);
@@ -3158,7 +3168,7 @@ fn start_volume_worker() {
                     apply_volume(ep, v);
                 }
                 if let Some(m) = muted {
-                    // SAFETY: `ep` còn sống trên luồng này, PILUNE_VOLUME_CTX là hằng.
+                    // SAFETY: `ep` is alive on this thread, and PILUNE_VOLUME_CTX is a constant.
                     unsafe {
                         let _ = ep.SetMute(m, &PILUNE_VOLUME_CTX);
                     }
@@ -3168,14 +3178,15 @@ fn start_volume_worker() {
     });
 }
 
-/// Đặt âm lượng loa mặc định (0 tới 100) với ngữ cảnh riêng để không dội `Event::Volume`. Trả về ngay.
+/// Set the volume of the default speaker (0 to 100) with our own context, so no `Event::Volume` comes back. Returns at
+/// once.
 pub fn set_volume(level: u8) {
     if VOLUME_QUEUE.put(level.min(100)) {
         start_volume_worker();
     }
 }
 
-/// Bật hoặc tắt tiếng loa mặc định với ngữ cảnh riêng để không dội `Event::Volume`. Trả về ngay.
+/// Mute or unmute the default speaker with our own context, so no `Event::Volume` comes back. Returns at once.
 pub fn set_mute(muted: bool) {
     if VOLUME_QUEUE.put_mute(muted) {
         start_volume_worker();
@@ -3183,7 +3194,7 @@ pub fn set_mute(muted: bool) {
 }
 
 fn default_speaker() -> Option<IAudioEndpointVolume> {
-    // SAFETY: Mở thiết bị loa mặc định qua Core Audio, luồng gọi đã khởi tạo COM.
+    // SAFETY: Open the default speaker through Core Audio. The calling thread has COM initialized.
     unsafe {
         let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
         enumerator.GetDefaultAudioEndpoint(eRender, eConsole).ok()?.Activate(CLSCTX_ALL, None).ok()
@@ -3191,7 +3202,7 @@ fn default_speaker() -> Option<IAudioEndpointVolume> {
 }
 
 fn apply_volume(ep: &IAudioEndpointVolume, target: u8) {
-    // SAFETY: `ep` còn sống trên luồng này, PILUNE_VOLUME_CTX là hằng.
+    // SAFETY: `ep` is alive on this thread, and PILUNE_VOLUME_CTX is a constant.
     unsafe {
         let current = ep
             .GetMasterVolumeLevelScalar()
@@ -3206,7 +3217,7 @@ fn apply_volume(ep: &IAudioEndpointVolume, target: u8) {
 }
 
 fn open_default_meter() -> Option<IAudioMeterInformation> {
-    // SAFETY: Lấy thiết bị loa mặc định và kích hoạt IAudioMeterInformation.
+    // SAFETY: Get the default speaker and activate IAudioMeterInformation.
     unsafe {
         let enumerator: IMMDeviceEnumerator =
             CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
@@ -3216,7 +3227,7 @@ fn open_default_meter() -> Option<IAudioMeterInformation> {
 }
 
 fn read_meter_peak(meter: &IAudioMeterInformation) -> Option<f32> {
-    // SAFETY: Đọc mẫu đỉnh tức thời từ IAudioMeterInformation hợp lệ.
+    // SAFETY: Read the current peak from a valid IAudioMeterInformation.
     match unsafe { meter.GetPeakValue() } {
         Ok(v) if v.is_finite() => Some(v.clamp(0.0, 1.0)),
         Ok(_) => Some(0.0),
@@ -3224,10 +3235,10 @@ fn read_meter_peak(meter: &IAudioMeterInformation) -> Option<f32> {
     }
 }
 
-/// Mức tiếng đang phát (0 tới 1) cho sóng nhạc.
+/// The loudness of what is playing (0 to 1), for the music wave.
 ///
-/// Luồng giao diện giữ bộ đo đến khi dừng sóng (gọi [`release_peak`]) hoặc đổi thiết bị.
-/// Luồng không có host trả bộ đo ngay.
+/// The UI thread keeps the meter until the wave stops (with [`release_peak`]) or the device changes. A thread without a
+/// host releases the meter at once.
 pub fn peak() -> f32 {
     if HOST.with_borrow(Option::is_some) {
         let cached = HOST.with(|c| {
@@ -3237,7 +3248,7 @@ pub fn peak() -> f32 {
             match read_meter_peak(&entry.meter) {
                 Some(v) => Some(v),
                 None => {
-                    // Thiết bị cũ có thể vừa bị rút; bỏ bộ đệm để mở lại.
+                    // The old device may have just been unplugged. Drop the cached one and open it again.
                     inner.peak = None;
                     None
                 }
@@ -3274,7 +3285,8 @@ fn key_input(vk: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS) -> INPUT {
     }
 }
 
-/// Windows báo vừa đổi ngôn ngữ trước khi app đang gõ đổi xong, nên đọc lại thêm vài lần sau đó.
+/// Windows reports a language change before the app being typed in has finished changing, so it is read a few more
+/// times after that.
 pub(crate) fn keyboard_changed() {
     refresh_keyboard(keyboard_layout_count());
 }
@@ -3322,7 +3334,8 @@ fn reread_keyboard(count: i32) {
     }
 }
 
-/// Đổi sang bàn phím kế tiếp bằng `Win+Space`, để Windows tự đổi cho mọi app kể cả bộ gõ tiếng Nhật.
+/// Go to the next keyboard with `Win+Space`, so Windows changes it for every app, and for the Japanese input method
+/// too.
 pub fn next_keyboard() {
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_MENU, VK_RWIN, VK_SHIFT};
     // Do not combine the Windows shortcut with a held key, or release a user's Win key.
@@ -3352,28 +3365,28 @@ pub fn next_keyboard() {
     keyboard_changed();
 }
 
-/// Mở Start gốc của Windows bằng phím `Win` (chạy được cả khi taskbar bị ẩn).
+/// Open the original Start of Windows with the `Win` key (works even while the taskbar is hidden).
 pub fn open_start() {
     let batch = [
         key_input(VK_LWIN, KEYEVENTF_EXTENDEDKEY),
         key_input(VK_LWIN, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP),
     ];
-    // SAFETY: Mảng 2 phần tử INPUT hợp lệ suốt lời gọi đồng bộ SendInput.
+    // SAFETY: An array of 2 INPUT items that is valid through the synchronous SendInput call.
     unsafe {
         let _ = SendInput(&batch, size_of::<INPUT>() as i32);
     }
 }
 
-/// Kêu một tiếng chuông hệ thống bất đồng bộ lúc hết giờ hẹn.
+/// Play a system chime, asynchronously, when a timer ends.
 pub fn chime() {
-    // SAFETY: Phát âm báo hệ thống bất đồng bộ, không chặn luồng giao diện.
+    // SAFETY: Plays a system sound asynchronously, without blocking the UI thread.
     unsafe {
         let _ = PlaySoundW(w!("SystemNotification"), None, SND_ALIAS | SND_ASYNC);
     }
 }
 
 // ================================================================================================
-// Hàm thuần (có test đơn vị)
+// Pure functions (with unit tests)
 // ================================================================================================
 
 pub(crate) fn wifi_bars(quality: u32) -> u8 {
@@ -3405,7 +3418,7 @@ pub(crate) fn clock_from_parts(
         year: i32::from(year),
         month: month as u8,
         day: day as u8,
-        // Windows: 0 = Chủ nhật .. 6 = Thứ bảy -> Pilune: 0 = Thứ hai .. 6 = Chủ nhật.
+        // Windows: 0 = Sunday .. 6 = Saturday -> Pilune: 0 = Monday .. 6 = Sunday.
         weekday: ((win_dow + 6) % 7) as u8,
         hour: hour as u8,
         minute: minute as u8,
@@ -3413,7 +3426,7 @@ pub(crate) fn clock_from_parts(
 }
 
 pub(crate) fn battery_from_status(ac_line: u8, battery_flag: u8, percent: u8) -> Option<Battery> {
-    // 128 (0x80) = không có pin; 255 = không xác định.
+    // 128 (0x80) = no battery, 255 = unknown.
     if (battery_flag & 128) != 0 || battery_flag == 255 || percent == 255 {
         return None;
     }
@@ -3513,17 +3526,18 @@ mod tests {
         }
         unsafe extern "system" fn on_message(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             if msg == WM_POWERBROADCAST && wp.0 as u32 == PBT_POWERSETTINGCHANGE && lp.0 != 0 {
-                // SAFETY: Windows truyền con trỏ POWERBROADCAST_SETTING hợp lệ suốt WM_POWERBROADCAST.
+                // SAFETY: Windows gives a POWERBROADCAST_SETTING pointer that is valid during WM_POWERBROADCAST.
                 let setting = unsafe { (*(lp.0 as *const POWERBROADCAST_SETTING)).PowerSetting };
                 if setting == GUID_ACDC_POWER_SOURCE {
                     SEEN.set(true);
                 }
             }
-            // SAFETY: Tin khác giao lại cho Windows.
+            // SAFETY: Other messages go back to Windows.
             unsafe { DefWindowProcW(h, msg, wp, lp) }
         }
         let class = w!("Pilune.PowerTest");
-        // SAFETY: Cửa sổ ẩn, đăng ký và vòng tin đều thuộc luồng kiểm thử này và được gỡ ở cuối.
+        // SAFETY: The hidden window, the registration and the message loop all belong to this test thread and are
+        // removed at the end.
         unsafe {
             let hinst = HINSTANCE(GetModuleHandleW(None).unwrap().0);
             RegisterClassW(&WNDCLASSW {
@@ -3576,7 +3590,7 @@ mod tests {
         let mut set = vec![];
         wanted.run(Duration::from_millis(1), |level| {
             if set.is_empty() {
-                // Tay kéo tiếp trong lúc loa còn đang đặt mức trước.
+                // The hand moves on while the speaker is still setting the last level.
                 (5..=7).for_each(|v| assert!(!wanted.put(v)));
             }
             set.push(level);
@@ -3611,16 +3625,16 @@ mod tests {
 
     #[test]
     fn clock_weekday_converts_sunday_zero_to_monday_zero() {
-        // Windows: 0 = Chủ nhật -> Pilune: 6
+        // Windows: 0 = Sunday -> Pilune: 6
         let sun = clock_from_parts(1_700_000_000, 2026, 12, 27, 0, 9, 5);
         assert_eq!(sun.weekday, 6);
         assert_eq!((sun.year, sun.month, sun.day, sun.hour, sun.minute), (2026, 12, 27, 9, 5));
 
-        // Windows: 1 = Thứ hai -> Pilune: 0
+        // Windows: 1 = Monday -> Pilune: 0
         let mon = clock_from_parts(1_700_000_000, 2026, 12, 28, 1, 10, 0);
         assert_eq!(mon.weekday, 0);
 
-        // Windows: 6 = Thứ bảy -> Pilune: 5
+        // Windows: 6 = Saturday -> Pilune: 5
         let sat = clock_from_parts(1_700_000_000, 2026, 12, 26, 6, 23, 59);
         assert_eq!(sat.weekday, 5);
     }
@@ -3661,15 +3675,15 @@ mod tests {
         let other = GUID::from_u128(0xaaaa_bbbb_cccc_dddd_eeee_ffff_0000_1111);
         let mut last = Some(Volume { level: 50, muted: false });
 
-        // Chính Pilune đổi âm lượng -> không dội lại nhưng vẫn cập nhật mốc gần nhất.
+        // Pilune itself changes the volume -> nothing comes back, but the last value is updated.
         assert!(!volume_callback_should_emit(own, own, Volume { level: 52, muted: false }, &mut last));
         assert_eq!(last, Some(Volume { level: 52, muted: false }));
 
-        // App khác kéo lại về 50 -> vẫn phải báo vì khác 52.
+        // Another app puts it back to 50 -> it still has to be reported, because it is not 52.
         assert!(volume_callback_should_emit(other, own, Volume { level: 50, muted: false }, &mut last));
         assert_eq!(last, Some(Volume { level: 50, muted: false }));
 
-        // Tin lặp cùng giá trị -> bỏ qua.
+        // The same value again -> skipped.
         assert!(!volume_callback_should_emit(other, own, Volume { level: 50, muted: false }, &mut last));
     }
 
@@ -3756,7 +3770,7 @@ mod tests {
         let names = resolve_privacy_names_with(&entries, &procs, 999, &mut pids, exe_name, pkg_name);
         assert_eq!(names, ["Discord", "Realtek Audio Console", "Sound Recorder"]);
 
-        // Chỉ có dịch vụ nền / Windows -> danh sách rỗng (không hiện dấu micro).
+        // Only background services / Windows -> an empty list (no microphone mark).
         let bg_only = vec![
             RawPrivacyEntry::NonPackaged(r"C:\Windows\System32\svchost.exe".into()),
             RawPrivacyEntry::NonPackaged(r"C:\Program Files\Realtek\Audio\HDA\RtkAudUService64.exe".into()),
@@ -3880,12 +3894,12 @@ mod tests {
 
     #[test]
     fn peak_releases_with_wave() {
-        // Không có Status/HOST -> không giữ cache.
+        // Without Status/HOST -> nothing is cached.
         let p = peak();
         assert!((0.0..=1.0).contains(&p));
         assert!(HOST.with(|c| c.borrow().is_none()));
 
-        // Có Status/HOST -> giữ tạm trong lúc đang gọi rồi thả ngay khi ngừng sóng.
+        // With Status/HOST -> kept while it is being called, and released as soon as the wave stops.
         ensure_host_hwnd().unwrap();
         let p1 = peak();
         let p2 = peak();
@@ -3921,14 +3935,14 @@ mod tests {
         })
         .expect("phải gắn được bộ nghe hình nền lên cửa sổ ẩn");
 
-        // Cả Status và WallpaperHook phải dùng chung đúng một cửa sổ ẩn.
+        // Status and WallpaperHook have to share exactly one hidden window.
         assert_ne!(status.hwnd, 0);
         assert_eq!(status.hwnd, hook.hwnd);
         let hwnd = HWND(status.hwnd as *mut c_void);
 
-        // Gửi 4 tin đổi hình nền liên tiếp vào cửa sổ ẩn của riêng mình -> gộp 300 ms thành 1 lần gọi.
+        // Send 4 wallpaper messages in a row to our own hidden window -> merged within 300 ms into 1 call.
         for _ in 0..4 {
-            // SAFETY: Chỉ gửi trực tiếp vào cửa sổ ẩn của bài test, không quảng bá ra hệ thống.
+            // SAFETY: Only sent straight to the hidden window of the test, not broadcast to the system.
             unsafe {
                 let _ = SendMessageW(
                     hwnd,
@@ -3939,8 +3953,8 @@ mod tests {
             }
         }
         assert_eq!(hits.load(Ordering::SeqCst), 0);
-        // Tin của bộ theo dõi registry đi chung bộ hẹn với tin của Windows.
-        // SAFETY: Tin riêng, gửi vào cửa sổ ẩn của bài test.
+        // The message of the registry watcher shares its timer with the message of Windows.
+        // SAFETY: A private message, sent to the hidden window of the test.
         unsafe {
             let _ = KillTimer(Some(hwnd), TIMER_WALLPAPER);
             let _ = SendMessageW(hwnd, WM_APP_WALLPAPER, None, None);
@@ -3949,14 +3963,14 @@ mod tests {
         let deadline = Instant::now() + Duration::from_millis(550);
         let mut msg = MSG::default();
         while Instant::now() < deadline {
-            // SAFETY: Rút tin từ hàng đợi của chính luồng test này.
+            // SAFETY: Take messages from the queue of this very test thread.
             unsafe {
                 while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
                     DispatchMessageW(&msg);
                 }
             }
             if hits.load(Ordering::SeqCst) > 0 && Instant::now() + Duration::from_millis(120) < deadline {
-                // Chờ thêm một chút để chắc chắn không bắn lần 2.
+                // Wait a little longer to be sure it does not fire a second time.
                 std::thread::sleep(Duration::from_millis(80));
                 break;
             }
@@ -3966,10 +3980,10 @@ mod tests {
         assert!(events.load(Ordering::SeqCst) >= 5);
 
         drop(hook);
-        // SAFETY: Status vẫn còn sống nên cửa sổ ẩn chưa bị huỷ.
+        // SAFETY: Status is still alive, so the hidden window is not destroyed yet.
         assert!(unsafe { IsWindow(Some(hwnd)).as_bool() });
         drop(status);
-        // SAFETY: Cả hai đã bỏ đi nên cửa sổ ẩn phải bị huỷ sạch.
+        // SAFETY: Both are gone, so the hidden window has to be destroyed.
         assert!(!unsafe { IsWindow(Some(hwnd)).as_bool() });
     }
 

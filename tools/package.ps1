@@ -1,4 +1,4 @@
-﻿# Đóng gói bản release Pilune thành một file cài đặt duy nhất: dist\Pilune-Setup.exe
+﻿# Packs the release build of Pilune into one installer file: dist\Pilune-Setup.exe
 # Cách dùng: powershell -File tools\package.ps1
 $ErrorActionPreference = 'Stop'
 
@@ -10,32 +10,32 @@ $oldExe = $env:PILUNE_EXE
 $oldClean = $env:PILUNE_CLEAN_EXE
 $oldFlags = $env:CARGO_ENCODED_RUSTFLAGS
 try {
-    # Không để đường dẫn máy dựng, có tên người dùng Windows, nằm trong file chạy.
+    # The path of the build computer, with its Windows user name, must not end up in the program file.
     $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
     $env:CARGO_ENCODED_RUSTFLAGS = @("--remap-path-prefix=$cargoHome=cargo", "--remap-path-prefix=$root=pilune", "--remap-path-prefix=$(rustc --print sysroot)=rust") -join [char]0x1f
 
-    Write-Host '1/2 Dựng bản release pilune và pilune-clean...'
+    Write-Host '1/2 Building the release of pilune and pilune-clean...'
     cargo build --release -j 3 -p pilune -p pilune-clean
     if ($LASTEXITCODE -ne 0) {
-        throw "Dựng pilune / pilune-clean thất bại (mã $LASTEXITCODE)"
+        throw "Building pilune / pilune-clean failed (code $LASTEXITCODE)"
     }
 
     $piluneExe = Join-Path $target 'release\pilune.exe'
     $cleanExe = Join-Path $target 'release\pilune-clean.exe'
-    if (-not (Test-Path $piluneExe)) { throw "Không thấy $piluneExe" }
-    if (-not (Test-Path $cleanExe)) { throw "Không thấy $cleanExe" }
+    if (-not (Test-Path $piluneExe)) { throw "$piluneExe was not found" }
+    if (-not (Test-Path $cleanExe)) { throw "$cleanExe was not found" }
 
     $env:PILUNE_EXE = $piluneExe
     $env:PILUNE_CLEAN_EXE = $cleanExe
 
-    Write-Host '2/2 Dựng pilune-setup...'
+    Write-Host '2/2 Building pilune-setup...'
     cargo build --release -j 3 -p pilune-setup
     if ($LASTEXITCODE -ne 0) {
-        throw "Dựng pilune-setup thất bại (mã $LASTEXITCODE)"
+        throw "Building pilune-setup failed (code $LASTEXITCODE)"
     }
 
     $setupExe = Join-Path $target 'release\pilune-setup.exe'
-    if (-not (Test-Path $setupExe)) { throw "Không thấy $setupExe" }
+    if (-not (Test-Path $setupExe)) { throw "$setupExe was not found" }
 
     $outDir = Join-Path $root 'dist'
     New-Item -ItemType Directory -Force -Path $outDir | Out-Null
@@ -48,7 +48,7 @@ try {
 
     Write-Host ''
     Write-Host "File:    $out"
-    Write-Host "Cỡ file: $mb MB ($($info.Length) byte)"
+    Write-Host "File size: $mb MB ($($info.Length) bytes)"
     Write-Host "SHA-256: $sha"
 } finally {
     if ($null -eq $oldExe) { Remove-Item Env:PILUNE_EXE -ErrorAction SilentlyContinue } else { $env:PILUNE_EXE = $oldExe }

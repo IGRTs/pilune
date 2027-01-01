@@ -1,5 +1,5 @@
-/* Trạng thái của Đợt 3: GitHub, Git, cổng dev và Docker, server, kho tạm, thời gian code, hình nền, gắn agent.
-   Danh sách tên nằm ở D3.ten, chụp bằng tools/mockup-capture.mjs. Khung trang dùng lại kiểu của phase1.js. */
+/* The states of round 3: GitHub, Git, dev ports and Docker, servers, clipboard, coding time, wallpapers, connecting agents.
+   The names are listed in D3.ten, and tools/mockup-capture.mjs captures them. The pages use the styles of phase1.js again. */
 (()=>{
 document.head.insertAdjacentHTML('beforeend','<style>.d3 .bar .isl[data-card=walls],.d3 .bar .isl[data-card=repo],.d3 .bar .isl[data-card=github]{display:flex!important}'
 +'.cot{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;height:104px;margin:14px 0 4px}.cot div{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:6px;font-size:12px;color:var(--g)}.cot i{display:block;width:100%;border-radius:6px;background:rgba(255,255,255,.16)}.cot .nay{color:#fff}.cot .nay i{background:var(--ac)}'

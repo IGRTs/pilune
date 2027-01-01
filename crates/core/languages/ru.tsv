@@ -304,14 +304,7 @@ Check the sign-in name.	Проверьте имя для входа.
 Enter a password.	Введите пароль.
 Overview	Обзор
 Bar	Панель
-Pill and panel	Капсула и её окно
 Appearance	Оформление
-Notifications and focus	Уведомления и фокус
-Start, windows and keys	«Пуск», окна и клавиши
-Time, mail and weather	Время, почта и погода
-Files and cleanup	Файлы и очистка
-AI and coding	ИИ и разработка
-Plugins and services	Плагины и сервисы
 System	Система
 Quick access to common settings, screen map and recent changes	Частые настройки, схема экранов и последние изменения
 Position and hiding	Положение и скрытие
@@ -366,7 +359,6 @@ AI usage and agents	Расход ИИ и агенты
 Choose AI quota sources and get notified when coding agents finish	Источники лимитов ИИ и оповещения, когда агент закончил
 Ask AI	Спросить ИИ
 Enable quick Ask AI chat, set its shortcut and pick a provider	Быстрый чат с ИИ, его сочетание клавиш и поставщик
-GitHub, servers and dev tools	GitHub, серверы и разработка
 Connect GitHub, monitor server URLs, add quick commands and dev ports	Подключение GitHub, проверка серверов, быстрые команды и порты
 Connect web, store, finance and custom plugins to the bar or panel	Плагины сайтов, магазинов, финансов и свои на панели или в окне
 Language	Язык
@@ -1114,7 +1106,6 @@ Click a note to copy it	Нажмите заметку, чтобы скопиро
 Clipboard	Буфер обмена
 Clipboard [button]	Буфер
 Last 30 items	Последние 30 элементов
-File shelf	Полка файлов
 Drop files on the pill for later	Положите файлы на капсулу, чтобы взять позже
 Move files into folders by rule	Перемещение файлов по папкам по правилам
 Capture, draw, extract text and see recent shots	Снимки, рисование, распознавание текста и недавние кадры
@@ -1823,22 +1814,12 @@ Delete {} worktrees?	Удалить worktree: {}?
 Edited {} · {size}	Изменено {} · {size}
 Main	Основной
 Second [display]	Второй
-Starting…	Включение…
-Stopping…	Выключение…
-Windows denied access	Windows отказала в доступе
-Blocked by policy	Запрещено политикой
-No connection	Нет подключения
-Unsupported	Не поддерживается
 Unavailable	Недоступно
-Hotspot	Хот-спот
 Mobile data	Мобильная сеть
 Restricted	Ограничено
 Mobile hotspot	Мобильный хот-спот
-Network name	Имя сети
-Show	Показать
 Hide	Скрыть
 Password	Пароль
-Open hotspot settings	Открыть параметры хот-спота
 Connected	Подключено
 View status	Показать состояние
 No devices	Нет устройств
@@ -1945,7 +1926,6 @@ Power plans	Схемы питания
 More power settings	Другие параметры питания
 1 hour	1 час
 Stops auto-sleep. You can still choose Sleep.	Отключает автоматический сон. Спящий режим можно выбрать и так.
-On · {n} connected	Вкл. · подключено: {n}
 Open {name}	Открыть {name}
 {} devices	Устройств: {}
 Until {}	До {}
@@ -1995,7 +1975,6 @@ No commits	Коммитов нет
 Art	Живопись
 Nature	Природа
 Minimal	Минимализм
-Mine	Мои
 Offline with no saved images	Нет сети и сохранённых картинок
 No images in folder	В папке нет картинок
 No images	Картинок нет
@@ -2044,7 +2023,6 @@ Loading weather…	Загрузка погоды…
 Open calendar	Открыть календарь
 No events	Событий нет
 See calendar	Ещё в календаре
-Add: dentist at 15:00, or a task	Добавить: стоматолог в 15:00 или задача
 Seek	Перемотка
 Choose what to show here	Выберите, что показывать здесь
 No tiles yet	Плиток пока нет
@@ -2056,7 +2034,6 @@ No agents yet	Агентов пока нет
 Claude and GPT · 5h	Claude и GPT · 5 ч
 Claude and GPT · week	Claude и GPT · неделя
 Signed out	Вход не выполнен
-Set a timer	Поставить таймер
 Start a session	Начать сеанс
 Focus	Фокус
 No tasks yet	Задач пока нет
@@ -2484,7 +2461,6 @@ Windows Pictures	Изображения Windows
 Float away from edge	Отдельно от края
 Attach like a MacBook	Вплотную, как у MacBook
 appears during playback	видно, когда играет музыка
-appears after setting a location in Calendar and weather	появится, когда место задано в «Календаре и погоде»
 appears when tools report agent status	видно, когда инструменты сообщают состояние
 appears for active repos	видно для активных репозиториев
 appears when usage is available	видно, когда есть данные о расходе
@@ -2920,7 +2896,6 @@ Initials	Инициалы
 Folder {}, {} apps	Папка {}, приложений: {}
 , {} uncommitted files	, незафиксированных файлов: {}
 , {} unpushed commits	, неотправленных коммитов: {}
-Jump to {}	Перейти к букве {}
 Project, {}	Проект, {}
 {n} min timer	Таймер на {n} мин
 Focus for {n} min	Фокус на {n} мин
@@ -2931,7 +2906,6 @@ Minimized	Свёрнуто
 No matching windows	Подходящих окон нет
 Type to find a window	Печатайте, чтобы найти окно
 next	дальше
-jump to	перейти
 close	закрыть
 {} · {}	{} · {}
 Just recorded	Только что записано
@@ -3761,3 +3735,52 @@ Windows backup	Архивация Windows
 Your info	Ваши данные
 Fine-tune app position	Точное положение приложений
 Anywhere in the free space of the bar	В любом свободном месте панели
+AI	ИИ
+Pill	Капсула
+Plugins	Плагины
+Windows	Windows
+GitHub and dev tools	GitHub и разработка
+Local	Локальные
+Stash	Полка файлов
+Start one	Запустить
+jump	перейти
+Add to today: Dentist 3pm, or a thing to do	Добавить на сегодня: стоматолог в 15:00 или задача
+beside the clock on the home page once a location is set	рядом с часами на главной, когда место задано
+Find a font	Найти шрифт
+No fonts found	Шрифты не найдены
+Not installed in Windows. Using Figtree	Не установлен в Windows. Используется Figtree
+A strip along the whole screen edge	Полоса вдоль всего края экрана
+Background behind the pills	Фон за капсулами
+Buttons come out under the pointer	Кнопки появляются под указателем
+Change folder	Сменить папку
+Choose another folder	Выбрать другую папку
+Choose the wallpaper folder	Выбрать папку с обоями
+Classic	Классический
+Compact	Компактный
+Everyone in the channel and the time	Все в канале и время
+From the theme, or a code like #101418	Из темы или код, например #101418
+Hide network from bar	Скрыть сеть с панели
+Hide sound from bar	Скрыть звук с панели
+How much the image behind is blurred	Насколько размыто изображение позади
+How strong the color is	Насколько насыщен цвет
+Letter edges	Края букв
+Logo, time and both switches	Логотип, время и оба переключателя
+Look on the bar	Вид на панели
+Name and wave of whoever speaks	Имя и волна говорящего
+Network and sound	Сеть и звук
+Nothing planned today.	На сегодня ничего не запланировано.
+Nothing to do	Дел нет
+Room	Комната
+Saturation	Насыщенность
+Sharp	Чёткие
+Show less	Показать меньше
+Show {more} more	Показать ещё {more}
+Soft	Мягкие
+Soft uses greys only, Sharp uses ClearType	«Мягкие» — только оттенки серого, «Чёткие» — ClearType
+Speaker	Говорящий
+Style	Стиль
+The colors behind it, 100% leaves them as they are	Цвета позади, 100 % оставляет их без изменений
+The logo turns into whoever speaks	Логотип превращается в говорящего
+Wave	Волна
+cancel	отмена
+{app} · minimized	{app} · свёрнуто

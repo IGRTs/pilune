@@ -135,7 +135,7 @@ fn render(cx: &Cx, b: &Block, w: f32) -> N {
         }
     }
 }
-// Chỉ khối cuối đổi trong khi nhận chữ. Khoá yếu phân biệt hai cuộc dùng cùng chỉ số.
+// Only the last block changes while text comes in. The weak key tells apart two chats that use the same index.
 struct Cached {
     source: Weak<Block>,
     width: f32,
@@ -146,7 +146,7 @@ thread_local! {static CACHE:RefCell<Vec<Cached>>=const{RefCell::new(Vec::new())}
 pub fn panel(cx: &Cx) -> N {
     let c = &cx.app.chat;
     let w = width(cx);
-    let inner = w - 40.;
+    let inner = w - 36.;
     let h = (cx.screen_h() - 95.).clamp(300., 680.);
     let theme = cx.theme();
     let provider_name = match cx.app.config.chat.provider {
@@ -262,9 +262,9 @@ pub fn panel(cx: &Cx) -> N {
         .color(MUTED),
     ])
     .gap(12.)
-    .pad(20., 18., 20., 15.)
+    .pad(18., 18., 18., 18.)
     .size(w, h)
-    .radius(22.)
+    .radius(super::PANEL_RAD)
     .fill(Fill::Down(vec![
         (0., theme.top),
         (210., theme.surface.bottom),

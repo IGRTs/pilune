@@ -1,4 +1,4 @@
-//! Người dùng rời chuột và bàn phím quá 2 phút.
+//! The user has left the mouse and the keyboard for more than 2 minutes.
 
 use pilune_core::msg::{Emit, Event};
 use windows::Win32::System::SystemInformation::GetTickCount;
@@ -7,16 +7,16 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINF
 use crate::worker::{PollHandle, Worker};
 
 const AWAY_MS: u32 = 120_000;
-/// 30 giây xem một lần, tính bằng nhịp 2 giây.
+/// Checked every 30 seconds, counted in beats of 2 seconds.
 const EVERY: u32 = 15;
 
 pub(crate) fn still_ms() -> u32 {
     let mut info = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
-    // SAFETY: `info` có kích thước đúng và chỉ được ghi trong lời gọi.
+    // SAFETY: `info` has the right size and is only written during the call.
     unsafe { if GetLastInputInfo(&mut info).as_bool() { GetTickCount().wrapping_sub(info.dwTime) } else { 0 } }
 }
 
-/// Gửi `Event::Idle` mỗi khi đổi. Bỏ giá trị trả về thì thôi xem.
+/// Send `Event::Idle` on every change. Dropping the returned value stops the watching.
 #[must_use]
 pub fn watch(worker: &Worker, emit: Emit) -> PollHandle {
     let mut idle = false;

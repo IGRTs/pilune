@@ -304,14 +304,7 @@ Check the sign-in name.	로그인 이름을 확인하세요.
 Enter a password.	암호를 입력하세요.
 Overview	개요
 Bar	바
-Pill and panel	필과 패널
 Appearance	모양
-Notifications and focus	알림과 집중
-Start, windows and keys	시작, 창 및 키
-Time, mail and weather	시간, 메일 및 날씨
-Files and cleanup	파일 및 정리
-AI and coding	AI 및 코딩
-Plugins and services	플러그인 및 서비스
 System	시스템
 Quick access to common settings, screen map and recent changes	자주 쓰는 설정, 화면 배치, 최근 변경 사항을 빠르게 확인해요
 Position and hiding	위치 및 숨기기
@@ -366,7 +359,6 @@ AI usage and agents	AI 사용량 및 에이전트
 Choose AI quota sources and get notified when coding agents finish	AI 한도 정보를 가져올 곳을 선택하고 코딩 에이전트가 작업을 마치면 알림을 받아요
 Ask AI	AI에게 질문
 Enable quick Ask AI chat, set its shortcut and pick a provider	빠른 AI 채팅을 켜고 바로 가기 키와 제공업체를 선택해요
-GitHub, servers and dev tools	GitHub, 서버 및 개발 도구
 Connect GitHub, monitor server URLs, add quick commands and dev ports	GitHub를 연결하고 서버 URL을 모니터링하며 빠른 명령과 개발 포트를 추가해요
 Connect web, store, finance and custom plugins to the bar or panel	웹, 스토어, 금융 및 사용자 지정 플러그인을 바나 패널에 연결해요
 Language	언어
@@ -1114,7 +1106,6 @@ Click a note to copy it	메모를 클릭하여 복사
 Clipboard	클립보드
 Clipboard [button]	클립보드
 Last 30 items	최근 항목 30개
-File shelf	파일 선반
 Drop files on the pill for later	나중에 쓸 파일을 필에 놓아 보관
 Move files into folders by rule	규칙에 따라 파일을 폴더로 이동
 Capture, draw, extract text and see recent shots	화면 캡처, 그리기, 텍스트 추출 및 최근 캡처 보기
@@ -1823,22 +1814,12 @@ Delete {} worktrees?	작업 트리 {}개를 삭제할까요?
 Edited {} · {size}	수정: {} · {size}
 Main	주 화면
 Second [display]	보조 화면
-Starting…	시작 중…
-Stopping…	중지 중…
-Windows denied access	Windows에서 액세스를 거부했어요
-Blocked by policy	정책에 의해 차단됨
-No connection	연결 안 됨
-Unsupported	지원 안 됨
 Unavailable	사용 불가
-Hotspot	핫스팟
 Mobile data	모바일 데이터
 Restricted	제한됨
 Mobile hotspot	모바일 핫스팟
-Network name	네트워크 이름
-Show	표시
 Hide	숨기기
 Password	암호
-Open hotspot settings	핫스팟 설정 열기
 Connected	연결됨
 View status	상태 보기
 No devices	장치 없음
@@ -1945,7 +1926,6 @@ Power plans	전원 관리 옵션
 More power settings	추가 전원 설정
 1 hour	1시간
 Stops auto-sleep. You can still choose Sleep.	자동 절전 모드를 막아요. 직접 절전 모드를 선택할 수는 있어요.
-On · {n} connected	켬 · {n}개 연결됨
 Open {name}	{name} 열기
 {} devices	장치 {}개
 Until {}	{}까지
@@ -1995,7 +1975,6 @@ No commits	커밋 없음
 Art	예술
 Nature	자연
 Minimal	미니멀
-Mine	내 사진
 Offline with no saved images	오프라인이며 저장된 이미지가 없어요
 No images in folder	폴더에 이미지가 없어요
 No images	이미지 없음
@@ -2044,7 +2023,6 @@ Loading weather…	날씨 불러오는 중…
 Open calendar	일정 열기
 No events	일정 없음
 See calendar	일정 보기
-Add: dentist at 15:00, or a task	추가: 15:00 치과 또는 할 일
 Seek	재생 위치 이동
 Choose what to show here	여기에 표시할 항목 선택
 No tiles yet	아직 타일이 없어요
@@ -2056,7 +2034,6 @@ No agents yet	아직 에이전트가 없어요
 Claude and GPT · 5h	Claude 및 GPT · 5시간
 Claude and GPT · week	Claude 및 GPT · 주간
 Signed out	로그아웃됨
-Set a timer	타이머 설정
 Start a session	세션 시작
 Focus	집중
 No tasks yet	아직 작업이 없어요
@@ -2484,7 +2461,6 @@ Windows Pictures	Windows 사진 폴더
 Float away from edge	가장자리에서 띄우기
 Attach like a MacBook	MacBook처럼 붙이기
 appears during playback	재생 중 표시
-appears after setting a location in Calendar and weather	일정 및 날씨에서 위치 설정 후 표시
 appears when tools report agent status	도구에서 에이전트 상태를 알리면 표시
 appears for active repos	사용 중인 저장소가 있으면 표시
 appears when usage is available	사용량을 확인할 수 있을 때 표시
@@ -2920,7 +2896,6 @@ Initials	이니셜
 Folder {}, {} apps	폴더 {}, 앱 {}개
 , {} uncommitted files	, 커밋하지 않은 파일 {}개
 , {} unpushed commits	, 푸시하지 않은 커밋 {}개
-Jump to {}	{}로 이동
 Project, {}	프로젝트, {}
 {n} min timer	{n}분 타이머
 Focus for {n} min	{n}분간 집중
@@ -2931,7 +2906,6 @@ Minimized	최소화됨
 No matching windows	일치하는 창 없음
 Type to find a window	입력하여 창 찾기
 next	다음
-jump to	이동
 close	닫기
 {} · {}	{} · {}
 Just recorded	방금 기록함
@@ -3761,3 +3735,52 @@ Windows backup	Windows 백업
 Your info	사용자 정보
 Fine-tune app position	앱 위치 미세 조정
 Anywhere in the free space of the bar	바의 빈 공간 어디에나
+AI	AI
+Pill	필
+Plugins	플러그인
+Windows	Windows
+GitHub and dev tools	GitHub 및 개발 도구
+Local	로컬
+Stash	파일 선반
+Start one	시작하기
+jump	이동
+Add to today: Dentist 3pm, or a thing to do	오늘에 추가: 15:00 치과 또는 할 일
+beside the clock on the home page once a location is set	위치 설정 후 홈의 시계 옆에 표시
+Find a font	글꼴 찾기
+No fonts found	글꼴을 찾을 수 없음
+Not installed in Windows. Using Figtree	Windows에 설치되지 않음. Figtree 사용 중
+A strip along the whole screen edge	화면 가장자리 전체를 따라가는 띠
+Background behind the pills	필 뒤쪽 배경
+Buttons come out under the pointer	포인터를 올리면 버튼이 나타남
+Change folder	폴더 변경
+Choose another folder	다른 폴더 선택
+Choose the wallpaper folder	배경 화면 폴더 선택
+Classic	클래식
+Compact	간결하게
+Everyone in the channel and the time	채널의 모든 사람과 시간
+From the theme, or a code like #101418	테마 색 또는 #101418 같은 코드
+Hide network from bar	바에서 네트워크 숨기기
+Hide sound from bar	바에서 소리 숨기기
+How much the image behind is blurred	뒤쪽 이미지를 흐리는 정도
+How strong the color is	색의 진하기
+Letter edges	글자 가장자리
+Logo, time and both switches	로고, 시간 및 두 스위치
+Look on the bar	바에서의 모양
+Name and wave of whoever speaks	말하는 사람의 이름과 파형
+Network and sound	네트워크 및 소리
+Nothing planned today.	오늘은 일정이 없습니다.
+Nothing to do	할 일 없음
+Room	방
+Saturation	채도
+Sharp	선명하게
+Show less	간략히 보기
+Show {more} more	{more}개 더 보기
+Soft	부드럽게
+Soft uses greys only, Sharp uses ClearType	부드럽게는 회색만, 선명하게는 ClearType 사용
+Speaker	말하는 사람
+Style	스타일
+The colors behind it, 100% leaves them as they are	뒤쪽 색상, 100%는 그대로 유지
+The logo turns into whoever speaks	로고가 말하는 사람으로 바뀜
+Wave	파형
+cancel	취소
+{app} · minimized	{app} · 최소화됨

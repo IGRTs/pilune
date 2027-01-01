@@ -1,5 +1,5 @@
-//! Năm lò xo chuẩn mục 4.5, quy đổi `Period = T / (2π)` cho `Windows.UI.Composition`,
-//! và theo dõi vận tốc giải tích để giữ đà khi đổi hướng giữa chừng.
+//! The five standard springs of section 4.5, with `Period = T / (2π)` for `Windows.UI.Composition`, and the exact
+//! velocity, to keep the momentum when the direction changes on the way.
 
 use std::cell::Cell;
 use std::time::{Duration, Instant};
@@ -12,11 +12,11 @@ use windows::UI::Composition::{
 };
 
 thread_local! {
-    /// Cấu hình chuyển động hiện tại trên luồng giao diện: `(êm, hệ số chu kỳ)`.
+    /// The current motion settings on the UI thread: `(smooth, period factor)`.
     static TUNE: Cell<(bool, f32)> = const { Cell::new((false, 1.0)) };
 }
 
-/// Đặt kiểu chuyển động (`smooth = true` là độ tắt 1,0 không nảy quá đích) và hệ số chu kỳ.
+/// Set the kind of motion (`smooth = true` is a damping of 1.0 that never goes past its goal) and the period factor.
 pub fn set_tune(smooth: bool, period_scale: f32) {
     let scale = if period_scale.is_finite() && period_scale > 0.0 {
         period_scale
@@ -37,6 +37,12 @@ pub enum Spring {
     Follow,
     Open,
     Close,
+    /// A scrolled list. It never goes past its goal, and it is slow enough that the notches of a wheel run together.
+    Scroll,
+    /// A curtain that comes down: fastest at once, then slower and slower, see [`TrackedSpring2::fall`].
+    Unroll,
+    /// What follows the pointer. It only takes the edge off the steps the mouse comes in.
+    Track,
 }
 
 impl Spring {
@@ -47,6 +53,9 @@ impl Spring {
             Self::Follow => (0.50, 0.84),
             Self::Open => (0.50, 0.76),
             Self::Close => (0.34, 1.0),
+            Self::Scroll => (0.55, 1.0),
+            Self::Unroll => (0.30, 1.0),
+            Self::Track => (0.20, 1.0),
         }
     }
 
@@ -57,6 +66,9 @@ impl Spring {
             Self::Follow => 760,
             Self::Open => 820,
             Self::Close => 620,
+            Self::Scroll => 740,
+            Self::Unroll => 460,
+            Self::Track => 320,
         }
     }
 
@@ -73,8 +85,13 @@ impl Spring {
         self.params_with(tune())
     }
 
-    /// Quy đổi chu kỳ `T` (theo `motion.js`: `omega = 2*pi/T`) sang `Period` của
-    /// `Windows.UI.Composition` (`Period = T / (2*pi)`).
+    /// How fast it closes in on its goal when it falls towards it: `e^(-rate * seconds)` is left.
+    pub fn rate(self) -> f32 {
+        std::f32::consts::TAU / self.params().0
+    }
+
+    /// Turn the period `T` (as in `motion.js`: `omega = 2*pi/T`) into the `Period` of `Windows.UI.Composition` (`Period
+    /// = T / (2*pi)`).
     pub fn composition_period(self) -> TimeSpan {
         let (period_secs, _) = self.params();
         let tau_secs = f64::from(period_secs) / std::f64::consts::TAU;
@@ -137,7 +154,7 @@ impl Spring {
         Ok(anim)
     }
 
-    /// Đánh giá nghiệm giải tích `(x(t), v(t))` của lò xo tuyến tính có vận tốc đầu `v0`.
+    /// The exact solution `(x(t), v(t))` of a linear spring with the starting velocity `v0`.
     pub fn sample(self, x0: f32, v0: f32, target: f32, dt_secs: f32) -> (f32, f32) {
         self.sample_with(tune(), x0, v0, target, dt_secs)
     }
@@ -159,7 +176,7 @@ impl Spring {
         let t = dt_secs;
 
         if zeta >= 1.0 - 1e-4 {
-            // Tắt dần tới hạn: y(t) = (A + B*t) * e^(-w*t)
+            // Critically damped: y(t) = (A + B*t) * e^(-w*t)
             let a = y0;
             let b = v0 + omega * y0;
             let e = (-omega * t).exp();
@@ -167,7 +184,7 @@ impl Spring {
             let v = (b - omega * (a + b * t)) * e;
             (target + y, v)
         } else {
-            // Tắt dần dưới tới hạn
+            // Underdamped.
             let wd = omega * (1.0 - zeta * zeta).sqrt();
             let a = y0;
             let b = (v0 + zeta * omega * y0) / wd;
@@ -179,13 +196,13 @@ impl Spring {
         }
     }
 
-    /// Thời gian lắng tối đa xấp xỉ để đặt bộ hẹn thu cửa sổ và dọn mặt vẽ.
+    /// About how long it takes to settle at most, to set the timer that shrinks the window and cleans up surfaces.
     pub fn max_settle_ms(self) -> u64 {
         self.max_settle_ms_with(tune())
     }
 }
 
-/// Theo dõi một đại lượng lò xo 1D để lấy mẫu vận tốc khi đổi hướng giữa chừng.
+/// Follows one value on a spring, to know its velocity when the direction changes on the way.
 #[derive(Clone, Copy, Debug)]
 pub struct TrackedSpring {
     pub x0: f32,
@@ -237,7 +254,14 @@ impl TrackedSpring {
         cur_v
     }
 
-    /// Hích một cái rồi để lò xo kéo về đích cũ. Trả vận tốc lúc bắt đầu.
+    /// Like [`TrackedSpring2::fall`].
+    pub fn fall(&mut self, spring: Spring, target: f32, now: Instant) -> f32 {
+        self.retarget(spring, target, now);
+        self.v0 = (target - self.x0) * spring.rate();
+        self.v0
+    }
+
+    /// Give it a nudge and let the spring pull it back to its old goal. Returns the starting velocity.
     pub fn kick(&mut self, spring: Spring, speed: f32, now: Instant) -> f32 {
         self.retarget(spring, self.target, now);
         self.v0 += speed;
@@ -267,7 +291,7 @@ impl TrackedSpring {
     }
 }
 
-/// Theo dõi một đại lượng lò xo 2D (`Offset`, `Size`, `CornerRadius`).
+/// Follows two values on a spring (`Offset`, `Size`, `CornerRadius`).
 #[derive(Clone, Copy, Debug)]
 pub struct TrackedSpring2 {
     pub x0: Vector2,
@@ -299,10 +323,13 @@ impl TrackedSpring2 {
         self.settled_flag = true;
     }
 
-    pub(crate) fn snap_x(&mut self, x: f32) {
-        self.x0.x = x;
-        self.v0.x = 0.0;
-        self.target.x = x;
+    /// Go to `target` already at the speed that only has to fade from there on. Asked again on the way, it goes on just
+    /// the same, so many small steps never slow it down, and all that do this together stay together.
+    pub fn fall(&mut self, spring: Spring, target: Vector2, now: Instant) -> Vector2 {
+        self.retarget(spring, target, now);
+        let rate = spring.rate();
+        self.v0 = Vector2 { x: (target.x - self.x0.x) * rate, y: (target.y - self.x0.y) * rate };
+        self.v0
     }
 
     pub fn current(&self, now: Instant) -> (Vector2, Vector2) {
@@ -328,14 +355,6 @@ impl TrackedSpring2 {
             && cur_v.x.abs() < 1e-2
             && cur_v.y.abs() < 1e-2;
         cur_v
-    }
-
-    /// Như [`TrackedSpring::kick`], theo chiều dọc.
-    pub fn kick_y(&mut self, spring: Spring, speed: f32, now: Instant) -> f32 {
-        self.retarget(spring, self.target, now);
-        self.v0.y += speed;
-        self.settled_flag = false;
-        self.v0.y
     }
 
     pub fn is_settled(&self, now: Instant) -> bool {
@@ -410,11 +429,25 @@ mod tests {
     fn analytical_spring_converges_and_keeps_initial_velocity() {
         let (x1, v1) = Spring::Open.sample(34.0, 0.0, 755.0, 0.10);
         assert!(x1 > 34.0 && v1 > 100.0);
-        // Đảo chiều giữ nguyên vận tốc đầu v1 > 0: vị trí ban đầu tiếp tục trôi theo đà trước khi quay lại.
+        // Turning around keeps the starting velocity v1 > 0: it drifts on with its momentum before it comes back.
         let (x2, v2) = Spring::Close.sample(x1, v1, 34.0, 0.008);
         assert!(x2 > x1 && v2 > 0.0, "x1={x1}, x2={x2}, v1={v1}, v2={v2}");
         let (xf, vf) = Spring::Close.sample(x1, v1, 34.0, 1.5);
         assert!((xf - 34.0).abs() < 0.1 && vf.abs() < 0.5);
+    }
+
+    #[test]
+    fn falling_does_not_care_how_often_it_is_asked() {
+        let t0 = Instant::now();
+        let at = |ms| t0 + Duration::from_millis(ms);
+        let (mut once, mut often) = (TrackedSpring::settled(0.0), TrackedSpring::settled(0.0));
+        once.fall(Spring::Track, 100.0, t0);
+        for ms in (0..40).step_by(4) { often.fall(Spring::Track, 100.0, at(ms)); }
+        let (a, b) = (once.current(at(40)).0, often.current(at(40)).0);
+        assert!((a - b).abs() < 0.1, "{a} {b}");
+        assert!((a - 100.0 * (1.0 - (-0.04 * Spring::Track.rate()).exp())).abs() < 0.1);
+        // It never goes past its goal.
+        assert!((0..300).all(|ms| often.current(at(40 + ms)).0 <= 100.01));
     }
 
     #[test]
@@ -440,7 +473,7 @@ mod tests {
         }
         let _reset = Reset;
 
-        let all = [Spring::Press, Spring::Slide, Spring::Follow, Spring::Open, Spring::Close];
+        let all = [Spring::Press, Spring::Slide, Spring::Follow, Spring::Open, Spring::Close, Spring::Scroll, Spring::Unroll, Spring::Track];
         for smooth in [false, true] {
             for speed in [1.35_f32, 1.0, 0.72] {
                 set_tune(smooth, speed);
@@ -455,7 +488,7 @@ mod tests {
                     let want_ms = (sp.base_max_settle_ms() as f32 * speed).ceil() as u64;
                     assert_eq!(ms, want_ms, "{sp:?} speed={speed}");
 
-                    // Kiểm tra mọi kiểu lò xo tới đúng đích và kiểu êm không nảy quá đích.
+                    // Check that every kind of spring reaches its goal, and that the smooth kind never goes past it.
                     let steps = 40;
                     for i in 1..=steps {
                         let t = (ms as f32 / 1000.0) * (i as f32 / steps as f32);
