@@ -52,7 +52,7 @@ Mọi đoạn động dưới đây là giao diện do chính Pilune vẽ ra. G�
 - Thay taskbar Windows ở bất kỳ mép nào, mỗi màn hình chọn một vị trí riêng. Ở mép giáp màn hình khác, dừng chuột ở hai pixel cuối trước khi đi qua để gọi thanh đang ẩn. Mỗi màn hình có thể chỉ hiện app của mình.
 - Nổi cách mép, hoặc dính vào mép với tai thỏ như MacBook. Pill nằm trên thanh, tách riêng hoặc dời sang mép đối diện.
 - App ghim và app đang mở với icon thật. Phóng to khi rê chuột, hiện tên, mỗi cửa sổ một icon, đánh dấu app không phản hồi, đổi icon tuỳ ý.
-- Xem trước cửa sổ khi rê chuột. Kéo để đổi chỗ, hoặc thả app vào nhóm có tên rồi mở cả nhóm.
+- Xem trước cửa sổ khi rê chuột, kể cả cửa sổ đang thu nhỏ. Kéo để đổi chỗ, hoặc thả app vào nhóm có tên rồi mở cả nhóm.
 - Menu của app: mở cửa sổ mới, chạy quyền quản trị, mở vị trí file, ghim, ẩn, gỡ cài đặt, đóng hết cửa sổ, buộc thoát.
 - Khay hệ thống riêng. Icon có thể ẩn, luôn hiện hoặc chọn bằng phím mũi tên.
 - Cho biết app nào đang dùng micro hoặc camera.
@@ -170,7 +170,7 @@ Mọi đoạn động dưới đây là giao diện do chính Pilune vẽ ra. G�
 
 - **Kệ file:** thả file vào pill rồi kéo ra sau, từng file hoặc nhiều file cùng lúc. Nhấn phím cách để xem nhanh ảnh, văn bản, PDF và video. Chỉ lưu đường dẫn, file bị đổi tên hay chuyển chỗ vẫn tìm được.
 - **Sắp xếp file:** luật theo loại, tên, tuổi, dung lượng và trang đã tải file về. Có mẫu theo loại hoặc theo tháng. Xem trước khi chuyển, tự xếp file mới, hoàn tác, và khôi phục nếu lần trước bị ngắt giữa chừng.
-- **Tải xuống:** nhiều kết nối cho mỗi file, tạm dừng và nối tiếp. Liên kết magnet và torrent chuyển cho hyperdownload khi app đó đang chạy. Lượt tải của trình duyệt hiện trên pill.
+- **Tải xuống:** nhiều kết nối cho mỗi file, tạm dừng và nối tiếp. Liên kết magnet và torrent chuyển cho hyperdownload khi app đó đang chạy. Lượt tải của trình duyệt hiện trên pill: tải xong thì bấm để mở, hoặc tìm năm file gần nhất trong Kho tạm.
 
 ### Thời gian và kế hoạch
 

@@ -2,6 +2,8 @@
 
 ## 0.2.1 (unreleased)
 
+- Click a finished download on the pill to open it, or show it in its folder. Programs, scripts and unknown types are only shown, never started. The last five downloads are also in the Clipboard panel (#127).
+- App icons on a bar at the left or right edge grow and move apart under the mouse, like on a bar at the top or bottom (#124).
 - Window previews and Alt+Tab show the last picture of minimized windows instead of only the app icon (#125).
 - Windows of a browser stay on its pinned icon when the browser uses another ID for them. Two open profiles still have an icon each (#121).
 - Window layouts fill the whole screen without gaps (#126).
