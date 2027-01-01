@@ -102,6 +102,9 @@ fn translations() {
         validate(&input, &keys).unwrap_or_else(|err| panic!("{code}: {err}"));
         let (native, entries) = parse(&input).unwrap();
         assert_eq!(native, name);
+        for key in &keys {
+            assert!(entries.get(key).is_some_and(|v| !v.is_empty()), "{code}: missing {key:?}");
+        }
         let expected = |key: &'static str| {
             entries
                 .get(key)
