@@ -93,6 +93,10 @@ fn validate(input: &str, keys: &BTreeSet<String>) -> Result<(), String> {
 #[test]
 fn translations() {
     let keys = template();
+    pilune_core::lang::set("en");
+    for (n, expected) in [(0, "Stored 0 files"), (1, "Stored 1 file"), (2, "Stored 2 files")] {
+        assert_eq!(pilune_core::shelf::drop_feedback(n), expected);
+    }
     for (index, &(code, name)) in pilune_core::lang::LANGUAGES.iter().enumerate() {
         let config =
             pilune_core::config::parse(&format!("[appearance]\nlanguage = {code:?}")).unwrap();
@@ -105,6 +109,7 @@ fn translations() {
         for key in &keys {
             assert!(entries.get(key).is_some_and(|v| !v.is_empty()), "{code}: missing {key:?}");
         }
+        assert_eq!(pilune_core::shelf::drop_feedback(1), entries["Stored {count} files"].replace("{count}", "1"));
         let expected = |key: &'static str| {
             entries
                 .get(key)

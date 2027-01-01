@@ -1258,7 +1258,7 @@ fn bar(cx: &Cx, s: &Settings) -> Vec<N> {
     if s.query.trim().is_empty() {
         let held = ALL.iter().filter(|i| in_pill(i.id) && s.group.is_none_or(|g| g == i.group)).count();
         if held > 0 {
-            let words = text(tf!("{held} tiện ích đã nằm sẵn trong pill nên không lặp lại ở đây.", "{held} widgets already in the pill are hidden here."), 13.0, 500).color(MUTED).grow();
+            let words = text(tf!("{held} tiện ích đã nằm sẵn trong pill nên không lặp lại ở đây.", "{held} widgets already in the pill are hidden here." | "{held} widget already in the pill is hidden here." if held == 1), 13.0, 500).color(MUTED).grow();
             out.push(
                 row([words, button(t!("Tuỳ chỉnh pill", "Customize pill"), act(Do::Tiles(None)))])
                     .gap(12.0)
@@ -2727,7 +2727,7 @@ fn apps(cx: &Cx, s: &Settings) -> Vec<N> {
                 };
                 import.push(note(format!("{section}.{key} = {value}")));
             }
-            import.push(setting(&tf!("Bỏ qua {} mục", "Skipped {} entries", plan.skipped.len()), "",
+            import.push(setting(&tf!("Bỏ qua {} mục", "Skipped {} entries" | "Skipped {} entry" if plan.skipped.len() == 1, plan.skipped.len()), "",
                 button(t!("Áp dụng", "Apply"), act(Do::FinishGlaze(true)))));
         } else {
             import.push(note(t!("Không đọc được cấu hình GlazeWM.", "Could not read GlazeWM settings.")));

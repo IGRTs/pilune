@@ -731,9 +731,9 @@ fn ping_face(app: &App) -> Face {
 
     let lost = hist.len() - valid.len();
     let note = if lost > 0 {
-        crate::tf!("{} lần đo gần nhất (mất {lost}), mỗi 20 giây", "Last {} samples ({lost} lost), every 20s", hist.len())
+        crate::tf!("{} lần đo gần nhất (mất {lost}), mỗi 20 giây", "Last {} samples ({lost} lost), every 20s" | "Last {} sample ({lost} lost), every 20s" if hist.len() == 1, hist.len())
     } else {
-        crate::tf!("{} lần đo gần nhất, mỗi 20 giây", "Last {} samples, every 20s", hist.len())
+        crate::tf!("{} lần đo gần nhất, mỗi 20 giây", "Last {} samples, every 20s" | "Last {} sample, every 20s" if hist.len() == 1, hist.len())
     };
     card.push(Block::Note(note));
 
@@ -916,7 +916,7 @@ fn battery_face(app: &App) -> Face {
         );
     }
     if let Some(cycles) = b.cycles.filter(|&c| c > 0) {
-        lines.push(Line::new(crate::t!("Số lần sạc", "Cycles"), crate::tf!("{cycles} lần", "{cycles} cycles")));
+        lines.push(Line::new(crate::t!("Số lần sạc", "Cycles"), crate::tf!("{cycles} lần", "{cycles} cycles" | "{cycles} cycle" if cycles == 1)));
     }
     if !lines.is_empty() {
         card.push(Block::Lines(lines));

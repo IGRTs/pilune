@@ -256,8 +256,8 @@ fn cpu(cx: &Cx) -> Node<Action> {
     });
     let threads = match (cores.len(), mhz) {
         (0, _) => t!("Từng luồng", "Per thread").to_string(),
-        (n, 0) => tf!("{n} luồng", "{n} threads"),
-        (n, mhz) => tf!("{n} luồng, {} GHz", "{n} threads, {} GHz", decimal(f64::from(mhz) / 1000.0)),
+        (n, 0) => tf!("{n} luồng", "{n} threads" | "{n} thread" if n == 1),
+        (n, mhz) => tf!("{n} luồng, {} GHz", "{n} threads, {} GHz" | "{n} thread, {} GHz" if n == 1, decimal(f64::from(mhz) / 1000.0)),
     };
     col([
         stack(plot).size(350.0, 76.0),
@@ -1347,7 +1347,7 @@ fn more_group(index: usize, name: &str, apps: &[&AppEntry]) -> Node<Action> {
     row([
         super::bar::group_icon(apps, 20.0),
         ellipsis(&label, 14.0, 600).grow(),
-        note(tf!("{} app", "{} apps", apps.len())),
+        note(tf!("{} app", "{} apps" | "{} app" if apps.len() == 1, apps.len())),
     ])
     .h(Len::Px(40.0))
     .gap(10.0)
@@ -1692,7 +1692,7 @@ pub fn menu(cx: &Cx, m: &Menu) -> Node<Action> {
         Menu::Group(idx) => {
             let apps = cx.app.group_apps(*idx);
             let name = cx.app.config.apps.groups.get(*idx).map_or("", |g| g.name.as_str());
-            let title_text = if !name.is_empty() { name.to_string() } else { tf!("Nhóm ({} app)", "Group ({} apps)", apps.len()) };
+            let title_text = if !name.is_empty() { name.to_string() } else { tf!("Nhóm ({} app)", "Group ({} apps)" | "Group ({} app)" if apps.len() == 1, apps.len()) };
             let mut kids = vec![
                 row([super::bar::group_icon(&apps, 20.0), ellipsis(&title_text, 14.0, 600).grow()])
                     .h(Len::Px(34.0))

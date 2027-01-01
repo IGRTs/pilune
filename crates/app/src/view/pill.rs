@@ -600,7 +600,7 @@ fn pill_broken(mark: &'static str, lead: String, place: String, h: f32) -> Node<
 
 fn pill_ci(pull: &Pull, h: f32) -> Node<Action> {
     let count = if let Ci::Failed(n) = pull.ci { n.max(1) } else { 1 };
-    pill_broken("m-github", tf!("{count} test lỗi", "{count} tests failed"), tf!("{}, nhánh {}", "{}, branch {}", pull.repo, pull.branch), h)
+    pill_broken("m-github", tf!("{count} test lỗi", "{count} tests failed" | "{count} test failed" if count == 1), tf!("{}, nhánh {}", "{}, branch {}", pull.repo, pull.branch), h)
 }
 
 fn pill_site(site: &Site, h: f32) -> Node<Action> {
@@ -871,7 +871,7 @@ fn pill_download(cx: &Cx, list: &[ActiveDownload], show_wait: bool, max_w: f32, 
     if list.len() >= 2 {
         let total_speed: u64 = list.iter().map(|d| d.speed).sum();
         let total_bytes: u64 = list.iter().map(|d| d.bytes).sum();
-        let lead = tf!("{} file", "{} files", list.len());
+        let lead = tf!("{} file", "{} files" | "{} file" if list.len() == 1, list.len());
         let stat = if total_speed > 0 { fmt_speed(total_speed) } else { fmt::bytes(total_bytes) };
         return row([
             icon("f-arrow-download", 16.0).color(cx.theme().accent_light),

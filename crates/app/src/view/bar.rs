@@ -1367,7 +1367,7 @@ fn group_slot(cx: &Cx, index: usize, name: &str, apps: &[&AppEntry], h: f32, siz
         under.push(indicator(cx, ind, iw));
     }
 
-    let label = if !name.is_empty() { name.to_string() } else { tf!("Nhóm ({} app)", "Group ({} apps)", apps.len()) };
+    let label = if !name.is_empty() { name.to_string() } else { tf!("Nhóm ({} app)", "Group ({} apps)" | "Group ({} app)" if apps.len() == 1, apps.len()) };
     dock_slot(back, image, Key::at("group", index), under, h, size, cx)
         .button(message_label(&label, new), Action::GroupClick(index))
         .on(Gesture::Right, Action::Open(Place::Menu(Menu::Group(index))))

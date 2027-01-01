@@ -306,7 +306,7 @@ fn pinned(cx: &Cx, i: usize, id: &str, hot: bool) -> Node<Action> {
         let tiles = g.apps.iter().take(4).map(|a| pin_icon(cx, a, 14.)).collect::<Vec<_>>();
         let rows = tiles.chunks(2).map(|icons| row(icons.to_vec()).gap(2.)).collect::<Vec<_>>();
         let image = col(rows).gap(2.).pad(2., 2., 2., 2.).size(34., 34.).radius(9.).bg(WHITE.alpha(0.16));
-        let spoken = tf!("Thư mục {}, {} ứng dụng", "Folder {}, {} apps", g.name, g.apps.len());
+        let spoken = tf!("Thư mục {}, {} ứng dụng", "Folder {}, {} apps" | "Folder {}, {} app" if g.apps.len() == 1, g.name, g.apps.len());
         (g.name.as_str(), image, Action::StartFolder(Folder::Open(index)), spoken)
     } else {
         let name = app_name(cx, id);
@@ -440,7 +440,7 @@ fn every_app(cx: &Cx) -> Node<Action> {
         .hover(WHITE.alpha(0.18))
         .button(t!("Quay lại", "Back"), Action::Back);
     let visible: Vec<&Installed> = s.visible_apps().collect();
-    let count = text(tf!("{} app", "{} apps", visible.len()), 13.0, 500).color(MUTED);
+    let count = text(tf!("{} app", "{} apps" | "{} app" if visible.len() == 1, visible.len()), 13.0, 500).color(MUTED);
     let toggle = if s.grid { t!("Danh sách", "List") } else { t!("Lưới", "Grid") };
     let choice = row([text(toggle, 13., 600)]).size(96., 28.).center().radius(9.).bg(CHIP).hover(HOT)
         .button(toggle, Action::StartGrid(!s.grid));

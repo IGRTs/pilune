@@ -175,6 +175,14 @@ macro_rules! t {
 /// Formatting runs only for the selected language, using Rust's own format specs.
 #[macro_export]
 macro_rules! tf {
+    // Keep the plural as the catalog key. Only English needs this alternate format.
+    ($vi:literal, $en:tt | $one:literal if $singular:expr $(, $($arg:tt)*)?) => {{
+        if $crate::lang::active() == 1 && $singular {
+            format!($one $(, $($arg)*)?)
+        } else {
+            $crate::tf!($vi, $en $(, $($arg)*)?)
+        }
+    }};
     ($vi:literal, $en:tt $(, $($arg:tt)*)?) => {{
         match $crate::lang::active() {
             0 => format!($vi $(, $($arg)*)?),

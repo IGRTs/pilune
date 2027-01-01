@@ -1305,7 +1305,7 @@ fn tile_todos(cx: &Cx) -> Node<Action> {
     let right = if open.is_empty() {
         None
     } else {
-        Some(tf!("{} việc", "{} tasks", open.len()))
+        Some(tf!("{} việc", "{} tasks" | "{} task" if open.len() == 1, open.len()))
     };
     let val = match open.first() {
         Some(t) => row([ellipsis(&t.text, 16.0, 600).color(WHITE).grow()]).h(Len::Px(20.0)),
@@ -1783,7 +1783,7 @@ fn page_todos(cx: &Cx, max_h: f32) -> Node<Action> {
     let open = cx.app.saved.todos.iter().filter(|t| !t.done).count();
     let mut tools = Vec::new();
     if open > 0 {
-        tools.push(text(tf!("{open} việc", "{open} tasks"), 14.0, 500).color(MUTED));
+        tools.push(text(tf!("{open} việc", "{open} tasks" | "{open} task" if open == 1), 14.0, 500).color(MUTED));
     }
     tools.push(todo_pin_button(cx, TodoPin::List));
     let header = sub_header_with(t!("Việc cần làm", "To-do"), Some(row(tools).gap(10.0)));
@@ -2195,7 +2195,7 @@ fn layout_row(cx: &Cx, l: &Layout) -> Node<Action> {
 
 fn tile_shelf(cx: &Cx) -> Node<Action> {
     let items = &cx.app.shelf;
-    let right = (!items.is_empty()).then(|| tf!("{} file", "{} files", items.len()));
+    let right = (!items.is_empty()).then(|| tf!("{} file", "{} files" | "{} file" if items.len() == 1, items.len()));
     let val = match items.first() {
         Some(f) => row([ellipsis(&f.name, 16.0, 600).color(WHITE).grow()]).h(Len::Px(20.0)),
         None => row([ellipsis(t!("Chưa có file nào", "No files yet"), 16.0, 500).color(MUTED).grow()]).h(Len::Px(20.0)),

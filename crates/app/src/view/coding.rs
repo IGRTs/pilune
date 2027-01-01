@@ -49,7 +49,7 @@ pub(super) fn tile_agent_setup() -> Node<Action> {
 
 pub(super) fn tile_project(p: &Project) -> Node<Action> {
     let right = if p.repo.dirty > 0 {
-        Some(tf!("{} file", "{} files", p.repo.dirty))
+        Some(tf!("{} file", "{} files" | "{} file" if p.repo.dirty == 1, p.repo.dirty))
     } else if p.repo.ahead > 0 {
         Some(tf!("{} chưa đẩy", "{} unpushed", p.repo.ahead))
     } else if !p.repo.branch.is_empty() {
@@ -67,10 +67,10 @@ pub(super) fn tile_ports(cx: &Cx) -> Node<Action> {
         if list.is_empty() {
             list = ports.iter().map(|p| p.port.to_string()).collect();
         }
-        (Some(tf!("{} cổng", "{} ports", ports.len())), list.join(", "))
+        (Some(tf!("{} cổng", "{} ports" | "{} port" if ports.len() == 1, ports.len())), list.join(", "))
     } else {
         let cs = cx.app.coding.containers.as_deref().unwrap_or(&[]);
-        (Some(tf!("{} container", "{} containers", cs.len())), cs.first().map_or("Docker", |c| c.name.as_str()).into())
+        (Some(tf!("{} container", "{} containers" | "{} container" if cs.len() == 1, cs.len())), cs.first().map_or("Docker", |c| c.name.as_str()).into())
     };
     tile_frame("f-plug-connected", t!("Cổng dev", "Dev ports"), right, tile_val(summary, false), t!("Cổng dev", "Dev ports"), Action::Open(Place::Panel(Page::Ports)))
 }
@@ -79,7 +79,7 @@ pub(super) fn tile_clips(cx: &Cx) -> Node<Action> {
     let clips = &cx.app.coding.clips;
     let downloads = &cx.app.coding.recent_downloads;
     let count = clips.len() + downloads.len();
-    let right = (count > 0).then(|| tf!("{} mục", "{} items", count));
+    let right = (count > 0).then(|| tf!("{} mục", "{} items" | "{} item" if count == 1, count));
     let val = match clips.first() {
         Some(c) => tile_val(&c.line, false),
         None => tile_val(downloads.first().map_or(t!("Chưa chép gì", "Nothing copied"), |d| &d.name), downloads.is_empty()),
@@ -112,7 +112,7 @@ pub(super) fn project(cx: &Cx, max_h: f32) -> Node<Action> {
 
 pub(super) fn ports(cx: &Cx, max_h: f32) -> Node<Action> {
     let list = &cx.app.coding.ports;
-    let header = sub_header(t!("Cổng dev", "Dev ports"), (!list.is_empty()).then(|| tf!("{} cổng", "{} ports", list.len())));
+    let header = sub_header(t!("Cổng dev", "Dev ports"), (!list.is_empty()).then(|| tf!("{} cổng", "{} ports" | "{} port" if list.len() == 1, list.len())));
     let containers = cx.app.coding.containers.as_deref().filter(|c| !c.is_empty());
     if list.is_empty() && containers.is_none() {
         return sub_page("ports", header, vec![empty_state(t!("Chưa có cổng nào đang mở", "No open ports"))], 2.0, max_h);
@@ -1061,7 +1061,7 @@ pub(super) fn worktrees(cx: &Cx) -> Vec<Node<Action>> {
         return out;
     }
     if !t.confirm.is_empty() {
-        out.push(text(tf!("Xoá {} worktree?", "Delete {} worktrees?", t.confirm.len()), 15.0, 600));
+        out.push(text(tf!("Xoá {} worktree?", "Delete {} worktrees?" | "Delete {} worktree?" if t.confirm.len() == 1, t.confirm.len()), 15.0, 600));
         for r in &t.confirm {
             out.push(two_lines(&r.branch, &r.path).tip(&r.path).pad(0.0, 7.0, 0.0, 7.0));
         }
