@@ -25,6 +25,7 @@ pub mod discord;
 pub mod drawer;
 pub mod drawer_move;
 pub mod dev;
+mod games;
 pub mod dl;
 pub mod downloads;
 pub mod files;

@@ -643,6 +643,8 @@ impl Machine {
             Some((since, WinTap::Start)) if ms.saturating_sub(since) <= TAP_MS => {
                 Out { mask: Mask::KeyThenWinUp, ..block(Hot::Win) }
             }
+            // Held too long to be a tap: nothing opens, and the Start of Windows does not open instead of Pilune's.
+            Some((_, WinTap::Start)) => Out { mask: Mask::KeyThenWinUp, ..BLOCK },
             _ => PASS,
         }
     }
@@ -1713,14 +1715,16 @@ mod tests {
             let mut b = Board::new(ALL);
             b.down(VK_LWIN);
             b.ms += wait;
-            assert_eq!(b.up(VK_LWIN) != PASS, tap, "giữ thêm {wait} ms");
+            let out = b.up(VK_LWIN);
+            assert_eq!(out.hot, tap.then_some(Hot::Win), "giữ thêm {wait} ms");
+            assert_eq!((out.block, out.mask), (true, Mask::KeyThenWinUp), "giữ thêm {wait} ms");
         }
         // Windows repeats the press during a long hold, and it is still one hold.
         let mut b = Board::new(ALL);
         for _ in 0..40 {
             b.down(VK_LWIN);
         }
-        assert_eq!(b.up(VK_LWIN), PASS);
+        assert_eq!(b.up(VK_LWIN), Out { mask: Mask::KeyThenWinUp, ..BLOCK });
     }
 
     #[test]

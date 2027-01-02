@@ -20,7 +20,7 @@ use windows::{
     core::PWSTR,
 };
 
-use crate::{icons, repos::{find_in_path, run_hidden_with_timeout}, worker::{PollHandle, Worker}};
+use crate::{games::open_checked, icons, repos::{find_in_path, run_hidden_with_timeout}, worker::{PollHandle, Worker}};
 
 const MAX_ITEMS: usize = 12;
 const DEV_EXES: &[&str] = &[
@@ -167,7 +167,7 @@ fn refresh_ports(arc: &Arc<Mutex<State>>, emit: &Emit) {
     };
     let (mut infos, mut filtered, mut needs_docker) = (HashMap::new(), Vec::new(), false);
     for l in tcp_listeners() {
-        let Some(info) = infos.entry(l.pid).or_insert_with(|| read_proc_info(l.pid)).as_ref() else { continue };
+        let Some(info) = infos.entry(l.pid).or_insert_with(|| read_proc_info(l.pid, &extra)).as_ref() else { continue };
         if !is_dev_process(&info.exe, &extra) { continue; }
         needs_docker |= matches!(info.stem.as_str(), "com.docker.backend" | "wslrelay");
         filtered.push((l, info.clone()));
@@ -350,8 +350,11 @@ pub(crate) fn read_peb(h: HANDLE, command: bool) -> Option<(String, String)> {
     ))
 }
 
-fn read_proc_info(pid: u32) -> Option<ProcInfo> {
-    let (h, vm) = open_proc(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, pid).map(|h| (h, true))
+/// Only a dev tool is opened with the right to read its command line. Every other program with an open port, such as a
+/// game, is only asked for its path.
+fn read_proc_info(pid: u32, extra: &[String]) -> Option<ProcInfo> {
+    let (h, vm) = open_checked(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, pid, |exe| is_dev_process(exe, extra))
+        .map(|h| (h, true))
         .or_else(|| open_proc(PROCESS_QUERY_LIMITED_INFORMATION, pid).map(|h| (h, false)))?;
     let raw = HANDLE(h.as_raw_handle());
     let exe = process_image(raw)?;
@@ -612,7 +615,7 @@ fn processes() -> Option<HashMap<u32, (u32, String)>> {
 pub(crate) fn process_dirs() -> Option<Vec<std::path::PathBuf>> {
     let mut paths = vec![];
     for &pid in processes()?.keys() {
-        let Some(h) = open_proc(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, pid)
+        let Some(h) = open_checked(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, pid, |_| true)
             .or_else(|| open_proc(PROCESS_QUERY_LIMITED_INFORMATION, pid))
         else {
             continue;
@@ -757,7 +760,7 @@ mod tests {
     #[test]
     fn reads_own_peb_and_tcp_table_and_probes_http() {
         assert_eq!(offset_of!(ProcParams, cmd_line), offset_of!(RTL_USER_PROCESS_PARAMETERS, CommandLine));
-        let info = read_proc_info(std::process::id()).expect("đọc PEB chính mình phải thành công");
+        let info = read_proc_info(std::process::id(), &[]).expect("đọc PEB chính mình phải thành công");
         assert!(!info.cmdline.is_empty());
         assert_eq!(Path::new(&info.cwd).canonicalize().ok(), std::env::current_dir().and_then(|d| d.canonicalize()).ok());
         let listener = StdTcpListener::bind("127.0.0.1:0").unwrap();
@@ -783,7 +786,7 @@ mod tests {
         );
         let pid = guard.0.id();
         thread::sleep(Duration::from_millis(250));
-        let start = read_proc_info(pid).expect("đọc giờ bắt đầu tiến trình con thất bại").start;
+        let start = read_proc_info(pid, &[]).expect("đọc giờ bắt đầu tiến trình con thất bại").start;
         assert!(!kill_verified(pid, start.wrapping_sub(1), |_| true) && guard.0.try_wait().unwrap().is_none());
         assert!(!kill_verified(pid, start, |_| false) && guard.0.try_wait().unwrap().is_none());
         assert!(kill_verified(pid, start, |_| true));

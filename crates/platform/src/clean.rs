@@ -7,7 +7,7 @@ use pilune_core::{
 use std::{
     collections::HashSet,
     io,
-    os::windows::ffi::OsStrExt,
+    os::windows::{ffi::OsStrExt, io::AsRawHandle},
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -188,13 +188,14 @@ fn trim(skip: &[String]) -> Result<bool> {
             if skip_process(pid, &name, &protected, &excluded) {
                 continue;
             }
-            let Ok(p) = OpenProcess(
+            let Some(process) = crate::games::open_checked(
                 PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_QUOTA,
-                false,
                 pid,
+                |_| true,
             ) else {
                 continue;
             };
+            let p = HANDLE(process.as_raw_handle());
             let mut size = path.len() as u32;
             if let Ok(user) = owner(p)
                 && EqualSid(
@@ -217,7 +218,6 @@ fn trim(skip: &[String]) -> Result<bool> {
             {
                 any |= EmptyWorkingSet(p).is_ok();
             }
-            CloseHandle(p)?;
         }
         Ok(any)
     }

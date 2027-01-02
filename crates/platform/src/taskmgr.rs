@@ -1619,7 +1619,7 @@ pub fn read_cmdline(pid: u32, expected_start: u64) -> Option<String> {
     if pid <= 4 || expected_start == 0 {
         return None;
     }
-    let h = open_proc(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, pid)?;
+    let h = crate::games::open_checked(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, pid, |_| true)?;
     let raw = HANDLE(h.as_raw_handle());
     if handle_start_time(raw) != Some(expected_start) {
         return None;
