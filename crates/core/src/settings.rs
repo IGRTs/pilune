@@ -592,6 +592,8 @@ pub enum Do {
     SetGlass { blur: Option<u8>, opacity: Option<u8>, tint: Option<u8> },
     /// How strong one part of the strip behind the bar is.
     Backdrop(BackdropPart, u8),
+    /// How strong the colour of the wallpaper is, 0–200.
+    WallpaperStrength(u8),
     /// Set the three Frosted glass sliders back to their defaults.
     ResetGlass,
     /// Change how round the corners of frames are.
@@ -927,6 +929,9 @@ pub fn zone_name(zone: Zone) -> &'static str {
 /// The name of the status cluster in `[bar]`. When it is in neither `left` nor `right`, it is in the right corner by
 /// default.
 pub const STATUS_ID: WidgetId = "status";
+/// The date, the time and the weather while the pill shows something else. When no list has it, it stands right beside the
+/// pill.
+pub const CLOCK_ID: WidgetId = "date_time";
 
 pub const MAX_SIDE_GAP: u8 = 64;
 
@@ -2134,6 +2139,12 @@ impl App {
                 *at = value;
                 put(fx, "bar", key, Value::Int(value.into()));
             }
+            Do::WallpaperStrength(value) => {
+                let value = value.min(200);
+                self.config.appearance.wallpaper_strength = value;
+                put(fx, "appearance", "wallpaper_strength", Value::Int(value.into()));
+                self.tint();
+            }
             Do::SetGlass { blur, opacity, tint } => {
                 if let Some(v) = blur {
                     let v = v.min(100);
@@ -2490,7 +2501,7 @@ impl App {
                 .flatten()
                 .find(|x| code(x) == carried)
                 .map(|x| intern(x))
-                .or_else(|| (carried == code(STATUS_ID)).then_some(STATUS_ID));
+                .or_else(|| [STATUS_ID, CLOCK_ID].into_iter().find(|id| carried == code(id)));
             let Some(id) = id else { return };
             self.sorting =
                 Some(Sorting { id, bar, away: false, before: c.zones().map(Clone::clone) });
@@ -2514,6 +2525,11 @@ impl App {
                 }
                 if let Some(zone) = Zone::ALL.into_iter().find(|z| zone_mark(*z) == slot) {
                     return c.zone_mut(zone).push(id.into());
+                }
+                if slot == code(CLOCK_ID) && !c.has(CLOCK_ID) {
+                    // The clock beside the pill. Next to it is the first place of that side.
+                    if id != CLOCK_ID { c.right.insert(0, id.into()); }
+                    return;
                 }
                 if slot == code(STATUS_ID) && !c.has(STATUS_ID) {
                     // Before or after the status cluster in its corner.
@@ -2542,6 +2558,8 @@ impl App {
                 c.take(id);
                 let hint = if id == DISCORD {
                     crate::t!("Thả tay để cho nổi", "Release to let it float").into()
+                } else if id == CLOCK_ID {
+                    crate::t!("Thả tay để về cạnh pill", "Release to put it back beside the pill").into()
                 } else {
                     crate::tf!("Thả tay để bỏ {}", "Release to remove {}", name(self))
                 };
@@ -2569,7 +2587,7 @@ impl App {
                 if moved {
                     self.put_bar(fx);
                 }
-                if away {
+                if away && id != CLOCK_ID {
                     let said = crate::tf!("Đã bỏ {} khỏi thanh", "Removed {} from the bar", name(self));
                     self.state.pill.show_said(self.now, said, FEEDBACK_MS);
                 }
@@ -2801,6 +2819,9 @@ impl App {
     pub fn cluster_name<'a>(&'a self, id: &'a str) -> &'a str {
         if id == STATUS_ID {
             return crate::t!("Trạng thái", "Status");
+        }
+        if id == CLOCK_ID {
+            return crate::t!("Ngày giờ và thời tiết", "Date, time and weather");
         }
         let plugin = || self.widgets.plugins.iter().find(|p| p.id == id).map(|p| p.name.as_str());
         find_tile(id).map(|i| i.name).or_else(plugin).unwrap_or(id)
@@ -3283,6 +3304,30 @@ mod tests {
         assert!(!fx.iter().any(|f| matches!(f, Effect::EditConfig(_))));
         app.settings_do(0, Do::FinishSize, &mut fx);
         assert!(fx.contains(&Effect::EditConfig(Edit::Put("bar".into(), "icon_spacing".into(), Value::Int(12)))));
+    }
+
+    #[test]
+    fn the_clock_beside_the_pill_can_be_dragged_and_put_back() {
+        let mut app = app();
+        let step = |app: &mut App, step| run(app, Do::Sort { id: code(CLOCK_ID), step, bar: true });
+        let before = app.config.bar.clone();
+        step(&mut app, Sorted::Start);
+        step(&mut app, Sorted::Near(code("machine"), true));
+        step(&mut app, Sorted::Drop);
+        let left = &app.config.bar.left;
+        let at = |id: &str| left.iter().position(|x| x == id).unwrap();
+        assert_eq!(at(CLOCK_ID), at("machine") + 1);
+        // Dragged off the bar it goes back beside the pill.
+        step(&mut app, Sorted::Start);
+        step(&mut app, Sorted::Away);
+        step(&mut app, Sorted::Drop);
+        assert_eq!(app.config.bar.zones(), before.zones());
+        // A cluster dropped on it becomes the first one of that side.
+        let first = |app: &mut App, step| run(app, Do::Sort { id: code("machine"), step, bar: true });
+        first(&mut app, Sorted::Start);
+        first(&mut app, Sorted::Near(code(CLOCK_ID), false));
+        first(&mut app, Sorted::Drop);
+        assert_eq!(app.config.bar.right[0], "machine");
     }
 
     #[test]

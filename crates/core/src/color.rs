@@ -65,6 +65,10 @@ pub struct Surface {
     pub corners: Corners,
     /// A thin 1 px outline around the bar, pill, panels, cards and menus.
     pub thin_border: bool,
+    /// How strong the colour of the wallpaper is in percent. 100 for themes that do not take their colour from it.
+    pub strength: u8,
+    /// One colour instead of a gradient from top to bottom.
+    pub flat: bool,
     /// `true` when the background the user chose was too light and was made darker to keep the contrast of white text.
     pub darkened: bool,
 }
@@ -85,6 +89,8 @@ impl Surface {
         glass: GlassTune { blur: 60, opacity: 65, tint: 50 },
         corners: Corners::Medium,
         thin_border: false,
+        strength: 100,
+        flat: false,
         darkened: false,
     };
 }
@@ -307,6 +313,14 @@ impl Theme {
         }
     }
 
+    /// Without a gradient the bar, the pills and what opens from them have one colour from top to bottom.
+    pub(crate) fn keep_flat(&mut self) {
+        if self.surface.flat {
+            let one = mix_color(self.top, self.deep, 0.5);
+            (self.top, self.deep, self.surface.bottom) = (one, one, one);
+        }
+    }
+
     /// Put the theme and the background material on top of the original colors of this screen. The default theme `From
     /// the wallpaper` gives exactly the original back (0 pixels off).
     pub fn with(&self, look: &Look) -> Theme {
@@ -315,6 +329,7 @@ impl Theme {
         }
         let mut out = self.clone();
         let mat = look.material;
+        let strength = if look.wallpaper_base { look.wallpaper_strength } else { 100 };
 
         // 1. Work out the top/bottom background colors from the theme and the material.
         let (raw_top, raw_deep) = if look.wallpaper_base {
@@ -342,6 +357,8 @@ impl Theme {
                 _ => (base_top, base_deep),
             }
         };
+        let strong = |c| if strength == 100 { c } else { wallpaper_tone(c, strength, look.light) };
+        let (raw_top, raw_deep) = (strong(raw_top), strong(raw_deep));
 
         if look.light {
             let (top, deep, accent) = light_palette(raw_top, raw_deep, look.accent_override.or(look.accent).unwrap_or(self.accent));
@@ -365,8 +382,11 @@ impl Theme {
                 glass: look.glass,
                 corners: look.corners,
                 thin_border: look.thin_border,
+                strength,
+                flat: look.flat,
                 darkened: false,
             };
+            out.keep_flat();
             return out;
         }
 
@@ -390,6 +410,8 @@ impl Theme {
             Surface {
                 corners: look.corners,
                 thin_border: look.thin_border,
+                strength,
+                flat: look.flat,
                 glass: look.glass,
                 material: mat,
                 darkened,
@@ -410,6 +432,8 @@ impl Theme {
                 glass: look.glass,
                 corners: look.corners,
                 thin_border: look.thin_border,
+                strength,
+                flat: look.flat,
                 darkened,
             }
         } else {
@@ -438,6 +462,8 @@ impl Theme {
                 glass: look.glass,
                 corners: look.corners,
                 thin_border: look.thin_border,
+                strength,
+                flat: look.flat,
                 darkened,
             }
         };
@@ -450,6 +476,7 @@ impl Theme {
             out.strip = None;
         }
         out.surface = surface;
+        out.keep_flat();
         out
     }
 }
@@ -490,6 +517,19 @@ pub fn adjust_chroma(c: Color, factor: f32) -> Color {
 fn boost_chroma(c: Color, sat_mul: f32, light_add: f32) -> Color {
     let (h, s, l) = rgb_to_hsl(c.r, c.g, c.b);
     hsl_to_color(h, (s * sat_mul).clamp(0.0, 0.85), (l + light_add).clamp(0.0, 0.4))
+}
+
+/// A colour of the wallpaper at `strength` percent: 0 has no colour left, 100 keeps it, 200 is rich and a bit brighter.
+fn wallpaper_tone(c: Color, strength: u8, light: bool) -> Color {
+    let f = f32::from(strength) / 100.0;
+    if light {
+        adjust_chroma(c, f)
+    } else if f <= 1.0 {
+        mix_color(BLACK, c, f)
+    } else {
+        let (h, s, l) = rgb_to_hsl(c.r, c.g, c.b);
+        hsl_to_color(h, (s * (1.0 + 0.8 * (f - 1.0))).min(0.85), (l * (1.0 + 0.7 * (f - 1.0))).min(0.4))
+    }
 }
 
 fn lift_surface(c: Color, delta_l: f32) -> Color {

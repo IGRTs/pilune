@@ -224,6 +224,8 @@ pub static ROWS: &[Row] = &[
     Row { tab: Tab::Text, title: || crate::t!("Phông chữ", "Font"), terms: &["Phông chữ", "Font", "Geist", "Figtree"], advanced: false }, // 215
     Row { tab: Tab::Text, title: || crate::t!("Nét chữ", "Letter edges"), terms: &["Nét chữ", "Letter edges", "ClearType", "OpenType", "blurry text", "chu mo"], advanced: false }, // 216
     Row { tab: Tab::Bar, title: || crate::t!("Nền sau các cụm", "Background behind the pills"), terms: &["Nền sau các cụm", "Background behind the pills", "backdrop", "frosted glass bar", "blur", "transparent bar", "nen thanh"], advanced: false }, // 217
+    Row { tab: Tab::Look, title: || crate::t!("Độ đậm màu hình nền", "Wallpaper color strength"), terms: &["Độ đậm màu hình nền", "Wallpaper color strength", "intensity", "tint", "saturation"], advanced: false }, // 218
+    Row { tab: Tab::Look, title: || crate::t!("Chuyển màu", "Gradient"), terms: &["Chuyển màu", "Gradient", "fade", "flat color"], advanced: false }, // 219
 ];
 pub fn row(id: usize) -> &'static Row { &ROWS[id-1] }
 

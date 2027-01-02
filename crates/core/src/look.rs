@@ -414,6 +414,10 @@ pub struct Look {
     pub glass: GlassTune,
     pub corners: Corners,
     pub thin_border: bool,
+    /// How strong the colour of the wallpaper is, `0..=200`, with 100 as it is.
+    pub wallpaper_strength: u8,
+    /// One colour instead of a gradient.
+    pub flat: bool,
 }
 
 impl Default for Look {
@@ -431,6 +435,8 @@ impl Default for Look {
             glass: GlassTune::default(),
             corners: Corners::Medium,
             thin_border: false,
+            wallpaper_strength: 100,
+            flat: false,
         }
     }
 }
@@ -486,6 +492,8 @@ impl Look {
             glass,
             corners: g.corners,
             thin_border: g.thin_border,
+            wallpaper_strength: g.wallpaper_strength.min(200),
+            flat: !g.gradient,
         }
     }
 
@@ -499,6 +507,8 @@ impl Look {
             && self.material == Material::Wallpaper
             && self.corners == Corners::Medium
             && !self.thin_border
+            && self.wallpaper_strength == 100
+            && !self.flat
     }
 
     /// Turn it into compact data for a `pilune-1:…` share code.

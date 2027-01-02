@@ -385,6 +385,10 @@ pub struct LookConfig {
     pub glass_blur: u8,
     pub glass_tint: u8,
     pub glass_saturation: u8,
+    /// How strong the colour of the wallpaper is with the theme "wallpaper", 0–200. 100 keeps it as it is.
+    pub wallpaper_strength: u8,
+    /// The background of the bar, the pills and what opens from them fades from top to bottom.
+    pub gradient: bool,
 }
 
 impl Default for LookConfig {
@@ -408,6 +412,8 @@ impl Default for LookConfig {
             glass_blur: 60,
             glass_tint: 65,
             glass_saturation: 50,
+            wallpaper_strength: 100,
+            gradient: true,
         }
     }
 }
@@ -2029,6 +2035,10 @@ thin_border = false
 glass_blur = 60
 glass_tint = 65
 glass_saturation = 50
+# Color strength of the \"wallpaper\" theme, 0 to 200. 100 keeps the tone of the wallpaper.
+wallpaper_strength = 100
+# Fade the background of the bar and pills from top to bottom.
+gradient = true
 # \"small\" (0.9), \"medium\" (1), \"large\" (1.12) or \"extra_large\" (1.25).
 size = \"medium\"
 # \"figtree\", \"geist\" or the name of any font installed in Windows.

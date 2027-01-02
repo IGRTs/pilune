@@ -82,15 +82,9 @@ fn readable_alpha(least: f32, colors: [Color; 2]) -> f32 {
     hi
 }
 
-/// The background of what opens from the bar: blurred and most see-through beside the bar, solid at the far end.
-/// `beside`: it opens beside the bar and runs into it. What grows out of the bar itself does not.
-fn menu_fill(cx: &Cx, fill: Fill, beside: bool) -> Fill {
-    fading_glass(cx, fill, beside, cx.below())
-}
-
-/// Glass that is thin at the top, or at the bottom with `up`, and gets solid on the way.
-fn fading_glass(cx: &Cx, fill: Fill, beside: bool, up: bool) -> Fill {
-    if !cx.menu_glass() || is_clear(&fill) || cx.app.fullscreen.get(cx.monitor) == Some(&true) {
+/// The glass of an ordinary window: thin at the top, and solid on the way down.
+fn window_glass(cx: &Cx, fill: Fill) -> Fill {
+    if !cx.app.window_glass(cx.monitor) || is_clear(&fill) || cx.app.fullscreen.get(cx.monitor) == Some(&true) {
         return fill;
     }
     let (first, last) = match &fill {
@@ -107,20 +101,11 @@ fn fading_glass(cx: &Cx, fill: Fill, beside: bool, up: bool) -> Fill {
     } else {
         readable_alpha(surface.glass.wash_alpha() - 0.12, [first, last])
     };
-    // It starts like the bar, so the two look like one body.
-    let thin = if beside && cx.glass() && !surface.light {
-        readable_alpha(surface.glass.wash_alpha(), [first, last])
-    } else {
-        thin
-    };
-    // How far from the bar, and how much of the way to solid.
-    let stops = [(0.0, 0.0), (0.3, 0.4), (0.75, 1.0), (1.0, 1.0)].map(|(away, solid)| {
-        let y = if up { 1.0 - away } else { away };
+    // How far down, and how much of the way to solid.
+    let stops = [(0.0, 0.0), (0.3, 0.4), (0.75, 1.0), (1.0, 1.0)].map(|(y, solid)| {
         (y, pilune_core::color::mix_color(first, last, y).alpha(thin + (1.0 - thin) * solid))
     });
-    let mut stops = stops.to_vec();
-    if up { stops.reverse(); }
-    Fill::Glass(Box::new(Fill::Fade(stops)))
+    Fill::Glass(Box::new(Fill::Fade(stops.to_vec())))
 }
 
 fn tinted_glass(cx: &Cx, fill: Fill, album: Option<(Color, Color)>) -> Fill {
@@ -132,6 +117,8 @@ fn tinted_glass(cx: &Cx, fill: Fill, album: Option<(Color, Color)>) -> Fill {
 }
 
 pub(crate) fn glass_tint(t: &pilune_core::color::Theme, fill: Fill, album: Option<(Color, Color)>) -> Fill {
+    // Glass is a little denser at the top, unless it has one colour.
+    let denser = if t.surface.flat { 0.0 } else { 1.0 };
     let tune = t.surface.glass;
     let mut base_a = tune.wash_alpha();
     let chroma = tune.chroma_scale();
@@ -158,11 +145,11 @@ pub(crate) fn glass_tint(t: &pilune_core::color::Theme, fill: Fill, album: Optio
     }
     let tint = match fill {
         Fill::Down(_) => Fill::Down(vec![
-            (0.0, top_c.alpha((base_a + 0.06).min(1.0))),
+            (0.0, top_c.alpha((base_a + 0.06 * denser).min(1.0))),
             (210.0, deep_c.alpha(base_a)),
         ]),
         Fill::Fade(_) => Fill::Fade(vec![
-            (0.0, top_c.alpha((base_a + 0.04).min(1.0))),
+            (0.0, top_c.alpha((base_a + 0.04 * denser).min(1.0))),
             (1.0, deep_c.alpha(base_a)),
         ]),
         Fill::Color(_) | Fill::Pic(_) | Fill::Across(_) => Fill::Color(deep_c.alpha(base_a)),
@@ -363,7 +350,7 @@ fn decorate_frame(cx: &Cx, mut f: Frame<Action>, allow_border: bool, light: bool
         .radius(edge_r);
         f.content = stack([f.content, border]).size(f.rect.w, f.rect.h);
     }
-    let album = light && !matches!(f.fill, Fill::Mica(..)) && f.id == Key::of("pill") && match open_place(cx) {
+    let album = light && !matches!(f.fill, Fill::Mica(..)) && f.id == Key::of("pill") && !faint(cx) && match open_place(cx) {
         Some(Place::Start | Place::Chat | Place::Panel(_)) => false,
         _ => view::pill::album_colors(cx).is_some(),
     };
@@ -482,7 +469,7 @@ fn centered(screen_w: f32, y: f32, (w, h): (f32, f32)) -> RectF {
     RectF { x: (screen_w - w) * 0.5, y, w, h }
 }
 
-pub(crate) fn cluster_key(c: Cluster) -> Key {
+pub fn cluster_key(c: Cluster) -> Key {
     Key::at("cluster", c.id())
 }
 
@@ -529,6 +516,25 @@ fn beside_open<'a>(cx: &Cx<'a>, w: f32, screen_w: f32) -> Option<Cx<'a>> {
     Some(if fits(&whole) && (cx.edge.vertical() || left(&whole) >= left(&short)) { whole } else { short })
 }
 
+/// The date, the time and the weather, a part of the bar while the pill shows something else.
+pub const CLOCK: Cluster = Cluster::Widget(settings::CLOCK_ID);
+
+/// Where the clock stands by default: to the right of the main pill, or of the panel the pill has grown into. `None` when
+/// it is elsewhere, or when the pill window draws it, because the pill is not in this bar or the bar is out of sight.
+fn clock_place<'a>(cx: &Cx<'a>, screen_w: f32) -> Option<(Cx<'a>, RectF)> {
+    if cx.apart() || cx.app.bar_tucked(cx.monitor) { return None; }
+    let wide = open_width(cx);
+    let cx = match wide {
+        Some(w) => beside_open(cx, w, screen_w)?,
+        None => Cx { ..*cx },
+    };
+    let size = layout(cx.ink, &view::side_pill(&cx)?, screen_w, 100.0).rect;
+    let main = wide.unwrap_or_else(|| layout(cx.ink, &view::pill_body(&cx), screen_w, 100.0).rect.w);
+    let shoulder = if cx.notch() && wide.is_none() { view::SHOULDER_SZ } else { 0.0 };
+    let x = (screen_w + main) * 0.5 + view::PILL_GAP + shoulder;
+    Some((cx, RectF { x, y: cx.bar_gap(), w: size.w, h: size.h }))
+}
+
 /// The frames of the bar window, and the place of each cluster.
 pub fn bar(cx: &Cx, screen_w: f32) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>) {
     // The clusters on both sides move out exactly as far as the pill expands.
@@ -540,6 +546,9 @@ pub fn bar(cx: &Cx, screen_w: f32) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>
     let dock = view::dock_pointer(&sized, screen_w, pill);
     let cx = &Cx { pointer: dock.map(|d| d.0), zoom: dock.map_or(sized.zoom, |d| d.1), ..sized };
     let mut places = view::bar(cx, screen_w, pill);
+    // The clock beside the pill is no part of the rows, until it is dragged into one.
+    let clock = clock_place(cx, screen_w);
+    places.extend(clock.as_ref().map(|(_, r)| (CLOCK, *r)));
     let mut zones = vec![];
     let carried = cx.app.sorting.as_ref().filter(|s| s.bar == Some(cx.monitor));
     if let Some(s) = carried {
@@ -572,7 +581,7 @@ pub fn bar(cx: &Cx, screen_w: f32) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>
         let slide = off_edge(cx, rect);
         frames.push(bar_background(cx, Frame { fill, from: slide, into: slide, ..frame(Key::of("notch-band"), rect, band) }));
     }
-    let places: Vec<_> = places.into_iter().map(|(c, r)| (c, at_edge(cx, r))).collect();
+    let mut places: Vec<_> = places.into_iter().map(|(c, r)| (c, at_edge(cx, r))).collect();
     // A hidden bar still tells the place of each cluster, so a card opened with the keyboard knows where to flow out
     // from.
     let spread = cx.pointer.and_then(|_| {
@@ -581,6 +590,7 @@ pub fn bar(cx: &Cx, screen_w: f32) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>
     });
     for &(c, rect) in places.iter().filter(|_| !tucked) {
         let pointer_x = spread.as_ref().filter(|(_, moves)| moves(&(c, rect))).map(|(x, _)| *x);
+        let cx = clock.as_ref().filter(|_| c == CLOCK).map_or(cx, |(short, _)| short);
         let mut content = view::cluster(cx, c);
         let (fill, radius) = lift(&mut content);
         if cx.app.background_opacity() < 100 { bar_contrast(&mut content); }
@@ -624,6 +634,12 @@ pub fn bar(cx: &Cx, screen_w: f32) -> (Vec<Frame<Action>>, Vec<(Cluster, RectF)>
             (f.enter, f.leave) = (Some(Action::BarNear(true)), Some(Action::BarNear(false)));
         }
     }
+    if clock.is_some() && view::pill::grown(cx) && let Some(f) = frames.iter_mut().find(|f| f.id == cluster_key(CLOCK)) {
+        // On the way to the clock the panel beside it stays open.
+        (f.enter, f.leave) = (Some(Action::PillEnter), Some(Action::PillLeave));
+    }
+    // It is beside the pill, and not one of the clusters that keep their distance to it.
+    if clock.is_some() { places.retain(|p| p.0 != CLOCK); }
     (frames, places)
 }
 
@@ -804,7 +820,7 @@ fn apply_mica(cx: &Cx, frame: &mut Frame<Action>) {
     if mat.is_mica() && !is_clear(&frame.fill) {
         frame.fill = match &t.thumb {
             Some(src) => Fill::Mica(
-                pilune_ui::paint::material_sample(src, mat, t.surface.light),
+                pilune_ui::paint::material_sample(src, mat, t.surface.light, t.surface.strength),
                 [-frame.rect.x, -frame.rect.y, cx.screen_w(), cx.screen_h()],
             ),
             None => Fill::Color(t.deep),
@@ -812,6 +828,12 @@ fn apply_mica(cx: &Cx, frame: &mut Frame<Action>) {
     }
 }
 
+/// So little background is left that text needs an edge of its own in what opens from the bar.
+fn faint(cx: &Cx) -> bool {
+    cx.app.background_opacity() < 50
+}
+
+/// The opacity and the material chosen for the bar. The pills and what opens from them have it too.
 fn bar_background(cx: &Cx, mut frame: Frame<Action>) -> Frame<Action> {
     let opacity = cx.app.background_opacity();
     if opacity == 0 {
@@ -939,6 +961,11 @@ pub(crate) fn update_machine(cx: &Cx, screen_w: f32, bar: &pilune_ui::Win<Action
 pub(crate) fn update_clock(cx: &Cx, screen_w: f32, bar: &pilune_ui::Win<Action>, cache: &mut [Frame<Action>]) -> bool {
     if cx.app.bar_tucked(cx.monitor) { return true; }
     if cx.edge.vertical() || !update_cluster(cx, screen_w, bar, cache, Cluster::Status) { return false; }
+    if cache.iter().any(|f| f.id == cluster_key(CLOCK)) {
+        // Beside an open panel it may go without the date.
+        let place = clock_place(cx, screen_w);
+        if !update_cluster(place.as_ref().map_or(cx, |p| &p.0), screen_w, bar, cache, CLOCK) { return false; }
+    }
     // The time of a call runs on the same tick.
     let call = Cluster::Widget("discord");
     !cache.iter().any(|f| f.id == cluster_key(call)) || update_cluster(cx, screen_w, bar, cache, call)
@@ -1018,6 +1045,7 @@ pub fn pill(cx: &Cx, screen_w: f32) -> Vec<Frame<Action>> {
             // The main pill keeps the very middle, whatever the small one beside it shows.
             let rect = at_edge(cx, centered(screen_w, y, (size.w, size.h)));
             let (fill, radius) = lift(&mut body);
+            if cx.app.background_opacity() < 100 { bar_contrast(&mut body); }
             let mut main = frame(Key::of("pill"), rect, body);
             let slide = off_edge(cx, rect);
             (main.from, main.into) = (slide, slide);
@@ -1028,7 +1056,8 @@ pub fn pill(cx: &Cx, screen_w: f32) -> Vec<Frame<Action>> {
             } else {
                 (main.fill, main.radius, main.shadow) = (tinted_glass(cx, fill, album), [radius; 4], bar_shadow(cx));
             }
-            let main = decorate_overlay(cx, main, !notch);
+            let main = bar_background(cx, main);
+            let main = decorate_frame(cx, main, !notch, bar_dark_ink(cx, rect));
             let mut frames = vec![main];
             if notch && !cx.glass() && !matches!(frames[0].fill, Fill::Mica(..)) {
                 let (left, right) = view::shoulders(cx);
@@ -1042,11 +1071,14 @@ pub fn pill(cx: &Cx, screen_w: f32) -> Vec<Frame<Action>> {
     };
     out[0].enter = Some(Action::PillEnter);
     out[0].leave = Some(Action::PillLeave);
-    out.extend(side_pill(cx, out[0].rect, screen_w));
+    if cx.apart() || cx.app.bar_tucked(cx.monitor) {
+        out.extend(side_pill(cx, out[0].rect, screen_w));
+    }
     out
 }
 
-/// The small pill to the right of the main one, or of the panel the main one has grown into.
+/// The small pill to the right of the main one, or of the panel the main one has grown into. The bar draws it itself
+/// while it is there, see [`clock_place`].
 fn side_pill(cx: &Cx, main: RectF, screen_w: f32) -> Option<Frame<Action>> {
     let cx = &match open_width(cx) {
         Some(w) if view::pill::grown(cx) => beside_open(cx, w, screen_w)?,
@@ -1058,6 +1090,7 @@ fn side_pill(cx: &Cx, main: RectF, screen_w: f32) -> Option<Frame<Action>> {
     let after = main.x + main.w + view::PILL_GAP + if notch && !view::pill::grown(cx) { view::SHOULDER_SZ } else { 0.0 };
     let rect = at_edge(cx, RectF { x: after, y: cx.bar_gap(), w: size.w, h: size.h });
     let (fill, radius) = lift(&mut body);
+    if cx.app.background_opacity() < 100 { bar_contrast(&mut body); }
     let mut f = frame(view::SIDE_PILL, rect, body);
     (f.from, f.into) = (off_edge(cx, rect), off_edge(cx, rect));
     if notch {
@@ -1072,7 +1105,8 @@ fn side_pill(cx: &Cx, main: RectF, screen_w: f32) -> Option<Frame<Action>> {
     } else if cx.app.config.bar.auto_hide.enabled() && !cx.apart() {
         (f.enter, f.leave) = (Some(Action::BarNear(true)), Some(Action::BarNear(false)));
     }
-    Some(decorate(cx, f, !notch))
+    let f = bar_background(cx, f);
+    Some(decorate_frame(cx, f, !notch, bar_dark_ink(cx, rect)))
 }
 
 /// The pill has expanded into the main panel or Start.
@@ -1085,20 +1119,18 @@ fn grown(cx: &Cx, mut content: Node<Action>, screen_w: f32, y: f32) -> Frame<Act
         view::START_W
     };
     let size = layout(cx.ink, &content, max_w, f32::INFINITY).rect;
+    if faint(cx) { bar_contrast(&mut content); }
     let (_, _) = lift(&mut content);
     let r = view::PANEL_RAD;
-    let fill = menu_fill(cx, view::panel::panel_fill(cx, 1.0), false);
+    let fill = glass_fill(cx, view::panel::panel_fill(cx, 1.0));
     let radius = if cx.notch() { against_edge(cx, r) } else { [r; 4] };
-    decorate_overlay(
-        cx,
-        Frame {
+    let f = bar_background(cx, Frame {
             fill,
             radius,
             shadow: Shadow::Large,
             ..frame(Key::of("pill"), at_edge(cx, centered(screen_w, y, (size.w, size.h))), content)
-        },
-        !cx.notch(),
-    )
+    });
+    decorate(cx, f, !cx.notch())
 }
 
 /// The cluster of the bar that this card belongs to.
@@ -1229,14 +1261,21 @@ pub fn pop(cx: &Cx, place: &Place, screen_w: f32, anchor: RectF) -> Option<Frame
         _ => cx.app.bar_height() + 8. + cx.bar_gap(),
     };
     let rect = RectF { x, y, w: size.w, h: size.h };
+    // Over Start a menu keeps its own colour, and what opens beside the floating item stays solid, because any window can
+    // be behind it. Everything else is the open part of a pill, with its colours, opacity and material.
     let in_start = matches!(place, Place::Menu(Menu::StartApp(_)));
-    Some(decorate_overlay(
-        cx,
-        Frame {
+    let open = !in_start && !floats;
+    let fill = if open && !grows {
+        let t = cx.theme();
+        Fill::Down(vec![(0.0, t.top), (190.0, t.surface.bottom)])
+    } else {
+        fill
+    };
+    if open && faint(cx) { bar_contrast(&mut content); }
+    let f = Frame {
             enter,
             leave,
-            // Over Start itself there is only Start to see through.
-            fill: if in_start { glass_fill(cx, fill) } else { menu_fill(cx, fill, true) },
+            fill: glass_fill(cx, fill),
             radius: [radius; 4],
             shadow: Shadow::Large,
             from: (grows || !cx.app.reduced_motion).then_some(anchor),
@@ -1252,9 +1291,8 @@ pub fn pop(cx: &Cx, place: &Place, screen_w: f32, anchor: RectF) -> Option<Frame
                 }
                 r
             } else if in_start { rect } else { at_edge(cx, rect) }, content)
-        },
-        true,
-    ))
+    };
+    Some(if open { decorate(cx, bar_background(cx, f), true) } else { decorate_overlay(cx, f, true) })
 }
 
 /// The parts of the bar that what opens beside them runs into like water.
@@ -1281,11 +1319,10 @@ pub fn switch_marks(cx: &Cx, screen_w: f32, under: &Frame<Action>) -> Frame<Acti
 fn switch_frame(cx: &Cx, screen_w: f32, mut content: Node<Action>) -> Frame<Action> {
     let size = layout(cx.ink, &content, screen_w, f32::INFINITY).rect;
     let (fill, radius) = lift(&mut content);
-    let under_bar = !cx.below() && !cx.edge.vertical();
     decorate_overlay(
         cx,
         Frame {
-            fill: if under_bar { menu_fill(cx, fill, true) } else { glass_fill(cx, fill) },
+            fill: glass_fill(cx, fill),
             radius: [radius; 4],
             shadow: Shadow::Large,
             ..frame(Key::of("switch"), centered(screen_w, 10.0, (size.w, size.h)), content)
@@ -1321,8 +1358,7 @@ pub fn taskmgr(cx: &Cx, tm: &pilune_core::taskmgr::TaskMgrState) -> Frame<Action
     let mut content = view::taskmgr::taskmgr(cx, tm);
     let (fill, _) = lift(&mut content);
     let (w, h) = view::taskmgr::window_size(cx);
-    // The same glass as what opens from the bar.
-    let fill = fading_glass(cx, fill, false, false);
+    let fill = window_glass(cx, fill);
     decorate(cx, Frame { fill, ..frame(Key::of("taskmgr"), RectF { x: 0.0, y: 0.0, w, h }, content) }, false)
 }
 

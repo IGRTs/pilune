@@ -1396,15 +1396,16 @@ fn box_blur_rgb(buf: &mut [[f32; 3]], tmp: &mut [[f32; 3]], w: usize, h: usize, 
 }
 
 /// Reuse the wallpaper thumbnail. Only the sample picker needs a simulated live backdrop.
-pub fn material_sample(src: &Pic, material: pilune_core::look::Material, light: bool) -> Pic {
+/// `strength` is how much of the colour of the wallpaper Mica keeps, in percent.
+pub fn material_sample(src: &Pic, material: pilune_core::look::Material, light: bool, strength: u8) -> Pic {
     use pilune_core::look::Material;
     use std::sync::Weak;
-    type Entry = (Weak<Bitmap>, Material, bool, Weak<Bitmap>);
+    type Entry = (Weak<Bitmap>, Material, (bool, u8), Weak<Bitmap>);
     thread_local! { static CACHE: RefCell<Vec<Entry>> = const { RefCell::new(Vec::new()) }; }
     CACHE.with_borrow_mut(|cache| {
         cache.retain(|(source, _, _, result)| source.strong_count() != 0 && result.strong_count() != 0);
         if let Some(entry) = cache.iter().find(|(source, m, l, _)| {
-            source.as_ptr() == Arc::as_ptr(&src.0) && *m == material && *l == light
+            source.as_ptr() == Arc::as_ptr(&src.0) && *m == material && *l == (light, strength)
         }) && let Some(pic) = entry.3.upgrade() {
             return Pic(pic);
         }
@@ -1424,6 +1425,7 @@ pub fn material_sample(src: &Pic, material: pilune_core::look::Material, light: 
             Material::LiquidGlass => (1, 0., 1.),
             _ => (2, 0., 1.),
         };
+        let amount = if material.is_mica() { amount * f32::from(strength) / 100. } else { amount };
         for _ in 0..3 { box_blur_rgb(&mut buf, &mut tmp, w, h, radius); }
         let mut px = Vec::with_capacity(w * h * 4);
         for mut pixel in buf {
@@ -1447,7 +1449,7 @@ pub fn material_sample(src: &Pic, material: pilune_core::look::Material, light: 
             px.extend([b, g, r, 255]);
         }
         let result = Pic(Arc::new(Bitmap { w: w as u32, h: h as u32, px }));
-        cache.push((Arc::downgrade(&src.0), material, light, Arc::downgrade(&result.0)));
+        cache.push((Arc::downgrade(&src.0), material, (light, strength), Arc::downgrade(&result.0)));
         result
     })
 }
@@ -1613,7 +1615,7 @@ mod tests {
         .size(300.0, 40.0)
         .pad(10.0, 0.0, 14.0, 0.0)
         .gap(9.0)
-        .fill(Fill::Down(vec![(0.0, theme.top), (210.0, BLACK)]))
+        .fill(Fill::Fade(vec![(0.0, theme.top), (1.0, theme.deep)]))
         .radius(20.0)
     }
 

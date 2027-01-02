@@ -936,8 +936,8 @@ impl App {
         self.material().is_glass() && self.glass_block.is_none()
     }
 
-    /// What opens from the bar is blurred glass on themes without a picture of their own, whatever the bar is made of.
-    pub fn menu_glass(&self, monitor: usize) -> bool {
+    /// The Task Manager window is blurred glass on themes without a picture of their own, whatever the bar is made of.
+    pub fn window_glass(&self, monitor: usize) -> bool {
         let plain = self.themes.get(monitor).is_some_and(|t| !t.surface.panel_backdrop);
         self.glass()
             || plain && self.glass_block.is_none() && !self.material().is_mica() && self.material() != crate::look::Material::Solid
@@ -945,7 +945,7 @@ impl App {
 
     /// Some screen can still ask for the blur.
     pub fn uses_glass(&self) -> bool {
-        self.config.bar.backdrop == crate::config::Backdrop::Glass || self.glass() || (0..self.themes.len()).any(|i| self.menu_glass(i))
+        self.config.bar.backdrop == crate::config::Backdrop::Glass || self.glass() || (0..self.themes.len()).any(|i| self.window_glass(i))
     }
 
     fn any_fullscreen(&self) -> bool {
@@ -2002,6 +2002,7 @@ impl App {
             };
             if let Some(colors) = colors {
                 now.tint_from_icon(colors);
+                now.keep_flat();
             }
         }
     }

@@ -204,7 +204,7 @@ impl Tab {
             about: || crate::t!("Chọn bộ chủ đề, màu nhấn, đổi màu theo ứng dụng và lưu chủ đề riêng", "Pick a theme, accent color, match active apps and save custom themes"),
             parent: None, related: &[58, 3, 71],
             @fields
-            appearance { background_bottom, background_top, brightness, theme }
+            appearance { background_bottom, background_top, brightness, gradient, theme, wallpaper_strength }
             color { accent, follow_app }
         },
         Glass {

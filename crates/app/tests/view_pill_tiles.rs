@@ -393,7 +393,7 @@ fn pill_page_renders_all_states_with_simulated_pill_and_spare_list() {
     // Checks that every button in the pretend pill only sends Do::Pick (and never Media/Open/Widget/Seek).
     let mut bad_actions = vec![];
     walk(&n_mixed, &l_mixed, &mut |node, r| {
-        if r.x >= 244.0 && r.x + r.w <= 244.0 + 26.0 + 289.0 + 1.0 && r.y >= 114.0 && r.y + r.h <= 580.0 {
+        if r.x >= 256.0 && r.x + r.w <= 256.0 + 26.0 + 289.0 + 1.0 && r.y >= 114.0 && r.y + r.h <= 580.0 {
             for (_, a) in &node.on {
                 if !matches!(a, Action::Settings(Do::Pick(_))) {
                     bad_actions.push(a.clone());

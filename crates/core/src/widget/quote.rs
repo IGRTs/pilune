@@ -1,5 +1,6 @@
-//! The Quote of the day widget: Vietnamese folk verses and proverbs, and famous quotes translated into Vietnamese
-//! (authors who died before 1950).
+//! The Quote of the day widget: proverbs in the language of the app. Vietnamese has folk verses, proverbs and famous
+//! quotes (authors who died before 1950). A new language needs `quotes/<code>.txt`, with its word for "proverb" in the
+//! first line.
 
 use std::sync::OnceLock;
 
@@ -9,8 +10,20 @@ use crate::app::App;
 use crate::data::Ms;
 use crate::msg::{Action, Effect};
 
-const RAW_QUOTES: &str = include_str!("quotes.txt");
-/// A step coprime with 120, so the days alternate evenly between folk verses, proverbs and quotes.
+/// The file of a language, or the English one.
+fn raw(code: &str) -> &'static str {
+    macro_rules! files {
+        ($($code:literal)*) => {
+            match code {
+                $($code => include_str!(concat!("quotes/", $code, ".txt")),)*
+                _ => include_str!("quotes/en.txt"),
+            }
+        };
+    }
+    files!("vi" "de" "es" "fr" "id" "it" "ja" "ko" "pl" "pt-br" "ru" "tr" "zh-cn" "zh-tw")
+}
+
+/// A step coprime with the length of every list, so neighbouring days are far apart in it.
 const DAY_STRIDE: usize = 37;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,28 +45,29 @@ pub enum Do {
     Next,
 }
 
-/// The whole list of quotes, read once from the embedded data file.
+fn parse(code: &str) -> Vec<Quote> {
+    let mut lines = raw(code).lines().map(str::trim).filter(|l| !l.is_empty());
+    if code != "vi" {
+        let author = lines.next().unwrap_or_default();
+        return lines.map(|l| Quote { author: author.into(), text: l.into(), folk: true }).collect();
+    }
+    lines
+        .filter_map(|line| {
+            let (author, text) = line.split_once('|')?;
+            let (author, text) = (author.trim(), text.trim().replace(" / ", "\n"));
+            let folk = matches!(author, "Ca dao" | "Tục ngữ");
+            (!author.is_empty() && !text.is_empty() && !line.starts_with('#')).then(|| Quote { author: author.into(), text, folk })
+        })
+        .collect()
+}
+
+/// The quotes of the language in use, each list read once from its embedded file.
 pub fn all() -> &'static [Quote] {
-    static QUOTES: OnceLock<Vec<Quote>> = OnceLock::new();
-    QUOTES.get_or_init(|| {
-        RAW_QUOTES
-            .lines()
-            .filter_map(|line| {
-                let line = line.trim();
-                if line.is_empty() || line.starts_with('#') {
-                    return None;
-                }
-                let (author, text) = line.split_once('|')?;
-                let author = author.trim();
-                let text = text.trim().replace(" / ", "\n");
-                if author.is_empty() || text.is_empty() {
-                    return None;
-                }
-                let folk = author == "Ca dao" || author == "Tục ngữ";
-                Some(Quote { author: author.into(), text, folk })
-            })
-            .collect()
-    })
+    static LISTS: [OnceLock<Vec<Quote>>; 32] = [const { OnceLock::new() }; 32];
+    let at = usize::from(crate::lang::active());
+    // By the number of the language, which another thread may change meanwhile.
+    let code = crate::lang::all().nth(at).map_or("en", |l| l.0);
+    LISTS[at.min(LISTS.len() - 1)].get_or_init(|| parse(code))
 }
 
 fn today_key(app: &App) -> i64 {
@@ -144,6 +158,22 @@ mod tests {
             assert!(!q.text.contains('—') && !q.text.contains('–'), "không dùng gạch nối dài: {}", q.text);
             assert!(seen.insert(q.text.as_str()), "câu bị trùng: {}", q.text);
         }
+    }
+
+    #[test]
+    fn every_language_has_proverbs_of_its_own() {
+        let vi: HashSet<String> = parse("vi").into_iter().map(|q| q.text).collect();
+        let mut names = HashSet::new();
+        for (code, _) in crate::lang::all().filter(|l| l.0 != "vi") {
+            assert!(code == "en" || raw(code) != raw("en"), "{code} has no quotes");
+            let list = parse(code);
+            assert_eq!(list.len(), 31, "{code}");
+            let texts: HashSet<&str> = list.iter().map(|q| q.text.as_str()).collect();
+            assert_eq!(texts.len(), list.len(), "{code} says something twice");
+            assert!(list.iter().all(|q| !q.author.is_empty() && !vi.contains(&q.text)), "{code}");
+            names.insert(list[0].text.clone());
+        }
+        assert_eq!(names.len(), crate::lang::all().count() - 1);
     }
 
     #[test]

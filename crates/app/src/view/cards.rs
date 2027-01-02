@@ -1656,15 +1656,20 @@ pub fn menu(cx: &Cx, m: &Menu) -> Node<Action> {
                 }));
                 kids.push(rule());
             }
-            if let Some(now) = cx.app.zone_of(id) {
+            let now = cx.app.zone_of(id);
+            if now.is_some() || *id == settings::CLOCK_ID {
                 kids.push(row([text(t!("Chuyển tới", "Move to"), 12.5, 600).color(MUTED)]).h(Len::Px(26.0)).pad(10.0, 0.0, 10.0, 0.0));
-                kids.extend(settings::Zone::ALL.into_iter().filter(|z| *z != now).map(|zone| {
-                    let glyph = if (zone as u8) < now as u8 { "f-chevron-left" } else { "f-chevron-right" };
+                kids.extend(settings::Zone::ALL.into_iter().filter(|z| Some(*z) != now).map(|zone| {
+                    let glyph = if (zone as u8) < now.unwrap_or(settings::Zone::Right) as u8 { "f-chevron-left" } else { "f-chevron-right" };
                     item(settings::zone_name(zone), Some(glyph), set(settings::Do::Zone(id, zone)))
                 }));
             }
+            if *id == settings::CLOCK_ID {
+                if now.is_some() {
+                    kids.push(item(t!("Đặt cạnh pill", "Put beside the pill"), Some("f-dismiss"), set(settings::Do::Place(id, None))));
+                }
             // The status cluster cannot leave the bar.
-            if *id != settings::STATUS_ID {
+            } else if *id != settings::STATUS_ID {
                 if !kids.is_empty() { kids.push(rule()); }
                 kids.push(item(t!("Bỏ khỏi thanh", "Remove from bar"), Some("f-dismiss"), set(settings::Do::Place(id, None))));
                 if cx.app.spare_tiles().contains(id) {

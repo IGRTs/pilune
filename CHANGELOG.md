@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.101 (2027-01-02)
+
+- The background opacity of the bar also applies to the music and clock pills, and to the cards, panels and menus that open from them.
+- What opens from a pill has the background material you chose, such as Mica, Acrylic or Solid, and no longer always glass.
+- Right-click menus have the color of the bar.
+- With the Wallpaper theme, a slider sets how strong its color is, and a switch turns the gradient off. The music and clock pills have the gradient too.
+- The pill with the date, the time and the weather can be dragged to another place on the bar, like the others. Drag it off the bar to put it back beside the music.
+- In the Notch shape the music and clock pills are as tall as the band and no longer hang out of it.
+- Changing to the Notch shape no longer hides clusters behind the band after some of them were moved.
+- "Open app names" shows the names that fit, the app in use first. Before, one name too many hid all of them.
+- Battery rings of devices have no color until 5% is left. Then the ring is red, and the icon stays white.
+- The quote of the day follows the language of Pilune, with proverbs in each of the 15 languages.
+- The selected page in Settings and Task Manager lines up with the title, and the mouse shows resize arrows at the edges of both windows.
+
 ## 0.2.100 (2027-01-01)
 
 The first version of this copy, based on Pilune 0.2.1. Updates now come from this copy's own releases.

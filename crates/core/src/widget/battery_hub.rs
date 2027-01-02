@@ -8,6 +8,8 @@ use crate::data::DeviceKind;
 
 /// More rings than this would push other clusters off the bar. The card shows all devices.
 const RINGS: usize = 6;
+/// From this many percent down the ring is red. Above it a ring has no colour.
+const ALMOST_EMPTY: u8 = 5;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Device {
@@ -16,8 +18,6 @@ pub struct Device {
     pub via: String,
     pub connected: bool,
     pub asleep: bool,
-    /// BatteryHub calls it low by the limit the user set there.
-    pub low: bool,
 }
 
 /// What is known about BatteryHub.
@@ -56,7 +56,6 @@ pub fn parse(json: &[u8]) -> Option<Vec<Device>> {
             via: text(d, "via"),
             connected: d["connected"].as_bool() != Some(false),
             asleep: is(d, "asleep"),
-            low: is(d, "low"),
         });
     }
     // BatteryHub may list them in another order each time, but a ring has to keep its place.
@@ -67,9 +66,7 @@ pub fn parse(json: &[u8]) -> Option<Vec<Device>> {
 fn tone(d: &Device) -> Tone {
     match d.battery.percent {
         None => Tone::Muted,
-        _ if d.battery.charging => Tone::Good,
-        Some(p) if d.low || p < 10 => Tone::Bad,
-        Some(0..20) => Tone::Warn,
+        Some(0..=ALMOST_EMPTY) if !d.battery.charging => Tone::Bad,
         Some(_) => Tone::Plain,
     }
 }
@@ -151,11 +148,16 @@ mod tests {
             other => panic!("{other:?}"),
         }).collect();
         assert_eq!(rings, [
-            ("f-headphones", 0.54, Tone::Good, false),
+            ("f-headphones", 0.54, Tone::Plain, false),
             ("f-keyboard", 0.0, Tone::Muted, true),
             ("f-mouse", 0.22, Tone::Plain, false),
         ]);
         assert!(matches!(&f.card[..], [Block::Lines(l)] if l.len() == 4));
+        for (percent, charging, want) in [(6, false, Tone::Plain), (5, false, Tone::Bad), (0, false, Tone::Bad), (5, true, Tone::Plain)] {
+            let mut d = parse(FILE.as_bytes()).unwrap().remove(0);
+            (d.battery.percent, d.battery.charging) = (Some(percent), charging);
+            assert_eq!(tone(&d), want, "{percent}% {charging}");
+        }
         app.widgets.machine.hub = Hub::Closed;
         let f = face(&app);
         assert!(f.chip.is_empty() && matches!(&f.card[..], [Block::Note(_)]));

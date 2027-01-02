@@ -65,8 +65,8 @@ pub(super) fn side_pad() -> f32 {
     (page_w() - full_w()) * 0.5
 }
 
-pub const SIZE: (f32, f32) = (928.0, 640.0);
-const SIDE_W: f32 = 244.0;
+pub const SIZE: (f32, f32) = (940.0, 640.0);
+const SIDE_W: f32 = 256.0;
 const PAD: f32 = 26.0;
 /// The round buttons of the window are as far from its top as from its side, in line with the boxes below.
 const HEAD_TOP: f32 = PAD - 14.0;
@@ -278,8 +278,11 @@ fn side(s: &Settings, win_h: f32) -> N {
     const TITLE_H: f32 = 64.;
     const FIND_H: f32 = 44.;
     const ROW_H: f32 = 31.;
-    // One column for the title and the icons, one for the names of the pages and the text of the search box.
-    const ICON_X: f32 = PAD - 12.;
+    // The title, the search box and the light behind the open page start at the same place.
+    const SIDE: f32 = 18.;
+    const INNER_W: f32 = SIDE_W - 2. * SIDE;
+    // One column for the icons, one for the names of the pages and the text of the search box.
+    const ICON_X: f32 = 10.;
     const ICON: f32 = 15.;
     const NAME_GAP: f32 = 12.;
     let searching = !s.find.trim().is_empty();
@@ -296,7 +299,7 @@ fn side(s: &Settings, win_h: f32) -> N {
             row([row([image]).size(ICON, ICON).center(), ellipsis(label, 14., weight).grow()])
         }
             .gap(NAME_GAP).pad(if nested { ICON_X + ICON + NAME_GAP } else { ICON_X }, 0., 0., 0.)
-            .size(SIDE_W - 24., ROW_H).radius(9.).hover(HOVER)
+            .size(INNER_W, ROW_H).radius(9.).hover(HOVER)
             .button(label, act(Do::Open(tab))).control(pilune_ui::node::Control::ListItem);
         tabs.push(if active && !searching { item.bg(WHITE.alpha(0.13)).key(Key::of("active-page"), Motion::Jump) } else { item });
     };
@@ -330,7 +333,7 @@ fn side(s: &Settings, win_h: f32) -> N {
     let find_box = row([row([icon("f-search", 14.0).color(MUTED)]).size(ICON, ICON).center(), find_input])
         .gap(NAME_GAP)
         .align(Align::Center)
-        .w(Len::Px(SIDE_W - 24.0))
+        .w(Len::Px(INNER_W))
         .h(Len::Px(34.0))
         .pad(ICON_X, 0.0, 10.0, 0.0)
         .bg(BLACK.alpha(0.35))
@@ -345,11 +348,11 @@ fn side(s: &Settings, win_h: f32) -> N {
         col(tabs)
     };
     col([
-        row([text(t!("Cài đặt", "Settings"), 16.0, 600)]).h(Len::Px(TITLE_H)).pad(ICON_X, 0.0, 0.0, 0.0),
+        row([text(t!("Cài đặt", "Settings"), 16.0, 600)]).h(Len::Px(TITLE_H)),
         row([find_box]).h(Len::Px(FIND_H)).align(Align::Start),
         nav,
     ])
-    .pad(12.0, 0.0, 12.0, 0.0)
+    .pad(SIDE, 0.0, SIDE, 0.0)
     .w(Len::Px(SIDE_W))
     .h(Len::Px(win_h))
     .bg(BLACK.alpha(0.22))
@@ -541,6 +544,7 @@ fn changed(n: &N, changes: &[pilune_core::config::page::Field]) -> bool {
         Action::Settings(Do::ToggleBlankMenu(middle)) => changes.contains(&("bar", if *middle { "middle_click" } else { "double_click" })),
         _ => false,
     }) || (n.key == Some(Key::of("background_opacity")) && changes.contains(&("bar", "background_opacity")))
+        || (n.key == Some(Key::of("wallpaper_strength")) && changes.contains(&("appearance", "wallpaper_strength")))
         || (n.key == Some(Key::of("app_position")) && changes.contains(&("bar", "app_alignment")))
         || (n.key == Some(Key::of("icon_spacing")) && changes.contains(&("bar", "icon_spacing")))
         || (n.key == Some(Key::at("switch-slider", true)) && changes.contains(&("start", "alt_tab_dim")))
@@ -960,6 +964,9 @@ fn cluster_icon(cx: &Cx, id: &str, size: f32) -> N {
     if id == settings::STATUS_ID {
         return icon("f-wifi-1", size);
     }
+    if id == settings::CLOCK_ID {
+        return icon("f-clock", size);
+    }
     super::widget::badge(cx, id, size)
 }
 
@@ -1156,7 +1163,8 @@ fn about_picked(cx: &Cx, s: &Settings, missing: &[(WidgetId, &'static str)]) -> 
     ])
     .grow()];
     if id != settings::STATUS_ID {
-        kids.push(button(t!("Bỏ khỏi thanh", "Remove from bar"), act(Do::Place(id, None))));
+        let off = if id == settings::CLOCK_ID { t!("Đặt cạnh pill", "Put beside the pill") } else { t!("Bỏ khỏi thanh", "Remove from bar") };
+        kids.push(button(off, act(Do::Place(id, None))));
     }
     base(kids)
 }
@@ -1204,6 +1212,7 @@ fn widget_options(cx: &Cx, s: &Settings, id: WidgetId) -> Vec<N> {
     let c = &cx.app.config;
     match id {
         settings::STATUS_ID => std::iter::once(clock_options(cx)).chain(status(cx, s)).collect(),
+        settings::CLOCK_ID => vec![clock_options(cx), group(t!("Thời tiết", "Weather"), weather_rows(cx, s))],
         "apps" => apps(cx, s),
         "workspaces" => vec![note(t!("Chỉ đọc từ GlazeWM trên máy này. Khi mất kết nối, danh sách tạm ẩn.", "Reads from GlazeWM on this PC. The list is hidden while disconnected."))],
         "machine" => vec![ram_group(cx), link(Tab::Memory)],
@@ -1905,6 +1914,22 @@ fn theme_presets_group(cx: &Cx) -> N {
     col([header, boxed]).pad(0.0, 0.0, 0.0, 20.0)
 }
 
+/// How much of the wallpaper is in the background, and whether it fades.
+fn tone_group(cx: &Cx) -> N {
+    let g = &cx.app.config.appearance;
+    let mut rows = vec![];
+    if cx.app.look().wallpaper_base {
+        let (name, value) = ((spec(218).title)(), g.wallpaper_strength.min(200));
+        let bar = track(name, value, 0, 200, cx.theme().accent)
+            .drag(0, 10.0, |_, f| act(Do::WallpaperStrength((f.clamp(0.0, 1.0) * 200.0).round() as u8)))
+            .key(Key::of("wallpaper_strength"), Motion::Slide);
+        let num = row([text(format!("{value}%"), 12.5, 600).color(MUTED)]).w(Len::Px(46.0)).justify(Align::End);
+        rows.push(setting(name, t!("100% giữ tông của hình nền, cao hơn thì đậm hơn", "100% keeps the tone of the wallpaper, more is richer"), row([bar, num]).gap(6.0).align(Align::Center)));
+    }
+    rows.push(toggle(cx, (spec(219).title)(), t!("Nền nhạt dần từ trên xuống dưới", "The background fades from top to bottom"), g.gradient, "appearance", "gradient"));
+    group("", rows)
+}
+
 fn material_preview(cx: &Cx, material: Material) -> N {
     let raw = cx.app.raw_theme(cx.monitor).unwrap_or(cx.theme());
     let mut look = cx.app.look();
@@ -1915,11 +1940,11 @@ fn material_preview(cx: &Cx, material: Material) -> N {
     let source = raw.thumb.as_ref().or(raw.backdrop.as_ref());
     match material {
         Material::Mica | Material::MicaDark => source.map_or_else(|| swatch().fill(gradient), |p| {
-            swatch().fill(Fill::Pic(pilune_ui::paint::material_sample(p, material, look.light)))
+            swatch().fill(Fill::Pic(pilune_ui::paint::material_sample(p, material, look.light, theme.surface.strength)))
         }),
         Material::FrostedGlass | Material::LiquidGlass | Material::Acrylic => {
             let base = source.map_or_else(|| swatch().bg(theme.accent), |p| {
-                swatch().fill(Fill::Pic(pilune_ui::paint::material_sample(p, material, look.light)))
+                swatch().fill(Fill::Pic(pilune_ui::paint::material_sample(p, material, look.light, theme.surface.strength)))
             });
             stack([base, swatch().fill(crate::frames::glass_tint(&theme, gradient, None))]).size(56., 32.)
         }
@@ -2142,6 +2167,7 @@ fn look(cx: &Cx, s: &Settings) -> Vec<N> {
     let mut out = vec![
         group("", vec![brightness_row]),
         theme_presets_group(cx),
+        tone_group(cx),
         group(
             "",
             vec![toggle(
@@ -6254,7 +6280,7 @@ fn navigation_and_search_targets_exist() {
     let ink = pilune_ui::Ink::new().unwrap();
     let app = pilune_core::sample::app(&|s| pilune_ui::sample_pic(&ink, s));
     let cx = Cx::new(&app, 0, &ink);
-    assert_eq!(ROWS.len(), 217);
+    assert_eq!(ROWS.len(), 219);
     const QUERIES: &[(&str, usize)] = &[
         ("doi ngon ngu", 175),
         ("phong thoai discord", 214),

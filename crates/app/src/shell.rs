@@ -2941,7 +2941,9 @@ impl Shell {
                 })
             }
             Place::Card(card @ Card::Widget("weather" | "calendar")) => {
-                cluster(frames::home(&self.app, card)).or_else(|| m.pill.rect_of(view::SIDE_PILL))
+                cluster(frames::home(&self.app, card))
+                    .or_else(|| key(frames::cluster_key(frames::CLOCK)))
+                    .or_else(|| m.pill.rect_of(view::SIDE_PILL))
             }
             Place::Card(card) => cluster(frames::home(&self.app, card)),
             Place::Menu(Menu::StartApp(id)) => m.pill.rect_of(Key::at("start-app", id)),

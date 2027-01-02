@@ -414,13 +414,15 @@ fn the_clock_is_on_the_pill_and_moves_beside_it_when_the_pill_is_busy() {
         let cx = Cx::new(app, 0, &ink);
         let corner = collect_text(&view::cluster(&cx, Cluster::Status));
         let frames = pilune::frames::pill(&cx, 1920.0);
-        let side = frames.iter().find(|f| f.id == view::SIDE_PILL);
+        let clock = Cluster::Widget(pilune_core::settings::CLOCK_ID);
+        let (on_bar, places) = pilune::frames::bar(&cx, 1920.0);
+        let side = on_bar.iter().find(|f| f.id == Key::at("cluster", clock.id()));
         assert!((frames[0].rect.x * 2.0 + frames[0].rect.w - 1920.0).abs() < 0.1, "{:?}", frames[0].rect);
         if let Some(side) = side {
             // The main one stands in the very middle, the small one beside it without touching.
             let (a, b) = (frames[0].rect, side.rect);
             assert!((b.x - a.x - a.w - view::PILL_GAP).abs() < 0.01 && a.y == b.y);
-            for (c, r) in pilune::frames::bar(&cx, 1920.0).1 {
+            for &(c, r) in places.iter().filter(|p| p.0 != clock) {
                 assert!(r.x + r.w <= a.x || r.x >= b.x + b.w, "{c:?} {r:?} under the pills");
             }
         }
@@ -796,8 +798,9 @@ fn pill_follows_bar_height_across_states_and_shapes() {
     let lrc = parse_lrc("[00:10.00] Mưa rơi nhẹ trên phố nhỏ\n[00:22.00]");
 
     for height in [30u8, 34, 50] {
-        let want_h = f32::from(height);
         for shape in [Shape::Floating, Shape::Notch] {
+            // In the notch it is as tall as the band.
+            let want_h = f32::from(height) - if shape == Shape::Notch { 2. } else { 0. };
             for edge in [Edge::Top, Edge::Bottom] {
                 for state in ["date", "media", "lyric", "said", "notice", "timer"] {
                     let mut app = sample_app(&ink);
@@ -987,7 +990,7 @@ fn notice_expands_and_leaves_a_dot() {
     }
     let collapsed = pilune::frames::pill(&Cx::new(&app, 0, &ink), 1920.);
     assert_eq!(expanded[0].id, collapsed[0].id);
-    assert_eq!(collapsed[0].rect.h, f32::from(app.bar_size(true)));
+    assert_eq!(collapsed[0].rect.h, app.bar_height());
     assert_eq!(height, 60);
     assert!(app.pill_unread(0));
     app.on(16001, Msg::Do(0, Action::NoticesRead));
@@ -1037,7 +1040,7 @@ fn music_tint_contrasts_with_white_lyrics_even_over_a_white_desktop() {
                     let mut measure = |c| minimum = minimum.min(contrast_ratio(WHITE, blend_over(c, WHITE)));
                     match tint {
                         Fill::Color(c) => measure(*c),
-                        Fill::Down(stops) => stops.iter().for_each(|(_, c)| measure(*c)),
+                        Fill::Down(stops) | Fill::Fade(stops) => stops.iter().for_each(|(_, c)| measure(*c)),
                         _ => panic!("unexpected music background"),
                     }
                 }

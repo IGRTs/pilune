@@ -84,10 +84,41 @@ fn panel_and_pill_share_one_frame_with_hover_actions() {
         assert!((open[0].rect.w, open[0].rect.x) == (380.0, (W - 380.0) / 2.0));
         assert_eq!(other[0].rect, closed[0].rect, "màn hình kia vẫn là pill");
         // Music is on the pill, so the clock stands beside it, and it stays there beside the open panel.
-        assert_eq!(closed.len(), if shape == Shape::Notch { 4 } else { 2 });
-        assert_eq!(open.iter().map(|f| f.id).collect::<Vec<_>>(), [open[0].id, pilune::view::SIDE_PILL]);
-        assert!(open[1].rect.x >= open[0].rect.x + open[0].rect.w && open[1].rect.y == closed[0].rect.y);
+        assert_eq!(closed.len(), if shape == Shape::Notch { 3 } else { 1 });
+        for (main, app_open) in [(closed[0].rect, false), (open[0].rect, true)] {
+            if !app_open { app.open = None; } else { app.open = Some(Open { monitor: 0, place: Place::Panel(Page::Home), held: false }); }
+            let clock = clock_at(&app, &ink).unwrap();
+            assert!(clock.x >= main.x + main.w && clock.y == closed[0].rect.y, "{clock:?} {main:?}");
+        }
     }
+}
+
+use pilune::frames::CLOCK;
+
+/// Where the clock is on the bar, if it is there.
+fn clock_at(app: &App, ink: &Ink) -> Option<RectF> {
+    frames::bar(&Cx::new(app, 0, ink), W).0.iter().find(|f| f.id == frames::cluster_key(CLOCK)).map(|f| f.rect)
+}
+
+#[test]
+fn the_clock_beside_the_pill_stands_where_it_was_dragged() {
+    let ink = Ink::new().unwrap();
+    let mut app = app(&ink);
+    let at = |app: &App| {
+        let clock = clock_at(app, &ink).unwrap();
+        for (c, r) in frames::bar(&Cx::new(app, 0, &ink), W).1.into_iter().filter(|p| p.0 != CLOCK) {
+            assert!(r.x + r.w <= clock.x || clock.x + clock.w <= r.x, "{c:?} {r:?} {clock:?}");
+        }
+        clock.x
+    };
+    app.config.bar.right.clear();
+    assert!(at(&app) > W * 0.5);
+    app.config.bar.left = vec![pilune_core::settings::CLOCK_ID.into()];
+    assert!(at(&app) < W * 0.5);
+    // With nothing else on the pill, the pill has the clock and the item is gone.
+    app.pill = pilune_core::app::Pill::Date;
+    app.waiting = false;
+    assert_eq!(clock_at(&app, &ink), None);
 }
 
 #[test]
@@ -536,7 +567,7 @@ fn the_notch_grows_out_of_the_edge_the_bar_is_on() {
     app.config.pill.shape = Shape::Notch;
     app.config.bar.position = Edge::Bottom;
     let pill = frames::pill(&Cx::new(&app, 0, &ink), W);
-    assert_eq!(pill.len(), 4);
+    assert_eq!(pill.len(), 3);
     assert!(pill.iter().all(|f| f.rect.y + f.rect.h == 1080.0));
     assert_eq!(pill[0].radius, [13.0, 13.0, 0.0, 0.0]);
     app.open = Some(Open { monitor: 0, place: Place::Panel(Page::Home), held: true });
@@ -1549,5 +1580,115 @@ fn load_numbers_do_not_roll() {
         let mut found = Vec::new();
         digits(&node, &mut found);
         assert!(found.len() >= 2 && found.iter().all(|m| *m == Motion::Jump), "{found:?}");
+    }
+}
+
+/// Everything that is part of the bar or opens out of it, with its name.
+fn surfaces(app: &mut App, ink: &Ink) -> Vec<(&'static str, pilune_ui::Frame<Action>)> {
+    app.open = None;
+    let mut out = vec![];
+    {
+        let cx = Cx::new(app, 0, ink);
+        let bar = frames::bar(&cx, W).0;
+        for (name, key) in [("cluster", Key::at("cluster", "apps")), ("clock", Key::at("cluster", CLOCK.id()))] {
+            out.push((name, bar.iter().find(|f| f.id == key).unwrap().clone()));
+        }
+        out.push(("pill", frames::pill(&cx, W).remove(0)));
+        let card = Card::Machine(Tab::Cpu);
+        let anchor = cluster(app, ink, &card);
+        out.push(("card", frames::pop(&cx, &Place::Card(card), W, anchor).unwrap()));
+        out.push(("menu", frames::pop(&cx, &Place::Menu(Menu::Pill), W, anchor).unwrap()));
+    }
+    for (name, place) in [("panel", Place::Panel(Page::Home)), ("start", Place::Start)] {
+        app.open = Some(Open { monitor: 0, place, held: true });
+        out.push((name, frames::pill(&Cx::new(app, 0, ink), W).remove(0)));
+    }
+    app.open = None;
+    out
+}
+
+#[test]
+fn every_part_of_the_bar_has_the_chosen_opacity_and_material() {
+    use pilune_core::look::{Look, Material};
+    use pilune_ui::node::Fill;
+    let ink = Ink::new().unwrap();
+    let mut app = app(&ink);
+    app.config.pill.shape = Shape::Floating;
+    for theme in ["wallpaper", "pure_black"] {
+        app.config.appearance.theme = theme.into();
+        for material in Material::VISIBLE {
+            app.config.appearance.material = material;
+            app.themes[0] = app.themes[0].with(&Look::resolve(&app.config, &[]));
+            app.config.bar.background_opacity = 100;
+            let kind = |f: &Fill| match f { Fill::Glass(_) => 1, Fill::Mica(..) => 2, _ => 0 };
+            let all = surfaces(&mut app, &ink);
+            let want = kind(&all[0].1.fill);
+            for (name, f) in &all {
+                assert_eq!(kind(&f.fill), want, "{theme} {material:?} {name}");
+            }
+            for opacity in [60, 0] {
+                app.config.bar.background_opacity = opacity;
+                for (name, f) in surfaces(&mut app, &ink) {
+                    if opacity == 0 {
+                        assert!(frames::is_clear(&f.fill), "{theme} {material:?} {name}");
+                    } else {
+                        assert_eq!(f.background_opacity, 0.6, "{theme} {material:?} {name}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_gradient_and_the_strength_of_the_wallpaper_reach_every_pill() {
+    use pilune_core::look::{Look, Material};
+    use pilune_ui::node::Fill;
+    let ink = Ink::new().unwrap();
+    let mut app = app(&ink);
+    app.config.pill.shape = Shape::Floating;
+    // The music pill would take its colours from the cover.
+    app.config.music.album_background = pilune_core::config::AlbumBackground::Off;
+    app.config.appearance.theme = "wallpaper".into();
+    app.config.appearance.material = Material::Solid;
+    let plain = app.themes[0].clone();
+    let mut ends = |gradient: bool, strength: u8| {
+        app.config.appearance.gradient = gradient;
+        app.config.appearance.wallpaper_strength = strength;
+        app.themes[0] = plain.with(&Look::resolve(&app.config, &[]));
+        surfaces(&mut app, &ink).into_iter().take(3).map(|(name, f)| match f.fill {
+            Fill::Fade(s) | Fill::Down(s) => (s[0].1, s[s.len() - 1].1),
+            Fill::Color(c) => (c, c),
+            other => panic!("{name}: {other:?}"),
+        }).collect::<Vec<_>>()
+    };
+    for (a, b) in ends(true, 100) { assert_ne!(a, b); }
+    for (a, b) in ends(false, 100) { assert_eq!(a, b); }
+    let spread = |c: pilune_core::color::Color| c.r.max(c.g).max(c.b) - c.r.min(c.g).min(c.b);
+    let (none, normal, rich) = (ends(true, 0), ends(true, 100), ends(true, 200));
+    for i in 0..3 {
+        assert!(spread(none[i].0) < spread(normal[i].0) && spread(normal[i].0) < spread(rich[i].0), "{i}: {none:?} {normal:?} {rich:?}");
+        // The same colours on every pill.
+        assert_eq!(normal[i], normal[0]);
+    }
+}
+
+#[test]
+fn nothing_hangs_out_of_the_notch_band() {
+    let ink = Ink::new().unwrap();
+    let mut app = app(&ink);
+    app.config.pill.shape = Shape::Notch;
+    for edge in [Edge::Top, Edge::Bottom] {
+        app.config.bar.position = edge;
+        for height in [30, 34, 50] {
+            app.config.bar.height = height;
+            let cx = Cx::new(&app, 0, &ink);
+            let bar = frames::bar(&cx, W).0;
+            let band = bar.iter().find(|f| f.id == Key::of("notch-band")).unwrap().rect;
+            let clock = clock_at(&app, &ink).unwrap();
+            for r in [frames::pill(&cx, W)[0].rect, clock] {
+                assert_eq!((r.y, r.h), (band.y, band.h), "{edge:?} {height}");
+            }
+        }
     }
 }

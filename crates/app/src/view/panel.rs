@@ -140,7 +140,8 @@ pub(super) fn panel_layers(cx: &Cx, scale: f32) -> Vec<Node<Action>> {
             Node::new(Kind::Space)
                 .w(Len::Fill(1.0))
                 .h(Len::Fill(1.0))
-                .fill(Fill::Pic(bg.clone())),
+                .fill(Fill::Pic(bg.clone()))
+                .opacity((f32::from(theme.surface.strength) / 100.0).min(1.0)),
         );
         let scrim_col = if theme.surface.rich_scrim { theme.deep } else { BLACK };
         let scrim = if theme.surface.light {
@@ -195,7 +196,13 @@ fn panel_shell_with(
     draw_bg: bool,
 ) -> Node<Action> {
     let rad = PANEL_RAD * scale;
-    let mut layers = if draw_bg { panel_layers(cx, scale) } else { Vec::with_capacity(2) };
+    let opacity = f32::from(cx.app.background_opacity()) / 100.0;
+    let mut layers = match draw_bg {
+        true if opacity >= 1.0 || !cx.theme().surface.panel_backdrop => panel_layers(cx, scale),
+        // The frame already has the colour below them, as see-through as the bar. They fade as one picture.
+        true => vec![stack(panel_layers(cx, scale).split_off(1)).w(Len::Fill(1.0)).h(Len::Fill(1.0)).opacity(opacity * opacity)],
+        false => Vec::with_capacity(2),
+    };
     if let Some(bg) = extra_bg {
         layers.push(bg);
     }
@@ -203,7 +210,7 @@ fn panel_shell_with(
     let rounded = stack(layers).w(Len::Px(w)).max_h(max_h).radius(rad);
     if cx.notch() && draw_bg {
         // A square background where it touches the edge, and the other two corners have the radius of the panel.
-        let cap = Node::new(Kind::Space).w(Len::Fill(1.0)).h(Len::Px(rad)).bg(cx.theme().surface.notch);
+        let cap = Node::new(Kind::Space).w(Len::Fill(1.0)).h(Len::Px(rad)).bg(cx.theme().surface.notch.alpha(opacity));
         let edge = if cx.below() { Align::End } else { Align::Start };
         let cap = row([cap]).w(Len::Fill(1.0)).h(Len::Fill(1.0)).align(edge);
         stack([cap, rounded]).w(Len::Px(w)).max_h(max_h)
@@ -359,7 +366,10 @@ fn wrap_panel(cx: &Cx, page: Page, content: Node<Action>, max_h: f32) -> Node<Ac
     let shell = if page == Page::Home && !cx.app.config.pill.pages.is_empty() {
         Motion::PageShell
     } else { Motion::Slide };
-    let mut root = panel_shell_with(cx, page_node, aura, pw, max_h, 1.0, !cx.menu_glass() && !cx.theme().surface.material.is_mica())
+    let surface = &cx.theme().surface;
+    // A plain colour that is see-through comes from the frame alone.
+    let draw_bg = !cx.glass() && !surface.material.is_mica() && (surface.panel_backdrop || cx.app.background_opacity() == 100);
+    let mut root = panel_shell_with(cx, page_node, aura, pw, max_h, 1.0, draw_bg)
         .key(Key::of("panel"), shell)
         .on(Gesture::Right, Action::Open(Place::Menu(Menu::Pill)));
     if let Some(overlay) = super::drawer::panel_drop_overlay(cx) {

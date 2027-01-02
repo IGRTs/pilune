@@ -11,6 +11,7 @@ use pilune_core::data::{
 };
 use pilune_core::fmt;
 use pilune_core::msg::{Action, Card, Menu, Page, Place};
+use pilune_core::settings::CLOCK_ID;
 use pilune_core::widget::intern;
 use pilune_ui::node::{
     Align, Fill, Gesture, Glide, Key, Kind, Len, Motion, Node, Shape, TextStyle, col, icon, pic, row, shape,
@@ -24,7 +25,7 @@ use super::{BAR_TEXT, Cx, Span, digits, single_line, speaker_icon, tool_logo};
 
 /// The height of the closed pill: always the height of the bar (Floating and Notch).
 fn pill_h(cx: &Cx) -> f32 {
-    let h = f32::from(cx.app.bar_size(true));
+    let h = cx.app.bar_height();
     if cx.app.terminal_alert.is_none() && cx.app.pill_visible_on(cx.monitor) {
         match cx.app.pill {
             Pill::Notice(_) => h.max(60.),
@@ -63,7 +64,9 @@ pub(crate) fn album_colors(cx: &Cx) -> Option<(Color, Color)> {
     {
         return None;
     }
-    Some(cover_colors(app.current_cover()?))
+    let (top, bottom) = cover_colors(app.current_cover()?);
+    // Without a gradient the cover gives one colour too.
+    Some(if cx.theme().surface.flat { (top, top) } else { (top, bottom) })
 }
 
 /// A dark pair of colours taken from a cover, for the background behind white text.
@@ -276,8 +279,9 @@ fn pill_content(cx: &Cx) -> Node<Action> {
     }
     if !notch {
         let theme = cx.theme();
-        let (top, bottom, end) = album_colors(cx).map_or((theme.top, theme.surface.bottom, 210.), |(a, b)| (a, b, h));
-        body = body.fill(Fill::Down(vec![(0.0, top), (end, bottom)])).radius(round(cx, h));
+        // The whole gradient fits in the pill, as in the clusters beside it.
+        let (top, bottom) = album_colors(cx).unwrap_or((theme.top, theme.deep));
+        body = body.fill(Fill::Fade(vec![(0.0, top), (1.0, bottom)])).radius(round(cx, h));
     }
     body.button("Pill", Action::PillClick).on(Gesture::Right, Action::Open(Place::Menu(Menu::Pill)))
 }
@@ -361,10 +365,19 @@ pub const SIDE_PILL: Key = super::key_const("side-pill");
 /// The small pill to the right of the main one. The date, the time and the weather move here whenever the main pill
 /// has something else to show or has grown into a panel, so they can always be read.
 pub fn side_pill(cx: &Cx) -> Option<Node<Action>> {
+    if cx.app.config.bar.has(CLOCK_ID) && !cx.edge.vertical() {
+        // It was dragged to a place of its own on the bar.
+        return None;
+    }
+    clock_pill(cx).map(|n| n.on(Gesture::Right, Action::Open(Place::Menu(Menu::Pill))))
+}
+
+/// The date, the time and the weather as a pill, wherever it stands. `None` while the main pill shows them.
+pub(super) fn clock_pill(cx: &Cx) -> Option<Node<Action>> {
     if resting(cx) && !grown(cx) {
         return None;
     }
-    let h = f32::from(cx.app.bar_size(true));
+    let h = cx.app.bar_height();
     let card = |id| Action::Toggle(Place::Card(Card::Widget(intern(id))));
     let weather = temperature(cx);
     let right = if weather.is_some() { 6.0 } else { 14.0 };
@@ -375,9 +388,9 @@ pub fn side_pill(cx: &Cx) -> Option<Node<Action>> {
     let mut body = body.h(Len::Px(h)).key(Key::of("side"), Motion::Slide);
     if !cx.notch() {
         let theme = cx.theme();
-        body = body.fill(Fill::Down(vec![(0.0, theme.top), (210.0, theme.surface.bottom)])).radius(round(cx, h));
+        body = body.fill(Fill::Fade(vec![(0.0, theme.top), (1.0, theme.deep)])).radius(round(cx, h));
     }
-    Some(body.on(Gesture::Right, Action::Open(Place::Menu(Menu::Pill))))
+    Some(body)
 }
 
 /// The room the side pill takes, with the gap before it.

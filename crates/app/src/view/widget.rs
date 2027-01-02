@@ -187,17 +187,15 @@ fn bit(cx: &Cx, id: WidgetId, i: usize, b: &Bit, size: f32) -> Node<Action> {
             row(list.iter().map(|t| blank(Len::Px(7.0), 7.0).bg(tone(cx, *t)).radius(3.5)).collect::<Vec<_>>()).gap(4.0)
         }
         Bit::Gauge { id, icon: image, value, tone: t, dim, tip } => {
-            let (color, mark) = match t {
-                Tone::Plain => (theme.accent_light, WHITE),
-                t => (tone(cx, *t), tone(cx, *t)),
-            };
+            // Only the ring tells a state. The icon stays white.
+            let color = tone(cx, *t);
             let ring = shape(
                 Shape::Ring { radius: GAUGE * 0.5 - 1.25, width: 2.5, value: value.clamp(0.0, 1.0), color, track: WHITE.alpha(0.18) },
                 Len::Px(GAUGE),
                 Len::Px(GAUGE),
             )
             .key(Key::at("chip-gauge", id), Motion::Value);
-            stack([ring, row([icon(image, 12.0).color(mark)]).center().size(GAUGE, GAUGE)])
+            stack([ring, row([icon(image, 12.0).color(WHITE)]).center().size(GAUGE, GAUGE)])
                 .size(GAUGE, GAUGE)
                 .opacity(if *dim { 0.55 } else { 1.0 })
                 .tip(tip)

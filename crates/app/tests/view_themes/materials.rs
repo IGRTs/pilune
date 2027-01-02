@@ -35,7 +35,7 @@ fn material_mica_samples_follow_the_monitor() {
     let ink = Ink::new().unwrap();
     let wall = wallpaper(BLACK, WHITE);
     let sample = |mat, x| {
-        let pic = material_sample(&wall, mat, false);
+        let pic = material_sample(&wall, mat, false, 100);
         let node: Node<Action> = pilune_ui::node::space().size(64., 64.)
             .fill(Fill::Mica(pic, [x, 0., 1920., 1080.]));
         paint(&ink, &node, &layout(&ink, &node, 64., 64.), 1.).px[32 * 64 * 4 + 32 * 4]
@@ -61,7 +61,7 @@ fn material_contrast_cache_and_fallback() {
                 match frame.fill {
                     Fill::Mica(pic, bounds) => {
                         assert_eq!(bounds[0], -frame.rect.x);
-                        assert_eq!(pic, material_sample(&wall, mat, mode == Brightness::Light));
+                        assert_eq!(pic, material_sample(&wall, mat, mode == Brightness::Light, 100));
                         assert!(pic.0.px.len() <= 64 * 64 * 4);
                         for &[b, g, r, a] in pic.0.px.as_chunks::<4>().0 {
                             assert_eq!(a, 255);
@@ -113,7 +113,7 @@ fn material_gallery() {
                     let r = frame.rect;
                     let mut layers = vec![];
                     if matches!(frame.fill, Fill::Glass(_)) {
-                        let sample = material_sample(&wall, mat, mode == Brightness::Light);
+                        let sample = material_sample(&wall, mat, mode == Brightness::Light, 100);
                         layers.push(space().size(r.w, r.h).fill(Fill::Mica(sample, [-r.x, -r.y, 1920., 1080.])));
                     }
                     layers.push(space().size(r.w, r.h).fill(frame.fill));

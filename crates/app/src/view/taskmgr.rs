@@ -285,7 +285,9 @@ fn sidebar(cx: &Cx, tm: &TaskMgrState, win_h: f32) -> N {
     const TITLE_H: f32 = 54.0;
     let list = Page::ALL;
     let at = list.iter().position(|&p| p == tm.page).unwrap_or(0) as f32;
-    let inner_w = SIDE_W - 24.0;
+    // The title, the light behind the open page and the footer start at the same place.
+    const SIDE: f32 = 16.0;
+    let inner_w = SIDE_W - 2.0 * SIDE;
 
     let mark = blank(Len::Px(inner_w), ITEM_H)
         .bg(WHITE.alpha(0.13))
@@ -305,7 +307,7 @@ fn sidebar(cx: &Cx, tm: &TaskMgrState, win_h: f32) -> N {
             };
             row([icon(ic, 19.0), text(p.name(), 14.0, if active { 600 } else { 500 })])
                 .gap(10.0)
-                .pad(11.0, 0.0, 11.0, 0.0)
+                .pad(10.0, 0.0, 8.0, 0.0)
                 .h(Len::Px(ITEM_H))
                 .w(Len::Px(inner_w))
                 .radius(10.0)
@@ -352,15 +354,13 @@ fn sidebar(cx: &Cx, tm: &TaskMgrState, win_h: f32) -> N {
             text(t!("Tác vụ", "Tasks"), 16.0, 600),
         ])
         .gap(8.0)
-        .h(Len::Px(TITLE_H))
-        .pad(10.0, 0.0, 0.0, 0.0),
+        .h(Len::Px(TITLE_H)),
         nav,
         space(),
         row([ellipsis(footer_summary, 12.5, 500).color(MUTED)])
-            .h(Len::Px(32.0))
-            .pad(10.0, 0.0, 10.0, 0.0),
+            .h(Len::Px(32.0)),
     ])
-    .pad(12.0, 0.0, 12.0, 6.0)
+    .pad(SIDE, 0.0, SIDE, 6.0)
     .w(Len::Px(SIDE_W))
     .h(Len::Px(win_h))
     .bg(BLACK.alpha(0.22))

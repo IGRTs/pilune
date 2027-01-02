@@ -19,7 +19,7 @@ fn check(node: &Node<Action>, laid: &Laid, width: f32, height: f32, clipped: boo
     let r = laid.rect;
     assert!(r.x >= -0.5 && r.x + r.w <= width + 0.5, "{:?} {r:?}", node.label);
     if !clipped
-        && r.x < 244.
+        && r.x < 256.
         && let Kind::Text(label, style) = &node.kind
     {
         let text = pilune_ui::text::shape(label, *style, 1000.).unwrap();

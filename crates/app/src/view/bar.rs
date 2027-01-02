@@ -104,6 +104,7 @@ impl Cluster {
             Cluster::GitHub => cx.app.coding.github.is_some() || !cx.app.coding.commits.days.is_empty(),
             Cluster::Walls => cx.theme().thumb.is_some(),
             Cluster::Widget("workspaces") => cx.app.workspaces.as_ref().is_some_and(|list| list.iter().any(|w| w.shown || !w.windows.is_empty())),
+            Cluster::Widget(settings::CLOCK_ID) => !cx.edge.vertical() && super::pill::clock_pill(cx).is_some(),
             Cluster::Widget(id) => widget::has(cx, id),
             Cluster::Machine | Cluster::Apps | Cluster::Status => true,
         }
@@ -194,6 +195,7 @@ fn body(cx: &Cx, c: Cluster) -> Node<Action> {
         Cluster::Walls => island(cx, library::walls_cluster(cx), library::wall_margin(cx), 4.0),
         Cluster::Widget("workspaces") => workspaces(cx),
         Cluster::Widget("discord") => super::voice::cluster(cx),
+        Cluster::Widget(settings::CLOCK_ID) => super::pill::clock_pill(cx).unwrap_or_else(|| row([])),
         Cluster::Widget(id) => island(cx, widget::cluster(cx, id).unwrap_or_else(|| row([])), widget::margin(cx, id, PAD_X), 7.0),
     }
 }
@@ -1128,6 +1130,77 @@ fn message_label(label: &str, new: usize) -> String {
     if new > 0 { tf!("{}, có tin mới", "{}, new messages", label) } else { label.to_owned() }
 }
 
+/// The gap after the name of an app.
+const LABEL_GAP: f32 = 8.0;
+/// A name is not cut shorter than this, and never gets longer than [`LABEL_MAX`].
+const LABEL_MIN: f32 = 40.0;
+const LABEL_MAX: f32 = 160.0;
+
+fn app_label(name: &str) -> Node<Action> {
+    super::exact::ellipsis(name, BAR_TEXT, 500)
+}
+
+/// How wide the name of every slot is, 0 for a slot without one.
+fn app_labels(cx: &Cx, visible: &[BarItem<'_>], whole: bool) -> Vec<f32> {
+    let none = vec![0.0; visible.len()];
+    if cx.edge.vertical() || !cx.app.config.dock.labels || !whole { return none; }
+    let entry = |item: &BarItem<'_>| match item {
+        BarItem::App(a) => (!a.windows.is_empty()).then(|| (a.name.clone(), a.windows.iter().any(|w| w.active))),
+        BarItem::Window(a, w) => Some((a.name.clone(), w.active)),
+        BarItem::Group { .. } => None,
+    };
+    let named: Vec<(usize, f32, bool)> = visible.iter().enumerate()
+        .filter_map(|(i, item)| entry(item).map(|(name, active)| {
+            let w = layout(cx.ink, &app_label(&name), 1000.0, bar_h(cx)).rect.w.ceil();
+            (i, w.min(LABEL_MAX), active)
+        }))
+        .collect();
+    if named.is_empty() { return none; }
+    let room = cx.preview_width.map_or_else(
+        || app_space(cx, cx.screen_w(), super::pills_span(cx)).1,
+        |width| (width - apps_width(cx, apps_pad(cx), visible.len(), visible.len())).max(0.0),
+    );
+    share_labels(visible.len(), &named, room)
+}
+
+/// Share `room` between the names `(slot, width, active)`. Long names are cut first. When even short ones do not all fit,
+/// the app in use keeps its name, and then as many others as fit, from the left.
+fn share_labels(slots: usize, named: &[(usize, f32, bool)], room: f32) -> Vec<f32> {
+    let mut out = vec![0.0; slots];
+    let spare = room - LABEL_GAP * named.len() as f32;
+    let total = |cut: f32| named.iter().map(|n| n.1.min(cut)).sum::<f32>();
+    if total(LABEL_MIN) <= spare {
+        // The longest cut that fits, to the pixel.
+        let mut cut = LABEL_MIN;
+        while cut < LABEL_MAX && total(cut + 1.0) <= spare { cut += 1.0; }
+        for &(i, w, _) in named { out[i] = w.min(cut); }
+        return out;
+    }
+    let mut left = room;
+    let active = named.iter().filter(|n| n.2);
+    for &(i, whole, active) in active.chain(named.iter().filter(|n| !n.2)) {
+        let fits = (left - LABEL_GAP).max(0.0).floor();
+        let w = if active { whole.min(fits) } else { whole };
+        if w > fits || w < whole.min(LABEL_MIN) { continue; }
+        out[i] = w;
+        left -= w + LABEL_GAP;
+    }
+    out
+}
+
+#[test]
+fn names_of_open_apps_share_the_room() {
+    let named = [(0, 30.0, false), (2, 120.0, false), (3, 60.0, true)];
+    // Plenty of room: every name whole, and the slot without a window has none.
+    assert_eq!(share_labels(4, &named, 400.0), [30.0, 0.0, 120.0, 60.0]);
+    // Less: only the long name is cut.
+    assert_eq!(share_labels(4, &named, 194.0), [30.0, 0.0, 80.0, 60.0]);
+    // Too little for all: the app in use first, then what fits.
+    assert_eq!(share_labels(4, &named, 110.0), [30.0, 0.0, 0.0, 60.0]);
+    assert_eq!(share_labels(4, &named, 60.0), [0.0, 0.0, 0.0, 52.0]);
+    assert_eq!(share_labels(4, &named, 20.0), [0.0; 4]);
+}
+
 fn cluster_apps(cx: &Cx) -> Node<Action> {
     let marks = chat::Marks::new(cx.app);
     let new = |item: &BarItem<'_>| match item {
@@ -1136,17 +1209,9 @@ fn cluster_apps(cx: &Cx) -> Node<Action> {
     };
     let h = bar_h(cx);
     let (visible, trimmed) = split_items(cx);
-    let named = visible.iter().filter(|a| a.running() && !matches!(a, BarItem::Group { .. })).count();
-    let label = if !cx.edge.vertical() && cx.app.config.dock.labels && named > 0 && trimmed.is_empty() {
-        let free = app_space(cx, cx.screen_w(), super::pills_span(cx)).1;
-        let room = cx.preview_width.map_or(free, |width| {
-            (width - apps_width(cx, apps_pad(cx), visible.len(), visible.len())).max(0.)
-        });
-        let extra = room / named as f32;
-        if extra >= 52. { (extra - 8.).min(160.).floor() } else { 0. }
-    } else { 0. };
+    let labels = app_labels(cx, &visible, trimmed.is_empty());
     let most = zoom_most(cx);
-    let sorting = label > 0. || cx.app.sorting.is_some() || cx.app.app_sorting.is_some();
+    let sorting = labels.iter().any(|w| *w > 0.0) || cx.app.sorting.is_some() || cx.app.app_sorting.is_some();
     // The width of slot `i`, and the zoom of the icon in it.
     let size = |i: usize| {
         let step = dock_step(cx);
@@ -1166,7 +1231,7 @@ fn cluster_apps(cx: &Cx) -> Node<Action> {
 
     let mut kids = Vec::with_capacity(visible.len() + 2);
     kids.push(start_slot(cx, size(0)));
-    for item in &visible {
+    for (item, label) in visible.iter().zip(labels) {
         let slot_sz = size(kids.len());
         match item {
             BarItem::App(entry) => kids.push(app_slot(cx, entry, None, h, slot_sz, label, new(item))),
@@ -1363,8 +1428,8 @@ fn app_slot(cx: &Cx, entry: &AppEntry, window: Option<&pilune_core::data::AppWin
 
     let slot = dock_slot(image, Key::at("app", &slot_id), under, h, size, cx);
     let slot = if label > 0. && running {
-        let title = super::exact::ellipsis(&entry.name, BAR_TEXT, 500).color(WHITE).max_w(label);
-        let title = row([title]).h(Len::Px(h)).pad(0., 0., 8., 0.).align(Align::Center);
+        let title = app_label(&entry.name).color(WHITE).max_w(label);
+        let title = row([title]).h(Len::Px(h)).pad(0., 0., LABEL_GAP, 0.).align(Align::Center);
         row([slot, title]).align(if cx.below() { Align::End } else { Align::Start })
     } else { slot };
     let click = window.map_or_else(|| Action::AppClick(entry.id.clone()), |w| Action::WindowClick(w.id));

@@ -93,7 +93,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_DBLCLKS, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_HWNDPARENT, GWLP_USERDATA,
-    GetMessageW, GetSystemMetrics, GetWindowLongPtrW, HWND_MESSAGE, HWND_TOPMOST, IDC_ARROW, IDC_HAND, IDC_IBEAM, IDC_SIZEALL,
+    GetMessageW, GetSystemMetrics, GetWindowLongPtrW, HWND_MESSAGE, HWND_TOPMOST, IDC_ARROW, IDC_HAND, IDC_IBEAM, IDC_SIZEALL, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE,
     GetWindowRect, HTCAPTION, HTCLIENT, IsIconic, SM_REMOTESESSION, SW_MINIMIZE, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOMOVE, SWP_NOSIZE,
     GetClientRect, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, IsZoomed, MINMAXINFO,
     NCCALCSIZE_PARAMS, SW_MAXIMIZE, SW_RESTORE, WINDOW_STYLE, WM_GETMINMAXINFO, WS_MAXIMIZEBOX, WS_THICKFRAME,
@@ -2784,6 +2784,28 @@ fn client_on_screen(hwnd: HWND) -> Option<RECT> {
     Some(RECT { left: at.x, top: at.y, right: at.x + r.right, bottom: at.y + r.bottom })
 }
 
+/// The arrows for an edge or corner that [`resize_edge`] found.
+fn edge_cursor(hit: u32) -> Option<PCWSTR> {
+    Some(match hit {
+        HTLEFT | HTRIGHT => IDC_SIZEWE,
+        HTTOP | HTBOTTOM => IDC_SIZENS,
+        HTTOPLEFT | HTBOTTOMRIGHT => IDC_SIZENWSE,
+        HTTOPRIGHT | HTBOTTOMLEFT => IDC_SIZENESW,
+        _ => return None,
+    })
+}
+
+#[test]
+fn every_edge_of_a_window_has_its_arrows() {
+    let r = RECT { left: 0, top: 0, right: 200, bottom: 100 };
+    let at = |x: i32, y: i32| resize_edge(r, LPARAM(((y as isize) << 16) | x as isize)).and_then(edge_cursor);
+    assert!(at(1, 50) == Some(IDC_SIZEWE) && at(198, 50) == Some(IDC_SIZEWE));
+    assert!(at(100, 1) == Some(IDC_SIZENS) && at(100, 98) == Some(IDC_SIZENS));
+    assert!(at(1, 1) == Some(IDC_SIZENWSE) && at(198, 98) == Some(IDC_SIZENWSE));
+    assert!(at(198, 1) == Some(IDC_SIZENESW) && at(1, 98) == Some(IDC_SIZENESW));
+    assert!(at(100, 50).is_none());
+}
+
 /// Which edge or corner of a resizable window is under the pointer.
 fn resize_edge(r: RECT, at: LPARAM) -> Option<u32> {
     const GRAB: i32 = 6;
@@ -4977,12 +4999,14 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
         }
         self.join_frames(&mut st);
 
-        // A new frame is created on top, so move it below the frame that follows it in the list.
+        // A new frame is created on top, so move it below every frame that follows it in the list. Those may lie in another
+        // order than the list, for example after a cluster was moved, so the lowest one counts.
         if let Ok(kids) = self.host_root.Children() {
             for &i in added.iter().rev() {
-                let Some(above) = st.frames.get(i + 1) else { continue };
+                let later: Vec<Visual> = st.frames[i + 1..].iter().filter_map(|f| f.root.cast().ok()).collect();
+                let Some(above) = (&kids).into_iter().find(|v| later.contains(v)) else { continue };
                 let _ = kids.Remove(&st.frames[i].root);
-                let _ = kids.InsertBelow(&st.frames[i].root, &above.root);
+                let _ = kids.InsertBelow(&st.frames[i].root, &above);
             }
         }
 
@@ -7642,6 +7666,8 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
                 let edge = self.state.try_borrow().ok().and_then(|s| s.resize_at(s.pointer));
                 let id = if self.popup_drag.get().is_some() && (lparam.0 & 0xffff) as u32 == HTCAPTION {
                     IDC_SIZEALL
+                } else if let Some(id) = edge_cursor((lparam.0 & 0xffff) as u32).filter(|_| self.framed) {
+                    id
                 } else {
                     edge.map_or(match kind {
                         CursorKind::Arrow => IDC_ARROW,
@@ -11417,6 +11443,10 @@ mod tests {
         assert_eq!(show(&["a", "b"]), [0, 1]);
         assert_eq!(show(&["nền", "a", "b"]), [0, 1, 2], "nền thêm sau vẫn nằm dưới cùng");
         assert_eq!(show(&["nền", "x", "y", "a", "c", "b"]), [0, 1, 2, 3, 4, 5]);
+        // The list changes places but the layers stay, and a background added now still lies below all of them.
+        show(&["a", "b"]);
+        assert_eq!(show(&["b", "a"]), [1, 0]);
+        assert_eq!(show(&["band", "b", "a"]), [0, 2, 1]);
     }
 
     #[test]

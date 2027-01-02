@@ -1,6 +1,5 @@
 use super::*;
 use pilune_core::config::Edge;
-use windows::Win32::UI::WindowsAndMessaging::{IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE};
 
 #[test]
 fn resize_anchors_the_bar_edge_and_clamps_the_opposite_corner() {

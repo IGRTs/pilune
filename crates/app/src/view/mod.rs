@@ -148,10 +148,6 @@ impl<'a> Cx<'a> {
     pub fn glass(&self) -> bool {
         self.app.glass()
     }
-
-    pub fn menu_glass(&self) -> bool {
-        self.app.menu_glass(self.monitor)
-    }
 }
 
 /// Works out an FNV-1a key in a `const` context, exactly the same as [`Key::of`].
