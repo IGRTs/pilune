@@ -1109,6 +1109,9 @@ fn side_pill(cx: &Cx, main: RectF, screen_w: f32) -> Option<Frame<Action>> {
     Some(decorate_frame(cx, f, !notch, bar_dark_ink(cx, rect)))
 }
 
+/// About as wide as the pill is with the date in it.
+const COVERED_PILL_W: f32 = 200.0;
+
 /// The pill has expanded into the main panel or Start.
 fn grown(cx: &Cx, mut content: Node<Action>, screen_w: f32, y: f32) -> Frame<Action> {
     let max_w = if matches!(open_place(cx), Some(Place::Start)) {
@@ -1124,8 +1127,12 @@ fn grown(cx: &Cx, mut content: Node<Action>, screen_w: f32, y: f32) -> Frame<Act
     let r = view::PANEL_RAD;
     let fill = glass_fill(cx, view::panel::panel_fill(cx, 1.0));
     let radius = if cx.notch() { against_edge(cx, r) } else { [r; 4] };
+    // Over a fullscreen app the pill is hidden and has no frame to grow, so this one starts at its place and size.
+    let covered = cx.app.fullscreen.get(cx.monitor) == Some(&true);
+    let from = covered.then(|| at_edge(cx, centered(screen_w, y, (size.w.min(COVERED_PILL_W), cx.app.bar_height()))));
     let f = bar_background(cx, Frame {
             fill,
+            from,
             radius,
             shadow: Shadow::Large,
             ..frame(Key::of("pill"), at_edge(cx, centered(screen_w, y, (size.w, size.h))), content)

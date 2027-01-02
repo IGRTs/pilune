@@ -1012,7 +1012,10 @@ fn transparent_start(size: f32) -> Node<Action> {
 
 fn start_slot(cx: &Cx, size: (f32, Option<f32>)) -> Node<Action> {
     let side = start_logo(cx);
-    let logo = if cx.app.background_opacity() == 0 { transparent_start(side) } else { icon("i-windows11", side) };
+    let logo = if let Some(p) = cx.app.custom_icons.get(pilune_core::app::START_BUTTON) {
+        // The user's own picture is as large as the icons of the apps beside it.
+        pic(p, cx.app.bar_icon(), cx.app.bar_icon())
+    } else if cx.app.background_opacity() == 0 { transparent_start(side) } else { icon("i-windows11", side) };
     start_button(dock_slot(row([logo]), Key::of("app-start"), vec![], bar_h(cx), size, cx))
 }
 

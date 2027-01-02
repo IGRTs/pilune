@@ -1559,9 +1559,13 @@ pub fn menu(cx: &Cx, m: &Menu) -> Node<Action> {
                 item(bar, pin(on_bar), Action::AppPin(id.clone(), !on_bar)),
                 rule(),
                 item(t!("Mở vị trí file", "Open file location"), Some("f-folder-open"), Action::AppVerb(id.clone(), Verb::Location)),
+                item(t!("Đổi icon", "Change icon"), Some("f-image"), Action::AppPickIcon(id.clone())),
                 item(t!("Ẩn khỏi Start", "Hide from Start"), Some("f-dismiss"), Action::StartHide(id.clone(), true)),
                 item(t!("Gỡ cài đặt", "Uninstall"), Some("f-delete"), Action::AppVerb(id.clone(), Verb::Uninstall)),
             ];
+            if cx.app.config.apps.icons.contains_key(id) {
+                kids.insert(8, item(t!("Về icon gốc", "Reset icon"), Some("f-arrow-clockwise"), Action::AppResetIcon(id.clone())));
+            }
             if s.folder_of(id).is_some() {
                 kids.insert(3, item(t!("Đưa ra khỏi thư mục", "Take out of folder"), Some("f-folder-open"),
                     Action::StartFolder(Folder::Take(id.clone()))));
@@ -1610,6 +1614,14 @@ pub fn menu(cx: &Cx, m: &Menu) -> Node<Action> {
                     rule(),
                 ]
             };
+            if !waiting {
+                use pilune_core::app::START_BUTTON;
+                kids.push(item(t!("Đổi icon", "Change icon"), Some("f-image"), Action::AppPickIcon(START_BUTTON.into())));
+                if cx.app.config.apps.icons.contains_key(START_BUTTON) {
+                    kids.push(item(t!("Về icon gốc", "Reset icon"), Some("f-arrow-clockwise"), Action::AppResetIcon(START_BUTTON.into())));
+                }
+                kids.push(rule());
+            }
             let power = |name: &str, question: &str, image, what| {
                 let key = POWER_KEYS.iter().find(|(_, s)| *s == what).unwrap().0 as char;
                 let hint = if waiting { key.to_string() } else { format!("U {key}") };

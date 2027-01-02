@@ -37,20 +37,8 @@ fn render_panel(ink: &Ink, app: &App, page: Page) -> (Node<Action>, Laid, Bitmap
     (node, laid, bmp)
 }
 
-/// The header has a wider margin than the mockup: 32 px where the mockup has 18, and it is 12 px lower. Everything else is compared as it is.
-fn mockup_header(n: &mut Node<Action>) -> usize {
-    let mine = n.pad == [32.0, 13.0, 32.0, 0.0];
-    if mine {
-        n.pad = [18.0, 0.0, 18.0, 0.0];
-        n.h = Len::Px(74.0);
-    }
-    let kids = match &mut n.kind { Kind::Row(ks) | Kind::Col(ks) | Kind::Stack(ks) => ks.iter_mut().map(mockup_header).sum(), _ => 0 };
-    usize::from(mine) + kids
-}
-
 fn check_panel(ink: &Ink, app: &App, page: Page, name: &str) -> Diff {
-    let mut node = panel(&Cx::new(app, 0, ink), page);
-    assert_eq!(mockup_header(&mut node), usize::from(page == Page::Home), "{name}: the margin of the header");
+    let node = panel(&Cx::new(app, 0, ink), page);
     let laid = layout(ink, &node, 438.0, 2000.0);
     let bmp = paint(ink, &node, &laid, 1.0);
     assert!(
@@ -62,6 +50,61 @@ fn check_panel(ink: &Ink, app: &App, page: Page, name: &str) -> Diff {
         .unwrap_or_else(|e| panic!("ảnh {name} lệch mockup: {e}"));
     eprintln!("PANEL {name:14}: mean={:.2}, edge={:.2}, size={}x{}", diff.mean, diff.edge, bmp.w, bmp.h);
     diff
+}
+
+/// The header and the tiles start on one line, and a name as long as most are is not cut beside the clock.
+#[test]
+fn the_header_lines_up_with_the_tiles_and_shows_the_name() {
+    let ink = Ink::new().unwrap();
+    let mut app = sample_app(&ink);
+    app.name = "Christopher Silva".into();
+    attach_sample_weather(&mut app);
+    let (node, laid, bmp) = render_panel(&ink, &app, Page::Home);
+    let (mut left, mut right, mut name_w, mut want_w) = (vec![], vec![], 0.0, 0.0);
+    walk_laid(&node, &laid, &mut |n, l| {
+        if n.pad[0] == 24.0 && n.pad[2] == 24.0 && l.rect.w == 438.0 {
+            left.extend(l.kids.iter().map(|k| k.rect.x).reduce(f32::min));
+            right.extend(l.kids.iter().map(|k| k.rect.x + k.rect.w).reduce(f32::max));
+        }
+        if let Kind::Text(s, _) = &n.kind && s.contains("Christopher") {
+            name_w = l.rect.w;
+            want_w = layout(&ink, n, 2000.0, 100.0).rect.w;
+        }
+    });
+    if let Ok(dir) = std::env::var("PILUNE_OUT") {
+        save_png(&bmp, &std::path::Path::new(&dir).join("home.png")).unwrap();
+    }
+    assert!(left.len() >= 2 && left.iter().all(|x| *x == 24.0), "{left:?}");
+    assert!(right.iter().all(|x| (*x - 414.0).abs() < 0.5), "{right:?}");
+    assert!(want_w > 0.0 && name_w + 0.5 >= want_w, "{name_w} of {want_w}");
+}
+
+/// An unread one has a dot, and the ones below a stack are a line of text that opens it.
+#[test]
+fn notices_show_a_dot_the_icon_and_how_many_more() {
+    let ink = Ink::new().unwrap();
+    let mut app = sample_app(&ink);
+    let icons: Vec<_> = app.apps.iter().filter_map(|a| a.icon.clone()).collect();
+    let notice = |id: u32, app: usize, title: &str, body: &str| Notice {
+        toast: Default::default(), id, app_id: format!("app-{app}"), app: "Mail".into(), icon: icons.get(app).cloned(),
+        title: title.into(), body: body.into(), at: sample::NOW - i64::from(id) * 700,
+    };
+    app.saved.notices_read = sample::NOW - 2_500;
+    app.notices = vec![
+        notice(1, 0, "Emil Kowalski", "Hey Andrew, Did you see the latest invoice I sent you? I have added the details and the address"),
+        notice(2, 0, "Emil Kowalski", "Second"),
+        notice(3, 0, "Emil Kowalski", "Third"),
+        notice(4, 1, "A very long title of a message that does not fit in one line", "Short"),
+        notice(5, 2, "Only a title", ""),
+    ];
+    let (node, _, bmp) = render_panel(&ink, &app, Page::Notices);
+    if let Ok(dir) = std::env::var("PILUNE_OUT") {
+        save_png(&bmp, &std::path::Path::new(&dir).join("notices.png")).unwrap();
+    }
+    let mut dots = 0;
+    walk_nodes(&node, &mut |n| dots += usize::from(n.w == Len::Px(8.0) && n.h == Len::Px(8.0) && n.fill.is_some()));
+    assert_eq!(dots, 1);
+    assert!(collect_actions(&node).iter().any(|a| matches!(a, Action::NoticeStack(_))));
 }
 
 fn walk_nodes<A>(n: &Node<A>, f: &mut impl FnMut(&Node<A>)) {
@@ -234,7 +277,7 @@ fn mockup_todos_page_matches() {
             || n.key == Some(Key::at("todo", 2))
             || n.key == Some(Key::at("todo", 3))
         {
-            assert!((l.rect.x - 18.0).abs() < 0.05 && (l.rect.w - 402.0).abs() < 0.05);
+            assert!((l.rect.x - 24.0).abs() < 0.05 && (l.rect.w - 390.0).abs() < 0.05);
             assert!((l.rect.h - 44.0).abs() < 0.05);
             row_ys.push(l.rect.y);
         }
@@ -247,7 +290,7 @@ fn mockup_todos_page_matches() {
         }
     });
     assert_eq!(row_ys, vec![64.0, 108.0, 152.0]);
-    assert_eq!(del_xs, vec![384.0, 384.0, 384.0]);
+    assert_eq!(del_xs, vec![378.0; 3]);
     assert_eq!(input_y, Some(206.0));
 
     check_panel(&ink, &app, Page::Todos, "panel-todos-typing");

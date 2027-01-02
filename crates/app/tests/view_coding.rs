@@ -10,7 +10,7 @@ use pilune_core::data::{
 };
 use pilune_core::msg::{Action, Page, Place};
 use pilune_core::sample;
-use pilune_ui::node::{Icon, Key, Kind, Len, Motion, Node};
+use pilune_ui::node::{Icon, Key, Kind, Motion, Node};
 use pilune_ui::{Diff, Ink, Laid, RectF, compare_with, layout, paint, sample_pic};
 
 /// The limits for panel pictures with ClearType text: edge <= 1 px, mean <= 6/255.
@@ -102,20 +102,8 @@ fn assert_all_hit_targets_at_least_28(ink: &Ink, n: &Node<Action>, ctx: &str) {
     assert!(count > 0, "{ctx}: phải có ít nhất một vùng bấm");
 }
 
-/// The header has a wider margin than the mockup: 32 px where the mockup has 18, and it is 12 px lower. Everything else is compared as it is.
-fn mockup_header(n: &mut Node<Action>) -> usize {
-    let mine = n.pad == [32.0, 13.0, 32.0, 0.0];
-    if mine {
-        n.pad = [18.0, 0.0, 18.0, 0.0];
-        n.h = Len::Px(74.0);
-    }
-    let kids = match &mut n.kind { Kind::Row(ks) | Kind::Col(ks) | Kind::Stack(ks) => ks.iter_mut().map(mockup_header).sum(), _ => 0 };
-    usize::from(mine) + kids
-}
-
 fn check_panel(ink: &Ink, app: &App, page: Page, name: &str, tol: Diff) -> Diff {
-    let mut node = panel(&Cx::new(app, 0, ink), page);
-    assert_eq!(mockup_header(&mut node), usize::from(page == Page::Home), "{name}: the margin of the header");
+    let node = panel(&Cx::new(app, 0, ink), page);
     let laid = layout(ink, &node, 438.0, 2000.0);
     let bmp = paint(ink, &node, &laid, 1.0);
     assert!(
@@ -158,7 +146,7 @@ fn mockup_panel3_pages_match() {
 fn home_grid_visibility_packing_and_agent_setup() {
     let ink = Ink::new().unwrap();
 
-    // 1. All the data of round 3: 10 half-row tiles (each 196 px wide), and the Agent tile over the whole row (402 px).
+    // 1. All the data of round 3: 10 half-row tiles (each 190 px wide), and the Agent tile over the whole row (390 px).
     let app = coding_app(&ink);
     let (node, laid, _) = render_panel(&ink, &app, Page::Home);
     let tile_rect = |n: &Node<Action>, l: &Laid, page: Page| -> Option<RectF> {
@@ -171,7 +159,7 @@ fn home_grid_visibility_packing_and_agent_setup() {
         found
     };
 
-    assert!((tile_rect(&node, &laid, Page::Agents).unwrap().w - 402.0).abs() < 0.1);
+    assert!((tile_rect(&node, &laid, Page::Agents).unwrap().w - 390.0).abs() < 0.1);
     for page in [
         Page::Project,
         Page::Quota,
@@ -186,18 +174,18 @@ fn home_grid_visibility_packing_and_agent_setup() {
     ] {
         let r = tile_rect(&node, &laid, page)
             .unwrap_or_else(|| panic!("thiếu ô {page:?} trên bảng chính"));
-        assert!((r.w - 196.0).abs() < 0.1, "ô {page:?} phải rộng 196 px, thực tế {}", r.w);
+        assert!((r.w - 190.0).abs() < 0.1, "ô {page:?} phải rộng 190 px, thực tế {}", r.w);
     }
 
     // 2. Without Project -> 9 half-row tiles are left, they move up, and the last odd tile (Server) takes the whole row
-    //    (402 px).
+    //    (390 px).
     let mut odd = coding_app(&ink);
     odd.coding.project = None;
     let (n_odd, l_odd, _) = render_panel(&ink, &odd, Page::Home);
     assert!(tile_rect(&n_odd, &l_odd, Page::Project).is_none());
     assert!(
-        (tile_rect(&n_odd, &l_odd, Page::Sites).unwrap().w - 402.0).abs() < 0.1,
-        "ô lẻ cuối cùng phải chiếm cả hàng 402 px"
+        (tile_rect(&n_odd, &l_odd, Page::Sites).unwrap().w - 390.0).abs() < 0.1,
+        "ô lẻ cuối cùng phải chiếm cả hàng 390 px"
     );
 
     // 3. Clipboard and Coding time off in the configuration, Server and the quota removed -> those tiles are hidden.
@@ -212,7 +200,7 @@ fn home_grid_visibility_packing_and_agent_setup() {
     assert!(tile_rect(&n_cfg, &l_cfg, Page::Sites).is_none(), "sites trống phải ẩn ô Server");
     assert!(tile_rect(&n_cfg, &l_cfg, Page::Quota).is_none(), "quotas trống phải ẩn ô Hạn mức AI");
 
-    // 4. A running timer takes the whole row (402 px) and has a Stop button.
+    // 4. A running timer takes the whole row (390 px) and has a Stop button.
     let mut running = coding_app(&ink);
     running.saved.timer = Some(Timer {
         kind: TimerKind::Timer,
@@ -220,7 +208,7 @@ fn home_grid_visibility_packing_and_agent_setup() {
         total: 60,
     });
     let (n_run, l_run, _) = render_panel(&ink, &running, Page::Home);
-    assert!((tile_rect(&n_run, &l_run, Page::Timer).unwrap().w - 402.0).abs() < 0.1);
+    assert!((tile_rect(&n_run, &l_run, Page::Timer).unwrap().w - 390.0).abs() < 0.1);
     assert!(collect_actions(&n_run).contains(&Action::StopTimer));
 
     // 5. agents = None but hooks not empty -> the Agent tile says "Turn on agent status" and opens Page::Hooks.
@@ -230,12 +218,12 @@ fn home_grid_visibility_packing_and_agent_setup() {
     assert!(collect_text(&n_setup).contains("Bật báo trạng thái agent"));
     let hooks_tile = tile_rect(&n_setup, &l_setup, Page::Hooks)
         .expect("agents=None + hooks có phần tử phải mở Page::Hooks");
-    assert!((hooks_tile.w - 402.0).abs() < 0.1);
+    assert!((hooks_tile.w - 390.0).abs() < 0.1);
 
     // 6. Without a project and new sources -> AI quota is a tile over the whole row as in round 1.
     let dot1 = sample::app(&|name| sample_pic(&ink, name));
     let (n_d1, l_d1, _) = render_panel(&ink, &dot1, Page::Home);
-    assert!((tile_rect(&n_d1, &l_d1, Page::Quota).unwrap().w - 402.0).abs() < 0.1);
+    assert!((tile_rect(&n_d1, &l_d1, Page::Quota).unwrap().w - 390.0).abs() < 0.1);
     assert!(tile_rect(&n_d1, &l_d1, Page::Ports).is_none());
     assert!(tile_rect(&n_d1, &l_d1, Page::Clips).is_none());
     assert!(tile_rect(&n_d1, &l_d1, Page::Code).is_none());

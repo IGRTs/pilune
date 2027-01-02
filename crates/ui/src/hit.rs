@@ -102,6 +102,16 @@ impl<A> Target<A> {
             || self.hover.is_some()
     }
 
+    /// It has a tip or a light under the pointer, but does nothing when it is pressed.
+    pub fn only_tells(&self) -> bool {
+        self.on.iter().all(|(g, _)| matches!(g, Gesture::Enter | Gesture::Leave))
+            && self.hold.is_none()
+            && self.drag.is_none()
+            && self.carry.is_none()
+            && self.sort.is_none()
+            && !self.is_input
+    }
+
     pub fn is_focusable(&self) -> bool {
         self.is_input || self.on.iter().any(|(g, _)| *g == Gesture::Click)
     }

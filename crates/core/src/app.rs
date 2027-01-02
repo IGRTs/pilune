@@ -269,6 +269,9 @@ impl<'a> BarItem<'a> {
     }
 }
 
+/// The name of the picture on the Start button in `[apps.icons]`, where it stands between the icons of the apps.
+pub const START_BUTTON: &str = "pilune:start";
+
 pub struct App {
     /// Windows swipe and tap preferences for three and four fingers, if connected.
     pub touchpad: Option<[bool; 4]>,
@@ -3235,7 +3238,8 @@ impl App {
                 fx.push(Effect::EditConfig(Edit::HiddenApps(self.config.apps.hidden.clone())));
             }
             Action::AppPickIcon(id) => {
-                if matches!(self.open, Some(Open { place: Place::Menu(Menu::App(_)), .. })) {
+                self.start.menu = None;
+                if matches!(self.open, Some(Open { place: Place::Menu(Menu::App(_) | Menu::Windows), .. })) {
                     self.set_open(None, fx);
                 }
                 fx.push(Effect::PickAppIcon(id));
@@ -3247,8 +3251,14 @@ impl App {
                 self.config.apps.icons.remove(&id);
                 self.custom_icons.remove(&id);
                 self.start.icons.remove(&id);
+                self.start.menu = None;
                 self.rebuild_apps();
-                if matches!(&self.open, Some(Open { place: Place::Menu(Menu::App(m)), .. }) if m == &id) {
+                let own = match &self.open {
+                    Some(Open { place: Place::Menu(Menu::App(m)), .. }) => *m == id,
+                    Some(Open { place: Place::Menu(Menu::Windows), .. }) => id == START_BUTTON,
+                    _ => false,
+                };
+                if own {
                     self.set_open(None, fx);
                 }
                 if matches!(self.open, Some(Open { place: Place::Start, .. })) {
@@ -4736,6 +4746,9 @@ impl App {
 
     /// The name to show for an app id (also used in Settings while the app is closed).
     pub fn app_display_name(&self, id: &str) -> String {
+        if id == START_BUTTON {
+            return "Start".into();
+        }
         if let Some(a) = self.apps.iter().find(|a| a.id == id) {
             return a.name.clone();
         }
@@ -8041,6 +8054,16 @@ mod tests {
         assert!(app.custom_icons.is_empty());
         assert!(app.config.apps.icons.is_empty());
         assert_eq!(app.apps[0].icon, None);
+
+        // The Start button takes a picture the same way, and its menu closes before the file is chosen.
+        app.on(60, Msg::Do(0, Action::Open(Place::Menu(Menu::Windows))));
+        let fx = app.on(70, Msg::Do(0, Action::AppPickIcon(START_BUTTON.into())));
+        assert!(fx.contains(&Effect::PickAppIcon(START_BUTTON.into())));
+        assert_eq!(app.open, None);
+        app.on(80, Msg::Event(Event::AppIconPicked(START_BUTTON.into(), "own.png".into(), pic.clone())));
+        assert_eq!(app.custom_icons.get(START_BUTTON), Some(&pic));
+        app.on(90, Msg::Do(0, Action::AppResetIcon(START_BUTTON.into())));
+        assert!(app.custom_icons.is_empty());
     }
 
     #[test]

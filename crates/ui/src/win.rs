@@ -6391,7 +6391,12 @@ impl<A: Clone + PartialEq + 'static> WinInner<A> {
             }
 
             let found = self.find_frame_at(&st, lx, ly)
-                .and_then(|f| f.press_target(lx, ly, Instant::now()).map(|t| (f.id, t)));
+                .and_then(|f| {
+                    let t = f.press_target(lx, ly, Instant::now())?;
+                    // A part of a button that only tells something, like a ring with a tip, leaves the click to the button.
+                    let under = t.only_tells().then(|| hit::holding(&f.hit, lx, ly, |t| t.gesture(Gesture::Click).is_some())).flatten();
+                    Some((f.id, under.cloned().unwrap_or(t)))
+                });
             st.pan = self.find_frame_at(&st, lx, ly)
                 .and_then(|f| hit::at_wheel(&f.hit, lx, ly))
                 .and_then(|t| paging::Pan::new(t.wheel.as_ref()?, lx, ly));
@@ -10438,6 +10443,11 @@ mod tests {
         let win = Win::new(&ui, true, |_| {}).unwrap();
         win.origin(0, 0, 1.0);
         let button = |n| text("App", 14., 500).button("App", n).on(Gesture::Right, n + 10);
+        // A click on a part that only has a tip, like the ring of a device, is a click on the button around it.
+        let ring = Node::new(Kind::Space).size(30., 30.).tip("Mouse");
+        win.set(vec![at_origin(row([ring]).pad(5., 5., 5., 5.).button("Devices", 7), 200., 40.)]);
+        win.inner.handle_lbutton_down(20, 20);
+        assert_eq!(win.inner.handle_lbutton_up(20, 20), [Input::Do(7)]);
         win.set(vec![at_origin(row([button(0), button(1), button(2)]), 200., 40.)]);
         let key = |vk: VIRTUAL_KEY| win.inner.handle_key_down_inner(vk.0, false, false);
         assert!(win.focus_buttons(Some(|n| *n > 0), false));

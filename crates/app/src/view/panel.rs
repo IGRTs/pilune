@@ -444,7 +444,7 @@ fn page_home(cx: &Cx, max_h: f32) -> Node<Action> {
             _ => grid,
         };
         let mut body = grid
-            .pad(18.0, 0.0, 18.0, if footer > 0.0 { 3.0 } else { 18.0 })
+            .pad(PAGE_PAD, 0.0, PAGE_PAD, if footer > 0.0 { 3.0 } else { 18.0 })
             .max_h((max_h - home_header_h(cx) - footer).max(0.0))
             .scroll()
             .key(Key::at("home-scroll", page), Motion::Slide);
@@ -468,14 +468,14 @@ fn page_home(cx: &Cx, max_h: f32) -> Node<Action> {
     }
     if !hover {
         kids.push(row([space().grow(), row(dots), space().grow(), add_tile()])
-            .pad(46.0, 0.0, 18.0, 7.0).h(Len::Px(footer)).align(Align::Center));
+            .pad(28.0 + PAGE_PAD, 0.0, PAGE_PAD, 7.0).h(Len::Px(footer)).align(Align::Center));
         return col(kids).w(Len::Px(PANEL_W));
     }
     let [left, right] = pill_actions(cx, count > 1);
     // Both ends are as wide as the longer one, so the dots stay in the middle.
     let side = |n: Node<Action>, at| if cx.app.quit_asked { n } else { row([n]).w(Len::Px(4.0 * 28.0)).justify(at) };
     kids.push(row([side(left, Align::Start), space().grow(), row(dots), space().grow(), side(right, Align::End)])
-        .pad(18.0, 0.0, 18.0, 7.0).h(Len::Px(footer)).align(Align::Center));
+        .pad(PAGE_PAD, 0.0, PAGE_PAD, 7.0).h(Len::Px(footer)).align(Align::Center));
     col(kids).w(Len::Px(PANEL_W))
 }
 
@@ -769,15 +769,15 @@ fn home_today(cx: &Cx) -> Node<Action> {
         .radius(17.0)
 }
 
-/// The weather tile of the home page: one line in the header, beside the clock.
+/// The weather tile of the home page: one line in the header, under the clock.
 fn weather_chip(cx: &Cx, condition: bool) -> Option<Node<Action>> {
     if cx.app.config.weather.place.trim().is_empty() || !cx.app.tiles().contains(&"weather") {
         return None;
     }
-    let muted = |s: &str| ellipsis(s, 14.0, 500).color(MUTED).max_w(96.0);
+    let muted = |s: &str| ellipsis(s, 13.0, 500).color(MUTED).max_w(130.0);
     let kids = match online::home_weather(cx.app) {
         Some(w) => {
-            let mut kids = vec![icon(w.icon, 20.0).color(super::pill::sky(w.icon)), text(w.temp, 16.0, 700).color(WHITE)];
+            let mut kids = vec![icon(w.icon, 17.0).color(super::pill::sky(w.icon)), text(w.temp, 14.0, 700).color(WHITE)];
             if condition {
                 kids.push(muted(w.condition));
             }
@@ -790,20 +790,20 @@ fn weather_chip(cx: &Cx, condition: bool) -> Option<Node<Action>> {
     };
     Some(
         row(kids)
-            .h(Len::Px(38.0))
-            .gap(6.0)
-            .pad(13.0, 0.0, 14.0, 0.0)
+            .h(Len::Px(28.0))
+            .gap(5.0)
+            .pad(10.0, 0.0, 11.0, 0.0)
             .bg(TILE)
             .hover(WHITE.alpha(0.13))
-            .radius(19.0)
+            .radius(14.0)
             .button(t!("Thời tiết", "Weather"), Action::Open(Place::Card(Card::Widget(intern("weather")))))
             .on(Gesture::Right, Action::Settings(settings::Do::Tiles(Some("weather")))),
     )
 }
 
-/// The header starts and ends in line with the words in the tiles below it.
-pub(super) const HEAD_PAD: f32 = 18.0 + 14.0;
-/// Moves the header down, so the tops of its letters are as far from the top as their sides are from the side.
+/// The room at both sides of a page. The header, the cover and the tiles all start and end on the same line.
+pub(super) const PAGE_PAD: f32 = 24.0;
+/// Moves the header down a little, away from the round corners.
 pub(super) const HEAD_TOP: f32 = 13.0;
 
 pub(super) fn home_header(cx: &Cx) -> Node<Action> {
@@ -812,7 +812,7 @@ pub(super) fn home_header(cx: &Cx) -> Node<Action> {
         return row([
             ellipsis(page_title(cx, cx.app.page_index()), 19.0, 650).color(WHITE).grow(),
             text(format!("{:02}:{:02}", c.hour, c.minute), 17.0, 600).color(MUTED),
-        ]).align(Align::Center).pad(HEAD_PAD, HEAD_TOP, HEAD_PAD, 0.0).gap(12.0)
+        ]).align(Align::Center).pad(PAGE_PAD, HEAD_TOP, PAGE_PAD, 0.0).gap(12.0)
             .size(PANEL_W, home_header_h(cx));
     }
     let base_greet = fmt::greeting(c.hour);
@@ -835,11 +835,9 @@ pub(super) fn home_header(cx: &Cx) -> Node<Action> {
         strikethrough: false,
     };
     let greet = Node::new(Kind::Text(greet, greet_style)).color(WHITE);
-    let greet_w = super::node_width(cx, &greet);
-    let left = col([
-        greet,
-        ellipsis(cx.app.long_date(), 14.0, 500).color(MUTED),
-    ])
+    let date = ellipsis(cx.app.long_date(), 14.0, 500).color(MUTED);
+    let left_w = super::node_width(cx, &greet).max(super::node_width(cx, &date));
+    let left = col([greet, date])
     .gap(2.0)
     .grow();
 
@@ -860,20 +858,23 @@ pub(super) fn home_header(cx: &Cx) -> Node<Action> {
     );
 
     // The name comes before the words of the weather, which its card repeats.
-    let room = PANEL_W - 2.0 * HEAD_PAD - 2.0 * 12.0 - super::node_width(cx, &clock) - greet_w;
+    let room = PANEL_W - 2.0 * PAGE_PAD - 12.0 - left_w;
     let chip = weather_chip(cx, true)
         .and_then(|chip| if super::node_width(cx, &chip) <= room { Some(chip) } else { weather_chip(cx, false) });
     let mut kids = vec![left];
     match chip {
-        Some(chip) => kids.push(chip),
-        None if cx.app.config.pill.pages.is_empty() => kids.push(add_tile()),
-        None => {}
+        // One above the other, which leaves the width to the name.
+        Some(chip) => kids.push(col([clock, chip]).gap(1.0).align(Align::End)),
+        None => {
+            if cx.app.config.pill.pages.is_empty() { kids.push(add_tile()); }
+            kids.push(clock);
+        }
     }
-    kids.push(clock);
     row(kids)
         .w(Len::Px(PANEL_W))
         .h(Len::Px(home_header_h(cx)))
-        .pad(HEAD_PAD, HEAD_TOP, HEAD_PAD, 0.0)
+        // The clock and the weather take almost all of the height, so some of it stays free below them.
+        .pad(PAGE_PAD, 10.0, PAGE_PAD, 8.0)
         .gap(12.0)
 }
 
@@ -958,7 +959,7 @@ pub(super) fn home_media(cx: &Cx, media: &Media, lyrics: bool) -> Node<Action> {
 
 const SEEK_H: f32 = 28.0;
 /// Title, artist and seek bar, between the cover and the buttons.
-const MEDIA_INFO_W: f32 = 184.0;
+const MEDIA_INFO_W: f32 = 176.0;
 
 /// The seek bar: the music jumps to where it is clicked or dragged. The knob is only shown under the pointer or during
 /// a drag.
@@ -1464,7 +1465,7 @@ pub(super) fn sub_header_with(title: &'static str, right: Option<Node<Action>>) 
     row(kids)
         .w(Len::Px(PANEL_W))
         .h(Len::Px(SUB_HEADER_H))
-        .pad(18.0, 0.0, 18.0, 0.0)
+        .pad(PAGE_PAD, 0.0, PAGE_PAD, 0.0)
         .gap(10.0)
 }
 
@@ -1480,7 +1481,7 @@ pub(super) fn sub_page(
     max_h: f32,
 ) -> Node<Action> {
     let body = col(items)
-        .pad(18.0, top_pad, 18.0, 18.0)
+        .pad(PAGE_PAD, top_pad, PAGE_PAD, 18.0)
         .max_h((max_h - SUB_HEADER_H).max(0.0))
         .scroll()
         .key(Key::at("panel-scroll", slug), Motion::Slide);
@@ -1494,14 +1495,14 @@ fn page_with_input(
 ) -> Node<Action> {
     const FOOT_H: f32 = 72.0;
     let mut body = col(items)
-        .pad(18.0, 2.0, 18.0, 0.0)
+        .pad(PAGE_PAD, 2.0, PAGE_PAD, 0.0)
         .max_h((max_h - SUB_HEADER_H - FOOT_H).max(0.0))
         .scroll()
         .key(Key::at("panel-scroll", slug), Motion::Slide);
     if let Some((key, turn)) = newest {
         body = body.reveal(key, turn, false);
     }
-    col([header, body, col([input]).h(Len::Px(FOOT_H)).pad(18.0, 10.0, 18.0, 18.0)]).w(Len::Px(PANEL_W))
+    col([header, body, col([input]).h(Len::Px(FOOT_H)).pad(PAGE_PAD, 10.0, PAGE_PAD, 18.0)]).w(Len::Px(PANEL_W))
 }
 
 pub(super) fn empty_state(msg: &'static str) -> Node<Action> {
@@ -1922,13 +1923,13 @@ pub(crate) fn pinned_todo(cx: &Cx, pin: TodoPin, width: f32, max_h: f32) -> Opti
     let header = row([
         ellipsis(label, 16.0, 600).color(WHITE).grow(),
         super::icon_button("f-pin-off", 14.0, unpin, Action::UnpinTodo).tip(unpin),
-    ]).h(Len::Px(PINNED_TODO_HEADER_H)).gap(8.0).pad(18.0, 0.0, 18.0, 0.0);
+    ]).h(Len::Px(PINNED_TODO_HEADER_H)).gap(8.0).pad(PAGE_PAD, 0.0, PAGE_PAD, 0.0);
     let content = match pin {
         TodoPin::List => todo_list(cx, header, max_h, false),
         TodoPin::Task(id) => {
             let todo = cx.app.saved.todos.iter().find(|t| t.id == id)?;
             let body = col([todo_row(cx, todo, false)])
-                .pad(18.0, 0.0, 18.0, 12.0)
+                .pad(PAGE_PAD, 0.0, PAGE_PAD, 12.0)
                 .max_h((max_h - PINNED_TODO_HEADER_H).max(0.0))
                 .scroll()
                 .key(Key::of("pinned-task-scroll"), Motion::Jump);
@@ -2058,8 +2059,12 @@ fn page_notices(cx: &Cx, max_h: f32) -> Node<Action> {
 }
 
 pub(super) const NOTICE_GAP: f32 = 10.0;
-const NOTICE_PAD: f32 = 12.0;
-const NOTICE_ICON: f32 = 36.0;
+const NOTICE_PAD: f32 = 14.0;
+const NOTICE_ICON: f32 = 44.0;
+const NOTICE_RAD: f32 = 22.0;
+/// The dot of an unread one. Read ones keep its place, so all icons stand in one line.
+const NOTICE_DOT: f32 = 8.0;
+const NOTICE_BLUE: pilune_core::color::Color = pilune_core::color::Color::rgb(0x0a84ff);
 
 /// The colour of the app on the left, running out into the gray of a tile.
 fn notice_fill(n: &Notice, strength: f32) -> Fill {
@@ -2095,31 +2100,40 @@ pub(super) fn notice_cards(cx: &Cx) -> Vec<Node<Action>> {
         }
         // Each card further down is a little narrower and fainter.
         let behind = (1..=more.min(2)).map(|i| {
-            let foot = shape(Shape::Peek { radius: TILE_RAD, color: WHITE.alpha([0.09, 0.05][i - 1]) }, Len::Fill(1.0), Len::Px(5.0));
-            row([foot]).pad(12.0 * i as f32, 0.0, 12.0 * i as f32, 0.0)
+            let foot = shape(Shape::Peek { radius: NOTICE_RAD, color: WHITE.alpha([0.09, 0.05][i - 1]) }, Len::Fill(1.0), Len::Px(7.0));
+            row([foot]).pad(16.0 * i as f32, 0.0, 16.0 * i as f32, 0.0)
         });
         cards.push(col([card].into_iter().chain(behind).collect::<Vec<_>>()).key(Key::at("notice-stack", name), Motion::Slide));
     }
     cards
 }
 
-/// One notification. `stack`: how many more of the same app there are, and whether they are spread out.
-/// Read ones are a little dimmer.
+/// One notification: a dot when it is unread, the icon, and then the title with the time, the text and how many more
+/// there are. `stack`: how many more of the same app, and whether they are spread out. Read ones are a little dimmer.
 fn notice_card(cx: &Cx, n: &Notice, stack: Option<(usize, bool)>) -> Node<Action> {
     let unread = cx.app.is_unread(n);
     let image = match &n.icon {
-        Some(p) => pic(p, NOTICE_ICON, NOTICE_ICON).radius(9.0),
+        Some(p) => pic(p, NOTICE_ICON, NOTICE_ICON).radius(11.0),
         None => Node::new(Kind::Space).size(NOTICE_ICON, NOTICE_ICON),
     };
     let title = if n.title.is_empty() { &n.app } else { &n.title };
-    let mut info = vec![ellipsis(single_line(title), 14.0, 650).color(if unread { WHITE } else { WHITE.alpha(0.75) })];
+    let mut head = vec![ellipsis(single_line(title), 15.0, 650).color(if unread { WHITE } else { WHITE.alpha(0.75) }).grow()];
+    if cx.app.notices_picked.is_none() {
+        head.push(text(time::stamp(cx.app, n.at), 12.0, 500).color(MUTED));
+    }
+    let mut info = vec![row(head).gap(10.0)];
     if !n.body.trim().is_empty() {
-        let style = TextStyle { lines: 2, line: 1.25, ..TextStyle::new(13.0, 500) };
+        let style = TextStyle { lines: 2, line: 1.3, ..TextStyle::new(13.5, 500) };
         info.push(Node::new(Kind::Text(single_line(&n.body), style)).color(if unread { WHITE.alpha(0.72) } else { MUTED }));
     }
-    // A lone title stands in the middle of the icon.
-    let middle = if info.len() == 1 && stack.is_none() { Align::Center } else { Align::Start };
-    let info = col(info).gap(2.0).grow();
+    if let Some((more, spread)) = stack {
+        let label = if spread { t!("Thu gọn", "Show less").into() } else { tf!("Hiện thêm {more}", "Show {more} more") };
+        let arrow = if spread { "f-chevron-up" } else { "f-chevron-down" };
+        let line = row([text(&label, 12.5, 600).color(MUTED), icon(arrow, 11.0).color(MUTED)]).gap(5.0).h(Len::Px(20.0));
+        // The button is as wide as its words, and a click beside it opens the notification.
+        info.push(row([line.button(label, Action::NoticeStack(n.stack().into()))]));
+    }
+    let info = col(info).gap(3.0).grow();
 
     if let Some(picked) = &cx.app.notices_picked {
         let picked = picked.contains(&n.id);
@@ -2128,13 +2142,12 @@ fn notice_card(cx: &Cx, n: &Notice, stack: Option<(usize, bool)>) -> Node<Action
         } else {
             tf!("Chưa chọn: {title}", "Not selected: {title}")
         };
-        let check = row([super::notice_pick::pick_check(cx, picked)]).h(Len::Px(NOTICE_ICON)).align(Align::Center);
-        let mut card = row([check, image, info])
-            .align(middle)
-            .gap(NOTICE_PAD)
+        let mut card = row([super::notice_pick::pick_check(cx, picked), image, info])
+            .align(Align::Center)
+            .gap(12.0)
             .pad(NOTICE_PAD, NOTICE_PAD, NOTICE_PAD, NOTICE_PAD)
             .fill(notice_fill(n, 1.0))
-            .radius(TILE_RAD)
+            .radius(NOTICE_RAD)
             .hover(WHITE.alpha(0.05))
             .key(Key::at("notice", n.id), Motion::Slide)
             .button(name, Action::NoticePick(n.id));
@@ -2144,17 +2157,9 @@ fn notice_card(cx: &Cx, n: &Notice, stack: Option<(usize, bool)>) -> Node<Action
         return card;
     }
 
-    let mut side = vec![text(time::stamp(cx.app, n.at), 12.0, 500).color(MUTED)];
-    if let Some((more, spread)) = stack {
-        let kid = if spread { icon("f-chevron-up", 12.0).color(WHITE) } else { text(format!("+{more}"), 12.0, 650).color(WHITE) };
-        let label = if spread { t!("Thu gọn", "Show less").into() } else { tf!("Hiện thêm {more}", "Show {more} more") };
-        side.push(
-            row([kid]).center().h(Len::Px(20.0)).pad(9.0, 0.0, 9.0, 0.0).radius(10.0)
-                .bg(WHITE.alpha(0.16)).hover(WHITE.alpha(0.14))
-                .button(label, Action::NoticeStack(n.stack().into())),
-        );
-    }
-    let mut lines = vec![row([image, info, col(side).gap(4.0).align(Align::End)]).align(middle).gap(NOTICE_PAD)];
+    let mut dot = Node::new(Kind::Space).size(NOTICE_DOT, NOTICE_DOT).radius(NOTICE_DOT * 0.5);
+    if unread { dot = dot.bg(NOTICE_BLUE); }
+    let mut lines = vec![row([dot, image, info]).align(Align::Center).gap(12.0)];
     let replying = matches!(cx.app.open, Some(pilune_core::app::Open { place: Place::Panel(Page::Reply(_)), .. }));
     if !n.toast.buttons.is_empty() && !replying {
         lines.push(notice_buttons(cx, n));
@@ -2163,7 +2168,7 @@ fn notice_card(cx: &Cx, n: &Notice, stack: Option<(usize, bool)>) -> Node<Action
         .gap(10.0)
         .pad(NOTICE_PAD, NOTICE_PAD, NOTICE_PAD, NOTICE_PAD)
         .fill(notice_fill(n, 1.0))
-        .radius(TILE_RAD)
+        .radius(NOTICE_RAD)
         .hover(WHITE.alpha(0.05))
         .key(Key::at("notice", n.id), Motion::Slide)
         .on_hold(Action::NoticeHold(n.id))
@@ -2372,7 +2377,7 @@ pub(super) fn file_preview(cx: &Cx, width: f32, max_h: f32) -> Option<Node<Actio
         }
     };
     let body = col([body]).max_h(h).scroll().key(Key::at("file-preview", path), Motion::Slide);
-    Some(col([head, body]).w(Len::Px(width)).pad(18., 16., 18., 18.).gap(12.))
+    Some(col([head, body]).w(Len::Px(width)).pad(PAGE_PAD, 16., PAGE_PAD, 18.).gap(12.))
 }
 
 fn page_shelf(cx: &Cx, max_h: f32) -> Node<Action> {
@@ -2624,7 +2629,7 @@ fn sweep(cx: &Cx, max_h: f32) -> Node<Action> {
     for d in &s.drives {
         let take = selected().filter_map(|r| r.drives.get(&d.letter)).sum::<u64>();
         {
-            let scale = 402. / d.total.max(1) as f32;
+            let scale = (PANEL_W - 2.0 * PAGE_PAD) / d.total.max(1) as f32;
             let used = d.total.saturating_sub(d.free);
             let bar = row([
                 space()
@@ -2778,7 +2783,7 @@ fn sweep(cx: &Cx, max_h: f32) -> Node<Action> {
     }
     let body = col(list)
         .gap(2.)
-        .pad(18., 0., 18., 10.)
+        .pad(PAGE_PAD, 0., PAGE_PAD, 10.)
         .max_h((max_h - 126.).max(40.))
         .scroll()
         .key(Key::at("panel-scroll", "sweep"), Motion::Slide);
@@ -2814,7 +2819,7 @@ fn sweep(cx: &Cx, max_h: f32) -> Node<Action> {
     kids.push(if s.rows.is_empty() && !s.busy {
         space().h(Len::Px(8.))
     } else {
-        col([footer]).pad(18., 8., 18., 16.)
+        col([footer]).pad(PAGE_PAD, 8., PAGE_PAD, 16.)
     });
     col(kids).w(Len::Px(PANEL_W))
 }

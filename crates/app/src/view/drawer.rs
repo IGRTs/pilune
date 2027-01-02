@@ -10,7 +10,7 @@ use pilune_ui::node::{
 };
 
 use super::{Cx, ellipsis, small_button};
-use super::panel::{HEAD_PAD, HEAD_TOP, HOME_HEADER_H, PANEL_W, page_title};
+use super::panel::{HEAD_TOP, HOME_HEADER_H, PAGE_PAD, PANEL_W, page_title};
 
 pub const BODY_KEY: Key = super::key_const("drawer-body");
 const SCREEN_MARGIN_H: f32 = 56.0;
@@ -107,7 +107,7 @@ pub fn page_app(cx: &Cx, max_h: f32) -> Node<Action> {
     }
     let header = row(controls)
     .align(Align::Center)
-    .pad(HEAD_PAD, HEAD_TOP, HEAD_PAD, 0.0)
+    .pad(PAGE_PAD, HEAD_TOP, PAGE_PAD, 0.0)
     .gap(12.0)
     .h(Len::Px(HOME_HEADER_H));
 
@@ -218,7 +218,7 @@ fn page_dots(cx: &Cx, page: usize, count: usize, footer: f32) -> Node<Action> {
         })
         .collect::<Vec<_>>();
     row([space().grow(), row(dots), space().grow()])
-        .pad(46.0, 0.0, 18.0, 7.0)
+        .pad(28.0 + PAGE_PAD, 0.0, PAGE_PAD, 7.0)
         .h(Len::Px(footer))
         .align(Align::Center)
 }

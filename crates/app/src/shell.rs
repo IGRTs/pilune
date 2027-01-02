@@ -5328,6 +5328,14 @@ fn start_commit_latency_on_private_desktop() {
     let mut app = App::new(Default::default(), Default::default());
     app.on(1, Msg::Event(Event::Fullscreen(0, true)));
     app.on(2, Msg::Do(0, Action::Hot(Hot::Win)));
+    // The hidden pill has no frame to grow, so Start brings the place it grows from. Elsewhere the pill itself grows.
+    let start = frames::pill(&Cx::new(&app, 0, ui.ink()), 1920.0).remove(0);
+    let from = start.from.expect("Start opens with motion over a game");
+    assert!(from.w < start.rect.w && from.h < start.rect.h && from.y == start.rect.y, "{from:?}");
+    assert_eq!(from.x + from.w * 0.5, start.rect.x + start.rect.w * 0.5);
+    app.on(3, Msg::Event(Event::Fullscreen(0, false)));
+    assert_eq!(frames::pill(&Cx::new(&app, 0, ui.ink()), 1920.0)[0].from, None);
+    app.on(4, Msg::Event(Event::Fullscreen(0, true)));
     let mut times = [Vec::new(), Vec::new()];
     let mut waits = Vec::new();
     for i in 0..42 {

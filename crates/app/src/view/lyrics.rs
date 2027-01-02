@@ -1,5 +1,5 @@
 //! The lyrics page. Builds only what is seen, and a few more lines at both ends.
-use super::panel::{HEAD_PAD, HEAD_TOP, HOME_HEADER_H, home_media};
+use super::panel::{HEAD_TOP, HOME_HEADER_H, PAGE_PAD, home_media};
 use super::{Cx, ellipsis, icon_button, small_button};
 use pilune_core::color::{MUTED, WHITE};
 use pilune_core::lyrics::{LyricDo as Do, Lyrics, Provider, guess_words, media_position, track_key};
@@ -38,9 +38,9 @@ fn header(cx: &Cx, w: f32) -> Node<Action> {
         };
         heading.push(text(label, 12., 600).color(MUTED).button(label, Action::Url(url.into())));
     }
-    let title = row(heading).gap(10.).size(w, HOME_HEADER_H).pad(HEAD_PAD, HEAD_TOP, HEAD_PAD, 0.);
+    let title = row(heading).gap(10.).size(w, HOME_HEADER_H).pad(PAGE_PAD, HEAD_TOP, PAGE_PAD, 0.);
     if let Some(m) = &cx.app.media {
-        let tile = row([home_media(cx, m, true).grow()]).w(Len::Px(w)).pad(18., 0., 18., 0.);
+        let tile = row([home_media(cx, m, true).grow()]).w(Len::Px(w)).pad(PAGE_PAD, 0., PAGE_PAD, 0.);
         col([title, tile])
     } else { title }
 }

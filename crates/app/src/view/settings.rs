@@ -3407,7 +3407,7 @@ fn pill_preview(cx: &Cx, s: &Settings, col_h: f32) -> N {
         });
         super::panel::pack_tiles(items, 10.0 * PREVIEW_SCALE, |id, full| preview_tile(&pill_cx, s, id, full))
     };
-    let pad_x = 18.0 * PREVIEW_SCALE;
+    let pad_x = super::panel::PAGE_PAD * PREVIEW_SCALE;
     let pad_b = 14.0 * PREVIEW_SCALE;
     let mut body = grid
         .pad(pad_x, 0.0, pad_x, pad_b)

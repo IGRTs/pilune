@@ -3,9 +3,9 @@
 use pilune::view::{self, Cx};
 use pilune_core::app::App;
 use pilune_core::data::{Bitmap, Detail, MonitorInfo, Quota, QuotaKind, QuotaState, QuotaWindow, Rect, Tool};
-use pilune_core::msg::{Action, Card, Menu, Tab};
+use pilune_core::msg::{Action, Card, Event, Menu, Msg, Tab};
 use pilune_core::sample;
-use pilune_ui::node::{Kind, Node};
+use pilune_ui::node::{Key, Kind, Node};
 use pilune_ui::{Diff, Ink, Laid, compare_with, layout, paint, sample_pic, save_png};
 
 /// The text of Chrome uses ClearType, so text areas always differ even in the right place.
@@ -719,12 +719,12 @@ fn notifications_of_one_app_lie_on_a_stack() {
     };
     let (shown, bmp) = list(&app);
     let has = |list: &[String], s: &str| list.iter().any(|w| w == s);
-    assert!(has(&shown, "+1") && has(&shown, "+2") && !has(&shown, "Ana") && !has(&shown, "Mais uma"), "{shown:?}");
+    assert!(has(&shown, "Hiện thêm 1") && has(&shown, "Hiện thêm 2") && !has(&shown, "Ana") && !has(&shown, "Mais uma"), "{shown:?}");
     assert!(shown.iter().any(|w| w.matches('/').count() == 2), "an older one has its date: {shown:?}");
     let stack = app.notices[1].stack().to_string();
     app.notices_spread.insert(stack);
     let (spread, bmp2) = list(&app);
-    assert!(has(&spread, "Mais uma") && has(&spread, "+1") && !has(&spread, "+2"), "{spread:?}");
+    assert!(has(&spread, "Mais uma") && has(&spread, "Hiện thêm 1") && has(&spread, "Thu gọn") && !has(&spread, "Hiện thêm 2"), "{spread:?}");
     // Choosing is about single ones, so nothing is hidden then.
     app.notices_spread.clear();
     app.notices_picked = Some([13].into_iter().collect());
@@ -734,5 +734,42 @@ fn notifications_of_one_app_lie_on_a_stack() {
         for (name, bmp) in [("stack", &bmp), ("spread", &bmp2), ("picking", &bmp3)] {
             save_png(bmp, &std::path::Path::new(&dir).join(format!("notices-{name}.png"))).unwrap();
         }
+    }
+}
+
+/// Apps in Start and the Start button itself take a picture of the user, and can have the old one back.
+#[test]
+fn start_and_its_button_can_have_other_icons() {
+    use pilune_core::app::START_BUTTON;
+    let ink = Ink::new().unwrap();
+    let mut app = app(&ink);
+    for (menu, id) in [(Menu::StartApp("vscode".into()), "vscode"), (Menu::Windows, START_BUTTON)] {
+        let before = view::menu(&Cx::new(&app, 0, &ink), &menu);
+        assert!(has_action(&before, &|a| *a == Action::AppPickIcon(id.into())));
+        assert!(!has_action(&before, &|a| *a == Action::AppResetIcon(id.into())));
+        app.on(1, Msg::Event(Event::AppIconPicked(id.into(), "own.png".into(), sample_pic(&ink, "i-app-t3"))));
+        let after = view::menu(&Cx::new(&app, 0, &ink), &menu);
+        assert!(has_action(&after, &|a| *a == Action::AppResetIcon(id.into())));
+        if let Some(dir) = std::env::var_os("PILUNE_OUT") {
+            save_png(&draw(&ink, &after).1, &std::path::Path::new(&dir).join(format!("menu-icon-{}.png", id.replace(':', "-")))).unwrap();
+        }
+    }
+    let own = app.custom_icons[START_BUTTON].clone();
+    let (frames, _) = pilune::frames::bar(&Cx::new(&app, 0, &ink), 1920.);
+    let mut found = false;
+    for f in &frames {
+        found |= has_node(&f.content, &|n| n.key == Some(Key::of("app-start")) && has_node(n, &|n| matches!(&n.kind, Kind::Pic(p) if *p == own)));
+        if let Some(dir) = std::env::var_os("PILUNE_OUT") && has_node(&f.content, &|n| n.key == Some(Key::of("app-start"))) {
+            let laid = layout(&ink, &f.content, f.rect.w, f.rect.h);
+            save_png(&paint(&ink, &f.content, &laid, 2.0), &std::path::Path::new(&dir).join("start-button.png")).unwrap();
+        }
+    }
+    assert!(found);
+}
+
+fn has_node(n: &Node<Action>, want: &dyn Fn(&Node<Action>) -> bool) -> bool {
+    want(n) || match &n.kind {
+        Kind::Row(k) | Kind::Col(k) | Kind::Stack(k) => k.iter().any(|k| has_node(k, want)),
+        _ => false,
     }
 }
