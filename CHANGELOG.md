@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.102 (2027-01-02)
+
+- Notifications have a clearer layout: a blue dot for unread ones, a large icon, the time beside the title, and a line that tells how many more there are. The background is the same.
+- Apps in Start can have other icons, and so can the Start button. Right-click one and choose "Change icon".
+- The greeting, the music and the tiles of the main panel line up at both sides. The weather sits under the clock, so the name is no longer cut.
+- A click on the battery ring of a device opens its card.
+- Holding the Windows key no longer opens the Start menu of Windows.
+- Start opens with motion over fullscreen games too.
+- Pilune no longer reads the command line or the folder of games and anti-cheats, and opens them only with the rights to see their name.
+
 ## 0.2.101 (2027-01-02)
 
 - The background opacity of the bar also applies to the music and clock pills, and to the cards, panels and menus that open from them.
